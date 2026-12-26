@@ -1,8 +1,11 @@
 # Compatibilidade — o que o makefig precisa suportar
 
-O package tem o trabalho de verdade: basicamente buildar o app do
-usuário e analisar todos os componentes e telas. Esta é a lista do
-que precisamos ser compatíveis.
+O makefig é uma extensão pros sistemas de build: encaixa no motor
+que o app já usa (Nitro, Turbo, Vite e demais) e, aproveitando os
+mesmos processos desse build, emite Figma em vez de código. O
+package tem o trabalho de verdade — analisar todos os componentes e
+telas a partir do processo de build real. Esta é a lista do que
+precisamos ser compatíveis, começando pelos motores.
 
 ## Frameworks / UI
 
@@ -18,10 +21,20 @@ que precisamos ser compatíveis.
 - CSS puro, SCSS/Sass, Less, CSS Modules
 - styled-components, Emotion, vanilla-extract
 
-## Build / bundler
+## Motores de build (onde o makefig encaixa)
 
-- Vite, webpack, Rollup, esbuild, Parcel, Turbopack, Rspack
+- Nitro — motor de servidor/SSR; o primeiro a estudar por dentro
+  (descoberta de rotas, presets, hooks, `.output` + manifesto)
+- Vite — environments client/ssr, plugins e `buildApp`; é onde
+  página, CSS e componente moram nas stacks Vite
+- Turborepo (orquestração de monorepo) e Turbopack (bundler)
+- webpack, Rollup, esbuild, Parcel, Rspack, Rolldown
 - Builds próprios: Next, Nuxt, Astro, SvelteKit, vinext
+
+Motor não é concorrente nem referência: é o motor. O makefig é o
+escapamento que encaixa nele — um adaptador por motor, reaproveitando
+descoberta de rotas, grafo de módulos, presets/hooks e emissão de
+artefato que o motor já faz.
 
 ## Monorepo / orquestração
 
@@ -75,11 +88,20 @@ que precisamos ser compatíveis.
 
 ## Estratégia
 
-Em vez de integrar com cada build, o package sobe o app do jeito que
-ele já sobe (dev server do próprio projeto), captura as rotas
-renderizadas e lê o código-fonte pros componentes: "se roda no
-navegador, a gente captura". Capturando o renderizado, animação vira
-estado final, ícone vira vetor, gráfico vira imagem ou vetor — a
-biblioteca some e sobra o visual. O ponto difícil é reconhecer o
-componente (ex.: `Button` do shadcn, variante `destructive`) pra
-virar instância certa no Figma, em vez de frame solto.
+Integrar com cada build, não contornar o build. O makefig pluga nos
+pontos de extensão que o motor oferece (module/hooks no Nitro,
+plugin/environments no Vite, pipeline no Turbo...) e aproveita o
+processo: rotas que o motor já descobriu, grafo que ele já resolveu,
+CSS e assets já compilados, artefato e manifesto já emitidos. Sobre
+esse resultado de verdade — não sobre dev server solto — captura as
+rotas renderizadas e lê o código-fonte pros componentes: "se roda no
+navegador, a gente captura", mas o que roda é o produto buildado.
+Capturando o renderizado, animação vira estado final, ícone vira
+vetor, gráfico vira imagem ou vetor — a biblioteca some e sobra o
+visual. O ponto difícil é reconhecer o componente (ex.: `Button` do
+shadcn, variante `destructive`) pra virar instância certa no Figma,
+em vez de frame solto.
+
+Estado honesto: hoje o builder ainda captura por fora (dev server do
+projeto + navegador/fetch). O encaixe nos motores é o norte — o
+estudo do Nitro é o primeiro passo dele.
