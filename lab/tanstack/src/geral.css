@@ -935,6 +935,7 @@ h2 {
 }
 
 .grafico {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -943,6 +944,27 @@ h2 {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
+}
+
+.grafico-tooltip {
+  position: absolute;
+  z-index: 5;
+  padding: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.grafico-tooltip p {
+  margin: 0;
+}
+
+.grafico-tooltip .grafico-tooltip-item {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 .grafico svg {

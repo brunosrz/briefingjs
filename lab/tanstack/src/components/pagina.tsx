@@ -182,7 +182,7 @@ export function Pagina() {
                   <BarChart data={linguagens} margin={{ top: 16, right: 8, bottom: 0, left: -24 }}>
                     <XAxis dataKey="nome" tick={{ fill: "var(--muted)", fontSize: 10.5 }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <Tooltip cursor={{ fill: "var(--blue-soft)" }} contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, color: "var(--text)" }} />
+                    <Tooltip cursor={{ fill: "var(--blue-soft)" }} contentStyle={{ background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, color: "var(--text)" }} labelStyle={{ color: "var(--text)" }} itemStyle={{ color: "var(--text)" }} />
                     <Bar dataKey="repos" radius={[6, 6, 0, 0]}>
                       {linguagens.map((l, i) => <Cell key={l.nome} fill="var(--blue)" fillOpacity={1 - i * 0.1} />)}
                     </Bar>

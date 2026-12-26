@@ -907,6 +907,56 @@ svgGrafico.innerHTML = tecnologias
   })
   .join("");
 
+// Card flutuante ao passar o mouse, igual ao tooltip do Recharts no
+// lab tanstack: destaque da coluna + nome da linguagem e "repos : N".
+const figuraGrafico = svgGrafico.closest(".grafico");
+const destaqueGrafico = document.createElementNS(
+  "http://www.w3.org/2000/svg",
+  "rect",
+);
+destaqueGrafico.setAttribute("y", "0");
+destaqueGrafico.setAttribute("width", "50");
+destaqueGrafico.setAttribute("height", "165");
+destaqueGrafico.setAttribute("fill", "var(--blue-soft)");
+destaqueGrafico.setAttribute("visibility", "hidden");
+svgGrafico.prepend(destaqueGrafico);
+const tooltipGrafico = document.createElement("div");
+tooltipGrafico.className = "grafico-tooltip";
+tooltipGrafico.hidden = true;
+figuraGrafico.append(tooltipGrafico);
+svgGrafico.addEventListener("pointermove", (e) => {
+  const caixaSvg = svgGrafico.getBoundingClientRect();
+  const x = ((e.clientX - caixaSvg.left) / caixaSvg.width) * 320;
+  const i = Math.floor((x - 10) / 50);
+  const tecnologia = tecnologias[i];
+  if (!tecnologia || x < 10 || x > 310) {
+    destaqueGrafico.setAttribute("visibility", "hidden");
+    tooltipGrafico.hidden = true;
+    return;
+  }
+  destaqueGrafico.setAttribute("x", String(10 + i * 50));
+  destaqueGrafico.setAttribute("visibility", "visible");
+  tooltipGrafico.innerHTML = `<p>${tecnologia.nome}</p><p class="grafico-tooltip-item">repos : ${tecnologia.valor}</p>`;
+  tooltipGrafico.hidden = false;
+  const caixaFigura = figuraGrafico.getBoundingClientRect();
+  const largura = tooltipGrafico.offsetWidth;
+  const altura = tooltipGrafico.offsetHeight;
+  let esquerda = e.clientX - caixaFigura.left + 12;
+  let topo = e.clientY - caixaFigura.top + 12;
+  if (esquerda + largura > caixaFigura.width) {
+    esquerda = e.clientX - caixaFigura.left - largura - 12;
+  }
+  if (topo + altura > caixaFigura.height) {
+    topo = e.clientY - caixaFigura.top - altura - 12;
+  }
+  tooltipGrafico.style.left = `${Math.max(0, esquerda)}px`;
+  tooltipGrafico.style.top = `${Math.max(0, topo)}px`;
+});
+svgGrafico.addEventListener("pointerleave", () => {
+  destaqueGrafico.setAttribute("visibility", "hidden");
+  tooltipGrafico.hidden = true;
+});
+
 // ---------- tabela ordenável ----------
 const corpoTabela = document.querySelector("#tabela-repos tbody");
 function desenharTabela() {
