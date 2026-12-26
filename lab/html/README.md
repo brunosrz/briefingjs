@@ -3,6 +3,8 @@
 Stack de teste do makefig: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
+Bancada sem motor: HTML puro não tem sistema de build pra encaixar — é o chão da compatibilidade, onde o makefig captura o estático direto. Nas outras stacks ele encaixa no motor (Nitro, Turbo, Vite...) e emite Figma em vez de código.
+
 - HTML
 - CSS puro
 - Less
@@ -124,7 +126,7 @@ engine (a outra distribuição do AbilitySystem é o plugin
 GDExtension pro Godot comum). Repo sem clone local entra
 como nó sem filhos, marcado `ausente` — nada de estrutura
 inventada. Sem `grafo.json` (ex.: abrir via `file://`), a aba
-mostra o ecossistema estático de reserva.
+mostra estado vazio/erro honesto — nenhum lab tem grafo de reserva.
 
 ## Terminal do playground
 

@@ -2,9 +2,15 @@
 
 O builder é onde o makefig tem trabalho de verdade — e onde ninguém
 tá olhando. Os concorrentes capturam uma tela ou colam um trecho de
-código; o builder **builda o app inteiro** e analisa **todos os
+código, por fora do projeto. O builder é outra coisa: **uma extensão
+pros sistemas de build**. Nitro, Turbo, Vite e os demais motores são
+o motor; o makefig é o escapamento stage 2/3 que encaixa neles,
+aproveita os mesmos processos do build — descoberta de rotas, grafo
+de módulos, presets, hooks, emissão de artefato e manifesto — e, em
+vez de buildar código, builda Figma, analisando **todos os
 componentes e telas do projeto**, não só o que aparece numa tela
-específica.
+específica. E sem ser só React e Tailwind: somos os primeiros a não
+ser apenas isso.
 
 Só código → Figma. O sentido inverso (Figma → código) é do plugin.
 
@@ -29,15 +35,17 @@ bun add -d makefig
 makefig build
 ```
 
-De volta, algo pronto pra usar no Figma — se possível, um arquivo
-`.fig` gerado direto, sem plugin, sem localhost manual e sem colar
-código.
+De volta, algo pronto pra usar no Figma — um arquivo `.fig` gerado
+direto como artefato do build, sem plugin, sem localhost manual e
+sem colar código.
 
 ## O que ele faz
 
-1. **Sobe o app do jeito que ele já sobe** — dev server do próprio
-   projeto, sem integrar com cada build: se roda no navegador, a
-   gente captura.
+1. **Encaixa no sistema de build do projeto** — pluga nos pontos de
+   extensão do motor (module/hooks no Nitro, plugin/environments no
+   Vite, pipeline no Turbo...) e aproveita o processo: rotas que o
+   motor já descobriu, grafo que ele já resolveu, CSS e assets já
+   compilados. Nada de contornar o motor com um servidor solto.
 2. **Captura todas as rotas renderizadas** em vários tamanhos
    (mobile, tablet, laptop, widescreen).
 3. **Lê o código-fonte** pra entender componentes: cada componente é
@@ -67,9 +75,11 @@ Resumo do que precisa cobrir:
   o renderizado, animação vira estado final.
 - **Ícones**: Lucide, Heroicons, Phosphor, Tabler, react-icons,
   Iconify — viram vetor.
-- **Build/monorepo/runtime**: Vite, webpack, Rollup, Turbopack,
-  Rspack; Turborepo, Nx, workspaces; Node, Bun, Deno; npm, pnpm,
-  yarn; Nitro, Hono, Express; SSR, SSG e SPA.
+- **Motores de build** (onde o makefig encaixa): Nitro, Vite, Turbo
+  (Turborepo na orquestração, Turbopack no bundling), webpack,
+  Rollup, Rolldown, esbuild, Parcel, Rspack; Nx e workspaces no
+  monorepo; Node, Bun, Deno; npm, pnpm, yarn; Hono e Express no
+  servidor; SSR, SSG e SPA.
 - **Conteúdo rico**: editores (TipTap, Lexical), gráficos (Recharts,
   ECharts, D3), mapas, 3D, carrosséis; Storybook como fonte de
   componentes e tokens via Style Dictionary.
@@ -113,9 +123,16 @@ runtime:
   round-trip de leitura provado em teste. Provado no lab HTML
   (`lab/html`): 4 telas, 8 componentes, theme 13/13.
 
-Pendente, sem promessa: SPA sem navegador captura só o shell (avisa
-em vez de fingir); captura com navegador (CDP) implementada mas não
-exercitada neste ambiente; o schema do `.fig` gerado ainda é
-sintético — abrir no Figma real depende de conferir contra um `.fig`
-de verdade. A saída de uso hoje é o bundle JSON que o plugin importa,
-com a prova `.txt` pra auditar.
+Pendente, sem promessa — e o principal: **hoje o builder ainda roda
+por fora do sistema de build**. Ele sobe o dev server do projeto e
+captura; ainda não encaixa no motor (Nitro, Turbo, Vite...). O
+encaixe de verdade — plugar nos hooks/environments/pipeline e emitir
+Figma como artefato do build — é o norte definido, começando pelo
+estudo de como o Nitro funciona por dentro. Também pendente: SPA sem
+navegador captura só o shell (avisa em vez de fingir); captura com
+navegador (CDP) implementada mas não exercitada neste ambiente; o
+`.fig` já segue o schema real conferido contra arquivo de verdade
+([`../../docs/FIG.md`](../../docs/FIG.md)), mas abrir um gerado no
+Figma real ainda é a prova final que falta. A saída de uso hoje é o
+bundle JSON que o plugin importa, com a prova `.txt` pra auditar e o
+`.fig` ao lado.

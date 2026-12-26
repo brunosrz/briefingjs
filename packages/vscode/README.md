@@ -2,9 +2,12 @@
 
 Extensão do VS Code que roda o [builder](../builder/README.md) pelo
 editor: **código → Figma com análise completa do projeto**, sem sair
-do VS Code, sem instalar package na mão e sem decorar comando. É a
-mesma análise — todos os componentes e telas, não só uma tela — com
-a porta de entrada onde o desenvolvedor já tá.
+do VS Code, sem instalar package na mão e sem decorar comando. O
+builder é a extensão do makefig pros sistemas de build (Nitro,
+Turbo, Vite...), que em vez de buildar código builda Figma; esta
+peça é a casca de editor em volta dele — a mesma análise, todos os
+componentes e telas, com a porta de entrada onde o desenvolvedor já
+tá.
 
 ## Papel
 

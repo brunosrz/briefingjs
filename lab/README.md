@@ -1,9 +1,12 @@
 # lab
 
 Stacks de teste do makefig: mesmo site de referência em todas,
-uma pasta por stack, mirando na TanStack com alternativas e
-variedade máxima de biblioteca. Plano em
-[`../docs/STACKS-DE-TESTE.md`](../docs/STACKS-DE-TESTE.md).
+numa pasta por stack, mirando na TanStack com alternativas e
+variedade máxima de biblioteca. Como o makefig é uma extensão pros
+sistemas de build, cada lab é a bancada de um motor (Nitro/Vite,
+Turbo, webpack/Rspack, Nx...) — mesmo site, motores diferentes, o
+makefig encaixando em cada um e emitindo Figma em vez de código.
+Plano em [`../docs/STACKS-DE-TESTE.md`](../docs/STACKS-DE-TESTE.md).
 
 - [TanStack (Vectora)](tanstack/README.md)
 - [vinext](vinext/README.md)

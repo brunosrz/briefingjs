@@ -1,5 +1,12 @@
 # `.fig` direto — estudo, divergências e correção
 
+O `.fig` é o artefato que o makefig emite no lugar do código: como
+extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),
+o makefig aproveita o processo de build do projeto e, em vez de
+buildar código, builda Figma — e o arquivo dessa emissão é este
+`.fig`, ao lado do bundle JSON e da prova `.txt`. Este documento é o
+estudo do formato e das correções do codec.
+
 Estudo feito em 26/12/2026 a partir de duas fontes: o exportador
 `.fig` do **FigCraft** (storytold/figcraft + storytold/craft-libs,
 lidos pelo GitHub, sem clonar — o export deles é provado importando
@@ -151,4 +158,6 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   como inventar o que o script renderiza.
 - O formato é interno e não documentado oficialmente: pode mudar
   numa atualização do Figma. O plugin continua sendo o caminho
-  suportado; o `.fig` direto é atalho, não fundação.
+  suportado; o `.fig` direto é atalho, não fundação. A fundação é o
+  encaixe nos sistemas de build — o `.fig` é só o formato do
+  artefato que essa extensão emite.

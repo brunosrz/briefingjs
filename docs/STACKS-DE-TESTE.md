@@ -2,7 +2,11 @@
 
 Ideia doente (do jeito bom): uma pasta com vários projetos, todos
 iguais — scaffolds de 1 página com os mesmos componentes — pra botar
-em prática o suporte do builder. Um projeto por framework (cobre a
+em prática o suporte do builder. Como o makefig é uma extensão pros
+sistemas de build, cada stack exercita um **motor** diferente
+(Nitro, Vite, Turborepo, webpack/Rspack, Nx...): o mesmo site
+buildado por cada motor, com o makefig encaixando em cada processo e
+emitindo Figma em vez de código. Um projeto por framework (cobre a
 família dele); dependências podem e devem repetir entre stacks,
 framework não. Cada stack roda o bootstrap/init oficial, instala o
 que falta e implementa o mesmo site de referência.
@@ -40,6 +44,8 @@ animação, estado, gráfico, editor...) troca de pacote a cada stack.
 
 ### 1. vinext + Vite + Turborepo + shadcn/ui
 
+Motor: Vite + Turborepo (orquestração) — o makefig encaixa no pipeline do Turbo e nos plugins do Vite.
+
 O vinext é a mesma coisa do Next (API do Next reimplementada sobre
 Vite, da Cloudflare) — ocupa o lugar do Next e exercita o mesmo
 caminho.
@@ -56,6 +62,8 @@ caminho.
 
 ### 2. TanStack + Vite + Nitro + Radix
 
+Motor: Vite + Nitro — environments do Vite pra página/CSS, Nitro pra rotas, prerender e `.output`. É a bancada principal do encaixe.
+
 - Bootstrap: TanStack Start/Router com Vite e plugin Nitro (bun
   workspaces)
 - Estilo: Tailwind v4
@@ -68,6 +76,8 @@ caminho.
 
 ### 3. Remix + webpack/Rspack + MUI
 
+Motor: webpack/Rspack — o encaixe aqui é via plugin do bundler.
+
 - Bootstrap: `create-remix`
 - Estilo: Emotion (MUI), CSS Modules
 - Componentes: MUI, Heroicons
@@ -77,6 +87,8 @@ caminho.
 - Cobre: Remix, webpack/Rspack, MUI, Emotion, Heroicons, Redux
 
 ### 4. Vue + Nuxt
+
+Motor: Nuxt/Nitro por baixo — mesmo motor do lab TanStack, outro framework por cima.
 
 - Bootstrap: `nuxi init` (yarn workspaces)
 - Estilo: Tailwind v4, SCSS
@@ -88,6 +100,8 @@ caminho.
 
 ### 5. Svelte + SvelteKit
 
+Motor: Vite (SvelteKit) — plugin do Vite com o compilador do Svelte no grafo.
+
 - Bootstrap: `sv create`
 - Estilo: Tailwind v4
 - Componentes: bits-ui (Radix do Svelte), Lucide Svelte
@@ -97,6 +111,8 @@ caminho.
 - Cobre: Svelte, SvelteKit, bits-ui, Lucide de novo, Lottie, D3
 
 ### 6. Angular
+
+Motor: Nx + builder do Angular — orquestração e build próprios pra encaixar.
 
 - Bootstrap: `ng new` (Nx por cima)
 - Estilo: SCSS, Tailwind v3 (config JS)
@@ -108,6 +124,8 @@ caminho.
 
 ### 7. Astro + ilhas
 
+Motor: Vite (Astro) — ilhas de três frameworks no mesmo grafo.
+
 - Bootstrap: `create astro`
 - Estilo: UnoCSS
 - Ilhas: React (Base UI + react-icons), Vue, Svelte na mesma página
@@ -117,6 +135,8 @@ caminho.
 
 ### 8. Solid + SolidStart
 
+Motor: Vite (SolidStart, com Nitro no servidor).
+
 - Bootstrap: `create-solid`
 - Estilo: vanilla-extract
 - Componentes: Ark UI (Solid), Lucide Solid
@@ -125,12 +145,16 @@ caminho.
 
 ### 9. Qwik + Qwik City
 
+Motor: Vite (Qwik City) — resumability muda o que o build emite.
+
 - Bootstrap: `create qwik`
 - Estilo: CSS puro com variáveis
 - Componentes: Headless UI equivalente / qwik-ui
 - Cobre: Qwik, resumability
 
 ### 10. HTML + CSS puros
+
+Motor: nenhum — é o chão da compatibilidade, sem sistema de build pra encaixar; o makefig captura o estático direto.
 
 - Sem bootstrap: arquivos na mão, servidor estático
 - Estilo: CSS puro, Less num arquivo, styled-components não (sem
