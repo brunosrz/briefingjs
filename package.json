@@ -7,6 +7,6 @@
     "packages/*"
   ],
   "scripts": {
-    "test": "node --check packages/plugin-figma/code.js && node packages/plugin-figma/test-mock.js"
+    "test": "node --check packages/figma/code.js && node packages/figma/test-mock.js"
   }
 }

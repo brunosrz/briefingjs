@@ -17,7 +17,7 @@ Quatro peças, um motor só:
    bundle gerado a partir do código (variáveis do theme dark/light,
    conjuntos de componentes com variantes, telas montadas com
    instâncias). É o código que já existe neste repo, em
-   `packages/plugin-figma/`, nascido no Vectora.
+   `packages/figma/`, nascido no Vectora.
 2. **Package pro site** — só código → Figma, mas analisando **todos**
    os componentes e telas do projeto, não só o que aparece numa tela.
    Pacote TypeScript que o usuário instala temporariamente
