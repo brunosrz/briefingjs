@@ -1,8 +1,5 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
-  "hero_cta": "Começar agora",
-  "hero_secondary": "Ver planos",
-  "hero_subtitle": "Site de referência do makefig: a mesma página em todas as stacks de teste, pra comparar o builder código → Figma.",
-  "hero_title": "Código vira Figma, sem retrabalho",
-  "plans_title": "Planos"
+  "titulo": "Bruno Soares — Engenheiro de Software e IA Aplicada",
+  "descricao": "Engenheiro de software independente criando produtos com IA, ferramentas para desenvolvimento e sistemas full stack."
 }
