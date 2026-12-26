@@ -1,15 +1,58 @@
 {
-  "description": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
+  "bin": {
+    "briefingjs": "./dist/src/cli/index.js"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
+  },
+  "description": "Extensão dos sistemas de build: o motor builda o site intacto e, junto, o briefingjs builda Figma.",
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
-    "playwright": "^1.66.1",
+    "@types/node": "^24.0.0",
     "prettier": "3.10.3",
     "typescript": "^7.1.2"
   },
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/src/builders/nitro.js",
+      "types": "./dist/src/builders/nitro.d.ts"
+    },
+    "./contracts": {
+      "import": "./dist/src/core/contracts.js",
+      "types": "./dist/src/core/contracts.d.ts"
+    },
+    "./detect": {
+      "import": "./dist/src/detect/detect.js",
+      "types": "./dist/src/detect/detect.d.ts"
+    },
+    "./next": {
+      "import": "./dist/src/builders/next.js",
+      "types": "./dist/src/builders/next.d.ts"
+    },
+    "./nitro": {
+      "import": "./dist/src/builders/nitro.js",
+      "types": "./dist/src/builders/nitro.d.ts"
+    },
+    "./package.json": "./package.json",
+    "./vite": {
+      "import": "./dist/src/builders/vite.js",
+      "types": "./dist/src/builders/vite.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "briefingjs.schema.json",
+    "docs/arquitetura.md",
+    "README.md"
+  ],
+  "main": "./dist/src/builders/nitro.js",
   "name": "briefingjs",
   "private": true,
   "scripts": {
-    "build": "scons build",
+    "build": "tsc -p tsconfig.json",
     "check": "scons check",
     "clean": "scons clean",
     "deploy": "scons deploy",
@@ -17,12 +60,13 @@
     "format": "scons format",
     "lint": "scons lint",
     "prova": "scons prova",
-    "test": "scons test",
-    "typecheck": "scons typecheck"
+    "test": "bun test tests/briefingjs.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
+  "type": "module",
+  "types": "./dist/src/builders/nitro.d.ts",
   "version": "0.1.0",
   "workspaces": [
-    "packages/*",
     "labs/*"
   ]
 }

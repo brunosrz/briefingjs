@@ -1,0 +1,419 @@
+// Emissão: buildar código JUNTO do Figma. O build normal do site
+// (HTML/CSS/JS vanilla, Vite+TanStack+Nitro, qualquer motor)
+// acontece de fato e o artefato dele é saída preservada — o
+// briefingjs não substitui, desvia nem quebra esse build; ele
+// emite, ao lado, os artefatos Figma (.fig, bundle-grafo, gabarito
+// separado, prova, paleta, relatório) e um manifesto que registra
+// os dois lados: artefato do motor + artefatos Figma.
+// A base de emissão é a real de old/builder/src (gerarFig, lerFig,
+// gerarProva, exportarPaleta, gerarRelatorio/Pdf), carregada por
+// import dinâmico pra não acoplar tipos com contracts.ts (paralelo).
+
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { scanArtifacts, type AssetInput, type SecurityReport } from "../core/security.ts";
+import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.ts";
+import { FIGMA_REAL_NOT_PROVED } from "../compare/compare.ts";
+
+export { FIGMA_REAL_NOT_PROVED };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+export interface EngineArtifact {
+  /** Motor do build normal: "vanilla" | "vite" | "nitro" | ... */
+  builder: string;
+  /** Pasta de saída do build normal (dist/, .output/, ...). */
+  outputDir?: string;
+  /** Arquivos do artefato do motor, se já enumerados pelo builder. */
+  files?: { path: string; bytes?: number; sha256?: string }[];
+  /** Comando do build normal que rodou (registro, não execução). */
+  command?: string;
+}
+
+export interface EmitOptions {
+  /** Artefato do build normal, preservado e registrado no manifesto. */
+  engine?: EngineArtifact;
+  cssSources?: CssSource[] | string;
+  assets?: AssetInput[];
+  fonte?: string;
+  /** Falha a emissão se a varredura achar segredo bloqueante. */
+  failOnSecret?: boolean;
+}
+
+export interface ArtifactRecord {
+  path: string;
+  bytes: number;
+  sha256: string;
+  kind: "figma" | "engine";
+}
+
+export interface PaintInspection {
+  nodes: number;
+  total: number;
+  solid: number;
+  image: number;
+  gradient: number;
+  boundToVariable: number;
+  literal: number;
+  note: string;
+  error: string | null;
+}
+
+export interface EmitManifest {
+  version: 1;
+  generatedAt: string;
+  figmaReal: "not-proved";
+  figmaRealNote: string;
+  /** Build normal preservado: o briefingjs builda junto, não no lugar. */
+  engine: {
+    builder: string;
+    command: string | null;
+    outputDir: string | null;
+    preserved: true;
+    artifacts: ArtifactRecord[];
+    note: string;
+  } | null;
+  artifacts: ArtifactRecord[];
+  paints: PaintInspection;
+  theme: { counts: ThemeEntity["counts"]; sanity: ThemeEntity["sanity"] };
+  security: SecurityReport;
+  gabarito: { present: boolean; note: string };
+  counts: { telas: number; componentes: number };
+}
+
+export interface EmitResult {
+  outDir: string;
+  manifest: EmitManifest;
+  files: string[];
+}
+
+// --- base antiga (old/builder/src), import dinâmico ----------------
+
+interface OldBuilder {
+  gerarFig: (bundle: never) => Uint8Array;
+  lerFig: (dados: Uint8Array, tipoRaiz?: string) => { mensagem: unknown };
+  gerarProva: (bundle: never) => string;
+  exportarPaleta: (bundle: never, pasta: string, fonte: string) => Promise<{ arquivos: string[]; avisos: string[] }>;
+  gerarRelatorio: (bundle: never, fonte: string) => string;
+  gerarRelatorioPdf: (bundle: never, fonte: string) => Uint8Array;
+}
+
+let oldCache: OldBuilder | null = null;
+
+async function loadOldBuilder(): Promise<OldBuilder> {
+  if (oldCache) return oldCache;
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    resolve(here, "../../old/builder/src"),
+    resolve(here, "../old/builder/src"),
+    resolve(here, "../../old/builder/src"),
+    resolve(process.cwd(), "old/builder/src"),
+    resolve(process.cwd(), "dist/old/builder/src"),
+  ];
+  const found = candidates
+    .map((c) => ({ dir: c, ext: existsSync(join(c, "fig-bundle.js")) ? "js" : existsSync(join(c, "fig-bundle.ts")) ? "ts" : null }))
+    .find((c) => c.ext);
+  if (!found?.ext)
+    throw new Error(
+      "base antiga não encontrada (old/builder/src): emissão .fig/prova/paleta depende dela nesta rodada",
+    );
+  const imp = async (name: string) =>
+    (await import(pathToFileURL(join(found.dir, `${name}.${found.ext}`)).href)) as Record<string, unknown>;
+  const [figBundle, fig, prova, cores, relatorio] = await Promise.all([
+    imp("fig-bundle"), imp("fig"), imp("prova"), imp("cores"), imp("relatorio"),
+  ]);
+  oldCache = {
+    gerarFig: figBundle.gerarFig as OldBuilder["gerarFig"],
+    lerFig: fig.lerFig as OldBuilder["lerFig"],
+    gerarProva: prova.gerarProva as OldBuilder["gerarProva"],
+    exportarPaleta: cores.exportarPaleta as OldBuilder["exportarPaleta"],
+    gerarRelatorio: relatorio.gerarRelatorio as OldBuilder["gerarRelatorio"],
+    gerarRelatorioPdf: relatorio.gerarRelatorioPdf as OldBuilder["gerarRelatorioPdf"],
+  };
+  return oldCache;
+}
+
+/**
+ * Decodifica o .fig (lerFig) e conta paints ligados a variável vs
+ * cor literal. O schema atual do emissor antigo não tem campo de
+ * vínculo no Paint (sem boundVariables/alias): o esperado honesto
+ * hoje é boundToVariable=0 — paleta catalogada, não ligada — e o
+ * manifesto registra isso em vez de fingir ligação.
+ */
+export async function inspectFigPaints(figBytes: Uint8Array): Promise<PaintInspection> {
+  const base: PaintInspection = {
+    nodes: 0, total: 0, solid: 0, image: 0, gradient: 0,
+    boundToVariable: 0, literal: 0,
+    note: "paints com cor literal não recolorem ao trocar o modo; ligação a variável exige boundVariables no Paint",
+    error: null,
+  };
+  try {
+    const { lerFig } = await loadOldBuilder();
+    const { mensagem } = lerFig(figBytes, "Message");
+    const nodes = isObj(mensagem) && Array.isArray(mensagem.nodeChanges)
+      ? mensagem.nodeChanges : [];
+    base.nodes = nodes.length;
+    const hasVariableRef = (v: unknown): boolean => {
+      if (!isObj(v) && !Array.isArray(v)) return false;
+      if (Array.isArray(v)) return v.some(hasVariableRef);
+      return Object.entries(v).some(([k, val]) =>
+        /boundVariable|variableAlias|alias/i.test(k) ? val != null : hasVariableRef(val),
+      );
+    };
+    for (const node of nodes) {
+      if (!isObj(node)) continue;
+      for (const field of ["fillPaints", "strokePaints"]) {
+        const paints = Array.isArray(node[field]) ? node[field] : [];
+        for (const paint of paints) {
+          if (!isObj(paint)) continue;
+          base.total++;
+          const type = typeof paint.type === "string" ? paint.type : "";
+          if (type === "SOLID") base.solid++;
+          else if (type === "IMAGE") base.image++;
+          else if (type.startsWith("GRADIENT")) base.gradient++;
+          if (hasVariableRef(paint)) base.boundToVariable++;
+          else if (paint.color) base.literal++;
+        }
+      }
+    }
+    return base;
+  } catch (err) {
+    return { ...base, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+// --- adaptação grafo -> bundle antigo (quando não vem bundle) ------
+
+function isOldBundle(v: unknown): v is Obj {
+  return isObj(v) && Array.isArray(v.telas) && isObj(v.theme);
+}
+
+/** Bundle antigo mínimo a partir do grafo, pra emissão não travar
+ * quando o builder novo entrega só o grafo. Geometria/texto/estilo
+ * vêm dos nós; o que não existe não é inventado. */
+export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
+  const root = isObj(graph) ? graph : {};
+  const list = Array.isArray(root.nodes) ? root.nodes : Array.isArray(root.entities) ? root.entities : [];
+  const byId = new Map<string, Obj>();
+  for (const item of list) if (isObj(item) && typeof item.id === "string") byId.set(item.id, item);
+  const childrenOf = new Map<string, Obj[]>();
+  const roots: Obj[] = [];
+  for (const item of list) {
+    if (!isObj(item)) continue;
+    if (Array.isArray(item.children) && item.children.length) { roots.push(item); continue; }
+    const parent = typeof item.parentId === "string" ? item.parentId : null;
+    if (parent && byId.has(parent)) {
+      const arr = childrenOf.get(parent) ?? [];
+      arr.push(item);
+      childrenOf.set(parent, arr);
+    } else roots.push(item);
+  }
+  const toNo = (v: Obj): Obj => {
+    const rect = isObj(v.rect) ? v.rect : isObj(v.retangulo) ? v.retangulo : null;
+    const kids = [
+      ...(Array.isArray(v.children) ? v.children.filter(isObj) : []),
+      ...(childrenOf.get(String(v.id)) ?? []),
+    ];
+    return {
+      tag: typeof v.tag === "string" ? v.tag : typeof v.kind === "string" ? v.kind : "div",
+      classes: [],
+      ...(typeof v.text === "string" ? { texto: v.text } : typeof v.texto === "string" ? { texto: v.texto } : {}),
+      estilos: isObj(v.style) ? v.style : isObj(v.estilos) ? v.estilos : {},
+      ...(rect
+        ? { retangulo: {
+            x: Number(rect.x ?? 0), y: Number(rect.y ?? 0),
+            largura: Number(rect.width ?? rect.largura ?? 0),
+            altura: Number(rect.height ?? rect.altura ?? 0),
+          } }
+        : {}),
+      filhos: kids.map(toNo),
+    };
+  };
+  const theme = isObj(root.theme) ? root.theme : {};
+  const claro: Record<string, string> = {};
+  const escuro: Record<string, string> = {};
+  if (Array.isArray(theme.tokens))
+    for (const t of theme.tokens)
+      if (isObj(t) && typeof t.name === "string") {
+        if (typeof t.valueLight === "string") claro[t.name] = t.valueLight;
+        if (typeof t.valueDark === "string") escuro[t.name] = t.valueDark;
+      }
+  return {
+    versao: 1,
+    geradoEm: new Date().toISOString(),
+    projeto: { pasta: ".", nome, framework: "html", gerenciador: null, scriptDev: null },
+    captura: "navegador",
+    theme: {
+      claro: isObj(theme.claro) ? theme.claro : claro,
+      escuro: isObj(theme.escuro) ? theme.escuro : escuro,
+    },
+    componentes: [],
+    biblioteca: [],
+    telas: [{
+      rota: typeof root.route === "string" ? root.route : "/",
+      titulo: nome,
+      tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+      raiz: roots.length === 1 && roots[0] ? toNo(roots[0]) : {
+        tag: "body", classes: [], estilos: {},
+        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        filhos: roots.map(toNo),
+      },
+    }],
+    avisos: ["bundle adaptado do grafo para emissão (sem captura antiga)"],
+  };
+}
+
+// --- manifesto / artefatos ------------------------------------------
+
+const sha256 = (data: string | Uint8Array) =>
+  createHash("sha256").update(data).digest("hex");
+
+function recordEngineArtifacts(engine: EngineArtifact): ArtifactRecord[] {
+  if (engine.files?.length)
+    return engine.files.map((f) => ({
+      path: f.path, bytes: f.bytes ?? 0, sha256: f.sha256 ?? "", kind: "engine" as const,
+    }));
+  if (!engine.outputDir || !existsSync(engine.outputDir)) return [];
+  const records: ArtifactRecord[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        const data = readFileSync(full);
+        records.push({
+          path: relative(engine.outputDir!, full),
+          bytes: data.length, sha256: sha256(data), kind: "engine",
+        });
+      }
+    }
+  };
+  walk(engine.outputDir);
+  return records.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * Emite tudo, lado a lado com o build normal:
+ * bundle-grafo.json, gabarito.json (separado, quando fornecido),
+ * theme.json, prova.txt, briefing.fig, paleta/, relatorio.md/pdf e
+ * briefingjs-manifest.json (figmaReal: "not-proved" + frase).
+ * Nunca escreve dentro da saída do motor (engine.outputDir): se
+ * outDir cair dentro dela, falha alto em vez de desviar o build.
+ */
+export async function emitAll(
+  bundle: unknown,
+  graph: unknown,
+  gabarito: unknown,
+  outDir: string,
+  opts: EmitOptions = {},
+): Promise<EmitResult> {
+  if (opts.engine?.outputDir) {
+    const engineDir = resolve(opts.engine.outputDir);
+    const target = resolve(outDir);
+    if (target === engineDir || target.startsWith(`${engineDir}/`))
+      throw new Error(
+        `outDir (${target}) dentro da saída do build normal (${engineDir}): briefingjs builda junto, sem substituir/desviar o artefato do motor`,
+      );
+  }
+  mkdirSync(outDir, { recursive: true });
+  const old = await loadOldBuilder();
+  const oldBundle = isOldBundle(bundle) ? bundle : graphToOldBundle(graph ?? bundle);
+  const fonte = opts.fonte ?? "build normal + briefingjs";
+  const theme = buildTheme(bundle ?? graph, opts.cssSources);
+
+  const written: { path: string; data: string | Uint8Array }[] = [];
+  const write = (name: string, data: string | Uint8Array) => {
+    const full = join(outDir, name);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, data);
+    written.push({ path: name, data });
+  };
+
+  write("bundle-grafo.json", `${JSON.stringify(graph ?? bundle, null, 2)}\n`);
+  if (gabarito != null) write("gabarito.json", `${JSON.stringify(gabarito, null, 2)}\n`);
+  write("theme.json", `${JSON.stringify(theme, null, 2)}\n`);
+  write("prova.txt", old.gerarProva(oldBundle as never));
+  const figBytes = old.gerarFig(oldBundle as never);
+  write("briefing.fig", figBytes);
+  const paleta = await old.exportarPaleta(oldBundle as never, join(outDir, "paleta"), fonte);
+  for (const nome of paleta.arquivos) {
+    const full = join(outDir, "paleta", nome);
+    if (existsSync(full)) written.push({ path: `paleta/${nome}`, data: readFileSync(full) });
+  }
+  write("relatorio.md", old.gerarRelatorio(oldBundle as never, fonte));
+  write("relatorio.pdf", old.gerarRelatorioPdf(oldBundle as never, fonte));
+
+  const paints = await inspectFigPaints(figBytes);
+  const security = scanArtifacts(
+    written
+      .filter((w) => !w.path.endsWith(".fig") && !w.path.endsWith(".pdf") && !w.path.endsWith(".aco") && !w.path.endsWith(".jpg"))
+      .map((w) => ({ path: w.path, content: w.data })),
+    opts.assets ?? [],
+  );
+  if (opts.failOnSecret && !security.ok)
+    throw new Error(
+      `emissão bloqueada por segurança: ${security.findings.filter((f) => f.severity === "blocking").map((f) => f.message).join("; ")}`,
+    );
+
+  const manifest: EmitManifest = {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    figmaReal: "not-proved",
+    figmaRealNote: FIGMA_REAL_NOT_PROVED,
+    engine: opts.engine
+      ? {
+          builder: opts.engine.builder,
+          command: opts.engine.command ?? null,
+          outputDir: opts.engine.outputDir ?? null,
+          preserved: true,
+          artifacts: recordEngineArtifacts(opts.engine),
+          note: "artefato do build normal preservado como saída; artefatos Figma emitidos ao lado, sem substituir/desviar/quebrar o build original",
+        }
+      : null,
+    artifacts: written.map((w) => ({
+      path: w.path,
+      bytes: typeof w.data === "string" ? Buffer.byteLength(w.data) : w.data.length,
+      sha256: sha256(w.data),
+      kind: "figma" as const,
+    })),
+    paints,
+    theme: { counts: theme.counts, sanity: theme.sanity },
+    security,
+    gabarito: {
+      present: gabarito != null,
+      note: gabarito != null
+        ? "gabarito.json separado: captura do site buildado de verdade, nunca o bundle validando a si mesmo"
+        : "gabarito ausente nesta emissão: comparação fica sem verdade renderizada do build",
+    },
+    counts: {
+      telas: Array.isArray(oldBundle.telas) ? oldBundle.telas.length : 0,
+      componentes: Array.isArray(oldBundle.componentes) ? oldBundle.componentes.length : 0,
+    },
+  };
+  writeFileSync(join(outDir, "briefingjs-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  return {
+    outDir,
+    manifest,
+    files: [...written.map((w) => w.path), "briefingjs-manifest.json"],
+  };
+}
+
+/** Compat com os stubs anteriores (bundle.ts/report.ts re-exportam). */
+export function emptyBundle(builder: string): Obj {
+  return { version: 1, entities: [], edges: [], manifest: { builder, figmaReal: "not-proved" } };
+}
+
+export function report(bundle: unknown): string {
+  const root = isObj(bundle) ? bundle : {};
+  const manifest = isObj(root.manifest) ? root.manifest : {};
+  const entities = Array.isArray(root.entities) ? root.entities.length : 0;
+  return `# Briefing\n\nBuilder: ${String(manifest.builder ?? "?")}\nEntidades: ${entities}\n${FIGMA_REAL_NOT_PROVED}\n`;
+}
+
+export function statDir(dir: string): boolean {
+  return existsSync(dir) && statSync(dir).isDirectory();
+}

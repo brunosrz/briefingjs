@@ -1,0 +1,139 @@
+{
+  "$defs": {
+    "breakpoints": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "width": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "required": ["name", "width", "height"],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "builder": {
+      "description": "Motor de build do site. Omitido = descoberta automática.",
+      "enum": [
+        "nitro",
+        "vite",
+        "next",
+        "nuxt",
+        "astro",
+        "sveltekit",
+        "angular",
+        "html",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "routes": {
+      "description": "Rotas a capturar. Omitido = descobrir do projeto.",
+      "items": {
+        "pattern": "^/",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "site": {
+      "additionalProperties": false,
+      "properties": {
+        "breakpoints": {
+          "$ref": "#/$defs/breakpoints"
+        },
+        "buildCommand": {
+          "description": "Override do comando de build normal (ex.: \"bun run build\").",
+          "type": "string"
+        },
+        "builder": {
+          "$ref": "#/$defs/builder"
+        },
+        "locales": {
+          "$ref": "#/$defs/strings"
+        },
+        "name": {
+          "description": "Nome curto, usado na pasta de saída em monorepo.",
+          "type": "string"
+        },
+        "outputDir": {
+          "description": "Override da pasta do artefato de produção, relativa à raiz do site.",
+          "type": "string"
+        },
+        "root": {
+          "description": "Raiz do site, relativa à raiz do projeto (\".\" pra raiz).",
+          "type": "string"
+        },
+        "routes": {
+          "$ref": "#/$defs/routes"
+        },
+        "startCommand": {
+          "description": "Override do comando que sobe o artefato de produção (PORT/HOST no ambiente).",
+          "type": "string"
+        },
+        "themes": {
+          "$ref": "#/$defs/strings"
+        }
+      },
+      "required": ["root"],
+      "type": "object"
+    },
+    "strings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "$id": "briefingjs.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Config do briefingjs na raiz do projeto brifado. Descoberta automática na primeira rodada, override manual respeitado depois.",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "breakpoints": {
+      "$ref": "#/$defs/breakpoints"
+    },
+    "builder": {
+      "$ref": "#/$defs/builder"
+    },
+    "locales": {
+      "$ref": "#/$defs/strings"
+    },
+    "output": {
+      "default": "briefing",
+      "description": "Pasta de saída dos artefatos Figma, relativa à raiz do projeto.",
+      "type": "string"
+    },
+    "routes": {
+      "$ref": "#/$defs/routes"
+    },
+    "sites": {
+      "items": {
+        "$ref": "#/$defs/site"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "themes": {
+      "$ref": "#/$defs/strings"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": ["sites"],
+  "title": "briefingjs.json",
+  "type": "object"
+}

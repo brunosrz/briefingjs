@@ -1,1 +1,27 @@
-export const nextBuilder = { id: "next" as const };
+// Encaixe Next: build real (`bun run build`) + artefato servido
+// (`next start` sobre o .next, ou out/ estático quando o projeto
+// exporta estático). Limitação declarada: ainda não há plugin
+// dentro do build do Next (next.config) — o junto aqui é a mesma
+// rodada da CLI, com o build normal intacto e o Figma ao lado.
+// Nuxt/Astro/SvelteKit/Angular usam o mesmo runner genérico
+// (build + .output/dist) até ganharem encaixe próprio provado.
+
+import type {
+  BuildProductionOptions,
+  ProductionServer,
+  ResolvedSite,
+} from "../core/contracts.js";
+import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
+
+export async function buildProduction(
+  site: ResolvedSite,
+  options: BuildProductionOptions = {},
+): Promise<ProductionServer> {
+  const servidor = await buildProductionCompartilhado(site, options);
+  servidor.limitations.push(
+    "Next: sem plugin no next.config nesta rodada; build normal + captura do artefato na mesma rodada da CLI",
+  );
+  return servidor;
+}
+
+export const nextBuilder = { id: "next" as const, buildProduction };

@@ -101,14 +101,17 @@ if LABS_GRUDADOS:
         ARGS_DEV = [LABS_GRUDADOS[0], *ARGS_DEV[1:]]
 
 PECAS = [
-    "packages/figma",
-    "packages/builder",
-    "packages/navegador",
-    "packages/vscode",
-    "server",
+    "src/cli",
+    "src/core",
+    "src/builders",
+    "src/detect",
+    "src/emit",
+    "src/compare",
+    "old/builder",
+    "old/figma",
 ]
-# Peças que podem ter package.json com scripts próprios.
-PECAS_NODE = ["packages/builder", "packages/navegador", "packages/vscode", "server"]
+# Pacote único na raiz; old/builder é a base rebaixada.
+PECAS_NODE = [".", "old/builder"]
 
 
 def rodar(comando, cwd="."):
@@ -356,10 +359,12 @@ def fazer_check(target, source, env):
 
 def tsconfigs():
     achados = []
-    for base in ["packages", "server"]:
+    for base in [".", "old/builder"]:
         for raiz, pastas, arquivos in os.walk(base):
             pastas[:] = [
-                p for p in pastas if p not in ("node_modules", "dist", "dist-test")
+                p
+                for p in pastas
+                if p not in ("node_modules", "dist", "dist-test", "labs", "lab", ".git")
             ]
             for arquivo in arquivos:
                 if arquivo.startswith("tsconfig") and arquivo.endswith(".json"):
@@ -393,6 +398,7 @@ def fazer_test(target, source, env):
         ["node", "old/figma/test-mock.js"],
         ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
+        ["bun", "test", "tests/briefingjs.test.mjs"],
     ]
     for comando in passos:
         codigo = rodar(comando)
@@ -626,7 +632,7 @@ def fazer_clean(target, source, env):
             shutil.rmtree(caminho)
         elif os.path.exists(caminho):
             os.remove(caminho)
-    for base in ["packages", "server"]:
+    for base in [".", "old/builder"]:
         for raiz, pastas, _ in os.walk(base):
             # Nunca entrar em node_modules nem em fixtures: dist/ lá
             # dentro é de dependência, não nosso (apagar quebra o
