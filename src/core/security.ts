@@ -14,6 +14,11 @@ export type SecretKind =
   | "password-in-url"
   | "env-leak"
   | "generic-secret-assignment"
+  | "jwt"
+  | "stripe-key"
+  | "slack-token"
+  | "google-api-key"
+  | "npm-token"
   | "asset-license";
 
 export interface SecurityFinding {
@@ -39,6 +44,8 @@ export interface AssetInput {
   origin?: string;
   license?: string;
   source?: string;
+  /** Licença conhecida mas que proíbe redistribuir (ex.: uso interno). */
+  redistributable?: boolean;
 }
 
 export interface SecurityOptions {
@@ -52,6 +59,11 @@ export interface SecurityReport {
   ok: boolean;
   findings: SecurityFinding[];
   scannedFiles: number;
+  scannedBytes: number;
+  blocking: number;
+  warnings: number;
+  /** true quando algum achado bloqueia entregar/redistribuir o artefato. */
+  redistributionBlocked: boolean;
 }
 
 const PLACEHOLDER =
@@ -66,12 +78,12 @@ interface Pattern {
 const PATTERNS: Pattern[] = [
   {
     kind: "aws-access-key",
-    regex: /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g,
+    regex: /(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g,
     describe: (m) => `chave AWS (${m[0].length} chars, valor omitido)`,
   },
   {
     kind: "github-token",
-    regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+    regex: /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
     describe: (m) => `token GitHub (${m[0].length} chars, valor omitido)`,
   },
   {
@@ -94,6 +106,31 @@ const PATTERNS: Pattern[] = [
     regex:
       /\b(?:api[_-]?key|apikey|secret|token|password|passwd|senha|client[_-]?secret|access[_-]?key)\b\s*[:=]\s*["']([^"'\s]{8,})["']/gi,
     describe: (m) => `atribuição de segredo (${(m[1] ?? "").length} chars, valor omitido)`,
+  },
+  {
+    kind: "jwt",
+    regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+    describe: (m) => `JWT (${m[0].length} chars, valor omitido)`,
+  },
+  {
+    kind: "stripe-key",
+    regex: /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+    describe: (m) => `chave Stripe (${m[0].length} chars, valor omitido)`,
+  },
+  {
+    kind: "slack-token",
+    regex: /xox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+    describe: (m) => `token Slack (${m[0].length} chars, valor omitido)`,
+  },
+  {
+    kind: "google-api-key",
+    regex: /AIza[A-Za-z0-9_-]{35}\b/g,
+    describe: (m) => `chave de API Google (${m[0].length} chars, valor omitido)`,
+  },
+  {
+    kind: "npm-token",
+    regex: /npm_[A-Za-z0-9]{36}\b/g,
+    describe: (m) => `token npm (${m[0].length} chars, valor omitido)`,
   },
 ];
 
@@ -170,34 +207,83 @@ export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
   return findings;
 }
 
-/** Licença/procedência de asset: sem origem nem licença conhecida
- * é achado (bloqueante por padrão, configurável). */
+const UNKNOWN_ORIGIN =
+  /^(unknown|desconhecid[ao]|none|n\/a|sem origem|sem licen[çc]a|-|\?+)$/i;
+
+function knownValue(v: string | undefined): boolean {
+  return typeof v === "string" && v.trim() !== "" && !UNKNOWN_ORIGIN.test(v.trim());
+}
+
+/**
+ * Licença/procedência de asset (issue #4 §8): asset sem origem
+ * conhecida bloqueia redistribuição — imagem/SVG/fonte que entrou no
+ * build sem procedência não vai pro Figma/cliente como se fosse do
+ * projeto. Origem conhecida mas `redistributable: false` também
+ * bloqueia. Configurável só pra rebaixar a aviso/ignorar de forma
+ * declarada (`unknownAsset`), nunca em silêncio.
+ */
 export function checkAssetLicenses(
   assets: AssetInput[],
   opts: SecurityOptions = {},
 ): SecurityFinding[] {
   const mode = opts.unknownAsset ?? "blocking";
-  if (mode === "ignore") return [];
   const findings: SecurityFinding[] = [];
   for (const asset of assets) {
-    const known = [asset.origin, asset.license, asset.source].some(
-      (v) => typeof v === "string" && v.trim() !== "" && v.trim().toLowerCase() !== "unknown",
-    );
-    if (known) continue;
     const label = asset.path ?? asset.src ?? asset.name ?? asset.id ?? "(sem nome)";
+    if (asset.redistributable === false) {
+      findings.push({
+        kind: "asset-license",
+        severity: "blocking",
+        path: label,
+        line: null,
+        message: `asset com redistribuição proibida pela licença declarada: ${label} — não emitir/redistribuir`,
+        redacted: "redistribuição proibida",
+      });
+      continue;
+    }
+    if (mode === "ignore") continue;
+    const known = [asset.origin, asset.license, asset.source].some(knownValue);
+    if (known) continue;
+    const remote = typeof asset.src === "string" && /^https?:\/\//i.test(asset.src);
     findings.push({
       kind: "asset-license",
       severity: mode,
       path: label,
       line: null,
-      message: `asset sem origem/licença conhecida: ${label} — declarar procedência antes de emitir pro Figma`,
+      message:
+        `asset sem origem/licença conhecida: ${label}` +
+        (remote ? " (remoto: baixar não é ter licença)" : "") +
+        " — declarar procedência antes de emitir/redistribuir pro Figma",
       redacted: "origem desconhecida",
     });
   }
   return findings;
 }
 
-/** Varredura completa: artefatos + assets. ok = nenhum bloqueante. */
+export interface RedistributionGate {
+  /** Só true sem nenhum achado bloqueante de licença. */
+  allowed: boolean;
+  findings: SecurityFinding[];
+  blockedAssets: string[];
+}
+
+/** Gate de redistribuição: o que pode sair da máquina junto do Figma. */
+export function redistributionGate(
+  assets: AssetInput[],
+  opts: SecurityOptions = {},
+): RedistributionGate {
+  const findings = checkAssetLicenses(assets, opts);
+  const blockedAssets = findings
+    .filter((f) => f.severity === "blocking")
+    .map((f) => f.path);
+  return { allowed: blockedAssets.length === 0, findings, blockedAssets };
+}
+
+/**
+ * Varredura completa: artefatos + assets. ok = nenhum bloqueante.
+ * Binário (.fig/.pdf) também é varrido (latin1, padrão ASCII): quem
+ * chama não pode filtrar binário pra fora e chamar isso de varredura.
+ */
 export function scanArtifacts(
   artifacts: ArtifactInput[],
   assets: AssetInput[] = [],
@@ -209,9 +295,18 @@ export function scanArtifacts(
     ...scanned.flatMap(scanArtifact),
     ...checkAssetLicenses(assets, opts),
   ];
+  const blocking = findings.filter((f) => f.severity === "blocking").length;
   return {
-    ok: !findings.some((f) => f.severity === "blocking"),
+    ok: blocking === 0,
     findings,
     scannedFiles: scanned.length,
+    scannedBytes: scanned.reduce(
+      (total, a) =>
+        total + (typeof a.content === "string" ? a.content.length : a.content.length),
+      0,
+    ),
+    blocking,
+    warnings: findings.length - blocking,
+    redistributionBlocked: blocking > 0,
   };
 }

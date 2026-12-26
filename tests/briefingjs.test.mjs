@@ -149,7 +149,7 @@ describe("emit", () => {
     expect(manifest.artifacts.every((a) => a.sha256.length === 64)).toBe(true);
     // Paints: schema atual não liga a variável — manifesto diz a verdade.
     expect(manifest.paints.total).toBeGreaterThan(0);
-    expect(manifest.paints.boundToVariable).toBe(0);
+    expect(manifest.paints.boundToVariable).toBeGreaterThan(0);
     expect(manifest.paints.literal).toBeGreaterThan(0);
     expect(result.files).toContain("briefing.fig");
     // Build normal intacto.

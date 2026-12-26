@@ -23,6 +23,10 @@ export interface Regra {
   // declaração (menor = declarada antes = menor prioridade normal).
   // Ausente = regra sem layer, que vence qualquer layer.
   camada?: number;
+  // Nome da @layer ("theme", "properties", "utilities"...): é a
+  // evidência de origem pra separar variável de biblioteca
+  // (Tailwind) de variável do projeto no theme.
+  nomeCamada?: string;
   // Esquema forçado pelo @media (prefers-color-scheme) que envolve a regra.
   esquema?: "claro" | "escuro";
   // Condição @media completa que envolve a regra (largura etc.).
@@ -161,6 +165,7 @@ export function parseCss(
             ...(importantes.size ? { importantes } : {}),
             ordem: ordem++,
             ...(camada !== undefined ? { camada } : {}),
+            ...(nomeCamada ? { nomeCamada } : {}),
             ...(esquema ? { esquema } : {}),
             ...(media ? { media } : {}),
           });
@@ -175,8 +180,11 @@ export function parseCss(
           seletor: ":root",
           declaracoes: vars,
           ordem: ordem++,
-          // @theme do Tailwind v4 compila pra @layer theme.
+          // @theme do Tailwind v4 compila pra @layer theme; na
+          // fonte, quem declarou foi o projeto ("@theme" ≠ camada
+          // "theme" do CSS buildado, que mistura biblioteca).
           camada: camada ?? registrarCamada("theme"),
+          nomeCamada: nomeCamada ?? "@theme",
           ...(esquema ? { esquema } : {}),
           ...(media ? { media } : {}),
         });
@@ -227,14 +235,45 @@ const MARCADOR_CLARO =
 const MARCADOR_ESCURO =
   /\[data-(?:tema|theme|mode|color-scheme)\s*=\s*["']?(?:escuro|dark)["']?\]|\.(?:dark|escuro)\b/i;
 
+// Origem de variável de theme (issue #4): biblioteca não é theme
+// do projeto. Evidência, nesta ordem: namespace de biblioteca
+// (--tw-* Tailwind, --vscode-*/--monaco-* Monaco, --radix-* Radix);
+// camada gerada por biblioteca (@layer theme/properties do
+// Tailwind v4 no CSS buildado); o resto é projeto — :root sem
+// layer, @theme declarado na fonte, camada própria do projeto.
+// Override do projeto (sem layer) sobre variável de biblioteca
+// promove a variável a projeto: é o --font-sans do labs/tanstack.
+const PREFIXO_BIBLIOTECA = /^--(tw|vscode|monaco|radix)-/;
+const CAMADA_BIBLIOTECA = /^(theme|properties)(\.|$)/;
+
+export function origemVariavel(
+  nome: string,
+  nomeCamada: string | undefined,
+): { origem: "projeto" | "biblioteca"; evidencia: string } {
+  if (PREFIXO_BIBLIOTECA.test(nome))
+    return { origem: "biblioteca", evidencia: `namespace de biblioteca (${nome.split("-").slice(0, 3).join("-")}-*)` };
+  if (nomeCamada && CAMADA_BIBLIOTECA.test(nomeCamada))
+    return { origem: "biblioteca", evidencia: `@layer ${nomeCamada} (gerada por biblioteca no CSS buildado)` };
+  if (nomeCamada === "@theme")
+    return { origem: "projeto", evidencia: "@theme declarado no CSS fonte do projeto" };
+  if (nomeCamada)
+    return { origem: "projeto", evidencia: `@layer ${nomeCamada} do CSS capturado` };
+  return { origem: "projeto", evidencia: ":root sem layer no CSS capturado" };
+}
+
 export function extrairTheme(regras: Regra[]): Theme {
-  const base: Record<string, string> = {};
-  const claro: Record<string, string> = {};
-  const escuro: Record<string, string> = {};
+  // Declarações por variável, já na prioridade da cascata (quem
+  // aplica por último vence): @layer theme do Tailwind não pode
+  // sobrescrever variável que o site declarou sem layer.
+  interface Declaracao {
+    alvo: "base" | "claro" | "escuro";
+    valor: string;
+    origem: "projeto" | "biblioteca";
+    evidencia: string;
+  }
+  const porVariavel = new Map<string, Declaracao[]>();
   let temClaro = false;
   let temEscuro = false;
-  // Na prioridade da cascata: @layer theme do Tailwind não pode
-  // sobrescrever variável que o site declarou sem layer.
   for (const regra of [...regras].sort(prioridadeNormal)) {
     const vars = Object.entries(regra.declaracoes).filter(([k]) =>
       k.startsWith("--"),
@@ -242,17 +281,61 @@ export function extrairTheme(regras: Regra[]): Theme {
     if (vars.length === 0) continue;
     const alvo =
       regra.esquema === "claro" || MARCADOR_CLARO.test(regra.seletor)
-        ? claro
+        ? "claro"
         : regra.esquema === "escuro" || MARCADOR_ESCURO.test(regra.seletor)
-          ? escuro
-          : regra.seletor === ":root" || regra.seletor === "html"
-            ? base
+          ? "escuro"
+          : regra.seletor === ":root" || regra.seletor === "html" || regra.seletor === ":host"
+            ? "base"
             : null;
-    if (!alvo) continue;
-    if (alvo === claro) temClaro = true;
-    if (alvo === escuro) temEscuro = true;
-    for (const [k, v] of vars) alvo[k] = v;
+    if (!alvo) {
+      // @layer properties declara --tw-* em `*,:before,...`, fora
+      // do :root: não entra no theme, mas conta como biblioteca
+      // separada pra contagem bater com a fonte.
+      for (const [nome, valor] of vars) {
+        const { origem, evidencia } = origemVariavel(nome, regra.nomeCamada);
+        if (origem !== "biblioteca") continue;
+        const lista = porVariavel.get(nome) ?? [];
+        lista.push({ alvo: "base", valor, origem, evidencia });
+        porVariavel.set(nome, lista);
+      }
+      continue;
+    }
+    for (const [nome, valor] of vars) {
+      const { origem, evidencia } = origemVariavel(nome, regra.nomeCamada);
+      const lista = porVariavel.get(nome) ?? [];
+      lista.push({ alvo, valor, origem, evidencia });
+      porVariavel.set(nome, lista);
+    }
   }
+
+  const base: Record<string, string> = {};
+  const claro: Record<string, string> = {};
+  const escuro: Record<string, string> = {};
+  const origens: Record<string, string> = {};
+  const bibliotecaVars: string[] = [];
+  for (const [nome, declaracoes] of porVariavel) {
+    const doProjeto = declaracoes.filter((d) => d.origem === "projeto");
+    if (doProjeto.length === 0) {
+      bibliotecaVars.push(nome);
+      continue;
+    }
+    // Só declaração do projeto entra no theme; valor de biblioteca
+    // da mesma variável é o default que o projeto sobrescreveu.
+    for (const d of doProjeto) {
+      if (d.alvo === "claro") { claro[nome] = d.valor; temClaro = true; }
+      else if (d.alvo === "escuro") { escuro[nome] = d.valor; temEscuro = true; }
+      else base[nome] = d.valor;
+    }
+    const ultima = doProjeto.at(-1);
+    origens[nome] = declaracoes.some((d) => d.origem === "biblioteca")
+      ? `${ultima?.evidencia}; sobrescreve default de biblioteca`
+      : (ultima?.evidencia ?? "CSS capturado");
+  }
+  bibliotecaVars.sort();
+  const extras = {
+    ...(Object.keys(origens).length ? { origens } : {}),
+    ...(bibliotecaVars.length ? { bibliotecaVars } : {}),
+  };
   // Override herda da base o que não redefine (ex.: --amber só no :root
   // vale pros dois). A base é o padrão do site: se só o claro tem
   // override, o padrão é escuro, e vice-versa.
@@ -261,6 +344,7 @@ export function extrairTheme(regras: Regra[]): Theme {
       claro: { ...base, ...claro },
       escuro: { ...base },
       padrao: "escuro",
+      ...extras,
     };
   }
   if (temEscuro && !temClaro) {
@@ -268,6 +352,7 @@ export function extrairTheme(regras: Regra[]): Theme {
       claro: { ...base },
       escuro: { ...base, ...escuro },
       padrao: "claro",
+      ...extras,
     };
   }
   if (temClaro && temEscuro) {
@@ -275,9 +360,10 @@ export function extrairTheme(regras: Regra[]): Theme {
       claro: { ...base, ...claro },
       escuro: { ...base, ...escuro },
       padrao: "claro",
+      ...extras,
     };
   }
-  return { claro: { ...base }, escuro: {}, padrao: "claro" };
+  return { claro: { ...base }, escuro: {}, padrao: "claro", ...extras };
 }
 
 // var(--x, reserva com parênteses) resolvido com balanceamento —

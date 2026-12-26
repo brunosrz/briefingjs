@@ -212,6 +212,8 @@ export interface ThemeModel {
   padrao?: "claro" | "escuro";
   /** Tokens classificados com origem e uso, quando a fonte foi lida. */
   tokens?: ThemeTokenPreset[];
+  origens?: Record<string, string>;
+  bibliotecaVars?: string[];
 }
 
 export interface BundleManifest {
@@ -324,9 +326,15 @@ export interface Divergence {
   nodeName: string | null;
   route: string | null;
   breakpoint: string | null;
+  /** Seção da página quando conhecida (screenshot/equivalência). */
+  section?: string | null;
+  /** Tema/idioma/estado capturado quando conhecido. */
+  state?: string | null;
   field: string;
   expected: string;
   obtained: string;
+  /** Diferença quantificada (ex.: "+40px", "0,42% dos pixels"). */
+  difference?: string | null;
   message: string;
   whereToFix: string;
 }
@@ -335,7 +343,10 @@ export interface CompareGate {
   comparator: string;
   status: "pass" | "fail" | "limitation";
   findings: number;
+  /** Tolerância declarada do gate — nunca número mágico escondido. */
   tolerance: string;
+  /** Por que essa tolerância, e o que ela não prova. */
+  justification?: string;
 }
 
 export interface CompareReport {
@@ -441,4 +452,179 @@ export function isBriefingError(erro: unknown): erro is BriefingError {
 export function describeError(erro: unknown): string {
   if (isBriefingError(erro)) return erro.describe();
   return erro instanceof Error ? erro.message : String(erro);
+}
+
+// ---------------------------------------------------------------------------
+// Equivalência entre stacks e screenshot: contratos das entradas que o
+// comparador (src/compare/compare.ts) consome. O mesmo site em stacks
+// diferentes (labs html × tanstack) tem que gerar bundle equivalente —
+// divergência é bug do briefingjs, não "jeito de cada framework".
+// Screenshot é referência visual por seção/breakpoint, nunca gabarito
+// sozinho: região divergente precisa apontar o nó responsável.
+// ---------------------------------------------------------------------------
+
+/** Render reproduzível de uma tela/seção, pixels RGBA crus. */
+export interface ScreenshotRender {
+  route: string;
+  breakpoint: string;
+  section?: string;
+  theme?: string;
+  locale?: string;
+  state?: string;
+  width: number;
+  height: number;
+  /** RGBA, width*height*4 bytes, na ordem das linhas. */
+  pixels: Uint8Array;
+  /** Nós conhecidos neste render, pra ligar região divergente a nó. */
+  nodes?: { id: string; name: string; rect: Rect }[];
+}
+
+export interface ScreenshotPair {
+  label?: string;
+  expected: ScreenshotRender;
+  obtained: ScreenshotRender;
+}
+
+export interface ScreenshotRegion {
+  rect: Rect;
+  diffPixels: number;
+  nodeIds: string[];
+  nodeNames: string[];
+}
+
+// ---------------------------------------------------------------------------
+// Matriz de compatibilidade gerada de fixture, com evidência (issue #4
+// §8): compatibilidade declarada precisa de evidência atual, não de
+// memória. Célula sem prova recente desce de nível sozinha — "proved"
+// sem evidência dentro da janela vira "declared", e sem evidência
+// nenhuma vira "unproved". Quem gera a matriz é esta função, a partir
+// de fixtures declaradas; docs/COMPATIBILIDADE.md é o retrato gerado,
+// não uma lista editada na mão fingindo suporte.
+// ---------------------------------------------------------------------------
+
+export type CompatibilityLevel = "proved" | "declared" | "unproved";
+
+export interface CompatibilityEvidence {
+  /** Tipo da prova: "lab-build", "fixture", "teste", "manual"... */
+  kind: string;
+  /** Onde a prova mora: arquivo, teste, PR, artefato salvo. */
+  ref: string;
+  /** Data ISO (yyyy-mm-dd) em que a prova rodou. Sem data, não sustenta "proved". */
+  date?: string;
+  commit?: string;
+}
+
+export interface CompatibilityFixture {
+  builder: BuilderId | string;
+  /** Stack/framework exercitado (ex.: "Vite+TanStack+Nitro"). */
+  stack: string;
+  /** Nível reivindicado pela fixture; a matriz pode rebaixar. */
+  claimed: CompatibilityLevel;
+  evidence: CompatibilityEvidence[];
+  limitations?: string[];
+}
+
+export interface CompatibilityRow {
+  builder: string;
+  stack: string;
+  claimed: CompatibilityLevel;
+  /** Nível depois da regra de evidência — é este que vale. */
+  level: CompatibilityLevel;
+  /** Por que desceu de nível, quando desceu. */
+  downgradeReason: string | null;
+  evidence: CompatibilityEvidence[];
+  limitations: string[];
+}
+
+export interface CompatibilityMatrix {
+  generatedAt: string;
+  /** Janela de validade da evidência, em dias, declarada. */
+  maxEvidenceAgeDays: number;
+  rows: CompatibilityRow[];
+}
+
+const LEVEL_RANK: Record<CompatibilityLevel, number> = {
+  unproved: 0,
+  declared: 1,
+  proved: 2,
+};
+
+export function generateCompatibilityMatrix(
+  fixtures: CompatibilityFixture[],
+  opts: { now?: Date; maxEvidenceAgeDays?: number } = {},
+): CompatibilityMatrix {
+  const now = opts.now ?? new Date();
+  const maxAge = opts.maxEvidenceAgeDays ?? 90;
+  const rows = fixtures.map((fixture): CompatibilityRow => {
+    const evidence = fixture.evidence.filter(
+      (e) => typeof e.ref === "string" && e.ref.trim() !== "",
+    );
+    let level = fixture.claimed;
+    let downgradeReason: string | null = null;
+    const dated = evidence
+      .map((e) => (e.date ? Date.parse(e.date) : Number.NaN))
+      .filter((t) => Number.isFinite(t));
+    const freshest = dated.length ? Math.max(...dated) : null;
+    const ageDays =
+      freshest === null ? null : Math.floor((now.getTime() - freshest) / 86_400_000);
+    if (level === "proved" && evidence.length === 0) {
+      level = "unproved";
+      downgradeReason = "reivindicado provado sem nenhuma evidência: compatibilidade sem prova é memória";
+    } else if (level === "proved" && ageDays === null) {
+      level = "declared";
+      downgradeReason = "evidência sem data não sustenta 'proved': datar a prova ou rebaixar a reivindicação";
+    } else if (level === "proved" && ageDays !== null && ageDays > maxAge) {
+      level = "declared";
+      downgradeReason = `evidência mais recente tem ${ageDays} dias (janela declarada: ${maxAge}): rodar a fixture de novo`;
+    } else if (level === "declared" && evidence.length === 0) {
+      level = "unproved";
+      downgradeReason = "declarado sem evidência nenhuma";
+    }
+    if (LEVEL_RANK[level] > LEVEL_RANK[fixture.claimed]) level = fixture.claimed;
+    return {
+      builder: String(fixture.builder),
+      stack: fixture.stack,
+      claimed: fixture.claimed,
+      level,
+      downgradeReason,
+      evidence,
+      limitations: fixture.limitations ?? [],
+    };
+  });
+  rows.sort(
+    (a, b) =>
+      LEVEL_RANK[b.level] - LEVEL_RANK[a.level] ||
+      a.builder.localeCompare(b.builder) ||
+      a.stack.localeCompare(b.stack),
+  );
+  return { generatedAt: now.toISOString(), maxEvidenceAgeDays: maxAge, rows };
+}
+
+export function renderCompatibilityMarkdown(matrix: CompatibilityMatrix): string {
+  const label: Record<CompatibilityLevel, string> = {
+    proved: "provado",
+    declared: "declarado (sem prova recente)",
+    unproved: "não provado",
+  };
+  const lines = [
+    `Matriz gerada em ${matrix.generatedAt.slice(0, 10)} por \`generateCompatibilityMatrix\` (janela de evidência: ${matrix.maxEvidenceAgeDays} dias; célula sem prova recente desce de nível sozinha).`,
+    "",
+    "| Motor | Stack | Nível | Evidência | Limitações |",
+    "| --- | --- | --- | --- | --- |",
+  ];
+  for (const row of matrix.rows) {
+    const evidence = row.evidence.length
+      ? row.evidence
+          .map((e) => `${e.kind}: ${e.ref}${e.date ? ` (${e.date})` : " (sem data)"}`)
+          .join("; ")
+      : "(nenhuma)";
+    const limitations = [
+      ...(row.downgradeReason ? [`rebaixado de ${row.claimed}: ${row.downgradeReason}`] : []),
+      ...row.limitations,
+    ].join("; ");
+    lines.push(
+      `| ${row.builder} | ${row.stack} | ${label[row.level]} | ${evidence} | ${limitations || "-"} |`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }

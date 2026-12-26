@@ -6,6 +6,12 @@
 // build normal intacto, Figma como saída adicional na mesma
 // rodada. Vanilla não tem build: a pasta é o artefato, servida
 // como está, e o Figma sai na pasta de saída.
+//
+// Captura (rotas/temas/idiomas/estados/estabilidade/determinismo)
+// é a mesma do encaixe Nitro: vanilla descobre rota pelo crawl de
+// links internos do HTML servido; Vite puro soma o crawl sobre o
+// dist/ servido (SPA linka no HTML/JS renderizado). --rotas e
+// routes na config continuam override nos dois casos.
 
 import type {
   BuildProductionOptions,
@@ -14,7 +20,21 @@ import type {
 } from "../core/contracts.js";
 import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
 
-export { briefingjs, type BriefingPluginOptions } from "./nitro.js";
+export {
+  briefingjs,
+  type BriefingPluginOptions,
+  captureProduction,
+  type CaptureResult,
+  type CaptureSummary,
+  discoverRoutes,
+  type DiscoveredRoutes,
+  extractLinksFromHtml,
+  normalizeRoute,
+  planScreens,
+  type PlannedScreen,
+  routesFromEngineOutput,
+  variantUrl,
+} from "./nitro.js";
 
 /**
  * Build real do Vite (`bun run build` ou override) + dist/ servido.
@@ -28,6 +48,11 @@ export async function buildProduction(
   if (site.builder === "vite") {
     servidor.limitations.push(
       "Vite puro: gabarito capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
+    );
+  }
+  if (site.builder === "html") {
+    servidor.limitations.push(
+      "vanilla: rotas pelo crawl de links internos do HTML servido (teto em capture.routes); página sem link de entrada só entra via routes/--rotas",
     );
   }
   return servidor;

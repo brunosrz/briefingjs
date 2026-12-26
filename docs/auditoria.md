@@ -88,17 +88,25 @@ rota, breakpoint, campo, esperado, obtido e onde corrigir.
 Cada comparador tem gate `pass | fail | limitation` com tolerância
 escrita:
 
-| Comparador       | O que confere                                                                   | Tolerância                  |
-| ---------------- | ------------------------------------------------------------------------------- | --------------------------- |
-| geometria        | x/y/largura/altura, contenção, transbordo, vazamento de frame                   | ±2px, sem vazamento novo    |
-| texto            | conteúdo normalizado                                                            | igual após espaços          |
-| estilo           | subconjunto emitido, normalizando cor/unidade/shorthand                         | igual normalizado           |
-| cor-token-theme  | token do nó, valor por modo, contagens e origem do theme                        | igual; sanidade do theme    |
-| imagem-svg       | hash, dimensões                                                                 | hash igual, ±2px            |
-| componente       | nome genérico (Li/Div/Link/…) reprova; mestre/instância; mestre fixo vs mediana | nome semântico              |
-| contagens        | nós/componentes/imagens/SVGs, id duplicado, nó faltando/sobrando                | igual ao gabarito           |
-| fig-decodificado | `.fig` relido: decode, paints ligados vs literais                               | round-trip ≠ Figma real     |
-| figma-real       | importação real declarada                                                       | sem ela: limitation + frase |
+| Comparador          | O que confere                                                                   | Tolerância                  |
+| ------------------- | ------------------------------------------------------------------------------- | --------------------------- |
+| geometria           | x/y/largura/altura, contenção, transbordo, vazamento de frame                   | ±2px, sem vazamento novo    |
+| texto               | conteúdo normalizado                                                            | igual após espaços          |
+| estilo              | subconjunto emitido, normalizando cor/unidade/shorthand                         | igual normalizado           |
+| cor-token-theme     | token do nó, valor por modo, contagens e origem do theme                        | igual; sanidade do theme    |
+| imagem-svg          | hash, dimensões                                                                 | hash igual, ±2px            |
+| componente          | nome genérico (Li/Div/Link/…) reprova; mestre/instância; mestre fixo vs mediana | nome semântico              |
+| contagens           | nós/componentes/imagens/SVGs, id duplicado, nó faltando/sobrando                | igual ao gabarito           |
+| screenshot          | diff por seção/breakpoint, regiões ligadas a nós                                | canal ±8/255, ≤0,1% pixels  |
+| equivalencia-stacks | mesmo site entre stacks: textos/imagens/tokens/geometria/contagens              | ±2px, contagens ≤5%         |
+| fig-decodificado    | `.fig` relido: decode, paints ligados vs literais                               | round-trip ≠ Figma real     |
+| figma-real          | importação real declarada                                                       | sem ela: limitation + frase |
+
+Tolerância de cada gate é declarada com justificativa em
+`COMPARE_TOLERANCES` (`src/compare/compare.ts`) e sai no relatório;
+achado traz nó, rota, breakpoint, seção, estado, campo, esperado,
+obtido, diferença quantificada e onde corrigir, ordenado por
+gravidade (falha, limitação, aviso).
 
 `ok` = nenhum gate `fail`. Limitação não é passe disfarçado: fica
 no relatório com o motivo.
@@ -111,6 +119,12 @@ card esticado, texto trocado, token trocado, contagem absurda
 `1269/1269`, nome genérico, imagem trocada, frame vazando e
 mestre fixo fingindo sistema. Se a mutação passa, quem falhou foi
 o validador. Os testes rodam as oito a cada execução.
+`extraMutations()` cobre o resto do desenho — texto transbordando,
+estilo divergente/ausente, src de imagem trocado, nó faltando, id
+duplicado, sobreposição indevida entre irmãos e seção inflada — e
+`equivalenceMutations()` prova a equivalência entre stacks e o
+diff de screenshot, incluindo os casos que têm que passar (mesmo
+site com ids de outro framework; render igual).
 
 ## Segurança
 
@@ -119,10 +133,52 @@ entregue atrás de chave AWS, token GitHub, chave privada PEM,
 Bearer, senha em URL, `.env` vazado e atribuição de segredo —
 achado traz tipo, arquivo, linha e tamanho, **nunca o valor**.
 Placeholder (`<...>`, `${...}`, `process.env`) não é achado.
-Asset sem origem/licença conhecida é achado de licença bloqueante
-configurável (`unknownAsset: "blocking" | "warning" | "ignore"`).
-`emitAll` roda a varredura sobre os artefatos de texto e registra
-o resultado no manifesto; `failOnSecret: true` bloqueia a emissão.
+Também varre JWT, chave Stripe, token Slack, chave de API Google e
+token npm, e binário (`.fig`) entra na varredura de
+`scanArtifacts` — segredo colado em byte binário não escapa.
+Asset sem origem/licença conhecida bloqueia redistribuição
+(`checkAssetLicenses` bloqueante por padrão, `redistributionGate()`
+diz o que pode sair da máquina; origem "unknown"/desconhecida não
+conta, e `redistributable: false` bloqueia mesmo com origem
+conhecida; `unknownAsset: "warning" | "ignore"` rebaixa só o
+desconhecido, de forma declarada). `emitAll` roda a varredura e
+registra o resultado no manifesto; `failOnSecret: true` bloqueia a
+emissão. Limitação conhecida: `emitAll` ainda filtra
+`.fig`/`.pdf`/`.aco`/`.jpg` antes de varrer — fechar isso é item
+aberto do emissor, registrado no checklist da issue #4.
+
+## Equivalência entre stacks e screenshot
+
+`compareStacks(html, tanstack)` é a régua dos labs: mesmo site,
+bundle equivalente, divergência é bug. O casamento é semântico
+(rota/breakpoint + texto/imagem/componente/seção), não por id de
+caminho DOM, que muda entre frameworks. Textos, imagens e tokens
+de projeto têm que ser os mesmos; geometria do par semântico
+±2px; contagens dentro de 5% declarado; token de biblioteca a
+mais numa stack é contaminação divergente. Na prova do PR #8 os
+labs reais ainda divergem (nós 2396×3177, theme 13×1670, nomes
+genéricos) e o comparador reprova apontando onde — equivalência
+provada dos labs continua aberta, ver
+`docs/issue-4-checklist.md`.
+
+`diffScreenshots(par)` compara renders reproduzíveis (RGBA) por
+seção/breakpoint: canal ±8/255, até 0,1% dos pixels divergentes,
+regiões divergentes agrupadas e ligadas aos nós que intersectam a
+região. Sem render fornecido, o gate `screenshot` fica
+`limitation` declarada em `compareAll`/`compareStacks` — nunca
+passe disfarçado. Ligar a captura automática dos renders
+site×export no pipeline é o passo que falta; screenshot continua
+referência visual, não gabarito sozinho.
+
+## Matriz de compatibilidade com evidência
+
+Compatibilidade declarada precisa de evidência atual:
+`generateCompatibilityMatrix(fixtures)` (`src/core/contracts.ts`)
+gera a matriz de fixtures declaradas e rebaixa sozinha a célula
+sem prova dentro da janela declarada (90 dias): "proved" sem
+evidência vira "unproved", com evidência velha/sem data vira
+"declared", sempre com o motivo escrito. O retrato gerado mora em
+`docs/COMPATIBILIDADE.md`.
 
 ## Limitações declaradas desta rodada
 
@@ -133,6 +189,11 @@ o resultado no manifesto; `failOnSecret: true` bloqueia a emissão.
 - A base de emissão é `old/builder/src` via import dinâmico,
   compilada junto em `dist/old/`; o bin instalado emite nos
   labs vanilla e TanStack+Nitro (prova em `docs/arquitetura.md`).
-- Screenshot/diff visual e CSS exportado do Figma entram quando a
-  camada Figma real rodar; comparador de estilo cobre o
-  subconjunto que a emissão promete, sem fingir o resto.
+- Diff de screenshot existe como comparador, mas a captura
+  automática dos renders no pipeline ainda não o alimenta; CSS
+  exportado do Figma entra quando a camada Figma real rodar.
+  Comparador de estilo cobre o subconjunto que a emissão promete,
+  sem fingir o resto.
+- Equivalência dos labs reais (html×tanstack) ainda reprova pelas
+  divergências apontadas acima; checklist completo da issue #4 em
+  `docs/issue-4-checklist.md`.

@@ -235,12 +235,30 @@ Gabarito é artefato separado, capturado do site buildado de
 verdade antes da emissão; bundle não é gabarito de si mesmo. O
 comparador (metade B) confere gabarito × grafo × `.fig`
 decodificado: geometria, texto, estilo normalizado, cor/token/
-theme, imagem/SVG, componente/instância, contagens e o gate
-Figma real sempre em limitação enquanto não houver importação
-real. Mutação plantada é obrigatória pra provar o validador
-(metade B). `briefingjs build` sai com código 1 quando o
-comparador reprova — o site buildou, o Figma saiu, e o gate
-vermelho é o relatório honesto, não falha escondida.
+theme, imagem/SVG, componente/instância, contagens, diff de
+screenshot por seção/breakpoint quando há render reproduzível
+(regiões divergentes ligadas aos nós; sem render, limitação
+declarada) e o gate Figma real sempre em limitação enquanto não
+houver importação real. Cada gate declara tolerância e
+justificativa (`COMPARE_TOLERANCES`); o relatório é ordenado por
+gravidade e aponta nó, rota, breakpoint, seção, estado, esperado,
+obtido, diferença e onde corrigir. Mutação plantada é obrigatória
+pra provar o validador: as 8 da issue, as extras (texto
+transbordando, estilo, sobreposição, seção inflada...) e as de
+equivalência/screenshot. `briefingjs build` sai com código 1
+quando o comparador reprova — o site buildou, o Figma saiu, e o
+gate vermelho é o relatório honesto, não falha escondida.
+
+Equivalência entre stacks (`compareStacks`, labs html×tanstack):
+mesmo site tem que gerar bundle equivalente e divergência é bug.
+Casamento semântico por rota/breakpoint+texto/imagem/componente/
+seção, não por id de caminho DOM. Os labs reais ainda divergem
+(nós, theme contaminado, nomes genéricos) e o comparador reprova
+apontando — equivalência zerada continua aberta. Checklist
+completo da issue #4, item a item com evidência:
+`docs/issue-4-checklist.md`. Matriz de compatibilidade gerada de
+fixture com evidência (célula sem prova recente desce de nível):
+`docs/COMPATIBILIDADE.md`.
 
 ## Provas desta rodada (labs, em cópias fora do repo)
 
@@ -300,6 +318,10 @@ vermelho é o relatório honesto, não falha escondida.
   declara as suas.
 - Next/Nuxt/Astro/SvelteKit/Angular: runner genérico, sem plugin
   no motor provado. Segundo encaixe provado é pergunta aberta.
+- Diff de screenshot não é alimentado automaticamente pelo
+  pipeline ainda (quem chama fornece os renders); animações,
+  traduções, Monaco/xterm/PDF renderizados e captura multi-tema/
+  idioma/estado seguem sem prova — detalhe no checklist.
 - Playwright é dependência do pacote, mas o Chromium é
   **instalação explícita** (`playwright install chromium`), sem
   postinstall mágico; `doctor` diagnostica e Chromium do sistema
@@ -337,6 +359,9 @@ desenho, declarado. Ele não escreve dentro do artefato do motor
 (só o manifesto adicional no modo plugin e a pasta de saída
 Figma), não sobe dev server fingindo produção e não captura sem
 navegador fingindo fidelidade. Varredura de segredo nos artefatos
-gerados e licença de asset são da metade B (`src/core/security.ts`
-
-- emissão); export não pode vazar credencial do projeto.
+gerados (incluindo binário `.fig` em `scanArtifacts`) e licença
+de asset bloqueando redistribuição sem origem conhecida são da
+metade B (`src/core/security.ts` + emissão); export não pode vazar
+credencial do projeto nem redistribuir asset sem procedência.
+Limitação conhecida: `emitAll` ainda filtra binários antes de
+varrer — item aberto registrado no checklist.

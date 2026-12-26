@@ -59,6 +59,9 @@ export interface PaintInspection {
   gradient: number;
   boundToVariable: number;
   literal: number;
+  /** Nós VARIABLE e modos da coleção relidos do .fig. */
+  variables: number;
+  modes: string[];
   note: string;
   error: string | null;
 }
@@ -138,17 +141,16 @@ async function loadOldBuilder(): Promise<OldBuilder> {
 }
 
 /**
- * Decodifica o .fig (lerFig) e conta paints ligados a variável vs
- * cor literal. O schema atual do emissor antigo não tem campo de
- * vínculo no Paint (sem boundVariables/alias): o esperado honesto
- * hoje é boundToVariable=0 — paleta catalogada, não ligada — e o
- * manifesto registra isso em vez de fingir ligação.
+ * Decodifica o .fig (lerFig) e conta paints ligados a variável
+ * (Paint.colorVar/stopsVar com alias pro nó VARIABLE) vs cor
+ * literal sem vínculo. Relê também variáveis e modos da coleção:
+ * a prova é o .fig emitido, não a intenção do emissor.
  */
 export async function inspectFigPaints(figBytes: Uint8Array): Promise<PaintInspection> {
   const base: PaintInspection = {
     nodes: 0, total: 0, solid: 0, image: 0, gradient: 0,
-    boundToVariable: 0, literal: 0,
-    note: "paints com cor literal não recolorem ao trocar o modo; ligação a variável exige boundVariables no Paint",
+    boundToVariable: 0, literal: 0, variables: 0, modes: [],
+    note: "paint ligado via colorVar recolore ao trocar o modo; literal sem vínculo é cor sem token ou casamento ambíguo",
     error: null,
   };
   try {
@@ -166,6 +168,10 @@ export async function inspectFigPaints(figBytes: Uint8Array): Promise<PaintInspe
     };
     for (const node of nodes) {
       if (!isObj(node)) continue;
+      if (node.type === "VARIABLE") base.variables++;
+      if (node.type === "VARIABLE_SET" && Array.isArray(node.variableSetModes))
+        for (const mode of node.variableSetModes)
+          if (isObj(mode) && typeof mode.name === "string") base.modes.push(mode.name);
       for (const field of ["fillPaints", "strokePaints"]) {
         const paints = Array.isArray(node[field]) ? node[field] : [];
         for (const paint of paints) {
@@ -218,11 +224,13 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
       ...(Array.isArray(v.children) ? v.children.filter(isObj) : []),
       ...(childrenOf.get(String(v.id)) ?? []),
     ];
+    const payload = isObj(v.payload) ? v.payload : {};
     return {
       tag: typeof v.tag === "string" ? v.tag : typeof v.kind === "string" ? v.kind : "div",
-      classes: [],
+      classes: Array.isArray(v.classes) ? v.classes.filter((c) => typeof c === "string") : [],
       ...(typeof v.text === "string" ? { texto: v.text } : typeof v.texto === "string" ? { texto: v.texto } : {}),
-      estilos: isObj(v.style) ? v.style : isObj(v.estilos) ? v.estilos : {},
+      estilos: isObj(v.styles) ? v.styles : isObj(v.style) ? v.style : isObj(v.estilos) ? v.estilos : {},
+      ...(isObj(payload.atributos) ? { atributos: payload.atributos } : {}),
       ...(rect
         ? { retangulo: {
             x: Number(rect.x ?? 0), y: Number(rect.y ?? 0),
@@ -250,6 +258,9 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
     theme: {
       claro: isObj(theme.claro) ? theme.claro : claro,
       escuro: isObj(theme.escuro) ? theme.escuro : escuro,
+      ...(typeof theme.padrao === "string" ? { padrao: theme.padrao } : {}),
+      ...(isObj(theme.origens) ? { origens: theme.origens } : {}),
+      ...(Array.isArray(theme.bibliotecaVars) ? { bibliotecaVars: theme.bibliotecaVars } : {}),
     },
     componentes: [],
     biblioteca: [],
@@ -348,11 +359,24 @@ export async function emitAll(
   write("relatorio.pdf", old.gerarRelatorioPdf(oldBundle as never, fonte));
 
   const paints = await inspectFigPaints(figBytes);
+  const assetsDoBundle: AssetInput[] = [];
+  const vistos = new Set<string>();
+  const coletarAssets = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if (Array.isArray(v)) { for (const i of v) coletarAssets(i); return; }
+    const o = v as Record<string, unknown>;
+    const img = o.imagem as Record<string, unknown> | undefined;
+    const src = typeof img?.src === "string" ? img.src : typeof o.src === "string" && o.kind === "asset" ? o.src : null;
+    if (src && !vistos.has(src)) {
+      vistos.add(src);
+      assetsDoBundle.push({ path: src, origin: src.startsWith("data:") || src.startsWith("canvas:") ? "project" : src.startsWith("http") ? "remote" : "project" });
+    }
+    for (const val of Object.values(o)) coletarAssets(val);
+  };
+  coletarAssets(oldBundle);
   const security = scanArtifacts(
-    written
-      .filter((w) => !w.path.endsWith(".fig") && !w.path.endsWith(".pdf") && !w.path.endsWith(".aco") && !w.path.endsWith(".jpg"))
-      .map((w) => ({ path: w.path, content: w.data })),
-    opts.assets ?? [],
+    written.map((w) => ({ path: w.path, content: w.data })),
+    [...assetsDoBundle, ...(opts.assets ?? [])],
   );
   if (opts.failOnSecret && !security.ok)
     throw new Error(

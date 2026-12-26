@@ -124,6 +124,10 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
+**Figma real: não provado nesta rodada.** As provas abaixo são
+leitura/reescrita/round-trip com o nosso codec — consistência
+interna, não importação fiel no Figma.
+
 - **Leitura do real inteiro**: nosso leitor decodifica o arquivo do
   Bruno completo — 680 definições, 2.683 nós, 1.251 blobs,
   mensagem consumida até o último byte.

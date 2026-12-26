@@ -150,7 +150,7 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
   });
   const biblioteca = reconhecerBiblioteca(pasta);
   anotarBiblioteca(telas, biblioteca);
-  const componentes = detectarComponentes(unicas);
+  const componentes = detectarComponentes(telas);
   aplicarComponentes(telas, componentes);
   return {
     versao: 1,
@@ -176,10 +176,22 @@ function contarNos(no: { filhos: unknown[] }): number {
 
 function mesclarTheme(atual: Theme, novo: Theme): Theme {
   const padrao = atual.padrao ?? novo.padrao;
+  const claro = { ...novo.claro, ...atual.claro };
+  const escuro = { ...novo.escuro, ...atual.escuro };
+  const origens = { ...novo.origens, ...atual.origens };
+  // Biblioteca separada em qualquer rota continua separada, menos
+  // o que outra rota provou ser do projeto.
+  const bibliotecaVars = [
+    ...new Set([...(atual.bibliotecaVars ?? []), ...(novo.bibliotecaVars ?? [])]),
+  ]
+    .filter((nome) => !(nome in claro) && !(nome in escuro))
+    .sort();
   return {
-    claro: { ...novo.claro, ...atual.claro },
-    escuro: { ...novo.escuro, ...atual.escuro },
+    claro,
+    escuro,
     ...(padrao ? { padrao } : {}),
+    ...(Object.keys(origens).length ? { origens } : {}),
+    ...(bibliotecaVars.length ? { bibliotecaVars } : {}),
   };
 }
 

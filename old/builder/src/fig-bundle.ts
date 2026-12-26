@@ -217,6 +217,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["BOOLEAN", 0],
       ["FLOAT", 1],
       ["STRING", 2],
+      ["ALIAS", 3],
       ["COLOR", 4],
     ]),
     enumDef("VariableDataType", [
@@ -282,6 +283,16 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["hash", "byte", 1, true],
       ["name", "string", 2],
     ]),
+    // Paint.colorVar (21) e stopsVar (23) são o vínculo real com
+    // variável no formato (conferido no schema extraído de .fig
+    // real, gridaco/grida .ref/figma/fig.kiwi): VariableData com
+    // value.alias.guid apontando pro nó VARIABLE; color/stops
+    // ficam como fallback literal do modo padrão.
+    msgDef("ColorStopVar", [
+      ["color", "Color", 1],
+      ["colorVar", "VariableData", 2],
+      ["position", "float", 3],
+    ]),
     msgDef("Paint", [
       ["type", "PaintType", 1],
       ["color", "Color", 2],
@@ -294,6 +305,8 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["imageScaleMode", "ImageScaleMode", 10],
       ["originalImageWidth", "uint", 19],
       ["originalImageHeight", "uint", 20],
+      ["colorVar", "VariableData", 21],
+      ["stopsVar", "ColorStopVar", 23, true],
       ["altText", "string", 33],
     ]),
     msgDef("Path", [
@@ -745,7 +758,7 @@ function px(
 }
 
 // --- Gradiente CSS -> Paint GRADIENT_* (stops + transform) ---
-function paintGradiente(imagem: string): Obj | null {
+function paintGradiente(ctx: Contexto, imagem: string): Obj | null {
   // Primeira camada de gradiente (background pode ter várias).
   const inicio = imagem.search(/(linear|radial)-gradient\(/i);
   if (inicio === -1) return null;
@@ -790,7 +803,7 @@ function paintGradiente(imagem: string): Obj | null {
   }
   const brutos = partes.slice(indiceStops);
   if (brutos.length < 2) return null;
-  const stops: { cor: Obj; posicao: number | null }[] = [];
+  const stops: { cor: Obj; bruto: string; posicao: number | null }[] = [];
   for (const bruto of brutos) {
     const stop = bruto
       .trim()
@@ -798,7 +811,7 @@ function paintGradiente(imagem: string): Obj | null {
         /^([\s\S]+?)(?:\s+(-?[\d.]+)(%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
       );
     if (!stop?.[1]) return null;
-    const c = corCompleta(stop[1].trim());
+    const c = corDeEstilo(ctx, stop[1].trim());
     if (!c) return null;
     // Posição em px/rem é absoluta; sem o tamanho da caixa, aproxima
     // em fração de 100px (padrão de pontinhos do hero etc.).
@@ -808,7 +821,7 @@ function paintGradiente(imagem: string): Obj | null {
         : stop[3] === "%"
           ? Number(stop[2]) / 100
           : Math.min(1, (Number(stop[2]) * (stop[3] === "px" ? 1 : 16)) / 100);
-    stops.push({ cor: c, posicao });
+    stops.push({ cor: c, bruto: stop[1].trim(), posicao });
   }
   // Posições que faltam distribuem entre as vizinhas (regra CSS).
   if (stops[0] && stops[0].posicao === null) stops[0].posicao = 0;
@@ -851,6 +864,15 @@ function paintGradiente(imagem: string): Obj | null {
     visible: true,
     blendMode: "NORMAL",
     stops: stops.map((s) => ({ color: s.cor, position: s.posicao ?? 0 })),
+    // stopsVar espelha stops com o vínculo de cada parada.
+    stopsVar: stops.map((s) => {
+      const guidVariavel = variavelDoPaint(ctx, s.bruto, s.cor);
+      return {
+        color: s.cor,
+        ...(guidVariavel ? { colorVar: vinculoVariavel(guidVariavel) } : {}),
+        position: s.posicao ?? 0,
+      };
+    }),
     transform,
   };
 }
@@ -2505,6 +2527,12 @@ interface Contexto {
   viewport: { largura: number; altura: number };
   imagens: Map<string, Uint8Array>;
   escalaSvgAtual?: number;
+  // Variáveis do theme pré-alocadas (nome --x -> guid do nó
+  // VARIABLE) pra paint nascer ligado via colorVar; valores do
+  // modo padrão pra resolver var(--x) e casar cor literal.
+  variaveis: Map<string, Obj>;
+  valoresTema: Map<string, string>;
+  corParaVariavel: Map<string, Obj | null>;
 }
 
 function blob(ctx: Contexto, bytes: Uint8Array): number {
@@ -2517,7 +2545,15 @@ function blob(ctx: Contexto, bytes: Uint8Array): number {
   return indice;
 }
 
-function paintSolido(c: Obj): Obj {
+function vinculoVariavel(guidVariavel: Obj): Obj {
+  return {
+    value: { alias: { guid: guidVariavel } },
+    dataType: "COLOR",
+    resolvedDataType: "ALIAS",
+  };
+}
+
+function paintSolido(c: Obj, guidVariavel?: Obj | null): Obj {
   const alfa = typeof c.a === "number" ? c.a : 1;
   return {
     type: "SOLID",
@@ -2525,7 +2561,42 @@ function paintSolido(c: Obj): Obj {
     opacity: alfa,
     visible: true,
     blendMode: "NORMAL",
+    ...(guidVariavel ? { colorVar: vinculoVariavel(guidVariavel) } : {}),
   };
+}
+
+function chaveCor(c: Obj): string {
+  const canal = (v: unknown) =>
+    Math.round(Math.max(0, Math.min(1, Number(v ?? 0))) * 255);
+  return `${canal(c.r)},${canal(c.g)},${canal(c.b)},${canal(c.a ?? 1)}`;
+}
+
+// Qual variável liga este paint: var(--x) explícito manda; cor
+// literal casa com token de mesmo valor no modo padrão só quando
+// o casamento é inequívoco (dois tokens com a mesma cor no padrão
+// e valores diferentes no outro modo não são chute seguro).
+function variavelDoPaint(
+  ctx: Contexto,
+  valorBruto: string | undefined,
+  corResolvida: Obj | null,
+): Obj | null {
+  const explicita = valorBruto?.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
+  if (explicita?.[1]) return ctx.variaveis.get(explicita[1]) ?? null;
+  if (!corResolvida) return null;
+  return ctx.corParaVariavel.get(chaveCor(corResolvida)) ?? null;
+}
+
+// Cor de um estilo já resolvendo var(--x) pelo valor do modo
+// padrão (a captura via navegador entrega rgb literal; via fetch
+// pode entregar var()).
+function corDeEstilo(ctx: Contexto, valorBruto: string | undefined): Obj | null {
+  if (!valorBruto) return null;
+  const explicita = valorBruto.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]*))?\)$/);
+  if (explicita?.[1]) {
+    const valor = ctx.valoresTema.get(explicita[1]) ?? explicita[2];
+    return valor ? corCompleta(valor) : null;
+  }
+  return corCompleta(valorBruto);
 }
 
 function camposComuns(
@@ -2791,20 +2862,30 @@ function emitirNo(
     };
   }
 
-  const corAtual = corCompleta(no.estilos.color);
+  // Paints ligados às variáveis do theme (colorVar): var(--x)
+  // explícito ou cor literal inequívoca do modo padrão. Texto,
+  // fundo, fill de svg e borda/stroke seguem a mesma regra;
+  // currentcolor herda o vínculo do color.
+  const corAtual = corDeEstilo(ctx, no.estilos.color);
+  const varAtual = variavelDoPaint(ctx, no.estilos.color, corAtual);
+  const ehCurrent = (v: string | undefined) =>
+    v?.trim().toLowerCase() === "currentcolor";
   const fillBruto = no.estilos["background-color"];
-  const fill =
-    fillBruto?.trim().toLowerCase() === "currentcolor"
-      ? corAtual
-      : corCompleta(fillBruto);
+  const fill = ehCurrent(fillBruto) ? corAtual : corDeEstilo(ctx, fillBruto);
+  const varFill = ehCurrent(fillBruto)
+    ? varAtual
+    : variavelDoPaint(ctx, fillBruto, fill);
   const fillSvg =
     no.estilos.fill?.trim().toLowerCase() === "none"
       ? null
-      : no.estilos.fill?.trim().toLowerCase() === "currentcolor"
+      : ehCurrent(no.estilos.fill)
         ? corAtual
-        : corCompleta(no.estilos.fill);
+        : corDeEstilo(ctx, no.estilos.fill);
+  const varFillSvg = ehCurrent(no.estilos.fill)
+    ? varAtual
+    : variavelDoPaint(ctx, no.estilos.fill, fillSvg);
   const gradiente = no.estilos["background-image"]
-    ? paintGradiente(no.estilos["background-image"])
+    ? paintGradiente(ctx, no.estilos["background-image"])
     : null;
   const paintImagem = no.imagem ? paintDeImagem(ctx, no) : null;
   if (paintImagem && ctx.coletandoImagens)
@@ -2814,25 +2895,29 @@ function emitirNo(
       src: no.imagem?.src ?? "",
     });
   if (texto) {
-    campos.fillPaints = corAtual ? [paintSolido(corAtual)] : [];
+    campos.fillPaints = corAtual ? [paintSolido(corAtual, varAtual)] : [];
   } else if (paintImagem) {
     campos.fillPaints = [paintImagem];
   } else if (gradiente) {
-    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill)] : [])];
+    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill, varFill)] : [])];
   } else {
     const paint = fillSvg ?? fill;
-    campos.fillPaints = paint ? [paintSolido(paint)] : [];
+    campos.fillPaints = paint
+      ? [paintSolido(paint, fillSvg ? varFillSvg : varFill)]
+      : [];
   }
 
-  const bordaCor =
-    corCompleta(no.estilos["border-color"]) ??
-    (no.estilos.stroke?.trim().toLowerCase() === "currentcolor"
-      ? corAtual
-      : corCompleta(no.estilos.stroke));
+  const bordaBruta = no.estilos["border-color"] ?? no.estilos.stroke;
+  const bordaCor = ehCurrent(bordaBruta)
+    ? corAtual
+    : corDeEstilo(ctx, bordaBruta);
+  const varBorda = ehCurrent(bordaBruta)
+    ? varAtual
+    : variavelDoPaint(ctx, bordaBruta, bordaCor);
   const bordaLargura =
     px(no.estilos["border-width"]) ?? px(no.estilos["stroke-width"]);
   if (bordaCor && bordaLargura) {
-    campos.strokePaints = [paintSolido(bordaCor)];
+    campos.strokePaints = [paintSolido(bordaCor, varBorda)];
     campos.strokeWeight = bordaLargura;
     campos.bordersTakeSpace = true;
   } else {
@@ -3074,8 +3159,60 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     simbolos: new Map(),
     viewport: { largura: 1440, altura: 900 },
     imagens: new Map(),
+    variaveis: new Map(),
+    valoresTema: new Map(),
+    corParaVariavel: new Map(),
   };
   ultimoContexto = ctx;
+
+  // Variáveis do theme pré-alocadas antes de qualquer paint:
+  // paint nasce ligado (colorVar -> guid do VARIABLE), e o nó
+  // VARIABLE é emitido no fim com o mesmo guid. Só variável de
+  // projeto vira variável do .fig — biblioteca separada na
+  // captura (bibliotecaVars) e namespace de biblioteca ficam fora.
+  const nomesVars = [
+    ...new Set([
+      ...Object.keys(bundle.theme.claro),
+      ...Object.keys(bundle.theme.escuro),
+    ]),
+  ]
+    .filter(
+      (nome) =>
+        !bundle.theme.bibliotecaVars?.includes(nome) &&
+        !/^--(tw|vscode|monaco|radix)-/.test(nome),
+    )
+    .sort();
+  const colecaoLocal = nomesVars.length ? ctx.proximoLocal++ : 0;
+  for (const nome of nomesVars)
+    ctx.variaveis.set(nome, guid(1, ctx.proximoLocal++));
+  const valoresPadrao =
+    bundle.theme.padrao === "escuro" ? bundle.theme.escuro : bundle.theme.claro;
+  const valoresOutro =
+    bundle.theme.padrao === "escuro" ? bundle.theme.claro : bundle.theme.escuro;
+  for (const nome of nomesVars) {
+    const valor = valoresPadrao[nome] ?? valoresOutro[nome];
+    if (valor) ctx.valoresTema.set(nome, valor);
+    const corPadrao = valor ? corCompleta(valor) : null;
+    if (!corPadrao) continue;
+    const chave = chaveCor(corPadrao);
+    const existente = ctx.corParaVariavel.get(chave);
+    if (existente === undefined)
+      ctx.corParaVariavel.set(chave, ctx.variaveis.get(nome) ?? null);
+    else if (existente !== null) {
+      // Mesma cor no modo padrão: só continua inequívoco se o
+      // outro modo também coincide (tokens gêmeos).
+      const outroNome = [...ctx.variaveis].find(
+        ([, g]) => g === existente,
+      )?.[0];
+      const corOutroA = outroNome
+        ? corCompleta(valoresOutro[outroNome] ?? "")
+        : null;
+      const corOutroB = corCompleta(valoresOutro[nome] ?? "");
+      const gemeos =
+        corOutroA && corOutroB && chaveCor(corOutroA) === chaveCor(corOutroB);
+      if (!gemeos) ctx.corParaVariavel.set(chave, null);
+    }
+  }
 
   const documento = camposRaiz("Document", "DOCUMENT");
   documento.documentColorProfile = "SRGB";
@@ -3224,7 +3361,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         0,
         true,
       ),
-      fillPaints: [paintSolido(fundoPagina)],
+      fillPaints: [paintSolido(fundoPagina, ctx.variaveis.get("--page"))],
       strokePaints: [],
       frameMaskDisabled: false,
       fillGeometry: [
@@ -3253,13 +3390,8 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     xTela += tela.tamanho.largura + 120;
   });
 
-  // Theme: coleção com modos Claro/Escuro na página interna.
-  const nomesVars = [
-    ...new Set([
-      ...Object.keys(bundle.theme.claro),
-      ...Object.keys(bundle.theme.escuro),
-    ]),
-  ].sort();
+  // Theme: coleção com modos Claro/Escuro na página interna,
+  // com os guids pré-alocados que os paints já referenciam.
   if (nomesVars.length) {
     const interna: Obj = {
       ...camposRaiz("Internal Only Canvas", "CANVAS"),
@@ -3272,7 +3404,6 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     const internaGuid = guid(0, 2);
     const modoClaro = guid(2, 1);
     const modoEscuro = guid(2, 2);
-    const colecaoLocal = ctx.proximoLocal++;
     ctx.nodes.push({
       guid: guid(1, colecaoLocal),
       phase: "CREATED",
@@ -3306,7 +3437,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
               resolvedDataType: "STRING",
             };
       ctx.nodes.push({
-        guid: guid(1, ctx.proximoLocal++),
+        guid: ctx.variaveis.get(nome) ?? guid(1, ctx.proximoLocal++),
         phase: "CREATED",
         parentIndex: { guid: internaGuid, position: posicao(i + 1) },
         type: "VARIABLE",

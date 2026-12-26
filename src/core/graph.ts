@@ -8,6 +8,10 @@
 // caminho muda e o id muda junto, declaradamente.
 
 import { createHash } from "node:crypto";
+import {
+  ehNomeGenerico,
+  nomearComponente,
+} from "../../old/builder/src/components.js";
 import type {
   Bundle as BundleAntigo,
   No,
@@ -71,10 +75,11 @@ export function bundleToGraph(
     return entity;
   };
 
-  // Tokens: união claro/escuro. A captura antiga não classifica
-  // origem (projeto x biblioteca) — origin fica "unknown" até a
-  // classificação do theme (src/core/theme.ts) ligar aqui; é essa
-  // honestidade que impede o 1269/1269 de passar calado.
+  // Tokens: união claro/escuro, só do projeto (a captura separa
+  // biblioteca em theme.bibliotecaVars). Origem vem da evidência
+  // da coleta (theme.origens); bundle antigo sem evidência fica
+  // "unknown" — é essa honestidade que impede o 1269/1269 de
+  // passar calado.
   const tokenIds = new Map<string, string>();
   const nomesToken = new Set([
     ...Object.keys(bundle.theme.claro),
@@ -95,25 +100,40 @@ export function bundleToGraph(
         ...(bundle.theme.escuro[nome] !== undefined
           ? { escuro: bundle.theme.escuro[nome] }
           : {}),
-        origin: "unknown",
+        origin: bundle.theme.origens?.[nome]
+          ? "project"
+          : bundle.theme.bibliotecaVars?.includes(nome)
+            ? "library"
+            : "unknown",
+        ...(bundle.theme.origens?.[nome]
+          ? { originEvidence: bundle.theme.origens[nome] }
+          : {}),
       },
     });
   }
 
-  // Componentes detectados (repetição de subárvore — identidade
-  // provisória, não componente semântico da fonte; ver docs).
+  // Componentes detectados (repetição de subárvore). Nome genérico
+  // de tag (Li/Link/Div/Campo/Svg/H2) nunca é identidade: bundle
+  // antigo com nome genérico é renomeado aqui pela mesma derivação
+  // semântica da detecção, com proveniência registrada.
   const componenteIds = new Map<string, string>();
   const componenteNomes = new Map<string, string>();
-  for (const componente of bundle.componentes) {
+  bundle.componentes.forEach((componente, indice) => {
     const id = entityId("componente", componente.id);
     componenteIds.set(componente.id, id);
-    componenteNomes.set(id, componente.nome);
+    const derivado = ehNomeGenerico(componente.nome)
+      ? nomearComponente(componente.modelo, [componente.modelo], [], indice)
+      : null;
+    const nome = derivado?.nome ?? componente.nome;
+    const nomeProveniencia =
+      derivado?.proveniencia ?? componente.nomeProveniencia;
+    componenteNomes.set(id, nome);
     adicionar({
       id,
       kind: "componente",
-      name: componente.nome,
+      name: nome,
       provenance: { source: "componentes", builder },
-      component: { name: componente.nome, isMaster: true },
+      component: { name: nome, isMaster: true },
       ...(componente.modelo.retangulo
         ? {
             rect: {
@@ -126,11 +146,13 @@ export function bundleToGraph(
         : {}),
       payload: {
         ocorrencias: componente.ocorrencias,
+        ...(nomeProveniencia ? { nomeProveniencia } : {}),
+        ...(derivado ? { nomeOriginalGenerico: componente.nome } : {}),
         ...(componente.variantes ? { variantes: componente.variantes } : {}),
         modelo: componente.modelo as unknown as Record<string, unknown>,
       },
     });
-  }
+  });
 
   const assetIds = new Map<string, string>();
   const assetDe = (no: No, provenance: Provenance): string | undefined => {
@@ -300,11 +322,7 @@ export function bundleToGraph(
       svgs: entities.filter((e) => e.kind === "no" && e.tag === "svg").length,
       texts: entities.filter((e) => e.kind === "no" && e.text).length,
     },
-    theme: {
-      claro: bundle.theme.claro,
-      escuro: bundle.theme.escuro,
-      ...(bundle.theme.padrao ? { padrao: bundle.theme.padrao } : {}),
-    },
+    theme: themeDoBundle(bundle),
     manifest: {
       builder,
       site: options.site ?? bundle.projeto.nome,
@@ -318,8 +336,25 @@ export function bundleToGraph(
   };
 }
 
+// Theme com evidência de origem; o cast é porque ThemeModel
+// (contracts.ts) ainda não declara origens/bibliotecaVars — os
+// campos viajam no JSON e buildTheme os lê.
+function themeDoBundle(bundle: BundleAntigo): BundleGraph["theme"] {
+  return {
+    claro: bundle.theme.claro,
+    escuro: bundle.theme.escuro,
+    ...(bundle.theme.padrao ? { padrao: bundle.theme.padrao } : {}),
+    ...(bundle.theme.origens ? { origens: bundle.theme.origens } : {}),
+    ...(bundle.theme.bibliotecaVars
+      ? { bibliotecaVars: bundle.theme.bibliotecaVars }
+      : {}),
+  } as BundleGraph["theme"];
+}
+
 function nomeDoNo(no: No): string {
   const rotulo =
+    no.atributos?.["data-component"] ??
+    no.atributos?.["data-testid"] ??
     no.atributos?.["data-slot"] ??
     no.atributos?.["aria-label"] ??
     (no.texto ? no.texto.trim().slice(0, 40) : undefined);
@@ -381,16 +416,14 @@ export function gabaritoFromBundle(
       root: tela.raiz,
     })),
     telas,
-    componentes: bundle.componentes.map((componente) => ({
+    componentes: bundle.componentes.map((componente, indice) => ({
       id: entityId("componente", componente.id),
-      nome: componente.nome,
+      nome: ehNomeGenerico(componente.nome)
+        ? nomearComponente(componente.modelo, [componente.modelo], [], indice).nome
+        : componente.nome,
       modelo: componente.modelo,
     })),
-    theme: {
-      claro: bundle.theme.claro,
-      escuro: bundle.theme.escuro,
-      ...(bundle.theme.padrao ? { padrao: bundle.theme.padrao } : {}),
-    },
+    theme: themeDoBundle(bundle),
     limitations: [
       ...bundle.avisos,
       ...(bundle.captura !== "navegador"

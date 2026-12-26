@@ -30,10 +30,12 @@ import {
   type ResolvedSite,
 } from "../core/contracts.js";
 import {
+  captureDoSite,
   CONFIG_FILE,
   detectSite,
   loadConfig,
   loadOrDiscoverInfo,
+  resolveCapture,
   resolveSites,
 } from "../detect/detect.js";
 
@@ -48,7 +50,13 @@ Uso:
 Opções de build:
   --site nome        só esse site (monorepo)
   --sem-build        pula o build normal e captura do artefato existente
-  --rotas /,/sobre   rotas a capturar (override da config)
+  --rotas /,/sobre   rotas a capturar (override; sem isso descobre do
+                     motor — prerender/manifesto/TanStack — e do crawl
+                     de links internos do HTML servido)
+  --temas claro,escuro   temas a capturar (override da detecção/config)
+  --idiomas pt-BR,en     idiomas a capturar (override da detecção/config)
+  --estados menu,modal   só esses estados declarados no briefingjs.json
+  --max-telas N      teto rota×breakpoint×tema×idioma×estado
   --output pasta     pasta de saída Figma (override da config)
 
 O build normal do site nunca é substituído nem desviado: o artefato
@@ -60,6 +68,10 @@ interface Opcoes {
   site?: string;
   semBuild: boolean;
   rotas?: string[];
+  temas?: string[];
+  idiomas?: string[];
+  estados?: string[];
+  maxTelas?: number;
   output?: string;
 }
 
@@ -78,7 +90,18 @@ function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
     else if (arg === "--sem-build") opcoes.semBuild = true;
     else if (arg === "--rotas")
       opcoes.rotas = valor().split(",").map((r) => r.trim()).filter(Boolean);
-    else if (arg === "--output") opcoes.output = valor();
+    else if (arg === "--temas")
+      opcoes.temas = valor().split(",").map((r) => r.trim()).filter(Boolean);
+    else if (arg === "--idiomas")
+      opcoes.idiomas = valor().split(",").map((r) => r.trim()).filter(Boolean);
+    else if (arg === "--estados")
+      opcoes.estados = valor().split(",").map((r) => r.trim()).filter(Boolean);
+    else if (arg === "--max-telas") {
+      const numero = Number(valor());
+      if (!Number.isInteger(numero) || numero <= 0)
+        throw new BriefingError("USAGE", "--max-telas precisa ser inteiro positivo");
+      opcoes.maxTelas = numero;
+    } else if (arg === "--output") opcoes.output = valor();
     else if (!arg.startsWith("-")) opcoes.pasta = arg;
     else throw new BriefingError("USAGE", `opção desconhecida: ${arg}`, { hint: AJUDA });
   }
@@ -109,6 +132,43 @@ function sitesDaPasta(pasta: string, opcoes: Opcoes, descobrir: boolean): Resolv
   for (const site of sites) {
     if (opcoes.rotas) site.routes = opcoes.rotas;
     if (opcoes.output) site.outputDir = resolve(raiz, opcoes.output);
+    if (opcoes.temas || opcoes.idiomas || opcoes.estados || opcoes.maxTelas) {
+      const atual = captureDoSite(site);
+      const capture = resolveCapture(site.root, {
+        capture: {
+          themes: opcoes.temas ?? atual.themes,
+          locales: opcoes.idiomas ?? atual.locales,
+          states: opcoes.estados
+            ? atual.states.filter((e) => opcoes.estados?.includes(e.name))
+            : atual.states,
+          ...(opcoes.maxTelas ? { maxScreens: opcoes.maxTelas } : {}),
+          routes: {
+            discover: atual.discoverRoutes,
+            maxRoutes: atual.maxRoutes,
+            maxDepth: atual.maxDepth,
+            exclude: atual.excludeRoutes,
+          },
+          stability: atual.stability,
+          animation: atual.animation,
+          animationSampleMs: atual.animationSampleMs,
+          determinism: atual.determinism,
+        },
+      });
+      if (opcoes.estados) {
+        const faltando = opcoes.estados.filter(
+          (nome) => !atual.states.some((e) => e.name === nome),
+        );
+        if (faltando.length > 0)
+          throw new BriefingError(
+            "USAGE",
+            `estado(s) não declarado(s) no ${CONFIG_FILE} do site ${site.name}: ${faltando.join(", ")}`,
+            { hint: "declare capture.states[] com ações e seletor estável" },
+          );
+      }
+      (site as { capture?: typeof capture }).capture = capture;
+      site.themes = capture.themes.map((t) => t.name);
+      site.locales = capture.locales.map((l) => l.name);
+    }
   }
   return sites;
 }
@@ -158,6 +218,13 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
         `[briefingjs] artefato do motor servido intacto: ${servidor.artifact} em ${servidor.url}`,
       );
       const resultado = await buildFigmaArtifacts(site, servidor);
+      const captura = resultado.captura;
+      console.log(
+        `[briefingjs] captura: ${captura.screens} telas — rotas ${captura.routes.join(", ")}` +
+          (captura.themes.length ? `; temas ${captura.themes.join("/")}` : "") +
+          (captura.locales.length ? `; idiomas ${captura.locales.join("/")}` : "") +
+          (captura.states.length ? `; estados ${captura.states.join(", ")}` : ""),
+      );
       const contagens = resultado.graph.manifest.counts;
       console.log(
         `[briefingjs] Figma em ${resultado.outDir}: ` +
@@ -246,6 +313,11 @@ function comandoInit(opcoes: Opcoes): number {
       `  site ${site.name}: builder ${site.builder}` +
         (deteccao.evidence.length ? ` (${deteccao.evidence.join("; ")})` : "") +
         `, raiz ${site.root}, saída ${site.outputDir}`,
+    );
+    for (const fonte of site.capture.axesSource)
+      console.log(`    captura: ${fonte}`);
+    console.log(
+      "    captura: rotas descobertas do motor + crawl de links internos (routes/--rotas é override)",
     );
   }
   return 0;
