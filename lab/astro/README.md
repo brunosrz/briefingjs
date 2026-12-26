@@ -1,6 +1,6 @@
 # Astro
 
-Stack de teste do makefig: mesmo site de referência das outras
+Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
 - Astro

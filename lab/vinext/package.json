@@ -1,7 +1,7 @@
 {
-  "name": "@makefig/lab-vinext",
+  "name": "@briefing/lab-vinext",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: vinext — mesmo site de referência das outras stacks."
+  "description": "Stack de teste do briefing: vinext — mesmo site de referência das outras stacks."
 }

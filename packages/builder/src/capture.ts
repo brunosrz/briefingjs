@@ -401,10 +401,10 @@ const LIMITE_IMAGEM = 2 * 1024 * 1024;
 // o formato dos cards do lab (hotel.webp, bau-de-berries.webp
 // sumiam do .fig). Converte pra PNG com o ffmpeg da máquina,
 // integração opcional detectada em runtime: sem ffmpeg, a
-// imagem fica só no src, como antes. MAKEFIG_FFMPEG aponta outro
+// imagem fica só no src, como antes. BRIEFING_FFMPEG aponta outro
 // binário (ou "nenhum" pra desligar).
 export function converterParaPng(bytes: Uint8Array): Uint8Array | null {
-  const binario = process.env.MAKEFIG_FFMPEG ?? "ffmpeg";
+  const binario = process.env.BRIEFING_FFMPEG ?? "ffmpeg";
   if (binario === "nenhum") return null;
   try {
     const resultado = spawnSync(

@@ -103,8 +103,8 @@ async function main() {
   assert.equal(r.componentes, 1);
   assert.equal(r.telas, 1, "filtro de tamanho respeitado");
 
-  const page = figma.root.children.find((p) => p.name === "makefig");
-  assert.ok(page, "página makefig criada");
+  const page = figma.root.children.find((p) => p.name === "briefing");
+  assert.ok(page, "página briefing criada");
   const comp = page.children.find((n) => n.type === "COMPONENT");
   assert.equal(comp.name, "Card");
   assert.equal(comp.layoutMode, "VERTICAL");

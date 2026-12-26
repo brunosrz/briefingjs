@@ -12,7 +12,7 @@ import { useLab, type Idioma } from "../store";
 // mesma câmera (zoom dentro do viewport + pan/pinch) e mesmos
 // controles flutuantes estilo player. Só a cola muda: React +
 // Zustand no lugar do DOM/estado globais do html.
-// Relatório técnico do makefig gerado na hora, em várias páginas:
+// Relatório técnico do briefing gerado na hora, em várias páginas:
 // títulos, parágrafos, listas, métricas, tabelas e rodapé com
 // paginação — navegação anterior/próxima e zoom fazem sentido.
 // Cada página nasce da altura do conteúdo, não de folha A4 fixa.
@@ -33,10 +33,10 @@ interface Relatorio {
 
 const relatorioPdf: Record<Idioma, Relatorio> = {
   pt: {
-    rodape: "makefig — relatório técnico",
+    rodape: "briefing — relatório técnico",
     paginas: [
       [
-        ["capa", "RELATÓRIO TÉCNICO", "makefig: código ⇄ Figma, sem redesenhar", "Um motor de conversão, quatro peças e uma regra simples: o código continua sendo a fonte da verdade; o Figma vira um espelho fiel dele."],
+        ["capa", "RELATÓRIO TÉCNICO", "briefing: código ⇄ Figma, sem redesenhar", "Um motor de conversão, quatro peças e uma regra simples: o código continua sendo a fonte da verdade; o Figma vira um espelho fiel dele."],
         ["metricas", [["4", "peças, um motor"], ["2", "sentidos de conversão"], ["4", "tamanhos de tela"], ["1", "prova em texto"]]],
         ["h2", "O problema"],
         ["p", "Prototipar na mão cria uma segunda fonte da verdade que apodrece: o botão desenhado na tela não é o botão do sistema, a cor copiada não é o token e o espaçamento no olho não é o gap do código."],
@@ -96,10 +96,10 @@ const relatorioPdf: Record<Idioma, Relatorio> = {
     ],
   },
   en: {
-    rodape: "makefig — technical report",
+    rodape: "briefing — technical report",
     paginas: [
       [
-        ["capa", "TECHNICAL REPORT", "makefig: code ⇄ Figma, without redrawing", "One conversion engine, four pieces and a simple rule: code stays the source of truth; Figma becomes a faithful mirror of it."],
+        ["capa", "TECHNICAL REPORT", "briefing: code ⇄ Figma, without redrawing", "One conversion engine, four pieces and a simple rule: code stays the source of truth; Figma becomes a faithful mirror of it."],
         ["metricas", [["4", "pieces, one engine"], ["2", "conversion directions"], ["4", "screen sizes"], ["1", "text proof"]]],
         ["h2", "The problem"],
         ["p", "Prototyping by hand creates a second source of truth that rots: the button drawn on screen is not the system button, the copied color is not the token, and eyeballed spacing is not the code's gap."],
@@ -944,15 +944,15 @@ export function Pdf() {
       : t(
           idioma,
           aviso.tipo === "pronto"
-            ? "Relatório técnico do makefig renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página."
-            : "Relatório técnico do makefig em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.",
+            ? "Relatório técnico do briefing renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página."
+            : "Relatório técnico do briefing em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.",
         );
 
   return (
     <div className="tab-painel pg-janela" data-painel="pdf">
       <div className="pg-topo">
         <span className="pg-titulo">
-          {t(idioma, "~/brunosrz/playground/relatorio-makefig.pdf")}
+          {t(idioma, "~/brunosrz/playground/relatorio-briefing.pdf")}
         </span>
         <span className="pg-meta">pdfjs</span>
       </div>
@@ -960,7 +960,7 @@ export function Pdf() {
         <canvas
           ref={canvasRef}
           id="pdf-canvas"
-          aria-label={t(idioma, "Relatório técnico do makefig em PDF")}
+          aria-label={t(idioma, "Relatório técnico do briefing em PDF")}
         />
         <div className="pdf-controles">
           <button

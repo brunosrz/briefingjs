@@ -1,4 +1,4 @@
-# makefig — vscode
+# briefing — vscode
 
 Extensão do VS Code que roda o [builder](../builder/README.md) pelo
 editor: **código → Figma com análise completa do projeto**, sem sair
@@ -24,7 +24,7 @@ O que ela adiciona em cima do builder puro:
 - **Feedback onde o código tá**: progresso, erro de build e aviso de
   componente não reconhecido aparecem no painel do editor, com link
   pro arquivo e linha que causou.
-- **Sem terminal**: quem não quer rodar `makefig build` na mão clica
+- **Sem terminal**: quem não quer rodar `briefing build` na mão clica
   e pronto; quem quer, continua podendo.
 
 ## Como o usuário usa

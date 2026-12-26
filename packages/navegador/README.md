@@ -1,8 +1,8 @@
-# makefig — navegador
+# briefing — navegador
 
 Extensão pra navegadores **Chromium e Firefox** que captura a página
 aberta e manda pro Figma como camadas editáveis. É a peça de entrada
-mais simples do makefig: o usuário já tá olhando pra página, clica, e
+mais simples do briefing: o usuário já tá olhando pra página, clica, e
 ela aparece no Figma — sem screenshot, sem redesenhar.
 
 A referência da categoria é o

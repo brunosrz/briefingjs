@@ -223,7 +223,7 @@ const terminalPadrao = (): EstadoTerminal => ({
   aguardandoInput: null,
 });
 
-const ARQUIVOS = ["makefig", "vectora", "imagens", "healthcheck", "ability"];
+const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
 const textoSalvo = (v: unknown, max: number): string | null =>
   typeof v === "string" ? v.slice(0, max) : null;
 
@@ -330,7 +330,7 @@ export const useLab = create<EstadoLab>()(
       idioma: "pt",
       tema: "escuro",
       aba: "editor",
-      arquivo: "makefig",
+      arquivo: "briefing",
       codigos: {},
       saida: null,
       terminal: terminalPadrao(),

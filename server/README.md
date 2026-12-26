@@ -1,4 +1,4 @@
-# makefig — server
+# briefing — server
 
 Backend único pras quatro peças — [plugin](../packages/figma/README.md),
 [builder](../packages/builder/README.md),
@@ -24,7 +24,7 @@ mundo. Quando alguma peça esbarrar nisso, o servidor concentra:
   site aberto (com a ressalva de que Workers não roda navegador de
   verdade: ou Browser Rendering, ou a captura acontece no cliente e
   o servidor só converte).
-- **Conta, licença e sincronização**, se o makefig virar produto
+- **Conta, licença e sincronização**, se o briefing virar produto
   vendido em vez de open source. Teria que ter muito usuário pra
   sair do plano free do Cloudflare.
 

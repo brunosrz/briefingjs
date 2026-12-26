@@ -1,9 +1,9 @@
 {
-  "name": "@makefig/lab-nuxt",
+  "name": "@briefing/lab-nuxt",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: vue-nuxt — mesmo site de referência das outras stacks.",
+  "description": "Stack de teste do briefing: vue-nuxt — mesmo site de referência das outras stacks.",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev --port 3104",

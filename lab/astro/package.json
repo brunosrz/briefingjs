@@ -1,7 +1,7 @@
 {
-  "name": "@makefig/lab-astro",
+  "name": "@briefing/lab-astro",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: astro — mesmo site de referência das outras stacks."
+  "description": "Stack de teste do briefing: astro — mesmo site de referência das outras stacks."
 }
