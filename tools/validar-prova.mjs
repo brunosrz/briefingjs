@@ -9,7 +9,7 @@
 //   gerados em dist/ da raiz (dist/<lab>.txt e dist/<lab>.fig).
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -32,8 +32,8 @@ const SECOES_BASE = [
 export const SECOES_ESPERADAS = [...SECOES_BASE, "dialog#dialog-contato"];
 const SECOES_POR_LAB = { html: SECOES_ESPERADAS };
 
-// VAZIO legítimo na captura via fetch: Monaco/xterm só nascem no
-// navegador; span.erro é mensagem de validação vazia até errar;
+// VAZIO legítimo na captura renderizada: span.erro é mensagem de
+// validação vazia até errar;
 // span.ponto e span.parada-trilha são decorativos; textarea começa
 // vazia; a datalist da busca do grafo nasce vazia e o JS preenche
 // com os nós reais do grafo.json (sem grafo de reserva).
@@ -48,6 +48,8 @@ export const VAZIOS_ESPERADOS = new Set([
   "span.parada-trilha",
   "textarea",
   "datalist#grafo-busca-lista",
+  // Tooltip do gráfico nasce oculto e vazio até o hover.
+  "div.grafico-tooltip",
 ]);
 // VAZIO extra legítimo por lab: no tanstack, painéis de aba do
 // Radix nascem ocultos e vazios na captura fetch, e há div/span
@@ -62,6 +64,12 @@ const VAZIO_PADRAO_POR_LAB = {
 export function validarProva(txt, lab = "html") {
   const falhas = [];
   if (!txt.trim()) return ["prova .txt vazia"];
+  // A prova é renderizada: captura fetch (geometria estimada) não
+  // prova nada sobre o .fig que o Bruno abre no Figma.
+  if (!/captura: navegador \(playwright\)/.test(txt))
+    falhas.push(
+      "prova sem captura renderizada do Playwright (caiu pra fetch?)",
+    );
 
   const resumo = txt.match(
     /telas: (\d+).*?componentes: (\d+) · instâncias: (\d+)/,
@@ -144,6 +152,37 @@ export async function validarFig(caminhoFig) {
   if (!tipos.includes("SYMBOL")) falhas.push(".fig sem SYMBOL");
   if (!tipos.includes("INSTANCE")) falhas.push(".fig sem INSTANCE");
   if (!tipos.includes("VARIABLE")) falhas.push(".fig sem VARIABLE");
+  // Geometria: frame de tela com largura do viewport e altura da
+  // página inteira (não do viewport, com conteúdo transbordando),
+  // e card de grid com largura de coluna, não esticado.
+  const telas = (mensagem.nodeChanges ?? []).filter((no) =>
+    /^\/ · (mobile|tablet|laptop|widescreen)$/.test(String(no.name)),
+  );
+  if (telas.length === 0) falhas.push(".fig sem frames de tela");
+  const alturasViewport = {
+    mobile: 844,
+    tablet: 1024,
+    laptop: 900,
+    widescreen: 1080,
+  };
+  for (const tela of telas) {
+    const tamanho = String(tela.name).split("· ")[1];
+    const alturaViewport = alturasViewport[tamanho] ?? 0;
+    if ((tela.size?.y ?? 0) <= alturaViewport)
+      falhas.push(
+        `frame ${tela.name} com altura de viewport (${Math.round(tela.size?.y ?? 0)}): conteúdo transborda`,
+      );
+  }
+  for (const no of mensagem.nodeChanges ?? []) {
+    if (
+      no.type === "INSTANCE" &&
+      (no.name === "Card" || no.name === "CarrosselItem") &&
+      (no.size?.x ?? 0) > 480
+    )
+      falhas.push(
+        `instância ${no.name} esticada: ${Math.round(no.size.x)}px de largura`,
+      );
+  }
   return { falhas, nos: tipos.length, fontes };
 }
 
@@ -156,7 +195,7 @@ async function main() {
         join(RAIZ, "packages/builder/dist/cli.js"),
         "build",
         join(RAIZ, "lab", lab),
-        "--sem-navegador",
+        "--exigir-navegador",
       ],
       { stdio: "inherit", cwd: RAIZ },
     );
@@ -165,6 +204,32 @@ async function main() {
   const falhas = validarProva(txt, lab);
   const fig = await validarFig(join(DIST, `${lab}.fig`));
   falhas.push(...fig.falhas);
+  // Relatório de análise + paleta nos formatos do mercado.
+  const relatorio = readFileSync(join(DIST, `${lab}-relatorio.md`), "utf8");
+  for (const secao of [
+    "## Banner social",
+    "## Tipografia",
+    "## Paleta (teoria das cores)",
+    "## Contraste (WCAG)",
+    "## Peso da página",
+  ])
+    if (!relatorio.includes(secao))
+      falhas.push(`relatório sem a seção ${secao}`);
+  if (!existsSync(join(DIST, `${lab}-relatorio.pdf`)))
+    falhas.push("relatório PDF não gerado");
+  const cores = JSON.parse(
+    readFileSync(join(DIST, `${lab}-cores`, "figma-colors.json"), "utf8"),
+  );
+  if (!cores.colors?.length) falhas.push("figma-colors.json sem cores");
+  for (const arquivo of [
+    "adobe-swatch.aco",
+    "sketch.sketchpalette",
+    "palette.svg",
+    "palette.pdf",
+    "palette.jpg",
+  ])
+    if (!existsSync(join(DIST, `${lab}-cores`, arquivo)))
+      falhas.push(`paleta sem ${arquivo}`);
 
   const vazios = txt.split("\n").filter((l) => l.includes("/* VAZIO */"));
   console.log(
@@ -178,7 +243,9 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`prova ${lab} válida: seções, componentes, theme e .fig ok`);
+  console.log(
+    `prova ${lab} válida: seções, componentes, theme, .fig, relatório e paleta ok`,
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

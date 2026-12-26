@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SECOES_ESPERADAS, validarProva } from "./validar-prova.mjs";
 
-const provaBoa = `/* telas: 4 (1 rota(s) × tamanhos) · componentes: 2 · instâncias: 3 · biblioteca: 0
+const provaBoa = `/* projeto: lab (html) · captura: navegador (playwright)
+   telas: 4 (1 rota(s) × tamanhos) · componentes: 2 · instâncias: 3 · biblioteca: 0
    theme: 2 variáveis claras, 2 escuras (padrão do site: escuro) */
 /* theme claro: 2 variáveis */
 :root[data-tema="claro"] { --page: #fafafa; }
@@ -52,6 +53,14 @@ test("VAZIO inesperado reprova, esperado não", () => {
     falhas.some((f) => f.includes("VAZIO inesperado")),
     falhas,
   );
+});
+
+test("captura fetch reprova (prova é renderizada)", () => {
+  const fetchProva = provaBoa.replace(
+    "captura: navegador (playwright)",
+    "captura: fetch",
+  );
+  assert.ok(validarProva(fetchProva).some((f) => f.includes("Playwright")));
 });
 
 test("sem componentes reprova", () => {

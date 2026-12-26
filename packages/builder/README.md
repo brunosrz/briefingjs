@@ -89,10 +89,21 @@ runtime:
 - Detecção de projeto (vite/next/astro/html puro + gerenciador),
   dev server do próprio projeto numa porta livre (HTML puro ganha
   servidor estático próprio) e descoberta de rotas do roteamento.
-- Captura por rota e tamanho: com Chromium/Chrome na máquina, via
-  CDP com computed styles e retângulos reais; sem navegador,
-  fetch+parse com cascata CSS própria, resolução de `var()` e
-  intérprete das classes utilitárias do Tailwind mais comuns.
+- Captura por rota e tamanho: Playwright (Chromium) primeiro,
+  Chromium/Chrome da máquina via CDP depois — computed styles e
+  retângulos reais, página assentada (fontes + rolagem) antes de
+  extrair. Sem navegador, fetch+parse com cascata CSS própria,
+  resolução de `var()` e intérprete das classes utilitárias do
+  Tailwind mais comuns; `--exigir-navegador` falha em vez de cair
+  pra fetch (é o caminho da prova dos labs, `scons prova`).
+- Paleta capturada exportada em `dist/<projeto>-cores/` nos
+  formatos do mercado: `figma-colors.json`, `adobe-swatch.aco`,
+  `sketch.sketchpalette`, `palette.svg`, `palette.pdf`,
+  `palette.jpg` (rasterizado no Playwright) e README.
+- Relatório de análise em `dist/<projeto>-relatorio.md`/`.pdf`:
+  banner social, layout, tipografia, paleta por teoria das
+  cores, cores, ícones, espaçamento, movimento, contraste WCAG,
+  peso da página e infos de CSS — medido da captura.
 - Bundle JSON estruturado: theme (variáveis claro/escuro, incluindo
   `@theme` do Tailwind v4, `data-tema`/`data-theme`, `.dark` e
   `@media prefers-color-scheme` — dark-first não inverte),
@@ -114,8 +125,7 @@ runtime:
   (`lab/html`): 4 telas, 8 componentes, theme 13/13.
 
 Pendente, sem promessa: SPA sem navegador captura só o shell (avisa
-em vez de fingir); captura com navegador (CDP) implementada mas não
-exercitada neste ambiente; o schema do `.fig` gerado ainda é
+em vez de fingir); o schema do `.fig` gerado ainda é
 sintético — abrir no Figma real depende de conferir contra um `.fig`
 de verdade. A saída de uso hoje é o bundle JSON que o plugin importa,
 com a prova `.txt` pra auditar.

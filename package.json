@@ -2,6 +2,7 @@
   "description": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "playwright": "^1.66.1",
     "prettier": "3.10.3",
     "typescript": "^7.1.2"
   },

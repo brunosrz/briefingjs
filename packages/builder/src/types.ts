@@ -80,15 +80,33 @@ export interface ComponenteBiblioteca {
   }[];
 }
 
+// Dados crus pro relatório de análise (a "Visão geral"): meta
+// social, peso dos recursos e estatísticas do CSS capturado.
+export interface AnaliseCaptura {
+  meta: Record<string, string>;
+  recursos: { nome: string; tipo: string; bytes: number }[];
+  css: {
+    folhas: number;
+    regras: number;
+    regrasHover: number;
+    reduzMovimento: boolean;
+    breakpoints: number[];
+    animacoes: string[];
+  };
+}
+
 export interface Bundle {
   versao: 1;
   geradoEm: string;
   projeto: Projeto;
   captura: "navegador" | "fetch";
+  // Qual navegador renderizou, quando captura é "navegador".
+  navegador?: "playwright" | "cdp";
   theme: Theme;
   componentes: Componente[];
   biblioteca: ComponenteBiblioteca[];
   telas: Tela[];
+  analise?: AnaliseCaptura;
   avisos: string[];
 }
 
@@ -97,6 +115,9 @@ export interface OpcoesBuild {
   rotas?: string[];
   tamanhos?: { nome: string; largura: number; altura: number }[];
   semNavegador?: boolean;
+  // Prova: sem navegador renderizando, falha — nada de cair pra
+  // fetch em silêncio e validar geometria estimada como se fosse real.
+  exigirNavegador?: boolean;
   saida?: string;
 }
 

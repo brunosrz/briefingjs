@@ -1,12 +1,22 @@
 import { resolve } from "node:path";
 import { anotarBiblioteca, reconhecerBiblioteca } from "./biblioteca.js";
-import { acharNavegador, Navegador } from "./browser.js";
-import { capturarViaFetch, cssDoFonte } from "./capture.js";
+import {
+  acharNavegador,
+  type Capturador,
+  Navegador,
+  Playwright,
+} from "./browser.js";
+import {
+  aplicarImagensDaArvore,
+  capturarViaFetch,
+  cssDoFonte,
+} from "./capture.js";
 import { aplicarComponentes, detectarComponentes } from "./components.js";
 import { detectarProjeto } from "./detect.js";
 import { descobrirRotas } from "./routes.js";
 import { subirServidor } from "./server.js";
 import {
+  type AnaliseCaptura,
   type Bundle,
   type OpcoesBuild,
   TAMANHOS_PADRAO,
@@ -31,22 +41,46 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
   const telas: Tela[] = [];
   let theme: Theme = { claro: {}, escuro: {} };
   let captura: Bundle["captura"] = "fetch";
+  let analise: AnaliseCaptura | undefined;
 
-  const binario = opcoes.semNavegador ? null : acharNavegador();
-  let navegador: Navegador | null = null;
-  if (binario) {
+  // Playwright primeiro (Chromium dele, retângulos reais), CDP no
+  // Chromium da máquina depois. Fetch só sem navegador — e com
+  // exigirNavegador nem isso: a prova não valida estimativa.
+  let navegador: Capturador | null = null;
+  if (!opcoes.semNavegador) {
     try {
-      navegador = await Navegador.abrir(binario);
-      captura = "navegador";
-    } catch (erro) {
+      navegador = await Playwright.abrir();
+    } catch (erroPlaywright) {
+      const binario = acharNavegador();
+      if (binario) {
+        try {
+          navegador = await Navegador.abrir(binario);
+        } catch (erroCdp) {
+          avisos.push(
+            `Playwright não abriu (${String(erroPlaywright)}); ` +
+              `Chromium ${binario} também não (${String(erroCdp)})`,
+          );
+        }
+      } else {
+        avisos.push(String(erroPlaywright));
+      }
+    }
+    if (navegador) captura = "navegador";
+    else if (opcoes.exigirNavegador) {
+      await servidor.fechar();
+      throw new Error(
+        "captura renderizada exigida e nenhum navegador abriu: " +
+          avisos.join("; "),
+      );
+    } else {
       avisos.push(
-        `navegador ${binario} não abriu (${String(erro)}); usando fetch+parse`,
+        "captura via fetch+parse (sem retângulos): geometria estimada, " +
+          "instale o Playwright pra captura renderizada",
       );
     }
-  } else if (!opcoes.semNavegador) {
-    avisos.push(
-      "nenhum Chromium/Chrome encontrado; captura via fetch+parse (sem retângulos)",
-    );
+  } else if (opcoes.exigirNavegador) {
+    await servidor.fechar();
+    throw new Error("--sem-navegador e --exigir-navegador se contradizem");
   }
 
   try {
@@ -54,11 +88,11 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
     for (const rota of rotas) {
       if (navegador) {
         for (const tamanho of tamanhos) {
-          const capturaRota = await navegador.capturar(
-            new URL(rota, servidor.url).href,
-            tamanho,
-          );
+          const urlRota = new URL(rota, servidor.url);
+          const capturaRota = await navegador.capturar(urlRota.href, tamanho);
+          await aplicarImagensDaArvore(capturaRota.raiz, urlRota);
           theme = mesclarTheme(theme, capturaRota.theme);
+          analise ??= capturaRota.analise;
           telas.push({
             rota,
             titulo: capturaRota.titulo,
@@ -74,7 +108,10 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
           tamanhos,
         );
         const primeira = capturas[0];
-        if (primeira) theme = mesclarTheme(theme, primeira.theme);
+        if (primeira) {
+          theme = mesclarTheme(theme, primeira.theme);
+          analise ??= primeira.analise;
+        }
         if (
           projeto.framework !== "html" &&
           primeira &&
@@ -98,7 +135,7 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
       }
     }
   } finally {
-    navegador?.fechar();
+    await navegador?.fechar();
     await servidor.fechar();
   }
 
@@ -120,10 +157,12 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
     geradoEm: new Date().toISOString(),
     projeto,
     captura,
+    ...(navegador ? { navegador: navegador.tipo } : {}),
     theme,
     componentes,
     biblioteca,
     telas,
+    ...(analise ? { analise } : {}),
     avisos,
   };
 }
@@ -145,7 +184,9 @@ function mesclarTheme(atual: Theme, novo: Theme): Theme {
 }
 
 export { anotarBiblioteca, reconhecerBiblioteca } from "./biblioteca.js";
+export * from "./cores.js";
 export * from "./fig.js";
 export * from "./fig-bundle.js";
 export * from "./kiwi.js";
 export * from "./prova.js";
+export * from "./relatorio.js";

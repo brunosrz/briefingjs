@@ -1,7 +1,9 @@
-// Captura com navegador de verdade via CDP (Chrome DevTools
-// Protocol), sem dependência: sobe o Chromium/Chrome headless que
-// estiver na máquina e avalia o extrator na página. Sem navegador
-// utilizável, quem chama cai pro fetch+parse (capture.ts).
+// Captura renderizada com navegador de verdade: Playwright
+// (Chromium) primeiro, Chromium/Chrome da máquina via CDP depois.
+// Retângulos e computed styles reais — é o que fecha o abismo pro
+// Export to Figma. Sem navegador, quem chama cai pro fetch+parse
+// (capture.ts), mas nunca em silêncio: a prova exige navegador
+// (--exigir-navegador) e falha se não houver.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -27,45 +29,145 @@ export function acharNavegador(): string | null {
   return null;
 }
 
+// Extrator avaliado na página: árvore com retângulo, computed
+// style (sem os defaults, pra bundle não explodir), texto misto na
+// ordem, pseudo-elementos com conteúdo/fundo e theme classificado
+// pelo marcador, igual ao caminho fetch.
 const EXTRATOR = `(() => {
   const props = ${JSON.stringify(PROPRIEDADES)};
   const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-  function converter(el) {
-    if (ignorar.has(el.tagName.toLowerCase())) return null;
-    const cs = getComputedStyle(el);
+  const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule"];
+  const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
+  function estilosDe(cs) {
     const estilos = {};
-    for (const p of props) estilos[p] = cs.getPropertyValue(p);
+    for (const p of props) {
+      const v = cs.getPropertyValue(p).trim();
+      if (!v) continue;
+      if (defaults.has(v) && p !== "display" && p !== "position") continue;
+      estilos[p] = v;
+    }
+    return estilos;
+  }
+  function pseudo(el, qual, retPai) {
+    let cs;
+    try { cs = getComputedStyle(el, "::" + qual); } catch { return null; }
+    const conteudo = cs.content;
+    const temConteudo = conteudo && conteudo !== "none" && conteudo !== "normal";
+    const temFundo = cs.backgroundImage !== "none" || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent");
+    const largura = parseFloat(cs.width) || 0;
+    const altura = parseFloat(cs.height) || 0;
+    if ((!temConteudo && !temFundo) || (largura === 0 && altura === 0)) return null;
+    if (cs.display === "none") return null;
+    const texto = temConteudo ? conteudo.replace(/^["']|["']$/g, "") : "";
+    const esquerda = parseFloat(cs.left);
+    const topo = parseFloat(cs.top);
+    const no = {
+      tag: "::" + qual,
+      classes: [],
+      estilos: estilosDe(cs),
+      retangulo: {
+        x: retPai.x + (Number.isFinite(esquerda) ? esquerda : (retPai.largura - largura) / 2),
+        y: retPai.y + (Number.isFinite(topo) ? topo : (retPai.altura - altura) / 2),
+        largura,
+        altura,
+      },
+      filhos: [],
+      atributos: { "data-pseudo": qual },
+    };
+    if (texto && texto !== '""') no.texto = texto;
+    return no;
+  }
+  function converter(el) {
+    const tag = el.tagName.toLowerCase();
+    if (ignorar.has(tag)) return null;
+    const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    const texto = [...el.childNodes]
+    const retangulo = {
+      x: r.x + window.scrollX,
+      y: r.y + window.scrollY,
+      largura: r.width,
+      altura: r.height,
+    };
+    const filhos = [];
+    const antes = pseudo(el, "before", retangulo);
+    if (antes) filhos.push(antes);
+    const temElemento = el.children.length > 0;
+    if (tag !== "canvas") {
+      for (const filho of el.childNodes) {
+        if (filho.nodeType === 3) {
+          const texto = filho.textContent.replace(/\\s+/g, " ").trim();
+          if (texto && temElemento) {
+            const faixa = document.createRange();
+            faixa.selectNodeContents(filho);
+            const fr = faixa.getBoundingClientRect();
+            filhos.push({
+              tag: "span",
+              classes: [],
+              estilos: {
+                color: cs.color,
+                "font-family": cs.fontFamily,
+                "font-size": cs.fontSize,
+                "font-weight": cs.fontWeight,
+                "line-height": cs.lineHeight,
+                "letter-spacing": cs.letterSpacing,
+                display: "inline",
+              },
+              retangulo: {
+                x: fr.x + window.scrollX,
+                y: fr.y + window.scrollY,
+                largura: fr.width,
+                altura: fr.height,
+              },
+              texto,
+              filhos: [],
+            });
+          }
+          continue;
+        }
+        if (filho.nodeType !== 1) continue;
+        const convertido = converter(filho);
+        if (convertido) filhos.push(convertido);
+      }
+    }
+    const depois = pseudo(el, "after", retangulo);
+    if (depois) filhos.push(depois);
+    const textoDireto = [...el.childNodes]
       .filter((n) => n.nodeType === 3)
       .map((n) => n.textContent)
       .join(" ").replace(/\\s+/g, " ").trim();
     const no = {
-      tag: el.tagName.toLowerCase(),
+      tag,
       classes: [...el.classList],
-      estilos,
-      retangulo: { x: r.x, y: r.y, largura: r.width, altura: r.height },
-      filhos: [...el.children].map(converter).filter(Boolean),
+      estilos: estilosDe(cs),
+      retangulo,
+      filhos,
     };
     if (el.id) no.id = el.id;
-    if (cs.display === "none" || el.hidden) no.oculto = true;
-    if (texto) no.texto = texto;
-    const data = {};
-    for (const a of el.attributes) if (a.name.startsWith("data-")) data[a.name] = a.value;
-    if (Object.keys(data).length) no.atributos = data;
+    if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) no.oculto = true;
+    if (tag === "dialog" && !el.open) no.oculto = true;
+    if (textoDireto && !temElemento) no.texto = textoDireto;
+    if (tag === "img") no.texto = el.alt || el.getAttribute("src") || "";
+    if (tag === "input" || tag === "textarea") {
+      const valor = el.value || el.placeholder;
+      if (valor) no.texto = valor;
+    }
+    const atributos = {};
+    for (const a of el.attributes) {
+      if (a.name.startsWith("data-") || uteis.includes(a.name)) atributos[a.name] = a.value;
+    }
+    if (Object.keys(atributos).length) no.atributos = atributos;
     return no;
   }
-  // Theme: :root nem sempre é o claro (dark-first declara o escuro na
-  // base e o claro em html[data-tema="claro"]). Lê as regras das folhas
-  // de estilo e classifica pelo marcador, igual ao caminho fetch.
   const base = {}, claro = {}, escuro = {};
   let temClaro = false, temEscuro = false;
-  const marcadorClaro = /[data-(?:tema|theme|mode|color-scheme)s*=s*["']?(?:claro|light)["']?]|.(?:light|claro)\b/i;
-  const marcadorEscuro = /[data-(?:tema|theme|mode|color-scheme)s*=s*["']?(?:escuro|dark)["']?]|.(?:dark|escuro)\b/i;
+  const marcadorClaro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:claro|light)["']?\\]|\\.(?:light|claro)\\b/i;
+  const marcadorEscuro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:escuro|dark)["']?\\]|\\.(?:dark|escuro)\\b/i;
   const andarRegras = (regras, esquema) => {
     for (const regra of regras) {
-      if (regra.cssRules) {
-        const media = /prefers-color-schemes*:s*(dark|light)/i.exec(regra.conditionText || "");
+      // Regra de estilo também tem cssRules (nesting, vazio):
+      // só desce em regra de grupo, sem selectorText.
+      if (regra.cssRules && !regra.selectorText) {
+        const media = /prefers-color-scheme\\s*:\\s*(dark|light)/i.exec(regra.conditionText || "");
         andarRegras(regra.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : esquema);
         continue;
       }
@@ -95,20 +197,182 @@ const EXTRATOR = `(() => {
       : temClaro && temEscuro
         ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro" }
         : { claro: { ...base }, escuro: {}, padrao: "claro" };
+  // Análise crua pro relatório: meta social, peso dos recursos e
+  // estatísticas do CSS (hover, reduced-motion, breakpoints).
+  const meta = {};
+  for (const el of document.querySelectorAll("meta")) {
+    const chave = el.getAttribute("property") || el.getAttribute("name");
+    const conteudo = el.getAttribute("content");
+    if (chave && conteudo) meta[chave] = conteudo;
+  }
+  const recursos = performance
+    .getEntriesByType("resource")
+    .map((entrada) => ({
+      nome: entrada.name,
+      tipo: entrada.initiatorType || "outro",
+      bytes: entrada.transferSize || entrada.encodedBodySize || 0,
+    }));
+  let totalRegras = 0, regrasHover = 0, reduzMovimento = false;
+  const breakpoints = new Set();
+  const animacoes = new Set();
+  const contarRegras = (regras) => {
+    for (const regra of regras) {
+      if (regra.cssRules && !regra.selectorText) {
+        const condicao = regra.conditionText || "";
+        if (condicao.includes("prefers-reduced-motion")) reduzMovimento = true;
+        for (const m of condicao.matchAll(/(?:min|max)-width:\\s*([\\d.]+)px/g))
+          breakpoints.add(Number(m[1]));
+        if (regra.name && regra.type === 7) animacoes.add(regra.name);
+        contarRegras(regra.cssRules);
+        continue;
+      }
+      totalRegras += 1;
+      if (regra.selectorText && regra.selectorText.includes(":hover"))
+        regrasHover += 1;
+    }
+  };
+  for (const folha of document.styleSheets) {
+    try { contarRegras(folha.cssRules); } catch { /* cross-origin */ }
+  }
   return {
     titulo: document.title,
     raiz: converter(document.body),
     theme,
+    analise: {
+      meta,
+      recursos,
+      css: {
+        folhas: document.styleSheets.length,
+        regras: totalRegras,
+        regrasHover,
+        reduzMovimento,
+        breakpoints: [...breakpoints].sort((a, b) => a - b),
+        animacoes: [...animacoes],
+      },
+    },
   };
 })()`;
 
+// Assenta a página antes de extrair: fontes prontas, rolagem até o
+// fim (dispara IntersectionObserver/.revela e lazy-load) e volta
+// pro topo. Sem isso o que está abaixo da dobra sai opacity 0.
+const ASSENTAR = `(async () => {
+  try { await document.fonts.ready; } catch {}
+  const altura = document.documentElement.scrollHeight;
+  const passo = Math.max(300, window.innerHeight * 0.8);
+  for (let y = 0; y < altura; y += passo) {
+    window.scrollTo(0, y);
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 350));
+})()`;
+
+export interface Capturador {
+  tipo: "playwright" | "cdp";
+  capturar(
+    url: string,
+    tamanho: { largura: number; altura: number },
+  ): Promise<CapturaRota>;
+  fechar(): Promise<void> | void;
+}
+
+// --- Playwright (dependência opcional resolvida em runtime) ---
+interface PaginaPlaywright {
+  setViewportSize(tamanho: { width: number; height: number }): Promise<void>;
+  goto(
+    url: string,
+    opcoes: { waitUntil: string; timeout: number },
+  ): Promise<unknown>;
+  evaluate(script: string): Promise<unknown>;
+  close(): Promise<void>;
+}
+interface NavegadorPlaywright {
+  newPage(): Promise<PaginaPlaywright>;
+  close(): Promise<void>;
+}
+interface ModuloPlaywright {
+  chromium: {
+    launch(opcoes: {
+      args: string[];
+      executablePath?: string;
+    }): Promise<NavegadorPlaywright>;
+    executablePath(): string;
+  };
+}
+
+export class Playwright implements Capturador {
+  tipo = "playwright" as const;
+  private navegador: NavegadorPlaywright;
+  private pagina: PaginaPlaywright;
+
+  private constructor(
+    navegador: NavegadorPlaywright,
+    pagina: PaginaPlaywright,
+  ) {
+    this.navegador = navegador;
+    this.pagina = pagina;
+  }
+
+  static async abrir(): Promise<Playwright> {
+    const especificador = "playwright";
+    let modulo: ModuloPlaywright;
+    try {
+      modulo = (await import(especificador)) as ModuloPlaywright;
+    } catch {
+      throw new Error(
+        "playwright não instalado (bun add -d playwright && playwright install chromium)",
+      );
+    }
+    let navegador: NavegadorPlaywright;
+    try {
+      const executavel = process.env.MAKEFIG_CHROME ?? process.env.CHROME_PATH;
+      navegador = await modulo.chromium.launch({
+        args: ["--no-sandbox", "--disable-gpu"],
+        ...(executavel && existsSync(executavel)
+          ? { executablePath: executavel }
+          : {}),
+      });
+    } catch (erro) {
+      throw new Error(
+        `Chromium do Playwright não abriu (${String(erro).slice(0, 200)}); ` +
+          "rode: playwright install chromium",
+      );
+    }
+    const pagina = await navegador.newPage();
+    return new Playwright(navegador, pagina);
+  }
+
+  async capturar(
+    url: string,
+    tamanho: { largura: number; altura: number },
+  ): Promise<CapturaRota> {
+    await this.pagina.setViewportSize({
+      width: tamanho.largura,
+      height: tamanho.altura,
+    });
+    await this.pagina.goto(url, { waitUntil: "load", timeout: 30000 });
+    await this.pagina.evaluate(ASSENTAR);
+    const resultado = (await this.pagina.evaluate(EXTRATOR)) as CapturaRota;
+    if (!resultado?.raiz) throw new Error(`captura vazia em ${url}`);
+    return resultado as CapturaRota & { raiz: No };
+  }
+
+  async fechar(): Promise<void> {
+    await this.pagina.close().catch(() => undefined);
+    await this.navegador.close().catch(() => undefined);
+  }
+}
+
+// --- CDP direto no Chromium/Chrome da máquina ---
 interface MensagemCdp {
   id?: number;
   result?: Record<string, unknown>;
   error?: { message: string };
 }
 
-export class Navegador {
+export class Navegador implements Capturador {
+  tipo = "cdp" as const;
   private processo: ChildProcess;
   private ws: WebSocket;
   private proximoId = 1;
@@ -180,6 +444,16 @@ export class Navegador {
     });
   }
 
+  private async avaliar<T>(expressao: string): Promise<T> {
+    const resposta = await this.enviar("Runtime.evaluate", {
+      expression: expressao,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    const resultado = resposta.result?.result as { value?: T } | undefined;
+    return resultado?.value as T;
+  }
+
   async capturar(
     url: string,
     tamanho: { largura: number; altura: number },
@@ -191,19 +465,13 @@ export class Navegador {
       mobile: tamanho.largura < 600,
     });
     await this.enviar("Page.navigate", { url });
-    // Espera a página assentar (rede e renderização).
     await new Promise((r) => setTimeout(r, 1200));
-    const resposta = await this.enviar("Runtime.evaluate", {
-      expression: EXTRATOR,
-      returnByValue: true,
-    });
-    const resultado = resposta.result?.result as
-      | { value?: CapturaRota }
-      | undefined;
-    if (!resultado?.value?.raiz) {
+    await this.avaliar(ASSENTAR);
+    const resultado = await this.avaliar<CapturaRota>(EXTRATOR);
+    if (!resultado?.raiz) {
       throw new Error(`captura vazia em ${url}`);
     }
-    return resultado.value as CapturaRota & { raiz: No };
+    return resultado as CapturaRota & { raiz: No };
   }
 
   fechar(): void {

@@ -8,8 +8,10 @@
 #   typecheck  tsc strict em todos os pacotes TS (src + testes)
 #   test       testes unitários + ponta a ponta de tudo que existe
 #              (plugin figma, builder, validador da prova)
-#   prova      builda os labs e valida a prova .txt e o .fig
-#              de cada um (seções, componentes, theme, VAZIO);
+#   prova      builda os labs com Playwright (captura renderizada,
+#              retângulos reais) e valida a prova .txt e o .fig
+#              de cada um (seções, componentes, theme, VAZIO,
+#              geometria); sem navegador, falha — nada de fetch;
 #              sem rota roda em todos, com rota só naquele:
 #              scons prova --tanstack ou scons prova -- tanstack
 #              (alias: validate)
@@ -198,6 +200,43 @@ def garantir_dependencias():
         return 1
     _dependencias_prontas = True
     return 0
+
+
+def garantir_playwright():
+    """Chromium do Playwright instalado pra captura renderizada.
+
+    A prova roda com navegador de verdade (retângulos reais); sem
+    o browser baixado ela falha em vez de cair pra fetch. Clone
+    limpo baixa sozinho, igual às dependências. No CI, --with-deps
+    traz as libs do sistema.
+    """
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
+    checagem = subprocess.run(
+        [
+            "node",
+            "-e",
+            (
+                "const {chromium}=require('playwright');"
+                "const fs=require('fs');"
+                "process.exit(fs.existsSync(chromium.executablePath())?0:1)"
+            ),
+        ],
+        check=False,
+        capture_output=True,
+    )
+    if checagem.returncode == 0:
+        return 0
+    binario = os.path.join("node_modules", ".bin", "playwright")
+    if not os.path.isfile(binario):
+        print("playwright não instalado — bun install não trouxe o pacote")
+        return 1
+    comando = [binario, "install", "chromium"]
+    if os.environ.get("CI"):
+        comando = [binario, "install", "--with-deps", "chromium"]
+    print("Chromium do Playwright faltando — instalando pra prova")
+    return rodar(comando)
 
 
 def scripts_da_peca(peca):
@@ -455,6 +494,9 @@ def fazer_prova(target, source, env):
     # A prova valida o builder compilado; builda antes pra não
     # validar binário velho.
     codigo = fazer_build(target, source, env)
+    if codigo:
+        return codigo
+    codigo = garantir_playwright()
     if codigo:
         return codigo
     for lab in escolhidos:

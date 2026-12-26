@@ -37,6 +37,24 @@ Anotar todos, estudar os relevantes.
 - Galileo AI, Magician, UX Pilot, Codia AI Remixr, Uizard
 - v0, Bolt, Lovable (geradores de site por prompt)
 
+## Análise de produto (design system a partir do site)
+
+- **Restam 7** — concorrente de peso na análise: a "Visão geral"
+  dele é uma análise real do produto, não só captura. Entrega
+  banner social capturado, layout, tipografia (famílias com
+  pesos/estilos), paleta por teoria das cores
+  (primária/secundária/terciária/neutra com escalas), cores,
+  ícones (detecta a biblioteca, ex.: Lucide, com tamanho/traço),
+  espaçamento (base e escala), movimento (durações, easings,
+  hover, prefers-reduced-motion), contraste WCAG (OK/falha),
+  peso da página e infos de CSS. É a régua do nosso relatório
+  de análise (`dist/<projeto>-relatorio.md`/`.pdf`, gerado pelo
+  builder a partir da mesma captura do .fig).
+- **Export to Figma** também exporta a paleta capturada num zip
+  (figma-colors.json, adobe-swatch.aco, sketch.sketchpalette,
+  palette.svg/pdf/jpg) — o builder gera os mesmos formatos em
+  `dist/<projeto>-cores/`.
+
 ## Leitura
 
 Cada concorrente ocupa uma pista só: captura de site, importação de

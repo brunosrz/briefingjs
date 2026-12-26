@@ -133,7 +133,11 @@ Padrão dos repos do Bruno, sem brincadeira:
   `makefig build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
   e `.fig` em `dist/` na raiz de onde o comando roda, nomeados pelo
   projeto (ex.: `dist/html.fig`; `--saida` troca a pasta). Flags: `--rotas`, `--tamanhos`, `--saida`,
-  `--sem-navegador`, `--ajuda`.
+  `--sem-navegador`, `--exigir-navegador`, `--sem-cores`,
+  `--sem-relatorio`, `--ajuda`. Além do bundle/prova/.fig, cada
+  build gera `dist/<projeto>-relatorio.md`/`.pdf` (análise do
+  produto) e `dist/<projeto>-cores/` (paleta em
+  figma-colors.json, .aco, .sketchpalette, palette.svg/pdf/jpg).
 - **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
   e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
   toda a distribuição — GitHub Release com os artefatos (zip do
