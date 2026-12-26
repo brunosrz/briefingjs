@@ -1301,7 +1301,7 @@ function ehTexto(no: No): boolean {
 
 // A pilha do CSS não é a fonte do Figma: o primeiro nome costuma
 // ser genérico/de sistema (-apple-system, ui-monospace, system-ui)
-// e o Figma marca "fonte ausente" — foi o print do lab/tanstack.
+// e o Figma marca "fonte ausente" — foi o print do labs/tanstack.
 // Pula genérica, de sistema e de emoji, usa a primeira fonte real
 // da pilha (Inter, JetBrains Mono, Roboto...); se a pilha só tem
 // genérica/de sistema, mapeia pra equivalente do Google Fonts,

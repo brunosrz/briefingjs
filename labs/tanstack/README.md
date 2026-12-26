@@ -39,19 +39,19 @@ Motor desta bancada: Vite + Nitro — a bancada principal do encaixe do briefing
 
 ## Estado
 
-Site de referência refeito a partir do `lab/html`: mesmo conteúdo,
+Site de referência refeito a partir do `labs/html`: mesmo conteúdo,
 estrutura, paleta e textos PT/EN, com header/dropdown, toggle de
 tema, hero com Motion, cards, trajetória e estado persistente
 (Zustand + persist), gráfico Recharts, tabela ordenável, carrossel
 Embla, formulário validado com Zod (Select/Checkbox Radix), dialog
 Radix e playground em abas Radix (Monaco, xterm, grafo, markdown com
 react-markdown, PDF com pdfjs e Cobrinha em canvas com as músicas
-originais). i18n PT/EN com dicionário extraído do lab/html e
+originais). i18n PT/EN com dicionário extraído do labs/html e
 Paraglide no título/descrição.
 
 Rodar: `bun install && bun run dev` (porta 3101) ou
 `bun run build && bun run start`.
 
 Os labs são o mesmo site: editor, terminal, grafo, PDF e jogo aqui
-são porte fiel dos do `lab/html`, não versão resumida — diferença
+são porte fiel dos do `labs/html`, não versão resumida — diferença
 entre labs é bug, não característica da stack.

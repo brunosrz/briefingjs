@@ -6,7 +6,7 @@ workspaces, crates, módulos de ``src``/``backend``/``frontend``,
 páginas HTML) e emite um JSON versionado que o lab HTML
 consome na aba Grafo. Nada aqui roda no site: é uma ferramenta
 manual, rodada na máquina de quem tem os clones, e o resultado
-(``lab/html/grafo.json``) é commitado junto.
+(``labs/html/grafo.json``) é commitado junto.
 
 Uso (na raiz do briefing, clones irmãos em ``~/workspace``):
 
@@ -200,7 +200,7 @@ CONTEINERES = {
     "apps": "app",
     "packages": "pacote",
     "crates": "crate",
-    "lab": "lab",
+    "labs": "labs",
     "bindings": "binding",
     "modules": "modulo",
 }
@@ -403,7 +403,7 @@ class Gerador:
         pacote, desc_pacote = descricao_pacote(pasta) if pasta else (None, None)
         if descricao is None and desc_pacote:
             descricao = {"pt": desc_pacote, "en": desc_pacote}
-        if descricao is None and pasta and tipo in ("app", "pacote", "crate", "lab"):
+        if descricao is None and pasta and tipo in ("app", "pacote", "crate", "labs"):
             readme = descricao_readme(pasta)
             if readme:
                 descricao = {"pt": readme, "en": readme}
@@ -452,7 +452,7 @@ class Gerador:
                 return
             if (
                 sum(self.contador.contar(caminho).values()) == 0
-                and tipo != "lab"
+                and tipo != "labs"
                 and caminho.name != "server"
             ):
                 return
@@ -461,7 +461,7 @@ class Gerador:
 
         nomes = {p.name: p for p in subpastas(pasta)}
 
-        # Contêineres (apps/, packages/, crates/, lab/, bindings/)
+        # Contêineres (apps/, packages/, crates/, labs/, bindings/)
         # viram área; os itens de dentro são os filhos dela.
         for conteiner, tipo_item in CONTEINERES.items():
             if conteiner in nomes and subpastas(nomes[conteiner]):
@@ -731,8 +731,8 @@ def main() -> int:
     parser.add_argument(
         "--saida",
         type=Path,
-        default=raiz_repo / "lab" / "html" / "grafo.json",
-        help="onde gravar o JSON (padrão: lab/html/grafo.json)",
+        default=raiz_repo / "labs" / "html" / "grafo.json",
+        help="onde gravar o JSON (padrão: labs/html/grafo.json)",
     )
     parser.add_argument(
         "--repo",

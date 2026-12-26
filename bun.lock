@@ -11,35 +11,35 @@
         "typescript": "^7.1.2",
       },
     },
-    "lab/angular": {
+    "labs/angular": {
       "name": "@briefingjs/lab-angular",
       "version": "0.1.0",
     },
-    "lab/astro": {
+    "labs/astro": {
       "name": "@briefingjs/lab-astro",
       "version": "0.1.0",
     },
-    "lab/html": {
+    "labs/html": {
       "name": "@briefingjs/lab-html",
       "version": "0.1.0",
     },
-    "lab/qwik": {
+    "labs/qwik": {
       "name": "@briefingjs/lab-qwik",
       "version": "0.1.0",
     },
-    "lab/remix": {
+    "labs/remix": {
       "name": "@briefingjs/lab-remix",
       "version": "0.1.0",
     },
-    "lab/solid": {
+    "labs/solid": {
       "name": "@briefingjs/lab-solidstart",
       "version": "0.1.0",
     },
-    "lab/svelte": {
+    "labs/svelte": {
       "name": "@briefingjs/lab-sveltekit",
       "version": "0.1.0",
     },
-    "lab/tanstack": {
+    "labs/tanstack": {
       "name": "@briefingjs/lab-tanstack",
       "version": "0.1.0",
       "dependencies": {
@@ -93,11 +93,11 @@
         "vite": "^8",
       },
     },
-    "lab/vinext": {
+    "labs/vinext": {
       "name": "@briefingjs/lab-vinext",
       "version": "0.1.0",
     },
-    "lab/vue-nuxt": {
+    "labs/vue-nuxt": {
       "name": "@briefingjs/lab-nuxt",
       "version": "0.1.0",
       "dependencies": {
@@ -216,25 +216,25 @@
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.12", "", { "os": "win32", "cpu": "x64" }, "sha512-qhKrlRlhBo0gnkcWEgewBMBnq9Czv79vZvywR6PtVPO72KLdLF5pjsL+tOSSxXeCtHCCjObsEg+RLjF3L33sNw=="],
 
-    "@briefingjs/lab-angular": ["@briefingjs/lab-angular@workspace:lab/angular"],
+    "@briefingjs/lab-angular": ["@briefingjs/lab-angular@workspace:labs/angular"],
 
-    "@briefingjs/lab-astro": ["@briefingjs/lab-astro@workspace:lab/astro"],
+    "@briefingjs/lab-astro": ["@briefingjs/lab-astro@workspace:labs/astro"],
 
-    "@briefingjs/lab-html": ["@briefingjs/lab-html@workspace:lab/html"],
+    "@briefingjs/lab-html": ["@briefingjs/lab-html@workspace:labs/html"],
 
-    "@briefingjs/lab-nuxt": ["@briefingjs/lab-nuxt@workspace:lab/vue-nuxt"],
+    "@briefingjs/lab-nuxt": ["@briefingjs/lab-nuxt@workspace:labs/vue-nuxt"],
 
-    "@briefingjs/lab-qwik": ["@briefingjs/lab-qwik@workspace:lab/qwik"],
+    "@briefingjs/lab-qwik": ["@briefingjs/lab-qwik@workspace:labs/qwik"],
 
-    "@briefingjs/lab-remix": ["@briefingjs/lab-remix@workspace:lab/remix"],
+    "@briefingjs/lab-remix": ["@briefingjs/lab-remix@workspace:labs/remix"],
 
-    "@briefingjs/lab-solidstart": ["@briefingjs/lab-solidstart@workspace:lab/solid"],
+    "@briefingjs/lab-solidstart": ["@briefingjs/lab-solidstart@workspace:labs/solid"],
 
-    "@briefingjs/lab-sveltekit": ["@briefingjs/lab-sveltekit@workspace:lab/svelte"],
+    "@briefingjs/lab-sveltekit": ["@briefingjs/lab-sveltekit@workspace:labs/svelte"],
 
-    "@briefingjs/lab-tanstack": ["@briefingjs/lab-tanstack@workspace:lab/tanstack"],
+    "@briefingjs/lab-tanstack": ["@briefingjs/lab-tanstack@workspace:labs/tanstack"],
 
-    "@briefingjs/lab-vinext": ["@briefingjs/lab-vinext@workspace:lab/vinext"],
+    "@briefingjs/lab-vinext": ["@briefingjs/lab-vinext@workspace:labs/vinext"],
 
     "@bytecodealliance/jco-node-fs": ["@bytecodealliance/jco-node-fs@0.3.2", "", { "optionalDependencies": { "@bytecodealliance/jco-node-fs-darwin-arm64": "0.3.2", "@bytecodealliance/jco-node-fs-darwin-x64": "0.3.2", "@bytecodealliance/jco-node-fs-linux-arm64-gnu": "0.3.2", "@bytecodealliance/jco-node-fs-linux-arm64-musl": "0.3.2", "@bytecodealliance/jco-node-fs-linux-x64-gnu": "0.3.2", "@bytecodealliance/jco-node-fs-linux-x64-musl": "0.3.2", "@bytecodealliance/jco-node-fs-win32-arm64-msvc": "0.3.2", "@bytecodealliance/jco-node-fs-win32-x64-msvc": "0.3.2" } }, "sha512-yxvqQreNcOQdMsEKZomkSqThtkxrAz3f1Cmy8BsV0UHi9saa2/D1KDB14IAXPYwDq/maS6lCzS+MuMQx6QkUgA=="],
 

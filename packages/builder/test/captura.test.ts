@@ -1,7 +1,7 @@
 // Captura fiel sem navegador: Less/SCSS achatado, @media por
 // tamanho, seletor completo (ancestral/atributo/estrutural),
 // pseudo-elemento, variável local e entidade HTML. Cada teste é
-// uma divergência real que o lab/html expôs comparando o build
+// uma divergência real que o labs/html expôs comparando o build
 // com o site servido.
 
 import assert from "node:assert/strict";

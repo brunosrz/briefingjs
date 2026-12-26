@@ -1,6 +1,6 @@
 # Site de referência — a régua de todos os labs
 
-Todos os projetos em `lab/` são laboratórios brunosrz: o mesmo
+Todos os projetos em `labs/` são laboratórios brunosrz: o mesmo
 portfólio, refatorado pra melhor a partir do brunosrz.com. Do site
 atual entram só a **paleta de cores e os textos**; o resto é a versão
 que ele deveria ser — animações, estados, Monaco, grafo, playground.
@@ -108,7 +108,7 @@ noutras.
 
 ## Por stack
 
-Listas completas em `lab/<stack>/README.md` e
+Listas completas em `labs/<stack>/README.md` e
 [STACKS-DE-TESTE.md](STACKS-DE-TESTE.md). A TanStack é a stack
 real do Bruno (Vectora); as demais miram nela entregando as mesmas
 coisas com alternativas e variedade máxima de biblioteca —

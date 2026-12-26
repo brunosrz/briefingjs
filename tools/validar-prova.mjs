@@ -202,7 +202,7 @@ async function main() {
       [
         join(RAIZ, "packages/builder/dist/cli.js"),
         "build",
-        join(RAIZ, "lab", lab),
+        join(RAIZ, "labs", lab),
         "--exigir-navegador",
       ],
       { stdio: "inherit", cwd: RAIZ },

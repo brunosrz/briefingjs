@@ -1,5 +1,5 @@
 // Tema do xterm na paleta do site, compartilhado pela saída do
-// editor e pelo terminal interativo — igual ao lab/html.
+// editor e pelo terminal interativo — igual ao labs/html.
 export const temaTerminal = {
   background: "rgba(13, 13, 16, 0)",
   foreground: "#d4d4d8",

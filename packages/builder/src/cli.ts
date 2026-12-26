@@ -101,7 +101,7 @@ async function main(): Promise<void> {
     exigirNavegador,
   });
   // Saídas no dist/ da raiz de onde o comando roda, nomeadas pelo
-  // projeto (pasta alvo): buildando lab/html sai dist/html.json,
+  // projeto (pasta alvo): buildando labs/html sai dist/html.json,
   // dist/html.txt e dist/html.fig. --saida pasta troca o dist/,
   // --saida arquivo.json grava nele.
   const nomeProjeto = basename(resolve(pasta)) || "briefing";

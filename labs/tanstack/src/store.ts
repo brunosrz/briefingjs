@@ -11,7 +11,7 @@ export interface Celula {
 }
 
 // Partida da Cobrinha salva, como o save_player.cfg do original e
-// igual ao lab/html: recarregar volta pra partida pausada.
+// igual ao labs/html: recarregar volta pra partida pausada.
 export interface PartidaSalva {
   cobra: Celula[];
   dir: Celula;
@@ -33,7 +33,7 @@ export interface EstadoJogo {
 
 // PDF: página + câmera (zoom dentro do viewport fixo e pan);
 // x/y null = página centrada/no topo, como ao abrir. Igual ao
-// estado.pdf do lab/html.
+// estado.pdf do labs/html.
 export interface EstadoPdf {
   pagina: number;
   escala: number;
@@ -42,14 +42,14 @@ export interface EstadoPdf {
 }
 
 // Grafo Obsidian: nó selecionado, foco da câmera e vista
-// (zoom/pan), igual ao estado.grafo* do lab/html.
+// (zoom/pan), igual ao estado.grafo* do labs/html.
 export interface VistaGrafo {
   k: number;
   x: number;
   y: number;
 }
 
-// Editor/terminal iguais ao lab/html: código editado por arquivo
+// Editor/terminal iguais ao labs/html: código editado por arquivo
 // e por idioma, saída da última execução e terminal inteiro
 // (histórico, transcrição, rascunho, programa, input pendente)
 // sobrevivem ao reload.
@@ -109,7 +109,7 @@ const jogoPadrao = (): EstadoJogo => ({
   partida: null,
 });
 
-// Mesma sanitização do estado do lab/html: valor salvo fora da
+// Mesma sanitização do estado do labs/html: valor salvo fora da
 // faixa ou partida quebrada não entra; cada visita avança pra
 // próxima música, como no jogo.gd dele.
 function sanitizarJogo(bruto: unknown): EstadoJogo {
@@ -176,7 +176,7 @@ function sanitizarJogo(bruto: unknown): EstadoJogo {
   return jogo;
 }
 
-// Mesma sanitização do estado.pdf do lab/html, migrando o
+// Mesma sanitização do estado.pdf do labs/html, migrando o
 // formato antigo deste lab (pdfPagina/pdfEscala soltos).
 function sanitizarPdf(bruto: unknown, legado: { pdfPagina?: unknown; pdfEscala?: unknown }): EstadoPdf {
   const pdf: EstadoPdf = { pagina: 1, escala: 1, x: null, y: null };
@@ -227,7 +227,7 @@ const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
 const textoSalvo = (v: unknown, max: number): string | null =>
   typeof v === "string" ? v.slice(0, max) : null;
 
-// Mesma sanitização do lab/html, migrando o formato antigo deste
+// Mesma sanitização do labs/html, migrando o formato antigo deste
 // lab (codigos como string solta e saida como string).
 function sanitizarCodigos(bruto: unknown): CodigosSalvos {
   const codigos: CodigosSalvos = {};

@@ -4,7 +4,7 @@ import { projetos, t } from "../data";
 import { useLab, type EstadoTerminal, type Idioma } from "../store";
 import { temaTerminal } from "./tema-terminal";
 
-// Terminal interativo portado fiel do lab/html (main.js, seção
+// Terminal interativo portado fiel do labs/html (main.js, seção
 // "playground: terminal xterm"): edição de linha com cursor,
 // histórico, Tab, modo JS inspetor, matemática com mathjs do
 // pacote + parser próprio de reserva, programação básica
@@ -3054,7 +3054,7 @@ export function Terminal() {
             return (
               en()
                 ? [
-                    `${cor.verde("$")} briefing build lab/html`,
+                    `${cor.verde("$")} briefing build labs/html`,
                     "detecting project... plain HTML, no framework, no build step",
                     "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                     "theme... 13 light variables · 13 dark, dark by default",
@@ -3063,7 +3063,7 @@ export function Terminal() {
                     `output... dist/html.json + dist/html.fig ${cor.verde("✓")}`,
                   ]
                 : [
-                    `${cor.verde("$")} briefing build lab/html`,
+                    `${cor.verde("$")} briefing build labs/html`,
                     "detectando projeto... HTML puro, sem framework e sem etapa de build",
                     "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                     "theme... 13 variáveis claras · 13 escuras, padrão escuro",

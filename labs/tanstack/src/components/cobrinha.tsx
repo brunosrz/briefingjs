@@ -3,7 +3,7 @@ import { t } from "../data";
 import { useLab, type Celula, type Idioma } from "../store";
 
 // ---------- playground: jogo (Cobrinha do Bruno, portada) ----------
-// Porte fiel do lab/html (que refez a Cobrinha em Godot dele,
+// Porte fiel do labs/html (que refez a Cobrinha em Godot dele,
 // brunosrz/jogos-godot): tabuleiro quadriculado 18×18, começa com
 // 3 células no centro subindo, pontos = tamanho da cobrinha,
 // cronômetro com melhor tempo, espaço pausa (música junto) e as
@@ -206,7 +206,7 @@ export function Jogo() {
             },
     });
   }
-  // Salvar agendado, como no lab/html: passo a passo não escreve
+  // Salvar agendado, como no labs/html: passo a passo não escreve
   // no localStorage a cada quadro; pausa/fim/saída gravam na hora.
   function salvarPartida(imediato = false) {
     if (salvarTimerRef.current) clearTimeout(salvarTimerRef.current);
@@ -580,7 +580,7 @@ export function Jogo() {
     };
     const aoTeclar = (e: KeyboardEvent) => {
       // O painel só monta com a aba Jogo aberta, como o
-      // estado.aba === "jogo" do lab/html.
+      // estado.aba === "jogo" do labs/html.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const alvo = e.target;
       if (alvo instanceof HTMLElement && alvo.closest("input, textarea, select, [contenteditable]")) {
@@ -629,7 +629,7 @@ export function Jogo() {
     document.addEventListener("visibilitychange", aoEsconder);
 
     return () => {
-      // Trocar de aba pausa sem perder a partida, como no lab/html.
+      // Trocar de aba pausa sem perder a partida, como no labs/html.
       const partida = partidaRef.current;
       if (partida) {
         if (partida.fase === "jogando") partida.fase = "pausado";

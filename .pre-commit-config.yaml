@@ -11,7 +11,7 @@ repos:
         args: ["--maxkb=2048"]
         # Músicas originais da Cobrinha são assets do jogo em
         # todos os labs (a 02 tem 2,2 MB); não são lixo de build.
-        exclude: ^lab/[^/]+/(public/)?audio/musica-\d+\.ogg$
+        exclude: ^labs/[^/]+/(public/)?audio/musica-\d+\.ogg$
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.10.3
     hooks:

@@ -65,9 +65,9 @@ if "--" in sys.argv:
 # de ler o alvo — então cada lab vira uma opção booleana própria.
 LABS = (
     sorted(
-        nome for nome in os.listdir("lab") if os.path.isdir(os.path.join("lab", nome))
+        nome for nome in os.listdir("labs") if os.path.isdir(os.path.join("labs", nome))
     )
-    if os.path.isdir("lab")
+    if os.path.isdir("labs")
     else []
 )
 for _lab in LABS:
@@ -87,7 +87,7 @@ if len(LABS_GRUDADOS) > 1:
     print(f"um lab por vez — veio grudado: {', '.join(LABS_GRUDADOS)}")
     sys.exit(2)
 if LABS_GRUDADOS:
-    if ARGS_DEV and ARGS_DEV[0].removeprefix("lab/").rstrip("/") != LABS_GRUDADOS[0]:
+    if ARGS_DEV and ARGS_DEV[0].removeprefix("labs/").rstrip("/") != LABS_GRUDADOS[0]:
         print(
             f"lab grudado ({LABS_GRUDADOS[0]}) e lab depois do -- "
             f"({ARGS_DEV[0]}) não batem — passe um só"
@@ -130,7 +130,7 @@ def _manifests():
     return (
         ["package.json"]
         + sorted(glob.glob("packages/*/package.json"))
-        + sorted(glob.glob("lab/*/package.json"))
+        + sorted(glob.glob("labs/*/package.json"))
     )
 
 
@@ -343,7 +343,7 @@ def fazer_check(target, source, env):
         return codigo
     faltando = [
         p
-        for p in PECAS + ["lab/html", "docs/SITE-DE-REFERENCIA.md"]
+        for p in PECAS + ["labs/html", "docs/SITE-DE-REFERENCIA.md"]
         if not os.path.exists(p)
     ]
     for peca in PECAS:
@@ -470,7 +470,7 @@ def fazer_uninstall(target, source, env):
 def lab_tem_site(lab):
     # Script dev sozinho não é site: lab só com manifest
     # (vue-nuxt) ainda não tem página pra provar.
-    pasta = os.path.join("lab", lab)
+    pasta = os.path.join("labs", lab)
     return any(
         os.path.exists(os.path.join(pasta, caminho))
         for caminho in ("index.html", "src", "app", "pages")
@@ -479,11 +479,11 @@ def lab_tem_site(lab):
 
 def fazer_prova(target, source, env):
     # Sem rota: prova em TODOS os labs com site. Com rota
-    # (scons prova --tanstack, -- tanstack ou -- lab/tanstack):
+    # (scons prova --tanstack, -- tanstack ou -- labs/tanstack):
     # só aquele.
     # Lab ainda sem site pula reportando, igual peça vazia.
     if ARGS_DEV:
-        pedido = ARGS_DEV[0].removeprefix("lab/").rstrip("/")
+        pedido = ARGS_DEV[0].removeprefix("labs/").rstrip("/")
         if pedido not in labs():
             print(f"lab '{pedido}' não existe — labs: {', '.join(labs())}")
             return 1
@@ -512,7 +512,7 @@ def fazer_prova(target, source, env):
             if not shutil.which("bun"):
                 print("bun não encontrado no PATH — instale o bun pra continuar")
                 return 1
-            codigo = garantir_dependencias_lab(lab, os.path.join("lab", lab))
+            codigo = garantir_dependencias_lab(lab, os.path.join("labs", lab))
             if codigo:
                 return codigo
         codigo = rodar(["node", "tools/validar-prova.mjs", lab])
@@ -653,7 +653,7 @@ def garantir_dependencias_lab(lab, pasta):
 
 def labs():
     return sorted(
-        nome for nome in os.listdir("lab") if os.path.isdir(os.path.join("lab", nome))
+        nome for nome in os.listdir("labs") if os.path.isdir(os.path.join("labs", nome))
     )
 
 
@@ -663,7 +663,7 @@ def fazer_dev(target, source, env):
         print(f"labs: {', '.join(labs())}")
         return 1
     lab, extras = ARGS_DEV[0], ARGS_DEV[1:]
-    pasta = os.path.join("lab", lab)
+    pasta = os.path.join("labs", lab)
     if not os.path.isdir(pasta):
         print(f"lab '{lab}' não existe — labs: {', '.join(labs())}")
         return 1

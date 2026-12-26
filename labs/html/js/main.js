@@ -1114,7 +1114,7 @@ export function build(projeto) {
   };
 }
 
-const resultado = build({ nome: "lab/html", rotas: ["/"] });
+const resultado = build({ nome: "labs/html", rotas: ["/"] });
 console.log("briefing build " + resultado.projeto);
 console.log("telas: " + resultado.telas.length + " (rota × tamanho)");
 for (const c of resultado.componentes) {
@@ -1183,7 +1183,7 @@ export function build(project) {
   };
 }
 
-const result = build({ name: "lab/html", routes: ["/"] });
+const result = build({ name: "labs/html", routes: ["/"] });
 console.log("briefing build " + result.project);
 console.log("screens: " + result.screens.length + " (route × size)");
 for (const c of result.components) {
@@ -6175,7 +6175,7 @@ async function iniciarTerminal(focar = false) {
           return (
             en()
               ? [
-                  `${cor.verde("$")} briefing build lab/html`,
+                  `${cor.verde("$")} briefing build labs/html`,
                   "detecting project... plain HTML, no framework, no build step",
                   "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                   "theme... 13 light variables · 13 dark, dark by default",
@@ -6184,7 +6184,7 @@ async function iniciarTerminal(focar = false) {
                   `output... dist/html.json + dist/html.fig ${cor.verde("✓")}`,
                 ]
               : [
-                  `${cor.verde("$")} briefing build lab/html`,
+                  `${cor.verde("$")} briefing build labs/html`,
                   "detectando projeto... HTML puro, sem framework e sem etapa de build",
                   "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                   "theme... 13 variáveis claras · 13 escuras, padrão escuro",
@@ -7071,7 +7071,7 @@ function rotuloTipoGrafo(tipo) {
     app: ["app", "app"],
     pacote: ["pacote", "package"],
     crate: ["crate", "crate"],
-    lab: ["lab", "lab"],
+    lab: ["labs", "labs"],
     binding: ["binding", "binding"],
     modulo: ["módulo", "module"],
     pagina: ["página", "page"],

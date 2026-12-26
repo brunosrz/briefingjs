@@ -8,7 +8,7 @@ import { t } from "../data";
 import { useLab, type Idioma } from "../store";
 
 // ---------- playground: PDF via pdfjs ----------
-// Porte fiel do lab/html: mesmo relatório, mesmo gerador,
+// Porte fiel do labs/html: mesmo relatório, mesmo gerador,
 // mesma câmera (zoom dentro do viewport + pan/pinch) e mesmos
 // controles flutuantes estilo player. Só a cola muda: React +
 // Zustand no lugar do DOM/estado globais do html.

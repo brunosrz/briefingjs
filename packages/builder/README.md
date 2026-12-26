@@ -92,7 +92,7 @@ runtime:
 - CLI `briefing build [pasta]` com `--rotas`, `--tamanhos`, `--saida`,
   `--prova`, `--fig` e `--sem-navegador`. Cada build gera três
   arquivos em `dist/` na raiz de onde o comando roda, nomeados pelo
-  projeto — buildando `lab/html` sai `dist/html.json`, `dist/html.txt`
+  projeto — buildando `labs/html` sai `dist/html.json`, `dist/html.txt`
   e `dist/html.fig` (`--saida` troca a pasta ou aponta o arquivo do bundle): bundle JSON, prova `.txt` em pseudocódigo (variáveis,
   componentes, instâncias, seções e árvore de nós — audita o build
   sem abrir o `.fig`) e o `.fig` direto do bundle.
@@ -132,7 +132,7 @@ runtime:
 - `.fig` gerado a partir do bundle (`src/fig-bundle.ts`): página,
   frames por tela, componentes, instâncias e variáveis, com
   round-trip de leitura provado em teste. Provado no lab HTML
-  (`lab/html`): 4 telas, 8 componentes, theme 13/13.
+  (`labs/html`): 4 telas, 8 componentes, theme 13/13.
 
 Pendente, sem promessa — e o principal: **hoje o builder ainda roda
 por fora do sistema de build**. Ele sobe o dev server do projeto e

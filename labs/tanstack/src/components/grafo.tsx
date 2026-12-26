@@ -4,7 +4,7 @@ import { t } from "../data";
 import { useLab, type Idioma, type VistaGrafo } from "../store";
 
 // ---------- playground: grafo real estilo Obsidian ----------
-// Porte fiel do lab/html: os dados vêm de grafo.json, gerado fora
+// Porte fiel do labs/html: os dados vêm de grafo.json, gerado fora
 // do site a partir dos clones reais (tools/gerar-grafo.py). Os 934
 // nós vivem na mesma tela num grafo de força (física própria em
 // grade espacial, sem biblioteca): hierarquia inteira montada em
@@ -464,7 +464,7 @@ function rotuloTipoGrafo(tipo: string, idioma: Idioma): string {
     app: ["app", "app"],
     pacote: ["pacote", "package"],
     crate: ["crate", "crate"],
-    lab: ["lab", "lab"],
+    lab: ["labs", "labs"],
     binding: ["binding", "binding"],
     modulo: ["módulo", "module"],
     pagina: ["página", "page"],

@@ -23,7 +23,7 @@ Graph e Twitter `summary_large_image`, social banner 1200×630
 16/32/180/192/512 + `site.webmanifest`, JSON-LD `ProfilePage`/
 `Person`, `robots.txt` e `sitemap.xml`.
 
-Canonical placeholder: `https://brunosrz.com/lab/html/` — trocar
+Canonical placeholder: `https://brunosrz.com/labs/html/` — trocar
 quando o lab tiver URL definitiva (canonical, OG/Twitter, JSON-LD,
 robots e sitemap apontam pra ela).
 

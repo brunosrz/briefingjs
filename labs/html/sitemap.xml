@@ -4,21 +4,21 @@
   xmlns:xhtml="http://www.w3.org/1999/xhtml"
 >
   <url>
-    <loc>https://brunosrz.com/lab/html/</loc>
+    <loc>https://brunosrz.com/labs/html/</loc>
     <xhtml:link
       rel="alternate"
       hreflang="pt-BR"
-      href="https://brunosrz.com/lab/html/"
+      href="https://brunosrz.com/labs/html/"
     />
     <xhtml:link
       rel="alternate"
       hreflang="en"
-      href="https://brunosrz.com/lab/html/?lang=en"
+      href="https://brunosrz.com/labs/html/?lang=en"
     />
     <xhtml:link
       rel="alternate"
       hreflang="x-default"
-      href="https://brunosrz.com/lab/html/"
+      href="https://brunosrz.com/labs/html/"
     />
   </url>
 </urlset>

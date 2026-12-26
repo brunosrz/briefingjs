@@ -7543,7 +7543,7 @@
    "pai": "brunosrz",
    "filhos": [
     "briefing/packages",
-    "briefing/lab",
+    "briefing/labs",
     "briefing/tools",
     "briefing/server"
    ],
@@ -7956,24 +7956,24 @@
    }
   },
   {
-   "id": "briefing/lab",
-   "nome": "lab",
+   "id": "briefing/labs",
+   "nome": "labs",
    "tipo": "area",
    "pai": "briefing",
    "filhos": [
-    "briefing/lab/html",
-    "briefing/lab/tanstack",
-    "briefing/lab/angular",
-    "briefing/lab/astro",
-    "briefing/lab/qwik",
-    "briefing/lab/remix",
-    "briefing/lab/solid",
-    "briefing/lab/svelte",
-    "briefing/lab/vinext",
-    "briefing/lab/vue-nuxt"
+    "briefing/labss/html",
+    "briefing/labss/tanstack",
+    "briefing/labss/angular",
+    "briefing/labss/astro",
+    "briefing/labss/qwik",
+    "briefing/labss/remix",
+    "briefing/labss/solid",
+    "briefing/labss/svelte",
+    "briefing/labss/vinext",
+    "briefing/labss/vue-nuxt"
    ],
-   "caminho": "lab",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab",
+   "caminho": "labs",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs",
    "arquivos": 5,
    "linguagens": [
     {
@@ -7991,16 +7991,16 @@
    ]
   },
   {
-   "id": "briefing/lab/html",
+   "id": "briefing/labss/html",
    "nome": "html",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [
-    "briefing/lab/html/css",
-    "briefing/lab/html/js"
+    "briefing/labss/html/css",
+    "briefing/labss/html/js"
    ],
-   "caminho": "lab/html",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html",
+   "caminho": "labs/html",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html",
    "arquivos": 4,
    "linguagens": [
     {
@@ -8023,13 +8023,13 @@
    "pacote": "@briefingjs/lab-html"
   },
   {
-   "id": "briefing/lab/html/css",
+   "id": "briefing/labss/html/css",
    "nome": "css",
    "tipo": "modulo",
-   "pai": "briefing/lab/html",
+   "pai": "briefing/labss/html",
    "filhos": [],
-   "caminho": "lab/html/css",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html/css",
+   "caminho": "labs/html/css",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html/css",
    "arquivos": 2,
    "linguagens": [
     {
@@ -8043,13 +8043,13 @@
    ]
   },
   {
-   "id": "briefing/lab/html/js",
+   "id": "briefing/labss/html/js",
    "nome": "js",
    "tipo": "modulo",
-   "pai": "briefing/lab/html",
+   "pai": "briefing/labss/html",
    "filhos": [],
-   "caminho": "lab/html/js",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html/js",
+   "caminho": "labs/html/js",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html/js",
    "arquivos": 1,
    "linguagens": [
     {
@@ -8059,13 +8059,13 @@
    ]
   },
   {
-   "id": "briefing/lab/tanstack",
+   "id": "briefing/labss/tanstack",
    "nome": "tanstack",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/tanstack",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/tanstack",
+   "caminho": "labs/tanstack",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/tanstack",
    "arquivos": 1,
    "linguagens": [
     {
@@ -8080,13 +8080,13 @@
    "pacote": "@briefingjs/lab-tanstack"
   },
   {
-   "id": "briefing/lab/angular",
+   "id": "briefing/labss/angular",
    "nome": "angular",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/angular",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/angular",
+   "caminho": "labs/angular",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/angular",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8096,13 +8096,13 @@
    "pacote": "@briefingjs/lab-angular"
   },
   {
-   "id": "briefing/lab/astro",
+   "id": "briefing/labss/astro",
    "nome": "astro",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/astro",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/astro",
+   "caminho": "labs/astro",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/astro",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8112,13 +8112,13 @@
    "pacote": "@briefingjs/lab-astro"
   },
   {
-   "id": "briefing/lab/qwik",
+   "id": "briefing/labss/qwik",
    "nome": "qwik",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/qwik",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/qwik",
+   "caminho": "labs/qwik",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/qwik",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8128,13 +8128,13 @@
    "pacote": "@briefingjs/lab-qwik"
   },
   {
-   "id": "briefing/lab/remix",
+   "id": "briefing/labss/remix",
    "nome": "remix",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/remix",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/remix",
+   "caminho": "labs/remix",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/remix",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8144,13 +8144,13 @@
    "pacote": "@briefingjs/lab-remix"
   },
   {
-   "id": "briefing/lab/solid",
+   "id": "briefing/labss/solid",
    "nome": "solid",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/solid",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/solid",
+   "caminho": "labs/solid",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/solid",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8160,13 +8160,13 @@
    "pacote": "@briefingjs/lab-solidstart"
   },
   {
-   "id": "briefing/lab/svelte",
+   "id": "briefing/labss/svelte",
    "nome": "svelte",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/svelte",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/svelte",
+   "caminho": "labs/svelte",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/svelte",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8176,13 +8176,13 @@
    "pacote": "@briefingjs/lab-sveltekit"
   },
   {
-   "id": "briefing/lab/vinext",
+   "id": "briefing/labss/vinext",
    "nome": "vinext",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/vinext",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/vinext",
+   "caminho": "labs/vinext",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/vinext",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -8192,13 +8192,13 @@
    "pacote": "@briefingjs/lab-vinext"
   },
   {
-   "id": "briefing/lab/vue-nuxt",
+   "id": "briefing/labss/vue-nuxt",
    "nome": "vue-nuxt",
-   "tipo": "lab",
-   "pai": "briefing/lab",
+   "tipo": "labs",
+   "pai": "briefing/labs",
    "filhos": [],
-   "caminho": "lab/vue-nuxt",
-   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/vue-nuxt",
+   "caminho": "labs/vue-nuxt",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/vue-nuxt",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {

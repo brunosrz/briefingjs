@@ -527,7 +527,7 @@ test("paleta: formatos do zip (json, sketch, aco, svg, pdf)", async () => {
   const bundle = bundleDeTeste();
   const paleta = coletarPaleta(bundle);
   assert.ok(paleta.cores.length > 0);
-  const json = JSON.parse(figmaColorsJson(paleta, "lab"));
+  const json = JSON.parse(figmaColorsJson(paleta, "labs"));
   assert.equal(json.colors.length, paleta.cores.length);
   assert.match(json.colors[0].name, /^color-001-[0-9A-F]{6}$/);
   assert.match(json.colors[0].oklch, /^oklch\(/);
@@ -537,9 +537,9 @@ test("paleta: formatos do zip (json, sketch, aco, svg, pdf)", async () => {
   const aco = adobeSwatch(paleta);
   assert.equal(aco.readUInt16BE(0), 1);
   assert.equal(aco.readUInt16BE(2), paleta.cores.length);
-  const svg = paletteSvg(paleta, "lab");
+  const svg = paletteSvg(paleta, "labs");
   assert.match(svg, /Color Palette/);
-  assert.equal(palettePdf(paleta, "lab").subarray(0, 5).toString(), "%PDF-");
+  assert.equal(palettePdf(paleta, "labs").subarray(0, 5).toString(), "%PDF-");
   // OKLCH do zip: #d4d4d8 -> oklch(87.1% 0.005 286.3)
   assert.equal(
     rgbParaOklch({ r: 212, g: 212, b: 216 }),
@@ -554,7 +554,7 @@ test("relatório: visão geral com contraste e paleta", async () => {
     Math.abs(contraste({ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }) - 21) <
       0.1,
   );
-  const relatorio = gerarRelatorio(bundleDeTeste(), "lab");
+  const relatorio = gerarRelatorio(bundleDeTeste(), "labs");
   for (const secao of [
     "## Banner social",
     "## Layout",

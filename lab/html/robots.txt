@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://brunosrz.com/lab/html/sitemap.xml

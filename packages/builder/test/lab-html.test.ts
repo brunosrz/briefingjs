@@ -1,5 +1,5 @@
 // Ponta a ponta na régua de verdade: builder rodando no
-// lab/html tem que gerar prova com todas as seções de
+// labs/html tem que gerar prova com todas as seções de
 // docs/SITE-DE-REFERENCIA.md, theme dos dois lados, componentes
 // com instâncias e .fig que relê. É o portão antes dos próximos
 // labs: se isto quebrar, nenhum lab novo entra.
@@ -16,8 +16,8 @@ import { build } from "../src/index.js";
 import { gerarProva } from "../src/prova.js";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
-// dist-test/test -> raiz do repo -> lab/html
-const lab = join(aqui, "..", "..", "..", "..", "lab", "html");
+// dist-test/test -> raiz do repo -> labs/html
+const lab = join(aqui, "..", "..", "..", "..", "labs", "html");
 
 const SECOES = [
   "header.topo",

@@ -5,7 +5,7 @@
 // fiel: @media avaliado no tamanho da tela, seletor completo
 // (ancestral, atributo, estrutural, irmão), variável local,
 // @layer com a prioridade da cascata de verdade (regra sem layer
-// vence regra em layer — era o bug do lab/tanstack: o @layer theme
+// vence regra em layer — era o bug do labs/tanstack: o @layer theme
 // do Tailwind sobrescrevia o --font-sans/--font-mono do site e o
 // .fig saía com -apple-system/ui-monospace), !important e
 // ::before/::after como nós.
@@ -192,7 +192,7 @@ export function parseCss(
 // aplica por último vence): layer declarada antes perde pra layer
 // declarada depois, e regra SEM layer vence qualquer layer —
 // layer vem antes de especificidade. É o que faz o :root do site
-// vencer o @layer theme do Tailwind (--font-sans do lab/tanstack).
+// vencer o @layer theme do Tailwind (--font-sans do labs/tanstack).
 function prioridadeNormal(a: Regra, b: Regra): number {
   const camadaA = a.camada ?? Number.MAX_SAFE_INTEGER;
   const camadaB = b.camada ?? Number.MAX_SAFE_INTEGER;
@@ -217,7 +217,7 @@ function prioridadeImportante(a: Regra, b: Regra): number {
 
 // O :root nem sempre é o claro: site dark-first declara o escuro no
 // :root e o claro em html[data-tema="claro"] (foi o bug do lab
-// lab/html: escuro caiu no slot claro e o claro ficou vazio).
+// labs/html: escuro caiu no slot claro e o claro ficou vazio).
 // Classifica cada regra pelo marcador explícito (data-tema/data-theme/
 // data-mode, classe .dark/.light/.claro/.escuro ou @media
 // prefers-color-scheme); o :root sem marcador é a base, e a base

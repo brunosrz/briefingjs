@@ -34,7 +34,7 @@ function arquivoAtual(): ArquivoId {
 }
 
 // ---------- playground: Monaco ----------
-// Porte fiel do lab/html (js/main.js): os cinco arquivos
+// Porte fiel do labs/html (js/main.js): os cinco arquivos
 // completos PT/EN e as saídas simuladas são os mesmos.
 const arquivos: Record<ArquivoId, ArquivoEditor> = {
   briefing: {
@@ -94,7 +94,7 @@ export function build(projeto) {
   };
 }
 
-const resultado = build({ nome: "lab/html", rotas: ["/"] });
+const resultado = build({ nome: "labs/html", rotas: ["/"] });
 console.log("briefing build " + resultado.projeto);
 console.log("telas: " + resultado.telas.length + " (rota × tamanho)");
 for (const c of resultado.componentes) {
@@ -163,7 +163,7 @@ export function build(project) {
   };
 }
 
-const result = build({ name: "lab/html", routes: ["/"] });
+const result = build({ name: "labs/html", routes: ["/"] });
 console.log("briefing build " + result.project);
 console.log("screens: " + result.screens.length + " (route × size)");
 for (const c of result.components) {
@@ -1170,7 +1170,7 @@ State.Movement.Jumping + State.Movement.Airborne`,
 // Código editado vence o exemplo; por arquivo e por idioma, pra
 // trocar PT/EN não apagar o que foi mexido em nenhum dos dois.
 // A escrita na store é debounced (serializar o estado inteiro a
-// cada tecla é o que o salvarEstadoAgendado do lab/html evita);
+// cada tecla é o que o salvarEstadoAgendado do labs/html evita);
 // o pendente é por arquivo+idioma e o flush roda ao desmontar,
 // rodar e resetar, pra permanência não depender do timer.
 const codigosPendentes = new Map<string, string>();
@@ -2165,7 +2165,7 @@ function primeiroErroTreeSitter(no: TreeSitterNode): {
 // A aba só monta quando ativa (Radix desmonta as outras), então
 // Monaco e xterm nascem no useEffect e são descartados no
 // cleanup; o que precisa sobreviver (código editado, saída,
-// arquivo) mora na store, igual ao estado do lab/html.
+// arquivo) mora na store, igual ao estado do labs/html.
 const ABAS_ARQUIVO: { id: ArquivoId; rotulo: string }[] = [
   { id: "briefing", rotulo: "briefing.ts" },
   { id: "vectora", rotulo: "vectora.rs" },
@@ -2498,7 +2498,7 @@ export function Editor() {
   }, [iniciarMonaco, iniciarSaida]);
 
   // Troca de arquivo/idioma reflete no editor já montado; o
-  // placeholder da saída acompanha o idioma, como no lab/html.
+  // placeholder da saída acompanha o idioma, como no labs/html.
   useEffect(() => {
     mostrarArquivo();
     if (idiomaAnteriorRef.current !== idioma) {
