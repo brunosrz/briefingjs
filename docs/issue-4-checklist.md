@@ -7,7 +7,7 @@ outros agentes em paralelo na mesma branch **não** está contado
 aqui até ser validado. Item só é `[x]` com evidência apontada
 (arquivo/teste/prova registrada); sem evidência, é `[~]` parcial,
 `[ ]` aberto ou `[?]` decisão do Bruno. Nada aqui é promessa:
-**Figma real: não provado nesta rodada.**
+**Figma real: PROVADO em 2026-12-26** (lab html, https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html).
 
 Legenda: `[x]` feito com evidência · `[~]` parcial (o que falta
 está escrito) · `[ ]` aberto · `[?]` decisão do Bruno (padrão
@@ -404,7 +404,7 @@ Critério de pronto do comparador (§10):
   transparente sem paint, borda só com estilo+largura reais,
   casamento cor→token pelo modo da tela; regressão em
   `tests/theme.test.mjs`. Reimportação conferindo fundo
-  claro/escuro pendente — até passar, Figma real não provado.
+  claro/escuro pendente naquela rodada.
 - Figma real, quarta rodada: fundo e variáveis OK, **tema
   invertido reprovado** — título branco no claro/preto no
   escuro, cards brancos nos dois modos. Causa: modelo capturado
@@ -416,5 +416,11 @@ Critério de pronto do comparador (§10):
   invisível = erro). Lab html: comparador sem divergência,
   título em `text`, cards em `surface`. Lab tanstack: 1 falha
   fiel à captura (aba do editor invisível no claro do próprio
-  site). Reimportação pendente — meta só fecha com tema legível
-  e troca de modo no Figma real.
+  site).
+- Figma real, quinta rodada: **PASSOU** em 2026-12-26 —
+  https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html importado nos Rascunhos; título legível escuro no
+  claro e claro no escuro, cards acompanhando o modo, troca de
+  modo do frame recolorindo fundo+textos+cards, gráfico visível
+  nos dois modos, coleção Theme com modos Claro/Escuro. Meta da
+  issue fechada no implementável; resta merge do Bruno e
+  decisões §11 nos padrões seguros.

@@ -124,7 +124,7 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
-**Figma real: importou e variáveis apareceram, mas fundo reprovado pelo Bruno.**
+**Figma real: PROVADO em 2026-12-26** — arquivo importado nos Rascunhos: https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html (histórico das rodadas reprovadas abaixo, sem apagar).
 Duas rodadas em 2026-12-26 nos Rascunhos do Figma real (sessão do
 Bruno). Na primeira o importador recusou com "Internal error
 during import": vínculo paint→variável com
@@ -174,10 +174,10 @@ interna, não importação fiel no Figma.
   que alimenta o bundle foi conferida contra o lab servido:
   Less do playground, @media por tamanho e seletores completos
   entram; a prova .txt lista o que muda entre tamanhos.
-- **Falta a prova final**: abrir o `dist/html.fig` gerado no Figma
-  real (só o Bruno consegue, logado). A estrutura agora segue a
-  receita do exportador que o Figma já importa, mas promessa não é
-  entrega: se der erro de novo, o print decide o próximo passo.
+- **Prova final feita**: o `.fig` do lab html importou no Figma
+  real em 2026-12-26 (https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html), com tema legível nos dois
+  modos e troca de modo recolorindo fundo, textos e cards —
+  detalhe na quinta rodada abaixo.
 
 ## Limitações honestas
 
@@ -224,4 +224,13 @@ resta 1 falha fiel à captura: aba `briefing.ts` do editor com
 texto `--text` sobre painel escuro constante já nasce invisível
 no claro do site. Reimportação conferindo título legível nos
 dois modos e troca de modo recolorindo conteúdo é a prova que
-falta — até passar, Figma real não provado.
+falta.
+
+Quinta rodada, **aprovada**: reimportação no Figma real passou em
+2026-12-26 — arquivo https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html nos Rascunhos da sessão do Bruno.
+Conferido na tela real: título legível escuro no modo claro e
+claro no escuro, cards acompanhando o modo, troca de modo do
+frame recolorindo fundo + textos + cards, gráfico visível nos
+dois modos e coleção Theme com modos Claro/Escuro. **Figma real
+provado nesta rodada** para o lab html; o lab tanstack não foi
+reimportado nesta rodada.
