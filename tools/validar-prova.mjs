@@ -64,7 +64,7 @@ const VAZIO_PADRAO_POR_LAB = {
 // widgets internos vazios por natureza: overlays, áreas de rolagem,
 // medidor de caractere, alertas/status. Não é seção que sumiu.
 const VAZIO_PADRAO_INTERNO =
-  /^(div|span|textarea)\.(monaco|xterm|overflowing|context-view|composition-view)/;
+  /^(div|span|textarea)\.(monaco|xterm|overflowing|context-view|composition-view|mtk\d|blockDecorations|cdr\.|contentWidgets|core-guide|current-line|cursor\.|glyph-margin|margin-view|minimap|slider|sticky-widget|view-rulers|view-zones|inputarea)/;
 
 export function validarProva(txt, lab = "html") {
   const falhas = [];
