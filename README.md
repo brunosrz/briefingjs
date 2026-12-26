@@ -16,7 +16,7 @@ Quatro peças, um motor só:
    código e recebe uma URL pra importar pro Figma. Importa também o
    bundle gerado a partir do código (variáveis do theme dark/light,
    conjuntos de componentes com variantes, telas montadas com
-   instâncias). É o código que já existe neste repo (`code.js`,
+   instâncias). É o código que já existe neste repo (`packages/plugin-figma/`),
    `ui.html`, `scan.mjs`), nascido no Vectora.
 2. **Package pro site** — só código → Figma, mas analisando **todos**
    os componentes e telas do projeto, não só o que aparece numa tela.
