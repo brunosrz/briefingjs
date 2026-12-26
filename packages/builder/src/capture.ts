@@ -380,6 +380,130 @@ async function expandirImports(
   return saida;
 }
 
+// Bytes das imagens da página (img): sem isso o .fig mostra só o
+// alt e o logo some. Limite por imagem pra bundle não explodir.
+const LIMITE_IMAGEM = 2 * 1024 * 1024;
+
+function dimensoesImagem(
+  bytes: Uint8Array,
+  tipo: "png" | "jpeg" | "gif" | "svg",
+): { largura?: number; altura?: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (tipo === "png" && bytes.length > 24)
+    return { largura: view.getUint32(16), altura: view.getUint32(20) };
+  if (tipo === "gif" && bytes.length > 10)
+    return {
+      largura: view.getUint16(6, true),
+      altura: view.getUint16(8, true),
+    };
+  if (tipo === "jpeg") {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) break;
+      const marcador = bytes[i + 1] ?? 0;
+      const tamanho = view.getUint16(i + 2);
+      if (marcador >= 0xc0 && marcador <= 0xcf && marcador !== 0xc4)
+        return {
+          altura: view.getUint16(i + 5),
+          largura: view.getUint16(i + 7),
+        };
+      i += 2 + tamanho;
+    }
+  }
+  if (tipo === "svg") {
+    const texto = new TextDecoder().decode(bytes.slice(0, 4096));
+    const viewBox = texto
+      .match(/viewBox\s*=\s*"([\d.\s-]+)"/)?.[1]
+      ?.trim()
+      .split(/\s+/)
+      .map(Number);
+    if (viewBox?.length === 4 && viewBox[2] && viewBox[3])
+      return { largura: viewBox[2], altura: viewBox[3] };
+    const largura = texto.match(/\bwidth\s*=\s*"([\d.]+)/)?.[1];
+    const altura = texto.match(/\bheight\s*=\s*"([\d.]+)/)?.[1];
+    return {
+      ...(largura ? { largura: Number(largura) } : {}),
+      ...(altura ? { altura: Number(altura) } : {}),
+    };
+  }
+  return {};
+}
+
+async function coletarImagens(
+  documento: Elemento,
+  urlRota: URL,
+): Promise<Map<string, NonNullable<No["imagem"]>>> {
+  const fontes = new Set<string>();
+  const andar = (elemento: Elemento) => {
+    if (elemento.tag === "img" && elemento.atributos.src)
+      fontes.add(elemento.atributos.src);
+    for (const filho of elemento.filhos)
+      if (typeof filho !== "string") andar(filho);
+  };
+  andar(documento);
+  const imagens = new Map<string, NonNullable<No["imagem"]>>();
+  for (const src of fontes) {
+    try {
+      let bytes: Uint8Array;
+      let tipoConteudo = "";
+      if (src.startsWith("data:")) {
+        const m = src.match(/^data:([^;,]+)(;base64)?,([\s\S]*)$/);
+        if (!m) continue;
+        tipoConteudo = m[1] ?? "";
+        bytes = m[2]
+          ? Uint8Array.from(atob(m[3] ?? ""), (c) => c.charCodeAt(0))
+          : new TextEncoder().encode(decodeURIComponent(m[3] ?? ""));
+      } else {
+        const resposta = await fetch(new URL(src, urlRota), {
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!resposta.ok) continue;
+        tipoConteudo = resposta.headers.get("content-type") ?? "";
+        bytes = new Uint8Array(await resposta.arrayBuffer());
+      }
+      if (bytes.length === 0 || bytes.length > LIMITE_IMAGEM) continue;
+      const tipo = tipoConteudo.includes("png")
+        ? "png"
+        : tipoConteudo.includes("jpeg") || tipoConteudo.includes("jpg")
+          ? "jpeg"
+          : tipoConteudo.includes("gif")
+            ? "gif"
+            : tipoConteudo.includes("svg")
+              ? "svg"
+              : /\.png($|\?)/i.test(src)
+                ? "png"
+                : /\.jpe?g($|\?)/i.test(src)
+                  ? "jpeg"
+                  : /\.gif($|\?)/i.test(src)
+                    ? "gif"
+                    : /\.svg($|\?)/i.test(src)
+                      ? "svg"
+                      : null;
+      if (!tipo) continue; // webp etc.: Figma não aceita como IMAGE
+      imagens.set(src, {
+        src,
+        tipo,
+        ...dimensoesImagem(bytes, tipo),
+        dados: Buffer.from(bytes).toString("base64"),
+      });
+    } catch {
+      // Imagem inacessível: fica só o alt/src no nó.
+    }
+  }
+  return imagens;
+}
+
+function aplicarImagens(
+  no: No,
+  imagens: Map<string, NonNullable<No["imagem"]>>,
+) {
+  if (no.tag === "img" && no.atributos?.src) {
+    const imagem = imagens.get(no.atributos.src);
+    if (imagem) no.imagem = imagem;
+  }
+  for (const filho of no.filhos) aplicarImagens(filho, imagens);
+}
+
 export async function capturarViaFetch(
   urlBase: string,
   rota: string,
@@ -447,6 +571,7 @@ export async function capturarViaFetch(
   };
   await coletar(documento);
 
+  const imagens = await coletarImagens(documento, urlRota);
   const theme = extrairTheme(regras);
   const varsTheme = { ...theme[theme.padrao ?? "claro"] };
   const corpo = achar(documento, "body") ?? documento;
@@ -469,6 +594,7 @@ export async function capturarViaFetch(
       estilos: {},
       filhos: [],
     };
+    aplicarImagens(raiz, imagens);
     return { titulo, raiz, theme };
   });
 }

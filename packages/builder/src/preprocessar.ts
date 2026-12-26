@@ -187,9 +187,7 @@ function combinarSeletores(pais: string[], filhos: string[]): string[] {
   for (const pai of pais) {
     for (const filho of filhos) {
       saida.push(
-        filho.includes("&")
-          ? filho.replaceAll("&", pai)
-          : `${pai} ${filho}`,
+        filho.includes("&") ? filho.replaceAll("&", pai) : `${pai} ${filho}`,
       );
     }
   }
@@ -273,8 +271,7 @@ function achatarCorpo(
       if (nome) ctx.mixins.set(nome, bloco.corpo);
       continue;
     }
-    const mixinLess =
-      ctx.tipo === "less" ? prelude.match(RE_MIXIN_LESS) : null;
+    const mixinLess = ctx.tipo === "less" ? prelude.match(RE_MIXIN_LESS) : null;
     if (mixinLess?.[1]) {
       ctx.mixins.set(mixinLess[1], bloco.corpo);
       continue;
@@ -282,15 +279,19 @@ function achatarCorpo(
     if (prelude.startsWith("@")) {
       // @font-face, @keyframes, @theme, @page: emite como veio,
       // com variáveis substituídas no corpo.
-      saida.push(
-        `${prelude} { ${substituirVariaveis(bloco.corpo, ctx)} }`,
-      );
+      saida.push(`${prelude} { ${substituirVariaveis(bloco.corpo, ctx)} }`);
       continue;
     }
     const filhos = dividirTopo(prelude);
     const combinados = combinarSeletores(seletores, filhos);
     const internas: string[] = [];
-    const decls = achatarCorpo(bloco.corpo, combinados, condicoes, ctx, internas);
+    const decls = achatarCorpo(
+      bloco.corpo,
+      combinados,
+      condicoes,
+      ctx,
+      internas,
+    );
     if (decls.length)
       saida.push(`${combinados.join(", ")} { ${decls.join("; ")}; }`);
     saida.push(...internas);

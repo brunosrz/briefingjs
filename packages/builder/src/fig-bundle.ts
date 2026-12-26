@@ -18,6 +18,7 @@
 // - documento/página visíveis e opacos, com transform identidade,
 //   strokeWeight 0, strokeAlign CENTER, strokeJoin BEVEL.
 
+import { createHash } from "node:crypto";
 import { escreverFig } from "./fig.js";
 import type { SchemaKiwi, ValorKiwi } from "./kiwi.js";
 import type { Bundle, No } from "./types.js";
@@ -81,7 +82,18 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["PASS_THROUGH", 0],
       ["NORMAL", 1],
     ]),
-    enumDef("PaintType", [["SOLID", 0]]),
+    enumDef("PaintType", [
+      ["SOLID", 0],
+      ["GRADIENT_LINEAR", 1],
+      ["GRADIENT_RADIAL", 2],
+      ["IMAGE", 5],
+    ]),
+    enumDef("ImageScaleMode", [
+      ["STRETCH", 0],
+      ["FIT", 1],
+      ["FILL", 2],
+      ["TILE", 3],
+    ]),
     enumDef("WindingRule", [
       ["NONZERO", 0],
       ["ODD", 1],
@@ -261,12 +273,27 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["units", "NumberUnits"],
     ]),
     structDef("Blob", [["bytes", "byte"]]),
+    structDef("ColorStop", [
+      ["color", "Color"],
+      ["position", "float"],
+    ]),
+    msgDef("Image", [
+      ["hash", "byte", 1, true],
+      ["name", "string", 2],
+    ]),
     msgDef("Paint", [
       ["type", "PaintType", 1],
       ["color", "Color", 2],
       ["opacity", "float", 3],
       ["visible", "bool", 4],
       ["blendMode", "BlendMode", 5],
+      ["stops", "ColorStop", 6, true],
+      ["transform", "Matrix", 7],
+      ["image", "Image", 8],
+      ["imageScaleMode", "ImageScaleMode", 10],
+      ["originalImageWidth", "uint", 19],
+      ["originalImageHeight", "uint", 20],
+      ["altText", "string", 33],
     ]),
     msgDef("Path", [
       ["windingRule", "WindingRule", 1],
@@ -448,19 +475,736 @@ function cor(valor: string | undefined): Obj | null {
   return null;
 }
 
-function px(valor: string | undefined): number | null {
+// --- Cor completa: hex, rgb, hsl, nomeada, color-mix, transparent ---
+const CORES_NOMEADAS: Record<string, string> = {
+  white: "#ffffff",
+  black: "#000000",
+  red: "#ff0000",
+  green: "#008000",
+  blue: "#0000ff",
+  yellow: "#ffff00",
+  orange: "#ffa500",
+  purple: "#800080",
+  pink: "#ffc0cb",
+  brown: "#a52a2a",
+  gray: "#808080",
+  grey: "#808080",
+  silver: "#c0c0c0",
+  gold: "#ffd700",
+  cyan: "#00ffff",
+  magenta: "#ff00ff",
+  lime: "#00ff00",
+  navy: "#000080",
+  teal: "#008080",
+  olive: "#808000",
+  maroon: "#800000",
+  aqua: "#00ffff",
+  fuchsia: "#ff00ff",
+  coral: "#ff7f50",
+  salmon: "#fa8072",
+  khaki: "#f0e68c",
+  beige: "#f5f5dc",
+  ivory: "#fffff0",
+  lavender: "#e6e6fa",
+  turquoise: "#40e0d0",
+  violet: "#ee82ee",
+  indigo: "#4b0082",
+  crimson: "#dc143c",
+  tomato: "#ff6347",
+  steelblue: "#4682b4",
+  seagreen: "#2e8b57",
+  skyblue: "#87ceeb",
+  slategray: "#708090",
+  dimgray: "#696969",
+  darkgray: "#a9a9a9",
+  lightgray: "#d3d3d3",
+  whitesmoke: "#f5f5f5",
+  snow: "#fffafa",
+  rebeccapurple: "#663399",
+};
+
+function corCompleta(valor: string | undefined): Obj | null {
   if (!valor) return null;
-  const m = valor.match(/^(-?[\d.]+)px$/);
-  return m ? Number(m[1]) : null;
+  const limpo = valor.trim().toLowerCase();
+  if (limpo === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+  if (limpo === "currentcolor") return null; // quem chama resolve
+  const nomeada = CORES_NOMEADAS[limpo];
+  if (nomeada) return cor(nomeada);
+  const hsl = limpo.match(
+    /hsla?\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\)/,
+  );
+  if (hsl) {
+    const h = (Number(hsl[1]) % 360) / 360;
+    const s = Number(hsl[2]) / 100;
+    const l = Number(hsl[3]) / 100;
+    const aBruto = hsl[4];
+    const a =
+      aBruto === undefined
+        ? 1
+        : aBruto.endsWith("%")
+          ? Number(aBruto.slice(0, -1)) / 100
+          : Number(aBruto);
+    const q = l <= 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    const canal = (t: number) => {
+      let x = t;
+      if (x < 0) x += 1;
+      if (x > 1) x -= 1;
+      if (x < 1 / 6) return p + (q - p) * 6 * x;
+      if (x < 1 / 2) return q;
+      if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
+      return p;
+    };
+    if (s === 0) return { r: l, g: l, b: l, a };
+    return { r: canal(h + 1 / 3), g: canal(h), b: canal(h - 1 / 3), a };
+  }
+  const mistura = limpo.match(/^color-mix\(\s*in\s+[\w-]+\s*,\s*([\s\S]+)\)$/);
+  if (mistura?.[1]) {
+    // color-mix(in srgb, COR1 P%, COR2): mistura ponderada com alfa.
+    const partes = dividirTopoFig(mistura[1]);
+    const lerParte = (parte: string): { cor: Obj; peso: number } | null => {
+      const m = parte.trim().match(/^([\s\S]+?)(?:\s+([\d.]+)%)?$/);
+      if (!m) return null;
+      const c = corCompleta(m[1]?.trim());
+      if (!c) return null;
+      return { cor: c, peso: m[2] === undefined ? -1 : Number(m[2]) / 100 };
+    };
+    const a = partes[0] ? lerParte(partes[0]) : null;
+    const b = partes[1] ? lerParte(partes[1]) : null;
+    if (a && b) {
+      let pa = a.peso;
+      let pb = b.peso;
+      if (pa < 0 && pb < 0) {
+        pa = 0.5;
+        pb = 0.5;
+      } else if (pa < 0) pa = 1 - pb;
+      else if (pb < 0) pb = 1 - pa;
+      const soma = pa + pb || 1;
+      const alfaA = typeof a.cor.a === "number" ? a.cor.a : 1;
+      const alfaB = typeof b.cor.a === "number" ? b.cor.a : 1;
+      const alfa = (alfaA * pa + alfaB * pb) / soma;
+      const misturar = (x: unknown, y: unknown) =>
+        (Number(x) * alfaA * pa + Number(y) * alfaB * pb) /
+        Math.max(0.0001, alfa * soma);
+      return {
+        r: Math.min(1, misturar(a.cor.r, b.cor.r)),
+        g: Math.min(1, misturar(a.cor.g, b.cor.g)),
+        b: Math.min(1, misturar(a.cor.b, b.cor.b)),
+        a: alfa,
+      };
+    }
+    if (a) return a.cor;
+  }
+  return cor(valor);
 }
 
-function padding(no: No, lado: string, indice: number): number {
-  const direto = px(no.estilos[`padding-${lado}`]);
+function dividirTopoFig(texto: string): string[] {
+  const partes: string[] = [];
+  let atual = "";
+  let parenteses = 0;
+  for (const c of texto) {
+    if (c === "(") parenteses++;
+    else if (c === ")") parenteses--;
+    if (c === "," && parenteses === 0) {
+      partes.push(atual.trim());
+      atual = "";
+    } else atual += c;
+  }
+  if (atual.trim()) partes.push(atual.trim());
+  return partes;
+}
+
+// --- Medida CSS -> px: rem/em/%/vw/vh/clamp/min/max/calc ---
+export interface ContextoMedida {
+  base?: number; // referência do %
+  larguraViewport?: number;
+  alturaViewport?: number;
+  fonte?: number; // em
+}
+
+export function medida(
+  valor: string | undefined,
+  ctx: ContextoMedida = {},
+): number | null {
+  if (!valor) return null;
+  const texto = valor.trim().toLowerCase();
+  if (!texto || texto === "auto" || texto === "none" || texto === "normal")
+    return null;
+  let pos = 0;
+  const pularEspacos = () => {
+    while (texto[pos] === " ") pos++;
+  };
+  const expressao = (): number | null => {
+    let resultado = termo();
+    if (resultado === null) return null;
+    for (;;) {
+      pularEspacos();
+      const op = texto[pos];
+      if (op !== "+" && op !== "-") return resultado;
+      pos++;
+      const outro = termo();
+      if (outro === null) return null;
+      resultado = op === "+" ? resultado + outro : resultado - outro;
+    }
+  };
+  const termo = (): number | null => {
+    let resultado = fator();
+    if (resultado === null) return null;
+    for (;;) {
+      pularEspacos();
+      const op = texto[pos];
+      if (op !== "*" && op !== "/") return resultado;
+      pos++;
+      const outro = fator();
+      if (outro === null || (op === "/" && outro === 0)) return null;
+      resultado = op === "*" ? resultado * outro : resultado / outro;
+    }
+  };
+  const fator = (): number | null => {
+    pularEspacos();
+    if (texto[pos] === "-") {
+      pos++;
+      const v = fator();
+      return v === null ? null : -v;
+    }
+    if (texto[pos] === "+") {
+      pos++;
+      return fator();
+    }
+    if (texto[pos] === "(") {
+      pos++;
+      const v = expressao();
+      pularEspacos();
+      if (texto[pos] === ")") pos++;
+      return v;
+    }
+    const funcao = texto.slice(pos).match(/^(calc|clamp|min|max)\(/);
+    if (funcao?.[1]) {
+      pos += funcao[0].length;
+      const argumentos: number[] = [];
+      for (;;) {
+        const v = expressao();
+        if (v === null) return null;
+        argumentos.push(v);
+        pularEspacos();
+        if (texto[pos] === ",") {
+          pos++;
+          continue;
+        }
+        break;
+      }
+      if (texto[pos] === ")") pos++;
+      if (funcao[1] === "calc") return argumentos[0] ?? null;
+      if (funcao[1] === "min") return Math.min(...argumentos);
+      if (funcao[1] === "max") return Math.max(...argumentos);
+      const [minimo = 0, preferido = 0, maximo = 0] = argumentos;
+      return Math.max(minimo, Math.min(preferido, maximo));
+    }
+    const numero = texto
+      .slice(pos)
+      .match(/^([\d.]+)(px|rem|em|%|vw|vh|svh|dvh|svw|dvw|pt|ch|ex)?/);
+    if (!numero?.[1]) return null;
+    pos += numero[0].length;
+    const n = Number(numero[1]);
+    switch (numero[2]) {
+      case "rem":
+        return n * 16;
+      case "em":
+        return n * (ctx.fonte ?? 16);
+      case "%":
+        return ctx.base === undefined ? null : (n / 100) * ctx.base;
+      case "vw":
+      case "svw":
+      case "dvw":
+        return (n / 100) * (ctx.larguraViewport ?? 1440);
+      case "vh":
+      case "svh":
+      case "dvh":
+        return (n / 100) * (ctx.alturaViewport ?? 900);
+      case "pt":
+        return n * (4 / 3);
+      case "ch":
+        return n * 0.5 * (ctx.fonte ?? 16);
+      case "ex":
+        return n * 0.5 * (ctx.fonte ?? 16);
+      default:
+        return n;
+    }
+  };
+  const resultado = expressao();
+  pularEspacos();
+  return resultado !== null && pos >= texto.length ? resultado : resultado;
+}
+
+function px(
+  valor: string | undefined,
+  ctx: ContextoMedida = {},
+): number | null {
+  return medida(valor, ctx);
+}
+
+// --- Gradiente CSS -> Paint GRADIENT_* (stops + transform) ---
+function paintGradiente(imagem: string): Obj | null {
+  // Primeira camada de gradiente (background pode ter várias).
+  const inicio = imagem.search(/(linear|radial)-gradient\(/i);
+  if (inicio === -1) return null;
+  const tipo = imagem.slice(inicio).toLowerCase().startsWith("linear")
+    ? "linear"
+    : "radial";
+  const abre = imagem.indexOf("(", inicio);
+  let nivel = 1;
+  let j = abre + 1;
+  while (j < imagem.length && nivel > 0) {
+    if (imagem[j] === "(") nivel++;
+    else if (imagem[j] === ")") nivel--;
+    j++;
+  }
+  const partes = dividirTopoFig(imagem.slice(abre + 1, j - 1));
+  let angulo = 180; // CSS: padrão é to bottom
+  let indiceStops = 0;
+  const primeira = (partes[0] ?? "").trim().toLowerCase();
+  const anguloMatch = primeira.match(/^(-?[\d.]+)deg$/);
+  const direcaoMatch = primeira.match(
+    /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?$/,
+  );
+  if (anguloMatch) {
+    angulo = Number(anguloMatch[1]);
+    indiceStops = 1;
+  } else if (direcaoMatch) {
+    const vertical = [direcaoMatch[1], direcaoMatch[2]].find(
+      (d) => d === "top" || d === "bottom",
+    );
+    const horizontal = [direcaoMatch[1], direcaoMatch[2]].find(
+      (d) => d === "left" || d === "right",
+    );
+    const dx = horizontal === "right" ? 1 : horizontal === "left" ? -1 : 0;
+    const dy = vertical === "bottom" ? 1 : vertical === "top" ? -1 : 0;
+    angulo = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    indiceStops = 1;
+  } else if (
+    tipo === "radial" &&
+    /^(circle|ellipse|closest|farthest|at\s)/.test(primeira)
+  ) {
+    indiceStops = 1;
+  }
+  const brutos = partes.slice(indiceStops);
+  if (brutos.length < 2) return null;
+  const stops: { cor: Obj; posicao: number | null }[] = [];
+  for (const bruto of brutos) {
+    const stop = bruto
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+(-?[\d.]+)(%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
+      );
+    if (!stop?.[1]) return null;
+    const c = corCompleta(stop[1].trim());
+    if (!c) return null;
+    // Posição em px/rem é absoluta; sem o tamanho da caixa, aproxima
+    // em fração de 100px (padrão de pontinhos do hero etc.).
+    const posicao =
+      stop[2] === undefined
+        ? null
+        : stop[3] === "%"
+          ? Number(stop[2]) / 100
+          : Math.min(1, (Number(stop[2]) * (stop[3] === "px" ? 1 : 16)) / 100);
+    stops.push({ cor: c, posicao });
+  }
+  // Posições que faltam distribuem entre as vizinhas (regra CSS).
+  if (stops[0] && stops[0].posicao === null) stops[0].posicao = 0;
+  const ultimo = stops.at(-1);
+  if (ultimo && ultimo.posicao === null) ultimo.posicao = 1;
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i]?.posicao !== null) continue;
+    let j = i;
+    while (j < stops.length && stops[j]?.posicao === null) j++;
+    const inicio = stops[i - 1]?.posicao ?? 0;
+    const fim = stops[j]?.posicao ?? 1;
+    for (let k = i; k < j; k++) {
+      const alvo = stops[k];
+      if (alvo)
+        alvo.posicao = inicio + ((fim - inicio) * (k - i + 1)) / (j - i + 1);
+    }
+    i = j - 1;
+  }
+  let transform: Obj;
+  if (tipo === "linear") {
+    const rad = (angulo * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = -Math.cos(rad);
+    // u ao longo da direção, v perpendicular (conferido no .fig
+    // real: to top = [[0,-1,1],[1,0,0]]).
+    transform = {
+      m00: dx,
+      m01: dy,
+      m02: 0.5 - 0.5 * (dx + dy),
+      m10: -dy,
+      m11: dx,
+      m12: 0.5 - 0.5 * (-dy + dx),
+    };
+  } else {
+    transform = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+  }
+  return {
+    type: tipo === "linear" ? "GRADIENT_LINEAR" : "GRADIENT_RADIAL",
+    opacity: 1,
+    visible: true,
+    blendMode: "NORMAL",
+    stops: stops.map((s) => ({ color: s.cor, position: s.posicao ?? 0 })),
+    transform,
+  };
+}
+
+// --- Geometria SVG (path/circle/rect/line/poly*) -> blob de comandos ---
+type Comando = [number, [number, number][]];
+
+function comandosDePontos(
+  pontos: [number, number][],
+  fechar: boolean,
+): Comando[] {
+  if (!pontos.length) return [];
+  const comandos: Comando[] = [[1, [pontos[0] ?? [0, 0]]]];
+  for (const ponto of pontos.slice(1)) comandos.push([2, [ponto]]);
+  if (fechar) comandos.push([0, []]);
+  return comandos;
+}
+
+function comandosElipse(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+): Comando[] {
+  const k = 0.5522847498;
+  return [
+    [1, [[cx + rx, cy]]],
+    [
+      4,
+      [
+        [cx + rx, cy + k * ry],
+        [cx + k * rx, cy + ry],
+        [cx, cy + ry],
+      ],
+    ],
+    [
+      4,
+      [
+        [cx - k * rx, cy + ry],
+        [cx - rx, cy + k * ry],
+        [cx - rx, cy],
+      ],
+    ],
+    [
+      4,
+      [
+        [cx - rx, cy - k * ry],
+        [cx - k * rx, cy - ry],
+        [cx, cy - ry],
+      ],
+    ],
+    [
+      4,
+      [
+        [cx + k * rx, cy - ry],
+        [cx + rx, cy - k * ry],
+        [cx + rx, cy],
+      ],
+    ],
+    [0, []],
+  ];
+}
+
+// Parser de path SVG (M/L/H/V/C/S/Q/T/A/Z, absoluto e relativo).
+// Arco vira cúbicas; o resto é direto.
+function comandosPath(d: string): Comando[] {
+  const tokens = d.match(/[MmLlHhVvCcSsQqTtAaZz]|-?[\d.]+(?:e-?\d+)?/g) ?? [];
+  const comandos: Comando[] = [];
+  let i = 0;
+  let atual: [number, number] = [0, 0];
+  let inicio: [number, number] = [0, 0];
+  let controleAnterior: [number, number] | null = null;
+  let comandoAnterior = "";
+  const numero = (): number => Number(tokens[i++] ?? 0);
+  const ponto = (relativo: boolean): [number, number] => {
+    const x = numero();
+    const y = numero();
+    return relativo ? [atual[0] + x, atual[1] + y] : [x, y];
+  };
+  while (i < tokens.length) {
+    let comando = tokens[i] ?? "";
+    if (/[A-Za-z]/.test(comando)) i++;
+    else
+      comando =
+        comandoAnterior === "M"
+          ? "L"
+          : comandoAnterior === "m"
+            ? "l"
+            : comandoAnterior;
+    if (!comando) break;
+    const relativo = comando === comando.toLowerCase();
+    switch (comando.toUpperCase()) {
+      case "M": {
+        atual = ponto(relativo);
+        inicio = atual;
+        comandos.push([1, [atual]]);
+        comandoAnterior = relativo ? "l" : "L";
+        continue;
+      }
+      case "L":
+        atual = ponto(relativo);
+        comandos.push([2, [atual]]);
+        break;
+      case "H": {
+        const x = numero();
+        atual = [relativo ? atual[0] + x : x, atual[1]];
+        comandos.push([2, [atual]]);
+        break;
+      }
+      case "V": {
+        const y = numero();
+        atual = [atual[0], relativo ? atual[1] + y : y];
+        comandos.push([2, [atual]]);
+        break;
+      }
+      case "C": {
+        const c1 = ponto(relativo);
+        const c2 = ponto(relativo);
+        atual = ponto(relativo);
+        comandos.push([4, [c1, c2, atual]]);
+        controleAnterior = c2;
+        comandoAnterior = comando;
+        continue;
+      }
+      case "S": {
+        const c1: [number, number] = controleAnterior
+          ? [
+              2 * atual[0] - controleAnterior[0],
+              2 * atual[1] - controleAnterior[1],
+            ]
+          : atual;
+        const c2 = ponto(relativo);
+        atual = ponto(relativo);
+        comandos.push([4, [c1, c2, atual]]);
+        controleAnterior = c2;
+        comandoAnterior = comando;
+        continue;
+      }
+      case "Q": {
+        const q = ponto(relativo);
+        const fim = ponto(relativo);
+        const c1: [number, number] = [
+          atual[0] + (2 / 3) * (q[0] - atual[0]),
+          atual[1] + (2 / 3) * (q[1] - atual[1]),
+        ];
+        const c2: [number, number] = [
+          fim[0] + (2 / 3) * (q[0] - fim[0]),
+          fim[1] + (2 / 3) * (q[1] - fim[1]),
+        ];
+        atual = fim;
+        comandos.push([4, [c1, c2, atual]]);
+        controleAnterior = q;
+        comandoAnterior = comando;
+        continue;
+      }
+      case "T": {
+        const q: [number, number] = controleAnterior
+          ? [
+              2 * atual[0] - controleAnterior[0],
+              2 * atual[1] - controleAnterior[1],
+            ]
+          : atual;
+        const fim = ponto(relativo);
+        const c1: [number, number] = [
+          atual[0] + (2 / 3) * (q[0] - atual[0]),
+          atual[1] + (2 / 3) * (q[1] - atual[1]),
+        ];
+        const c2: [number, number] = [
+          fim[0] + (2 / 3) * (q[0] - fim[0]),
+          fim[1] + (2 / 3) * (q[1] - fim[1]),
+        ];
+        atual = fim;
+        comandos.push([4, [c1, c2, atual]]);
+        controleAnterior = q;
+        comandoAnterior = comando;
+        continue;
+      }
+      case "A": {
+        const rx = Math.abs(numero());
+        const ry = Math.abs(numero());
+        numero(); // rotação do eixo (aproximação sem rotação)
+        const arcoGrande = numero() !== 0;
+        const varredura = numero() !== 0;
+        const fim = ponto(relativo);
+        comandos.push(
+          ...arcoParaCubicas(atual, fim, rx, ry, arcoGrande, varredura),
+        );
+        atual = fim;
+        break;
+      }
+      case "Z":
+        comandos.push([0, []]);
+        atual = inicio;
+        break;
+      default:
+        i++;
+        continue;
+    }
+    controleAnterior = null;
+    comandoAnterior = comando;
+  }
+  return comandos;
+}
+
+function arcoParaCubicas(
+  de: [number, number],
+  para: [number, number],
+  rxBruto: number,
+  ryBruto: number,
+  arcoGrande: boolean,
+  varredura: boolean,
+): Comando[] {
+  let rx = rxBruto;
+  let ry = ryBruto;
+  if (rx === 0 || ry === 0) return [[2, [para]]];
+  const dx = (de[0] - para[0]) / 2;
+  const dy = (de[1] - para[1]) / 2;
+  const lambda = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const sinal = arcoGrande === varredura ? -1 : 1;
+  const numerador = Math.max(
+    0,
+    rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx,
+  );
+  const denominador = rx * rx * dy * dy + ry * ry * dx * dx;
+  const fator =
+    sinal * Math.sqrt(denominador === 0 ? 0 : numerador / denominador);
+  const cx = fator * ((rx * dy) / ry) + (de[0] + para[0]) / 2;
+  const cy = fator * ((-ry * dx) / rx) + (de[1] + para[1]) / 2;
+  const angulo = (ux: number, uy: number, vx: number, vy: number) => {
+    const dot = ux * vx + uy * vy;
+    const norma = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    let a = Math.acos(Math.max(-1, Math.min(1, dot / (norma || 1))));
+    if (ux * vy - uy * vx < 0) a = -a;
+    return a;
+  };
+  const inicio = angulo(1, 0, (de[0] - cx) / rx, (de[1] - cy) / ry);
+  let varreduraAngulo = angulo(
+    (de[0] - cx) / rx,
+    (de[1] - cy) / ry,
+    (para[0] - cx) / rx,
+    (para[1] - cy) / ry,
+  );
+  if (!varredura && varreduraAngulo > 0) varreduraAngulo -= 2 * Math.PI;
+  if (varredura && varreduraAngulo < 0) varreduraAngulo += 2 * Math.PI;
+  const segmentos = Math.max(
+    1,
+    Math.ceil(Math.abs(varreduraAngulo) / (Math.PI / 2)),
+  );
+  const passo = varreduraAngulo / segmentos;
+  const k = (4 / 3) * Math.tan(passo / 4);
+  const comandos: Comando[] = [];
+  let theta = inicio;
+  let pontoAtual = de;
+  for (let s = 0; s < segmentos; s++) {
+    const proximoTheta = theta + passo;
+    const fim: [number, number] = [
+      cx + rx * Math.cos(proximoTheta),
+      cy + ry * Math.sin(proximoTheta),
+    ];
+    const c1: [number, number] = [
+      pontoAtual[0] - k * rx * Math.sin(theta),
+      pontoAtual[1] + k * ry * Math.cos(theta),
+    ];
+    const c2: [number, number] = [
+      fim[0] + k * rx * Math.sin(proximoTheta),
+      fim[1] - k * ry * Math.cos(proximoTheta),
+    ];
+    comandos.push([4, [c1, c2, fim]]);
+    theta = proximoTheta;
+    pontoAtual = fim;
+  }
+  return comandos;
+}
+
+function blobComandos(comandos: Comando[], escala: number): Uint8Array {
+  const partes: number[] = [];
+  const buf = new DataView(new ArrayBuffer(4));
+  const f32 = (v: number) => {
+    buf.setFloat32(0, finito(v * escala), true);
+    partes.push(...new Uint8Array(buf.buffer));
+  };
+  for (const [comando, pontos] of comandos) {
+    partes.push(comando);
+    for (const [x, y] of pontos) {
+      f32(x);
+      f32(y);
+    }
+  }
+  return Uint8Array.from(partes);
+}
+
+function geometriaSvg(no: No): Comando[] | null {
+  const a = no.atributos ?? {};
+  const num = (valor: string | undefined, padrao = 0) =>
+    valor === undefined ? padrao : Number(valor) || 0;
+  switch (no.tag) {
+    case "path":
+      return a.d ? comandosPath(a.d) : null;
+    case "circle":
+      return comandosElipse(num(a.cx), num(a.cy), num(a.r), num(a.r));
+    case "ellipse":
+      return comandosElipse(num(a.cx), num(a.cy), num(a.rx), num(a.ry));
+    case "rect": {
+      const x = num(a.x);
+      const y = num(a.y);
+      const w = num(a.width);
+      const h = num(a.height);
+      return comandosDePontos(
+        [
+          [x, y],
+          [x + w, y],
+          [x + w, y + h],
+          [x, y + h],
+        ],
+        true,
+      );
+    }
+    case "line":
+      return comandosDePontos(
+        [
+          [num(a.x1), num(a.y1)],
+          [num(a.x2), num(a.y2)],
+        ],
+        false,
+      );
+    case "polyline":
+    case "polygon": {
+      const numeros = (a.points ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+      const pontos: [number, number][] = [];
+      for (let i = 0; i + 1 < numeros.length; i += 2)
+        pontos.push([numeros[i] ?? 0, numeros[i + 1] ?? 0]);
+      return comandosDePontos(pontos, no.tag === "polygon");
+    }
+    default:
+      return null;
+  }
+}
+
+function padding(no: No, lado: string, indice: number, base = 0): number {
+  const ctx: ContextoMedida = { base };
+  const direto = px(no.estilos[`padding-${lado}`], ctx);
   if (direto !== null) return direto;
-  const partes = (no.estilos.padding ?? "").split(/\s+/).map(px);
+  const partes = (no.estilos.padding ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((v) => px(v, ctx));
   if (partes.some((p) => p === null)) return 0;
   if (partes.length === 1) return partes[0] ?? 0;
   if (partes.length === 2) return partes[indice % 2] ?? 0;
+  if (partes.length === 3)
+    return [partes[0], partes[1], partes[2], partes[1]][indice] ?? 0;
   if (partes.length === 4) return partes[indice] ?? 0;
   return 0;
 }
@@ -524,8 +1268,35 @@ const TAGS_TEXTO = new Set([
   "code",
 ]);
 
+const TAGS_NAO_TEXTO = new Set([
+  "img",
+  "input",
+  "textarea",
+  "select",
+  "canvas",
+  "svg",
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+  "br",
+  "hr",
+  "iframe",
+  "video",
+  "audio",
+  "::before",
+  "::after",
+]);
+
 function ehTexto(no: No): boolean {
-  return no.filhos.length === 0 && !!no.texto && TAGS_TEXTO.has(no.tag);
+  if (no.filhos.length !== 0 || !no.texto) return false;
+  if (TAGS_TEXTO.has(no.tag)) return true;
+  // Folha com texto fora da lista (div.pg-titulo, dd, option...)
+  // também é texto: virar FRAME apagava o conteúdo no .fig.
+  return !TAGS_NAO_TEXTO.has(no.tag);
 }
 
 function fonte(no: No): { familia: string; estilo: string; tamanho: number } {
@@ -553,14 +1324,40 @@ interface Tamanho {
 
 // Sem captura de navegador não há retângulo: estima pelo conteúdo
 // (texto pela fonte, contêiner somando os filhos na direção do flex).
-function tamanhoEstimado(no: No, larguraDisp: number): Tamanho {
+function tamanhoEstimado(
+  no: No,
+  larguraDisp: number,
+  viewport: { largura: number; altura: number } = {
+    largura: 1440,
+    altura: 900,
+  },
+): Tamanho {
   if (no.retangulo)
     return {
       largura: Math.max(1, no.retangulo.largura),
       altura: Math.max(1, no.retangulo.altura),
     };
-  const larguraCss = px(no.estilos.width);
-  const alturaCss = px(no.estilos.height);
+  const ctxLargura: ContextoMedida = {
+    base: larguraDisp,
+    larguraViewport: viewport.largura,
+    alturaViewport: viewport.altura,
+  };
+  const ctxAltura: ContextoMedida = { ...ctxLargura, base: viewport.altura };
+  let larguraCss = px(no.estilos.width, ctxLargura);
+  const alturaCss = px(no.estilos.height, ctxAltura);
+  const maxLargura = px(no.estilos["max-width"], ctxLargura);
+  const minLargura = px(no.estilos["min-width"], ctxLargura);
+  if (larguraCss !== null && maxLargura !== null)
+    larguraCss = Math.min(larguraCss, maxLargura);
+  if (larguraCss !== null && minLargura !== null)
+    larguraCss = Math.max(larguraCss, minLargura);
+  // Imagem sem CSS: tamanho natural (limitado ao disponível).
+  if (no.tag === "img" && no.imagem?.largura && larguraCss === null) {
+    larguraCss = Math.min(no.imagem.largura, larguraDisp);
+  }
+  const proporcao = no.estilos["aspect-ratio"]?.match(
+    /^([\d.]+)\s*\/\s*([\d.]+)$/,
+  );
   if (ehTexto(no)) {
     const f = fonte(no);
     const texto = no.texto ?? "";
@@ -568,17 +1365,24 @@ function tamanhoEstimado(no: No, larguraDisp: number): Tamanho {
     const largura =
       larguraCss ?? Math.min(larguraDisp, Math.max(8, larguraTexto));
     const linhas = Math.max(1, Math.ceil(larguraTexto / Math.max(8, largura)));
+    const lh = px(no.estilos["line-height"], { fonte: f.tamanho });
+    const alturaLinha =
+      lh !== null && lh > 0 ? (lh < 4 ? lh * f.tamanho : lh) : f.tamanho * 1.4;
     return {
       largura,
-      altura: alturaCss ?? Math.ceil(linhas * f.tamanho * 1.4),
+      altura: alturaCss ?? Math.ceil(linhas * alturaLinha),
     };
   }
-  const padH = padding(no, "left", 3) + padding(no, "right", 1);
-  const padV = padding(no, "top", 0) + padding(no, "bottom", 2);
-  const largura = larguraCss ?? Math.max(40, larguraDisp);
+  const padH =
+    padding(no, "left", 3, larguraDisp) + padding(no, "right", 1, larguraDisp);
+  const padV =
+    padding(no, "top", 0, larguraDisp) + padding(no, "bottom", 2, larguraDisp);
+  let largura = larguraCss ?? Math.max(40, larguraDisp);
+  if (maxLargura !== null) largura = Math.min(largura, maxLargura);
+  if (minLargura !== null) largura = Math.max(largura, minLargura);
   const interna = Math.max(20, largura - padH);
-  const gap = px(no.estilos.gap ?? no.estilos["column-gap"]) ?? 0;
-  const filhos = no.filhos.map((f) => tamanhoEstimado(f, interna));
+  const gap = px(no.estilos.gap ?? no.estilos["column-gap"], ctxLargura) ?? 0;
+  const filhos = no.filhos.map((f) => tamanhoEstimado(f, interna, viewport));
   const linha =
     no.estilos.display === "flex" && no.estilos["flex-direction"] !== "column";
   const alturaFilhos = filhos.length
@@ -587,10 +1391,26 @@ function tamanhoEstimado(no: No, larguraDisp: number): Tamanho {
       : filhos.reduce((s, f) => s + f.altura, 0) +
         gap * Math.max(0, filhos.length - 1)
     : 40;
-  return {
-    largura,
-    altura: alturaCss ?? Math.max(20, alturaFilhos + padV),
-  };
+  let altura = alturaCss ?? Math.max(20, alturaFilhos + padV);
+  if (alturaCss === null && proporcao?.[1] && proporcao[2]) {
+    altura = Math.max(
+      20,
+      (largura * Number(proporcao[2])) / Number(proporcao[1]),
+    );
+  }
+  if (
+    alturaCss === null &&
+    no.tag === "img" &&
+    no.imagem?.largura &&
+    no.imagem.altura
+  ) {
+    altura = Math.max(20, (largura * no.imagem.altura) / no.imagem.largura);
+  }
+  const minAltura = px(no.estilos["min-height"], ctxAltura);
+  const maxAltura = px(no.estilos["max-height"], ctxAltura);
+  if (minAltura !== null) altura = Math.max(altura, minAltura);
+  if (maxAltura !== null) altura = Math.min(altura, maxAltura);
+  return { largura, altura };
 }
 
 // Blob de geometria: comandos (0 fecha, 1 move, 2 linha, 4 cúbica)
@@ -672,6 +1492,9 @@ interface Contexto {
   blobIndice: Map<string, number>;
   proximoLocal: number;
   simbolos: Map<string, { guid: Obj; tamanho: Tamanho; nome: string }>;
+  viewport: { largura: number; altura: number };
+  imagens: Map<string, Uint8Array>;
+  escalaSvgAtual?: number;
 }
 
 function blob(ctx: Contexto, bytes: Uint8Array): number {
@@ -727,6 +1550,51 @@ function camposComuns(
   };
 }
 
+function escalaSvg(ctx: Contexto, no: No, tamanho: Tamanho): number {
+  if (no.tag !== "svg") return ctx.escalaSvgAtual ?? 1;
+  const viewBox = (no.atributos?.viewbox ?? "").trim().split(/\s+/).map(Number);
+  const larguraViewBox = viewBox[2];
+  if (larguraViewBox && larguraViewBox > 0)
+    return tamanho.largura / larguraViewBox;
+  return 1;
+}
+
+// Paint IMAGE com os bytes em images/<sha1> no contêiner, como no
+// .fig real (hash de 20 bytes + nome + dimensões originais).
+function paintDeImagem(ctx: Contexto, no: No): Obj | null {
+  if (!no.imagem) return null;
+  const bytes = Uint8Array.from(atob(no.imagem.dados), (c) => c.charCodeAt(0));
+  const hash = createHash("sha1").update(bytes).digest();
+  const chave = `images/${hash.toString("hex")}`;
+  if (!ctx.imagens.has(chave)) ctx.imagens.set(chave, bytes);
+  const nome =
+    no.imagem.src
+      .split("/")
+      .at(-1)
+      ?.replace(/\.[^.]+$/, "") || "imagem";
+  return {
+    type: "IMAGE",
+    opacity: 1,
+    visible: true,
+    blendMode: "NORMAL",
+    transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+    image: { hash: [...hash], name: nome },
+    imageScaleMode:
+      no.estilos["object-fit"] === "contain"
+        ? "FIT"
+        : no.estilos["object-fit"] === "fill"
+          ? "STRETCH"
+          : "FILL",
+    ...(no.imagem.largura
+      ? { originalImageWidth: Math.round(no.imagem.largura) }
+      : {}),
+    ...(no.imagem.altura
+      ? { originalImageHeight: Math.round(no.imagem.altura) }
+      : {}),
+    ...(no.atributos?.alt ? { altText: no.atributos.alt } : {}),
+  };
+}
+
 function emitirNo(
   ctx: Contexto,
   no: No,
@@ -739,7 +1607,7 @@ function emitirNo(
 ): Tamanho {
   const simbolo = no.componente ? ctx.simbolos.get(no.componente) : undefined;
   if (simbolo && !expandir) {
-    const tamanho = tamanhoEstimado(no, larguraDisp);
+    const tamanho = tamanhoEstimado(no, larguraDisp, ctx.viewport);
     const campos = camposComuns(
       ctx,
       pai,
@@ -761,7 +1629,7 @@ function emitirNo(
     return tamanho;
   }
 
-  const tamanho = tamanhoEstimado(no, larguraDisp);
+  const tamanho = tamanhoEstimado(no, larguraDisp, ctx.viewport);
   const texto = ehTexto(no);
   const campos = camposComuns(
     ctx,
@@ -777,18 +1645,40 @@ function emitirNo(
   const opacidade = Number(no.estilos.opacity);
   if (Number.isFinite(opacidade)) campos.opacity = opacidade;
 
-  const fill = cor(no.estilos["background-color"]);
-  const fillTexto = texto ? cor(no.estilos.color) : null;
-  const paint = fillTexto ?? fill;
-  campos.fillPaints = paint ? [paintSolido(paint)] : [];
+  const corAtual = corCompleta(no.estilos.color);
+  const fillBruto = no.estilos["background-color"];
+  const fill =
+    fillBruto?.trim().toLowerCase() === "currentcolor"
+      ? corAtual
+      : corCompleta(fillBruto);
+  const fillSvg =
+    no.estilos.fill?.trim().toLowerCase() === "none"
+      ? null
+      : no.estilos.fill?.trim().toLowerCase() === "currentcolor"
+        ? corAtual
+        : corCompleta(no.estilos.fill);
+  const gradiente = no.estilos["background-image"]
+    ? paintGradiente(no.estilos["background-image"])
+    : null;
+  const paintImagem = no.imagem ? paintDeImagem(ctx, no) : null;
+  if (texto) {
+    campos.fillPaints = corAtual ? [paintSolido(corAtual)] : [];
+  } else if (paintImagem) {
+    campos.fillPaints = [paintImagem];
+  } else if (gradiente) {
+    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill)] : [])];
+  } else {
+    const paint = fillSvg ?? fill;
+    campos.fillPaints = paint ? [paintSolido(paint)] : [];
+  }
 
-  const bordaCor = cor(
-    no.estilos["border-color"] ??
-      no.estilos.border?.match(/#[0-9a-f]{3,8}|rgba?\([^)]+\)/i)?.[0],
-  );
+  const bordaCor =
+    corCompleta(no.estilos["border-color"]) ??
+    (no.estilos.stroke?.trim().toLowerCase() === "currentcolor"
+      ? corAtual
+      : corCompleta(no.estilos.stroke));
   const bordaLargura =
-    px(no.estilos["border-width"]) ??
-    px(no.estilos.border?.match(/([\d.]+)px/)?.[0]);
+    px(no.estilos["border-width"]) ?? px(no.estilos["stroke-width"]);
   if (bordaCor && bordaLargura) {
     campos.strokePaints = [paintSolido(bordaCor)];
     campos.strokeWeight = bordaLargura;
@@ -797,7 +1687,10 @@ function emitirNo(
     campos.strokePaints = [];
   }
 
-  const raio = px(no.estilos["border-radius"]) ?? 0;
+  const raio =
+    px((no.estilos["border-radius"] ?? "").split(/\s+/)[0], {
+      base: Math.min(tamanho.largura, tamanho.altura),
+    }) ?? 0;
   if (raio > 0) {
     campos.cornerRadius = raio;
     campos.rectangleTopLeftCornerRadius = raio;
@@ -808,30 +1701,41 @@ function emitirNo(
 
   if (!texto) {
     campos.frameMaskDisabled = true;
+    const geometria = geometriaSvg(no);
     campos.fillGeometry = [
       {
-        windingRule: "NONZERO",
+        windingRule:
+          no.atributos?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO",
         commandsBlob: blob(
           ctx,
-          blobRetangulo(tamanho.largura, tamanho.altura, raio),
+          geometria
+            ? blobComandos(geometria, escalaSvg(ctx, no, tamanho))
+            : blobRetangulo(tamanho.largura, tamanho.altura, raio),
         ),
         styleID: 0,
       },
     ];
+    if (geometria && bordaCor && bordaLargura) {
+      campos.strokeGeometry = campos.fillGeometry;
+    }
     const display = no.estilos.display;
     if (display === "flex" || display === "inline-flex" || display === "grid") {
       const coluna =
         display === "grid" || no.estilos["flex-direction"] === "column";
       campos.stackMode =
         display === "grid" ? "GRID" : coluna ? "VERTICAL" : "HORIZONTAL";
-      campos.stackSpacing = px(no.estilos.gap ?? no.estilos["column-gap"]) ?? 0;
-      campos.stackCounterSpacing = px(no.estilos["row-gap"]) ?? 0;
+      campos.stackSpacing =
+        px(no.estilos.gap ?? no.estilos["column-gap"], {
+          base: tamanho.largura,
+        }) ?? 0;
+      campos.stackCounterSpacing =
+        px(no.estilos["row-gap"], { base: tamanho.largura }) ?? 0;
       campos.stackWrap =
         no.estilos["flex-wrap"] === "wrap" ? "WRAP" : "NO_WRAP";
-      campos.stackHorizontalPadding = padding(no, "left", 3);
-      campos.stackVerticalPadding = padding(no, "top", 0);
-      campos.stackPaddingRight = padding(no, "right", 1);
-      campos.stackPaddingBottom = padding(no, "bottom", 2);
+      campos.stackHorizontalPadding = padding(no, "left", 3, tamanho.largura);
+      campos.stackVerticalPadding = padding(no, "top", 0, tamanho.largura);
+      campos.stackPaddingRight = padding(no, "right", 1, tamanho.largura);
+      campos.stackPaddingBottom = padding(no, "bottom", 2, tamanho.largura);
       const justify = no.estilos["justify-content"];
       campos.stackPrimaryAlignItems =
         justify === "center"
@@ -864,12 +1768,15 @@ function emitirNo(
     const caracteres = (no.texto ?? "").replaceAll("\0", "");
     campos.fontName = { family: f.familia, style: f.estilo, postscript: "" };
     campos.fontSize = f.tamanho;
-    const lh = px(no.estilos["line-height"]);
-    campos.lineHeight = lh
-      ? { value: lh, units: "PIXELS" }
-      : { value: 100, units: "PERCENT" };
+    const lh = px(no.estilos["line-height"], { fonte: f.tamanho });
+    campos.lineHeight =
+      lh !== null && lh > 0
+        ? lh < 4
+          ? { value: lh * 100, units: "PERCENT" }
+          : { value: lh, units: "PIXELS" }
+        : { value: 140, units: "PERCENT" };
     campos.letterSpacing = {
-      value: px(no.estilos["letter-spacing"]) ?? 0,
+      value: px(no.estilos["letter-spacing"], { fonte: f.tamanho }) ?? 0,
       units: "PIXELS",
     };
     const alinhamento = no.estilos["text-align"];
@@ -923,29 +1830,85 @@ function emitirNo(
   ctx.nodes.push(campos);
   const meuGuid = campos.guid as Obj;
 
-  if (!texto && no.filhos.length) {
-    const padL = padding(no, "left", 3);
-    const padT = padding(no, "top", 0);
-    const gap = px(no.estilos.gap ?? no.estilos["column-gap"]) ?? 0;
+  if (!texto) {
+    // Texto misto (label "Nome" + input, botão + svg): o texto
+    // direto vira nó TEXT filho, senão some no .fig.
+    const filhos: No[] = [...no.filhos];
+    if (no.texto && no.tag !== "img" && no.tag !== "input") {
+      filhos.unshift({
+        tag: "span",
+        classes: [],
+        estilos: { ...no.estilos },
+        texto: no.texto,
+        filhos: [],
+      });
+    } else if ((no.tag === "input" || no.tag === "textarea") && no.texto) {
+      filhos.unshift({
+        tag: "span",
+        classes: [],
+        estilos: { ...no.estilos },
+        texto: no.texto,
+        filhos: [],
+      });
+    }
+    const padL = padding(no, "left", 3, tamanho.largura);
+    const padT = padding(no, "top", 0, tamanho.largura);
+    const gap =
+      px(no.estilos.gap ?? no.estilos["column-gap"], {
+        base: tamanho.largura,
+      }) ?? 0;
     const linha =
       no.estilos.display === "flex" &&
       no.estilos["flex-direction"] !== "column";
+    const escalaFilhos = no.tag === "svg" ? escalaSvg(ctx, no, tamanho) : 1;
+    const escalaAnterior = ctx.escalaSvgAtual;
+    if (no.tag === "svg") ctx.escalaSvgAtual = escalaFilhos;
     let cx = padL;
     let cy = padT;
-    no.filhos.forEach((filho, i) => {
+    filhos.forEach((filho, i) => {
+      const absoluto =
+        filho.estilos.position === "absolute" ||
+        filho.estilos.position === "fixed";
+      const ctxMedida: ContextoMedida = {
+        base: tamanho.largura,
+        larguraViewport: ctx.viewport.largura,
+        alturaViewport: ctx.viewport.altura,
+      };
+      const fx = absoluto
+        ? (px(filho.estilos.left, ctxMedida) ??
+          (filho.atributos?.x ? Number(filho.atributos.x) * escalaFilhos : cx))
+        : filho.atributos?.x && no.tag === "svg"
+          ? Number(filho.atributos.x) * escalaFilhos
+          : cx;
+      const fy = absoluto
+        ? (px(filho.estilos.top, {
+            ...ctxMedida,
+            base: tamanho.altura,
+          }) ??
+          (filho.atributos?.y ? Number(filho.atributos.y) * escalaFilhos : cy))
+        : filho.atributos?.y && no.tag === "svg"
+          ? Number(filho.atributos.y) * escalaFilhos
+          : cy;
       const t = emitirNo(
         ctx,
         filho,
         meuGuid,
         i,
-        cx,
-        cy,
-        Math.max(20, tamanho.largura - padL - padding(no, "right", 1)),
+        fx,
+        fy,
+        Math.max(
+          20,
+          tamanho.largura - padL - padding(no, "right", 1, tamanho.largura),
+        ),
         false,
       );
-      if (linha) cx += t.largura + gap;
-      else cy += t.altura + gap;
+      if (!absoluto) {
+        if (linha) cx += t.largura + gap;
+        else cy += t.altura + gap;
+      }
     });
+    if (escalaAnterior === undefined) delete ctx.escalaSvgAtual;
+    else ctx.escalaSvgAtual = escalaAnterior;
   }
   return tamanho;
 }
@@ -972,7 +1935,10 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     blobIndice: new Map(),
     proximoLocal: 1,
     simbolos: new Map(),
+    viewport: { largura: 1440, altura: 900 },
+    imagens: new Map(),
   };
+  ultimoContexto = ctx;
 
   const documento = camposRaiz("Document", "DOCUMENT");
   documento.documentColorProfile = "SRGB";
@@ -1031,6 +1997,10 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
 
   let xTela = 640;
   for (const tela of bundle.telas) {
+    ctx.viewport = {
+      largura: tela.tamanho.largura,
+      altura: tela.tamanho.altura,
+    };
     const frame: Obj = {
       ...camposComuns(
         ctx,
@@ -1167,13 +2137,18 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   };
 }
 
+// Contexto da última conversão: gerarFig precisa dos bytes das
+// imagens coletados durante bundleParaMensagem.
+let ultimoContexto: Contexto | null = null;
+
 export function gerarFig(bundle: Bundle): Uint8Array {
+  const mensagem = bundleParaMensagem(bundle);
   return escreverFig(
     SCHEMA_FIG,
     "Message",
-    bundleParaMensagem(bundle),
+    mensagem,
     101,
-    undefined,
+    ultimoContexto?.imagens,
     bundle.projeto.nome,
   );
 }

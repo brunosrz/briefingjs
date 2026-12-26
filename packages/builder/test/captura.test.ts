@@ -75,12 +75,26 @@ test("media: largura avaliada no tamanho da tela", () => {
     @media (min-width: 1024px) { .grade { gap: 80px; } }
   `);
   const el: ElementoSimples = { tag: "div", classes: ["grade"] };
-  const mobile = computarEstilos(el, regras, {}, {}, {}, {
-    viewport: { largura: 390, altura: 844 },
-  });
-  const desktop = computarEstilos(el, regras, {}, {}, {}, {
-    viewport: { largura: 1920, altura: 1080 },
-  });
+  const mobile = computarEstilos(
+    el,
+    regras,
+    {},
+    {},
+    {},
+    {
+      viewport: { largura: 390, altura: 844 },
+    },
+  );
+  const desktop = computarEstilos(
+    el,
+    regras,
+    {},
+    {},
+    {},
+    {
+      viewport: { largura: 1920, altura: 1080 },
+    },
+  );
   assert.equal(mobile["grid-template-columns"], "1fr");
   assert.equal(mobile.gap, undefined);
   assert.equal(desktop["grid-template-columns"], "1fr 1.5fr");
@@ -92,10 +106,7 @@ test("media: largura avaliada no tamanho da tela", () => {
     }),
     true,
   );
-  assert.equal(
-    mediaCasa("print", { largura: 768, altura: 1024 }),
-    false,
-  );
+  assert.equal(mediaCasa("print", { largura: 768, altura: 1024 }), false);
 });
 
 test("seletor: ancestral fundo, atributo e estrutural", () => {
@@ -165,11 +176,9 @@ test("cascata: !important, variável local e background em camadas", () => {
 
 test("html: entidades e fechamento implícito", () => {
   assert.equal(decodificarEntidades("a &gt; b &amp; c &#231;"), "a > b & c ç");
-  const doc = parseHtml(
-    `<ul><li>um<li>dois</ul><p>texto<div>bloco</div>`,
-  );
-  const ul = doc.filhos.find(
-    (f) => typeof f !== "string" && f.tag === "ul",
-  ) as { filhos: unknown[] } | undefined;
+  const doc = parseHtml(`<ul><li>um<li>dois</ul><p>texto<div>bloco</div>`);
+  const ul = doc.filhos.find((f) => typeof f !== "string" && f.tag === "ul") as
+    | { filhos: unknown[] }
+    | undefined;
   assert.equal(ul?.filhos.length, 2);
 });

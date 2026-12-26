@@ -105,10 +105,14 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   o que a gente escreve, nomes/kinds/ids/valores do formato) e
   mapeamento plano: DOCUMENT > CANVAS > telas/componentes,
   SYMBOL/INSTANCE com `symbolData`, TEXT com `textData`,
-  `fillPaints`/`strokePaints`, `stack*` completo,
-  `fillGeometry` com blob de contorno (retângulo arredondado),
-  theme como VARIABLE_SET (modos Claro/Escuro) + VARIABLEs na
-  página interna.
+  `fillPaints`/`strokePaints` (SOLID, GRADIENT_LINEAR/RADIAL com
+  stops+transform conferidos no arquivo real, IMAGE com bytes em
+  `images/<sha1>`), `stack*` completo, `fillGeometry` com blob de
+  contorno (retângulo arredondado e geometria SVG de
+  path/circle/rect/line/poly*), theme como VARIABLE_SET (modos
+  Claro/Escuro) + VARIABLEs na página interna. Medida CSS vira px
+  de verdade (rem/em/%/vw/vh/clamp/min/max/calc) e cor cobre
+  hsl/nomeada/color-mix além de hex/rgb.
 - `tools/validar-prova.mjs` e testes atualizados pros tipos reais.
 
 ## Provas
@@ -119,9 +123,12 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 - **Reescrita equivalente**: decodificar o real e regravar com o
   schema dele produz arquivo que relê com os mesmos 2.683 nós,
   1.251 blobs e nomes/tipos idênticos.
-- **Lab HTML**: `scons prova` gera `dist/html.fig` com 1.353 nós
+- **Lab HTML**: `scons prova` gera `dist/html.fig` com 1.495 nós
   planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
-  round-trip válido.
+  gradientes e imagens embutidas, round-trip válido. A captura
+  que alimenta o bundle foi conferida contra o lab servido:
+  Less do playground, @media por tamanho e seletores completos
+  entram; a prova .txt lista o que muda entre tamanhos.
 - **Falta a prova final**: abrir o `dist/html.fig` gerado no Figma
   real (só o Bruno consegue, logado). A estrutura agora segue a
   receita do exportador que o Figma já importa, mas promessa não é
@@ -133,7 +140,11 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
 - Instância não carrega overrides de texto ainda (mostra o
   conteúdo do símbolo).
-- Imagens do bundle não viram `images/<hash>` nem paint IMAGE.
+- Imagem webp não vira paint IMAGE (o Figma não aceita o formato;
+  fica o alt/src). PNG/JPEG/GIF/SVG entram com bytes.
+- Conteúdo que só nasce no JS (Monaco, xterm, grafo, canvas do
+  jogo) continua VAZIO na captura fetch: sem navegador não há
+  como inventar o que o script renderiza.
 - O formato é interno e não documentado oficialmente: pode mudar
   numa atualização do Figma. O plugin continua sendo o caminho
   suportado; o `.fig` direto é atalho, não fundação.

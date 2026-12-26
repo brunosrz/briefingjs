@@ -169,3 +169,101 @@ test(".fig do bundle: schema real, nós planos, símbolo/instância/variável", 
   const variavel = mensagem.nodeChanges.find((n) => n.type === "VARIABLE");
   assert.equal(variavel?.name, "page");
 });
+
+test(".fig fiel: gradiente, imagem embutida, texto misto e medida rem/clamp", () => {
+  const bundle = bundleDeTeste();
+  const png1x1 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+  const tela = bundle.telas[0];
+  assert.ok(tela);
+  tela.raiz.filhos.push(
+    {
+      tag: "div",
+      classes: ["hero"],
+      estilos: {
+        width: "clamp(200px, 50vw, 600px)",
+        padding: "1.5rem",
+        "background-image":
+          "linear-gradient(to top, rgba(0, 0, 0, 0.72), transparent), radial-gradient(circle, #fff, transparent)",
+        "background-color": "color-mix(in srgb, #3399ff 50%, #000000)",
+      },
+      filhos: [],
+    },
+    {
+      tag: "label",
+      classes: [],
+      texto: "Nome",
+      estilos: { "font-size": "0.75rem" },
+      filhos: [
+        {
+          tag: "input",
+          classes: [],
+          texto: "Seu nome",
+          estilos: {},
+          atributos: { placeholder: "Seu nome", type: "text" },
+          filhos: [],
+        },
+      ],
+    },
+    {
+      tag: "img",
+      classes: [],
+      texto: "Logo",
+      estilos: { width: "30px", height: "30px" },
+      atributos: { src: "imagens/logo.png", alt: "Logo" },
+      imagem: {
+        src: "imagens/logo.png",
+        tipo: "png",
+        largura: 1,
+        altura: 1,
+        dados: png1x1,
+      },
+      filhos: [],
+    },
+    {
+      tag: "svg",
+      classes: [],
+      estilos: { width: "24px", height: "24px" },
+      atributos: { viewbox: "0 0 24 24" },
+      filhos: [
+        {
+          tag: "path",
+          classes: [],
+          estilos: { fill: "none", stroke: "#3399ff", "stroke-width": "2" },
+          atributos: { d: "M4 20V4h7a5 5 0 0 1 0 10H4" },
+          filhos: [],
+        },
+      ],
+    },
+  );
+  const arquivo = gerarFig(bundle);
+  const lido = lerFig(arquivo, "Message");
+  const mensagem = lido.mensagem as {
+    nodeChanges: Record<string, unknown>[];
+  };
+  const paints = mensagem.nodeChanges.flatMap(
+    (no) => (no.fillPaints as { type: string }[] | undefined) ?? [],
+  );
+  assert.ok(
+    paints.some((p) => p.type === "GRADIENT_LINEAR"),
+    "gradiente linear vira paint",
+  );
+  assert.ok(
+    paints.some((p) => p.type === "IMAGE"),
+    "imagem vira paint IMAGE",
+  );
+  assert.ok(
+    [...lido.entradas.keys()].some((k) => k.startsWith("images/")),
+    "bytes da imagem no contêiner",
+  );
+  const textos = mensagem.nodeChanges
+    .filter((no) => no.type === "TEXT")
+    .map(
+      (no) => (no.textData as { characters: string } | undefined)?.characters,
+    );
+  assert.ok(textos.includes("Nome"), "texto misto do label não some");
+  assert.ok(textos.includes("Seu nome"), "placeholder do input aparece");
+  const hero = mensagem.nodeChanges.find((no) => no.name === "div.hero");
+  const tamanho = hero?.size as { x: number } | undefined;
+  assert.equal(tamanho?.x, 600, "clamp(200px, 50vw, 600px) em 1440 = 600");
+});

@@ -19,6 +19,16 @@ export interface No {
   componente?: string;
   // Atributos data-* capturados (data-slot do shadcn etc.).
   atributos?: Record<string, string>;
+  // Imagem capturada (img): bytes em base64 pra virar paint IMAGE
+  // no .fig e <img> de verdade no plugin. Só formatos que o Figma
+  // aceita (png/jpeg/gif/svg); webp fica só no src.
+  imagem?: {
+    src: string;
+    tipo: "png" | "jpeg" | "gif" | "svg";
+    largura?: number;
+    altura?: number;
+    dados: string;
+  };
   // Biblioteca reconhecida neste nó (shadcn/radix/lucide).
   biblioteca?: { nome: string; origem: "shadcn" | "radix" | "lucide" };
   filhos: No[];
