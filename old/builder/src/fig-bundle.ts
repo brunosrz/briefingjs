@@ -286,8 +286,11 @@ export const SCHEMA_FIG: SchemaKiwi = {
     // Paint.colorVar (21) e stopsVar (23) são o vínculo real com
     // variável no formato (conferido no schema extraído de .fig
     // real, gridaco/grida .ref/figma/fig.kiwi): VariableData com
-    // value.alias.guid apontando pro nó VARIABLE; color/stops
-    // ficam como fallback literal do modo padrão.
+    // dataType ALIAS, resolvedDataType COLOR e
+    // value.alias.assetRef.key = key (40 hex) do nó VARIABLE;
+    // color/stops ficam como fallback literal do modo padrão.
+    // Sem assetRef.key e com os tipos trocados o importador real
+    // recusou com "Internal error during import" (2026-12-26).
     msgDef("ColorStopVar", [
       ["color", "Color", 1],
       ["colorVar", "VariableData", 2],
@@ -334,8 +337,18 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["symbolOverrides", "NodeChange", 2, true],
       ["uniformScaleFactor", "float", 3],
     ]),
-    msgDef("VariableID", [["guid", "GUID", 1]]),
-    msgDef("VariableSetID", [["guid", "GUID", 1]]),
+    msgDef("AssetRef", [
+      ["key", "string", 1],
+      ["version", "string", 2],
+    ]),
+    msgDef("VariableID", [
+      ["guid", "GUID", 1],
+      ["assetRef", "AssetRef", 2],
+    ]),
+    msgDef("VariableSetID", [
+      ["guid", "GUID", 1],
+      ["assetRef", "AssetRef", 2],
+    ]),
     msgDef("VariableAnyValue", [
       ["boolValue", "bool", 1],
       ["textValue", "string", 2],
@@ -431,6 +444,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["variableSetID", "VariableSetID", 313],
       ["variableResolvedType", "VariableResolvedDataType", 314],
       ["variableDataValues", "VariableDataValues", 315],
+      ["key", "string", 319],
       ["sortPosition", "string", 320],
       ["stackWrap", "StackWrap", 323],
       ["stackCounterSpacing", "float", 324],
@@ -866,10 +880,10 @@ function paintGradiente(ctx: Contexto, imagem: string): Obj | null {
     stops: stops.map((s) => ({ color: s.cor, position: s.posicao ?? 0 })),
     // stopsVar espelha stops com o vínculo de cada parada.
     stopsVar: stops.map((s) => {
-      const guidVariavel = variavelDoPaint(ctx, s.bruto, s.cor);
+      const refVariavel = variavelDoPaint(ctx, s.bruto, s.cor);
       return {
         color: s.cor,
-        ...(guidVariavel ? { colorVar: vinculoVariavel(guidVariavel) } : {}),
+        ...(refVariavel ? { colorVar: vinculoVariavel(refVariavel) } : {}),
         position: s.posicao ?? 0,
       };
     }),
@@ -2530,9 +2544,9 @@ interface Contexto {
   // Variáveis do theme pré-alocadas (nome --x -> guid do nó
   // VARIABLE) pra paint nascer ligado via colorVar; valores do
   // modo padrão pra resolver var(--x) e casar cor literal.
-  variaveis: Map<string, Obj>;
+  variaveis: Map<string, RefVariavel>;
   valoresTema: Map<string, string>;
-  corParaVariavel: Map<string, Obj | null>;
+  corParaVariavel: Map<string, RefVariavel | null>;
 }
 
 function blob(ctx: Contexto, bytes: Uint8Array): number {
@@ -2545,15 +2559,27 @@ function blob(ctx: Contexto, bytes: Uint8Array): number {
   return indice;
 }
 
-function vinculoVariavel(guidVariavel: Obj): Obj {
+// Referência a um nó VARIABLE: guid local + key estável de
+// publicação (40 hex), que é como o formato endereça a variável
+// no alias (assetRef.key) e no próprio nó (key).
+interface RefVariavel {
+  guid: Obj;
+  chave: string;
+}
+
+function chavePublicacao(semente: string): string {
+  return createHash("sha1").update(`briefingjs:${semente}`).digest("hex");
+}
+
+function vinculoVariavel(ref: RefVariavel): Obj {
   return {
-    value: { alias: { guid: guidVariavel } },
-    dataType: "COLOR",
-    resolvedDataType: "ALIAS",
+    value: { alias: { guid: ref.guid, assetRef: { key: ref.chave } } },
+    dataType: "ALIAS",
+    resolvedDataType: "COLOR",
   };
 }
 
-function paintSolido(c: Obj, guidVariavel?: Obj | null): Obj {
+function paintSolido(c: Obj, refVariavel?: RefVariavel | null): Obj {
   const alfa = typeof c.a === "number" ? c.a : 1;
   return {
     type: "SOLID",
@@ -2561,7 +2587,7 @@ function paintSolido(c: Obj, guidVariavel?: Obj | null): Obj {
     opacity: alfa,
     visible: true,
     blendMode: "NORMAL",
-    ...(guidVariavel ? { colorVar: vinculoVariavel(guidVariavel) } : {}),
+    ...(refVariavel ? { colorVar: vinculoVariavel(refVariavel) } : {}),
   };
 }
 
@@ -2579,7 +2605,7 @@ function variavelDoPaint(
   ctx: Contexto,
   valorBruto: string | undefined,
   corResolvida: Obj | null,
-): Obj | null {
+): RefVariavel | null {
   const explicita = valorBruto?.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
   if (explicita?.[1]) return ctx.variaveis.get(explicita[1]) ?? null;
   if (!corResolvida) return null;
@@ -3184,7 +3210,10 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     .sort();
   const colecaoLocal = nomesVars.length ? ctx.proximoLocal++ : 0;
   for (const nome of nomesVars)
-    ctx.variaveis.set(nome, guid(1, ctx.proximoLocal++));
+    ctx.variaveis.set(nome, {
+      guid: guid(1, ctx.proximoLocal++),
+      chave: chavePublicacao(`variable:${nome}`),
+    });
   const valoresPadrao =
     bundle.theme.padrao === "escuro" ? bundle.theme.escuro : bundle.theme.claro;
   const valoresOutro =
@@ -3410,6 +3439,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       parentIndex: { guid: internaGuid, position: posicao(0) },
       type: "VARIABLE_SET",
       name: "Theme",
+      key: chavePublicacao("variable-set:Theme"),
       sortPosition: posicao(0),
       visible: false,
       locked: true,
@@ -3437,7 +3467,8 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
               resolvedDataType: "STRING",
             };
       ctx.nodes.push({
-        guid: ctx.variaveis.get(nome) ?? guid(1, ctx.proximoLocal++),
+        guid: ctx.variaveis.get(nome)?.guid ?? guid(1, ctx.proximoLocal++),
+        key: ctx.variaveis.get(nome)?.chave ?? chavePublicacao(`variable:${nome}`),
         phase: "CREATED",
         parentIndex: { guid: internaGuid, position: posicao(i + 1) },
         type: "VARIABLE",
@@ -3445,7 +3476,10 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         sortPosition: posicao(i + 1),
         visible: false,
         locked: true,
-        variableSetID: { guid: guid(1, colecaoLocal) },
+        variableSetID: {
+          guid: guid(1, colecaoLocal),
+          assetRef: { key: chavePublicacao("variable-set:Theme") },
+        },
         variableResolvedType: ehCor ? "COLOR" : "STRING",
         variableDataValues: {
           entries: [

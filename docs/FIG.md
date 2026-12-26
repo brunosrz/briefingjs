@@ -124,7 +124,18 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
-**Figma real: não provado nesta rodada.** As provas abaixo são
+**Figma real: não provado nesta rodada — e já reprovou uma vez.**
+Em 2026-12-26 o `.fig` do lab html foi importado nos Rascunhos do
+Figma real (sessão do Bruno) e o importador recusou com
+"Internal error during import", 0 de 1 arquivos importados, mesmo
+com round-trip interno verde. Causa: o vínculo paint→variável
+saiu com `dataType`/`resolvedDataType` trocados (`COLOR`/`ALIAS`
+em vez de `ALIAS`/`COLOR`), alias só por `guid` sem
+`assetRef.key`, e nós VARIABLE/VARIABLE_SET sem `key` de
+publicação (40 hex) — o formato endereça variável pela key, não
+pelo guid. Corrigido no emissor com teste de regressão
+(`tests/theme.test.mjs`); a reimportação do artefato corrigido é
+a prova que falta. As provas abaixo são
 leitura/reescrita/round-trip com o nosso codec — consistência
 interna, não importação fiel no Figma.
 

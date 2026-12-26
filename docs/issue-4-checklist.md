@@ -386,6 +386,9 @@ Critério de pronto do comparador (§10):
 - Equivalência html×tanstack: textos, imagens, tokens e componentes
   batem; geometria/estilo divergem entre os labs reais (flagra do
   comparador, divergência dos labs, não equivalência zerada).
-- Figma real: não provado nesta rodada — artefato gerado para
-  importação manual; importação via navegador depende da sessão do
-  Bruno.
+- Figma real: **reprovou a emissão anterior** em 2026-12-26
+  ("Internal error during import" nos Rascunhos, sessão do Bruno):
+  vínculo `colorVar` com tipos trocados, alias sem `assetRef.key`
+  e VARIABLE sem `key`. Corrigido com regressão em
+  `tests/theme.test.mjs`; reimportação do artefato corrigido
+  pendente — até passar, Figma real continua não provado.

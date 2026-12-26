@@ -197,19 +197,39 @@ describe("paints ligados a variável no .fig", () => {
     const { mensagem } = lerFig(bytes, "Message");
     const nodes = mensagem.nodeChanges;
     const variaveis = new Map(
-      nodes.filter((n) => n.type === "VARIABLE").map((n) => [n.name, n.guid]),
+      nodes.filter((n) => n.type === "VARIABLE").map((n) => [n.name, n]),
     );
     expect([...variaveis.keys()].sort()).toEqual(["line", "page", "text"]);
+    // Regressão do "Internal error during import" do Figma real
+    // (2026-12-26): o vínculo saiu com dataType/resolvedDataType
+    // trocados e alias só por guid, sem assetRef.key, e os nós
+    // VARIABLE sem key. O formato real endereça a variável pela
+    // key de publicação (40 hex) — sem isso o importador recusa
+    // o arquivo inteiro, mesmo com round-trip interno verde.
+    const colecao = nodes.find((n) => n.type === "VARIABLE_SET");
+    expect(colecao.key).toMatch(/^[0-9a-f]{40}$/);
+    for (const variavel of variaveis.values()) {
+      expect(variavel.key).toMatch(/^[0-9a-f]{40}$/);
+      expect(variavel.variableSetID.assetRef.key).toBe(colecao.key);
+    }
     const aliases = [];
     for (const n of nodes)
       for (const campo of ["fillPaints", "strokePaints"])
-        for (const paint of n[campo] ?? [])
+        for (const paint of n[campo] ?? []) {
           if (paint.colorVar) aliases.push(paint.colorVar);
-    expect(aliases.length).toBe(paints.boundToVariable);
+          for (const stop of paint.stopsVar ?? [])
+            if (stop.colorVar) aliases.push(stop.colorVar);
+        }
+    expect(aliases.length).toBeGreaterThanOrEqual(paints.boundToVariable);
+    const porChave = new Map(
+      [...variaveis.values()].map((v) => [v.key, v]),
+    );
     for (const alias of aliases) {
-      expect(alias.dataType).toBe("COLOR");
-      expect(alias.resolvedDataType).toBe("ALIAS");
-      expect([...variaveis.values()]).toContainEqual(alias.value.alias.guid);
+      expect(alias.dataType).toBe("ALIAS");
+      expect(alias.resolvedDataType).toBe("COLOR");
+      const alvo = porChave.get(alias.value.alias.assetRef.key);
+      expect(alvo).toBeDefined();
+      expect(alias.value.alias.guid).toEqual(alvo.guid);
     }
     // Valores por modo na variável: page claro #fafafa / escuro #111113.
     const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
