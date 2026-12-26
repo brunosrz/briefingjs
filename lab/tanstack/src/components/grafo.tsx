@@ -12,8 +12,9 @@ import { useLab, type Idioma, type VistaGrafo } from "../store";
 // que aparecem conforme o zoom, como o Obsidian. Clicar num nó
 // não troca de tela: a câmera anima o zoom até ele e os vizinhos.
 // Seleção, foco da câmera e vista persistem no estado, como o
-// resto da página. Sem o grafo.json, fica o ecossistema estático
-// de reserva, igual ao html.
+// resto da página. Sem grafo de reserva: enquanto o grafo.json
+// não chega, estado de carregamento neutro; se ele falhar, erro
+// honesto e nenhum nó inventado na tela.
 
 interface LinguagemNo {
   nome: string;
@@ -491,23 +492,15 @@ interface EntradaHistorico {
 }
 let historicoGrafo: EntradaHistorico[] = [];
 
-const NOS_RESERVA = [
-  ["vectora", "Vectora", 450, 90, 38],
-  ["vectora-bot", "Vectora Bot", 640, 140, 34],
-  ["engine", "engine", 720, 280, 32],
-  ["makefig", "makefig", 640, 430, 32],
-  ["bau-de-berries", "bau-de-berries", 450, 475, 36],
-  ["hotel", "hotel", 260, 430, 30],
-  ["ability", "AbilitySystem", 180, 280, 34],
-  ["zyris", "ZyrisEngine", 260, 140, 34],
-] as const;
-
 export function Grafo() {
   const { idioma, grafoNo, grafoFoco, grafoVista, grafoCameraVersao, set } =
     useLab();
   const en = idioma === "en";
   const { data, isError } = useQuery({
     queryKey: ["grafo"],
+    // Sem retry: se o grafo.json falhar, o erro aparece na hora,
+    // igual ao fetch do html — nada de espera fingindo carregar.
+    retry: false,
     queryFn: async (): Promise<DadosGrafo> => {
       const resposta = await fetch("/grafo.json");
       if (!resposta.ok) throw new Error(String(resposta.status));
@@ -1254,30 +1247,15 @@ export function Grafo() {
               </g>
             </g>
           ) : (
-            <>
-              {NOS_RESERVA.map(([id, , x, y]) => (
-                <line key={id} x1="450" y1="280" x2={x} y2={y} />
-              ))}
-              <g className="no centro" data-no="brunosrz" tabIndex={0} role="button" aria-label="brunosrz">
-                <circle cx="450" cy="280" r="46" />
-                <text x="450" y="284">brunosrz</text>
-              </g>
-              {NOS_RESERVA.map(([id, nome, x, y, r]) => (
-                <g
-                  key={id}
-                  className="no"
-                  data-no={id}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={nome}
-                >
-                  <circle cx={x} cy={y} r={r} />
-                  <text x={x} y={y + 4}>
-                    {nome}
-                  </text>
-                </g>
-              ))}
-            </>
+            <text className="grafo-vazio" x="450" y="280">
+              {isError
+                ? en
+                  ? "grafo.json did not load — no graph to show."
+                  : "grafo.json não carregou — sem grafo pra mostrar."
+                : en
+                  ? "Loading graph…"
+                  : "Carregando grafo…"}
+            </text>
           )}
         </svg>
         <aside id="grafo-detalhe">
@@ -1333,13 +1311,22 @@ export function Grafo() {
                 </a>
               </div>
             </>
-          ) : (
+          ) : isError ? (
             <>
-              <h3>{t(idioma, "Ecossistema")}</h3>
+              <h3>{en ? "Graph unavailable" : "Grafo indisponível"}</h3>
               <p>
                 {en
-                  ? "Every real node on one screen, like Obsidian: click a node and the camera zooms to it and its neighbors. Drag a node or the background, wheel zooms."
-                  : "Todos os nós reais na mesma tela, como no Obsidian: clique num nó e a câmera dá zoom nele e nos vizinhos. Arraste um nó ou o fundo, roda do mouse dá zoom."}
+                  ? "grafo.json did not load (serve the folder over HTTP). Without it there is no graph to show — no fallback, no invented nodes."
+                  : "O grafo.json não carregou (sirva a pasta via HTTP). Sem ele não há grafo pra mostrar — sem reserva, sem nó inventado."}
+              </p>
+            </>
+          ) : (
+            <>
+              <h3>{en ? "Loading graph…" : "Carregando grafo…"}</h3>
+              <p>
+                {en
+                  ? "Fetching grafo.json with the real nodes from the local clones."
+                  : "Buscando o grafo.json com os nós reais dos clones locais."}
               </p>
             </>
           )}
@@ -1348,8 +1335,8 @@ export function Grafo() {
       <p className="dica pg-status">
         {isError
           ? en
-            ? "grafo.json did not load (serve the folder over HTTP); showing the static ecosystem."
-            : "grafo.json não carregou (sirva a pasta via HTTP); mostrando o ecossistema estático."
+            ? "grafo.json did not load (serve the folder over HTTP); without it there is no graph to show."
+            : "grafo.json não carregou (sirva a pasta via HTTP); sem ele, não há grafo pra mostrar."
           : layout && data
             ? en
               ? `Generated ${data.geradoEm} from local clones (tools/gerar-grafo.py). Every node on one screen: click and the camera zooms to it and its neighbors; drag a node or the background, wheel zooms, Esc goes back.`

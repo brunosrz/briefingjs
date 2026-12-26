@@ -34,7 +34,9 @@ const SECOES_POR_LAB = { html: SECOES_ESPERADAS };
 
 // VAZIO legítimo na captura via fetch: Monaco/xterm só nascem no
 // navegador; span.erro é mensagem de validação vazia até errar;
-// span.ponto e span.parada-trilha são decorativos; textarea começa vazia.
+// span.ponto e span.parada-trilha são decorativos; textarea começa
+// vazia; a datalist da busca do grafo nasce vazia e o JS preenche
+// com os nós reais do grafo.json (sem grafo de reserva).
 // Qualquer outro VAZIO é
 // seção/componente que sumiu = erro.
 export const VAZIOS_ESPERADOS = new Set([
@@ -45,6 +47,7 @@ export const VAZIOS_ESPERADOS = new Set([
   "span.ponto",
   "span.parada-trilha",
   "textarea",
+  "datalist#grafo-busca-lista",
 ]);
 // VAZIO extra legítimo por lab: no tanstack, painéis de aba do
 // Radix nascem ocultos e vazios na captura fetch, e há div/span

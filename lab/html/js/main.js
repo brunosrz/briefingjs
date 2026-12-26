@@ -6705,6 +6705,9 @@ async function iniciarTerminal(focar = false) {
 // anima o zoom até ele e os vizinhos. Seleção, foco da câmera
 // e vista persistem no estado único, como o resto da página.
 // A busca/fetch e a simulação só nascem quando a aba abre.
+// Sem grafo de reserva: enquanto o grafo.json não chega, estado
+// de carregamento neutro; se ele falhar, erro honesto e nenhum
+// nó inventado na tela.
 
 // [grafo-fisica:inicio]
 // Parte pura (sem DOM) pra dar pra testar o layout fora do
@@ -7024,6 +7027,7 @@ let grafoFocoId = estado.grafoFoco;
 let grafoVista = { ...estado.grafoVista };
 let grafoIniciado = false;
 let grafoCarregando = false;
+let grafoErro = false;
 let grafoPendente = null;
 let grafoHistorico = [];
 let grafoHoverId = null;
@@ -7429,6 +7433,13 @@ function montarGrafo() {
   grafoElementosAresta = [...grafoSvg.querySelectorAll("[data-aresta]")].map(
     (el) => ({ ligacao: grafoLayout.ligacoes[Number(el.dataset.aresta)], el }),
   );
+  // Busca nasce dos nós reais, não de lista estática no markup.
+  document.getElementById("grafo-busca-lista").innerHTML = grafoLayout.nos
+    .map(
+      (no) =>
+        `<option value="${escGrafo(`${no.nome} — ${no.id}`)}">${escGrafo(`${no.nome} — ${no.id}`)}</option>`,
+    )
+    .join("");
   posicionarGrafo();
   aplicarVistaGrafo();
   atualizarDestaqueGrafo();
@@ -7437,10 +7448,41 @@ function montarGrafo() {
   textosGrafo();
 }
 
+// Sem grafo montado (carregando ou erro): texto neutro no centro
+// do SVG e no painel. Nada de sistema solar de reserva.
+function estadoVazioGrafo() {
+  const vazio = document.getElementById("grafo-vazio");
+  if (vazio) {
+    vazio.textContent = grafoErro
+      ? en()
+        ? "grafo.json did not load — no graph to show."
+        : "grafo.json não carregou — sem grafo pra mostrar."
+      : en()
+        ? "Loading graph…"
+        : "Carregando grafo…";
+  }
+  document.getElementById("grafo-detalhe").innerHTML = grafoErro
+    ? `<h3>${en() ? "Graph unavailable" : "Grafo indisponível"}</h3>
+       <p>${
+         en()
+           ? "grafo.json did not load (serve the folder over HTTP). Without it there is no graph to show — no fallback, no invented nodes."
+           : "O grafo.json não carregou (sirva a pasta via HTTP). Sem ele não há grafo pra mostrar — sem reserva, sem nó inventado."
+       }</p>`
+    : `<h3>${en() ? "Loading graph…" : "Carregando grafo…"}</h3>
+       <p>${
+         en()
+           ? "Fetching grafo.json with the real nodes from the local clones."
+           : "Buscando o grafo.json com os nós reais dos clones locais."
+       }</p>`;
+}
+
 // Nome que aplicarIdioma já chama: só retraduz trilha, painel e
 // textos — o grafo montado e a física não nascem de novo.
 function desenharDetalheGrafo() {
-  if (!grafoLayout) return;
+  if (!grafoLayout) {
+    estadoVazioGrafo();
+    return;
+  }
   desenharTrilhaGrafo();
   detalheGrafo();
   textosGrafo();
@@ -7496,9 +7538,11 @@ function iniciarGrafo() {
       aquecerFisicaGrafo(0.16);
     })
     .catch(() => {
+      grafoErro = true;
+      estadoVazioGrafo();
       document.getElementById("grafo-status").textContent = en()
-        ? "grafo.json did not load (serve the folder over HTTP); showing the static ecosystem."
-        : "grafo.json não carregou (sirva a pasta via HTTP); mostrando o ecossistema estático.";
+        ? "grafo.json did not load (serve the folder over HTTP); without it there is no graph to show."
+        : "grafo.json não carregou (sirva a pasta via HTTP); sem ele, não há grafo pra mostrar.";
     })
     .finally(() => {
       grafoCarregando = false;
@@ -7688,14 +7732,7 @@ for (const evento of ["pointerup", "pointercancel"]) {
       salvarGrafo();
       return;
     }
-    if (arrasto.noId) {
-      if (!grafoLayout) {
-        grafoPendente = arrasto.noId;
-        iniciarGrafo();
-      } else {
-        selecionarNoGrafo(arrasto.noId);
-      }
-    }
+    if (arrasto.noId && grafoLayout) selecionarNoGrafo(arrasto.noId);
   });
 }
 
