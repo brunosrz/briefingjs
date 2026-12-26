@@ -3,3 +3,5 @@ dist/
 .output/
 *.log
 .sconsign.dblite
+dist-test/
+makefig-bundle.json

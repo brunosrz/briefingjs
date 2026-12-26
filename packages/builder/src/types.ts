@@ -1,0 +1,70 @@
+// Modelo intermediário do makefig: o bundle que o builder gera e que
+// o plugin importa. Nós, componentes, telas e theme — sem depender
+// de framework nenhum.
+
+export type Estilos = Record<string, string>;
+
+export interface No {
+  tag: string;
+  classes: string[];
+  texto?: string;
+  estilos: Estilos;
+  // Posição/tamanho reais, só quando a captura foi num navegador.
+  retangulo?: { x: number; y: number; largura: number; altura: number };
+  // Preenchido quando o nó é instância de um componente detectado.
+  componente?: string;
+  filhos: No[];
+}
+
+export interface Componente {
+  id: string;
+  nome: string;
+  ocorrencias: number;
+  modelo: No;
+}
+
+export interface Tela {
+  rota: string;
+  titulo: string;
+  tamanho: { nome: string; largura: number; altura: number };
+  raiz: No;
+}
+
+export interface Theme {
+  claro: Record<string, string>;
+  escuro: Record<string, string>;
+}
+
+export interface Projeto {
+  pasta: string;
+  nome: string;
+  framework: "vite" | "next" | "astro" | "html";
+  gerenciador: "bun" | "pnpm" | "yarn" | "npm" | null;
+  scriptDev: string | null;
+}
+
+export interface Bundle {
+  versao: 1;
+  geradoEm: string;
+  projeto: Projeto;
+  captura: "navegador" | "fetch";
+  theme: Theme;
+  componentes: Componente[];
+  telas: Tela[];
+  avisos: string[];
+}
+
+export interface OpcoesBuild {
+  pasta: string;
+  rotas?: string[];
+  tamanhos?: { nome: string; largura: number; altura: number }[];
+  semNavegador?: boolean;
+  saida?: string;
+}
+
+export const TAMANHOS_PADRAO = [
+  { nome: "mobile", largura: 390, altura: 844 },
+  { nome: "tablet", largura: 768, altura: 1024 },
+  { nome: "laptop", largura: 1440, altura: 900 },
+  { nome: "widescreen", largura: 1920, altura: 1080 },
+];

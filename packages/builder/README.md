@@ -65,7 +65,25 @@ Resumo do que precisa cobrir:
 
 ## Estado
 
-A construir. O scanner que nasceu no Vectora
-(`../figma/scan.mjs`) é o embrião: lê theme, componentes e telas e
-monta o grafo de dependências. O builder generaliza isso pra
-qualquer projeto da lista acima.
+Primeira entrega funcionando, em TypeScript, sem dependência de
+runtime:
+
+- CLI `makefig build [pasta]` com `--rotas`, `--tamanhos`, `--saida`
+  e `--sem-navegador`.
+- Detecção de projeto (vite/next/astro/html puro + gerenciador),
+  dev server do próprio projeto numa porta livre (HTML puro ganha
+  servidor estático próprio) e descoberta de rotas do roteamento.
+- Captura por rota e tamanho: com Chromium/Chrome na máquina, via
+  CDP com computed styles e retângulos reais; sem navegador,
+  fetch+parse com cascata CSS própria, resolução de `var()` e
+  intérprete das classes utilitárias do Tailwind mais comuns.
+- Bundle JSON estruturado: theme (variáveis claro/escuro, incluindo
+  `@theme` do Tailwind v4), componentes detectados por repetição de
+  estrutura com instâncias marcadas, telas por rota × tamanho.
+- Testes ponta a ponta com fixture HTML+CSS puro e fixture
+  Vite+React+Tailwind.
+
+Pendente, sem promessa: SPA sem navegador captura só o shell (avisa
+em vez de fingir); reconhecimento de biblioteca (shadcn/Radix) ainda
+é por estrutura, não por nome; `.fig` direto ainda não existe — a
+saída hoje é o bundle JSON que o plugin importa.
