@@ -595,7 +595,10 @@ export async function capturarViaFetch(
 
   // CSS: fonte do projeto primeiro, depois o da página (style + link,
   // incluindo stylesheet/less e .scss — o playground do lab é Less).
-  let regras = parseCss(cssFonte);
+  // O registro de @layer é compartilhado: a ordem de declaração das
+  // layers é global no documento, não por folha.
+  const camadas = new Map<string, number>();
+  let regras = parseCss(cssFonte, 0, camadas);
   const coletar = async (elemento: Elemento): Promise<void> => {
     if (elemento.tag === "style") {
       const tipo = tipoDoEstilo(
@@ -611,7 +614,7 @@ export async function capturarViaFetch(
         ),
         urlRota.href,
       );
-      regras = regras.concat(parseCss(css, regras.length));
+      regras = regras.concat(parseCss(css, regras.length, camadas));
     }
     if (elemento.tag === "link" && elemento.atributos.href) {
       const tipo = tipoDoEstilo(
@@ -629,7 +632,7 @@ export async function capturarViaFetch(
               achatarEstilos(await respostaCss.text(), tipo),
               url.href,
             );
-            regras = regras.concat(parseCss(css, regras.length));
+            regras = regras.concat(parseCss(css, regras.length, camadas));
           }
         } catch {
           // CSS externo inacessível: segue sem ele.

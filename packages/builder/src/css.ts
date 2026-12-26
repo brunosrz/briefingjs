@@ -4,7 +4,11 @@
 // verdade (browser.ts); isto aqui é o fallback — mas fallback
 // fiel: @media avaliado no tamanho da tela, seletor completo
 // (ancestral, atributo, estrutural, irmão), variável local,
-// !important e ::before/::after como nós.
+// @layer com a prioridade da cascata de verdade (regra sem layer
+// vence regra em layer — era o bug do lab/tanstack: o @layer theme
+// do Tailwind sobrescrevia o --font-sans/--font-mono do site e o
+// .fig saía com -apple-system/ui-monospace), !important e
+// ::before/::after como nós.
 
 import { dividirTopo } from "./preprocessar.js";
 import type { Estilos, Theme } from "./types.js";
@@ -15,6 +19,10 @@ export interface Regra {
   // Propriedades declaradas com !important nesta regra.
   importantes?: Set<string>;
   ordem: number;
+  // @layer que envolve a regra: posição da layer na ordem de
+  // declaração (menor = declarada antes = menor prioridade normal).
+  // Ausente = regra sem layer, que vence qualquer layer.
+  camada?: number;
   // Esquema forçado pelo @media (prefers-color-scheme) que envolve a regra.
   esquema?: "claro" | "escuro";
   // Condição @media completa que envolve a regra (largura etc.).
@@ -44,25 +52,59 @@ function declaracoesDe(corpo: string): {
   return { declaracoes, importantes };
 }
 
-export function parseCss(css: string, ordemInicial = 0): Regra[] {
+// camadas: registro compartilhado entre folhas da mesma página —
+// a ordem de declaração de @layer é global no documento, então
+// quem concatena vários parseCss passa o mesmo mapa.
+export function parseCss(
+  css: string,
+  ordemInicial = 0,
+  camadas: Map<string, number> = new Map(),
+): Regra[] {
   const limpo = css
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/@import[^;]+;/g, "")
     .replace(/@charset[^;]+;/g, "");
   const regras: Regra[] = [];
   let ordem = ordemInicial;
+  let anonimas = 0;
+  const registrarCamada = (nome: string): number => {
+    const existente = camadas.get(nome);
+    if (existente !== undefined) return existente;
+    const posicao = camadas.size;
+    camadas.set(nome, posicao);
+    return posicao;
+  };
+  // Declaração solta "@layer theme, base, utilities;" fixa a ordem
+  // das layers mesmo sem bloco.
+  const registrarDeclaracoes = (trecho: string) => {
+    for (const parte of trecho.split(";")) {
+      const m = parte.trim().match(/^@layer\b\s*([\s\S]*)$/i);
+      if (!m) continue;
+      for (const nome of (m[1] ?? "").split(",")) {
+        const limpoNome = nome.trim();
+        if (limpoNome) registrarCamada(limpoNome);
+      }
+    }
+  };
   const andar = (
     texto: string,
     esquema?: "claro" | "escuro",
     media?: string,
+    camada?: number,
+    nomeCamada?: string,
   ) => {
     let i = 0;
     while (i < texto.length) {
       const abre = texto.indexOf("{", i);
-      if (abre === -1) break;
+      if (abre === -1) {
+        registrarDeclaracoes(texto.slice(i));
+        break;
+      }
       // Prelúdio pode trazer lixo antes (ex.: @import resolvido fora).
       const bruto = texto.slice(i, abre);
-      const seletor = (bruto.split(";").at(-1) ?? "").trim();
+      const partes = bruto.split(";");
+      registrarDeclaracoes(partes.slice(0, -1).join(";"));
+      const seletor = (partes.at(-1) ?? "").trim();
       let profundidade = 1;
       let j = abre + 1;
       let aspas: string | null = null;
@@ -78,10 +120,11 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
       }
       const corpo = texto.slice(abre + 1, j - 1);
       const atMedia = seletor.match(/^@media\b\s*([\s\S]*)$/i);
+      const atLayer = seletor.match(/^@layer\b\s*([\s\S]*)$/i);
       if (
         atMedia ||
+        atLayer ||
         seletor.startsWith("@supports") ||
-        seletor.startsWith("@layer") ||
         seletor.startsWith("@container") ||
         seletor.startsWith("@scope")
       ) {
@@ -89,6 +132,15 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
         const esquemaMedia = condicao?.match(
           /prefers-color-scheme\s*:\s*(dark|light)/i,
         );
+        // @layer nome { } / @layer { } (anônima) / aninhada vira
+        // "pai.filha": a posição é a da primeira declaração.
+        let camadaFilha = camada;
+        let nomeFilha = nomeCamada;
+        if (atLayer) {
+          const nome = (atLayer[1] ?? "").trim() || `anonima-${anonimas++}`;
+          nomeFilha = nomeCamada ? `${nomeCamada}.${nome}` : nome;
+          camadaFilha = registrarCamada(nomeFilha);
+        }
         andar(
           corpo,
           esquemaMedia
@@ -97,6 +149,8 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
               : "claro"
             : esquema,
           condicao ? (media ? `${media} and ${condicao}` : condicao) : media,
+          camadaFilha,
+          nomeFilha,
         );
       } else if (!seletor.startsWith("@") && seletor) {
         const { declaracoes, importantes } = declaracoesDe(corpo);
@@ -106,6 +160,7 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
             declaracoes,
             ...(importantes.size ? { importantes } : {}),
             ordem: ordem++,
+            ...(camada !== undefined ? { camada } : {}),
             ...(esquema ? { esquema } : {}),
             ...(media ? { media } : {}),
           });
@@ -120,6 +175,8 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
           seletor: ":root",
           declaracoes: vars,
           ordem: ordem++,
+          // @theme do Tailwind v4 compila pra @layer theme.
+          camada: camada ?? registrarCamada("theme"),
           ...(esquema ? { esquema } : {}),
           ...(media ? { media } : {}),
         });
@@ -129,6 +186,33 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
   };
   andar(limpo);
   return regras;
+}
+
+// Prioridade da cascata pra aplicar em ordem crescente (quem
+// aplica por último vence): layer declarada antes perde pra layer
+// declarada depois, e regra SEM layer vence qualquer layer —
+// layer vem antes de especificidade. É o que faz o :root do site
+// vencer o @layer theme do Tailwind (--font-sans do lab/tanstack).
+function prioridadeNormal(a: Regra, b: Regra): number {
+  const camadaA = a.camada ?? Number.MAX_SAFE_INTEGER;
+  const camadaB = b.camada ?? Number.MAX_SAFE_INTEGER;
+  return (
+    camadaA - camadaB ||
+    especificidade(a.seletor) - especificidade(b.seletor) ||
+    a.ordem - b.ordem
+  );
+}
+
+// !important inverte a layer: importante em layer vence importante
+// sem layer, e layer declarada antes vence a de depois.
+function prioridadeImportante(a: Regra, b: Regra): number {
+  const camadaA = a.camada ?? Number.MAX_SAFE_INTEGER;
+  const camadaB = b.camada ?? Number.MAX_SAFE_INTEGER;
+  return (
+    camadaB - camadaA ||
+    especificidade(a.seletor) - especificidade(b.seletor) ||
+    a.ordem - b.ordem
+  );
 }
 
 // O :root nem sempre é o claro: site dark-first declara o escuro no
@@ -149,7 +233,9 @@ export function extrairTheme(regras: Regra[]): Theme {
   const escuro: Record<string, string> = {};
   let temClaro = false;
   let temEscuro = false;
-  for (const regra of regras) {
+  // Na prioridade da cascata: @layer theme do Tailwind não pode
+  // sobrescrever variável que o site declarou sem layer.
+  for (const regra of [...regras].sort(prioridadeNormal)) {
     const vars = Object.entries(regra.declaracoes).filter(([k]) =>
       k.startsWith("--"),
     );
@@ -886,11 +972,7 @@ function regrasAplicaveis(
       if (m) return false;
       return casa(r.seletor, el);
     })
-    .sort(
-      (a, b) =>
-        especificidade(a.seletor) - especificidade(b.seletor) ||
-        a.ordem - b.ordem,
-    );
+    .sort(prioridadeNormal);
 }
 
 // Variáveis customizadas do elemento: theme + escopo herdado +
@@ -970,8 +1052,9 @@ export function computarEstilos(
   }
   if (!pseudo) aplicar(inline, false);
   // !important por último: regra importante vence inline normal;
-  // inline importante vence tudo.
-  for (const regra of aplicaveis)
+  // inline importante vence tudo. Entre importantes, a layer
+  // inverte (prioridadeImportante).
+  for (const regra of [...aplicaveis].sort(prioridadeImportante))
     aplicar(regra.declaracoes, true, regra.importantes);
   if (!pseudo) aplicar(inline, true);
   // inherit/initial/unset não são valor de layout.

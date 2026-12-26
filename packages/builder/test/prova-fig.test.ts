@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extrairTheme, parseCss } from "../src/css.js";
 import { lerFig } from "../src/fig.js";
-import { gerarFig } from "../src/fig-bundle.js";
+import { gerarFig, resolverFamilia } from "../src/fig-bundle.js";
 import { gerarProva } from "../src/prova.js";
 import type { Bundle } from "../src/types.js";
 
@@ -301,4 +301,62 @@ test(".fig: instância com override de texto alinhado por caminho", () => {
     (ov) => (ov.textData as { characters: string } | undefined)?.characters,
   );
   assert.ok(textos.includes("makefig"), "override com o texto da instância");
+});
+
+test("theme: @layer theme do Tailwind não sobrescreve --font-* do site", () => {
+  const theme = extrairTheme(
+    parseCss(`
+      :root {
+        --font-sans: "Inter", ui-sans-serif, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      }
+      @layer theme {
+        :root {
+          --font-sans: -apple-system, "Segoe UI", Roboto, sans-serif;
+          --font-mono: ui-monospace, Menlo, monospace;
+        }
+      }
+    `),
+  );
+  assert.equal(
+    theme.claro["--font-sans"],
+    '"Inter", ui-sans-serif, sans-serif',
+  );
+  assert.equal(
+    theme.claro["--font-mono"],
+    '"JetBrains Mono", ui-monospace, monospace',
+  );
+});
+
+test("fonte: pilha genérica/de sistema não vai pro .fig", () => {
+  // Fonte real da pilha vence, mesmo depois de genérica.
+  assert.equal(
+    resolverFamilia('"Inter", ui-sans-serif, system-ui, sans-serif'),
+    "Inter",
+  );
+  assert.equal(
+    resolverFamilia('"JetBrains Mono", ui-monospace, Menlo, monospace'),
+    "JetBrains Mono",
+  );
+  assert.equal(
+    resolverFamilia(
+      '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji"',
+    ),
+    "Roboto",
+  );
+  // Só genérica/de sistema: equivalente do Google Fonts.
+  assert.equal(
+    resolverFamilia(
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    ),
+    "Roboto Mono",
+  );
+  assert.equal(resolverFamilia("system-ui, sans-serif"), "Inter");
+  assert.equal(resolverFamilia("ui-serif, Georgia, serif"), "Lora");
+  assert.equal(resolverFamilia('"Segoe UI", sans-serif'), "Inter");
+  assert.equal(resolverFamilia("Arial, Helvetica, sans-serif"), "Arimo");
+  // Fonte própria desconhecida é real: fica como está.
+  assert.equal(resolverFamilia('"Minha Fonte", sans-serif'), "Minha Fonte");
+  assert.equal(resolverFamilia(undefined), "Inter");
+  assert.equal(resolverFamilia(""), "Inter");
 });

@@ -110,9 +110,27 @@ export async function validarFig(caminhoFig) {
   const { lerFig } = await import(
     pathToFileURL(join(RAIZ, "packages/builder/dist/fig.js")).href
   );
+  const { resolverFamilia } = await import(
+    pathToFileURL(join(RAIZ, "packages/builder/dist/fig-bundle.js")).href
+  );
   const lido = lerFig(readFileSync(caminhoFig), "Message");
   const mensagem = lido.mensagem;
   const falhas = [];
+  // Fonte genérica/de sistema no .fig = "fonte ausente" no Figma
+  // de quem abre (-apple-system, ui-monospace...). A família
+  // gravada tem que já ser a resolvida.
+  const fontes = [
+    ...new Set(
+      (mensagem.nodeChanges ?? [])
+        .map((no) => no.fontName?.family)
+        .filter(Boolean)
+        .map(String),
+    ),
+  ].sort();
+  for (const familia of fontes) {
+    if (resolverFamilia(familia) !== familia)
+      falhas.push(`fonte genérica/de sistema no .fig: ${familia}`);
+  }
   // nodeChanges é lista plana (parentIndex), como no .fig real.
   const tipos = (mensagem.nodeChanges ?? []).map((no) => String(no.type));
   if (tipos.length === 0) falhas.push(".fig sem nós no round-trip");
@@ -123,7 +141,7 @@ export async function validarFig(caminhoFig) {
   if (!tipos.includes("SYMBOL")) falhas.push(".fig sem SYMBOL");
   if (!tipos.includes("INSTANCE")) falhas.push(".fig sem INSTANCE");
   if (!tipos.includes("VARIABLE")) falhas.push(".fig sem VARIABLE");
-  return { falhas, nos: tipos.length };
+  return { falhas, nos: tipos.length, fontes };
 }
 
 async function main() {
@@ -150,7 +168,7 @@ async function main() {
     `prova ${lab}: ${txt.split("\n").length} linhas, ` +
       `${(txt.match(/@component /g) ?? []).length} componentes, ` +
       `${vazios.length} VAZIO esperados (Monaco/xterm via fetch etc.), ` +
-      `.fig round-trip com ${fig.nos} nós`,
+      `.fig round-trip com ${fig.nos} nós, fontes: ${fig.fontes.join(", ")}`,
   );
   if (falhas.length) {
     for (const falha of falhas) console.error(`FALHA: ${falha}`);
