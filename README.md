@@ -127,7 +127,7 @@ Padrão dos repos do Bruno, sem brincadeira:
   `makefig` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
   `scons uninstall` remove). Depois, de qualquer pasta:
   `makefig build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
-  e `.fig` ao lado. Flags: `--rotas`, `--tamanhos`, `--saida`,
+  e `.fig` em `dist/` do projeto (`--saida` troca a pasta). Flags: `--rotas`, `--tamanhos`, `--saida`,
   `--sem-navegador`, `--ajuda`.
 - **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
   e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz

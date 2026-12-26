@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { gerarFig } from "./fig-bundle.js";
 import { build } from "./index.js";
 import { gerarProva } from "./prova.js";
@@ -14,7 +15,9 @@ Uso:
 Opções:
   --rotas /,/sobre        rotas pra capturar (padrão: descobrir do projeto)
   --tamanhos 390x844,...  tamanhos das telas (padrão: mobile,tablet,laptop,widescreen)
-  --saida arquivo.json    onde gravar o bundle (padrão: makefig-bundle.json)
+  --saida pasta|arquivo.json
+                          onde gravar as saídas (padrão: dist/ do projeto;
+                          pasta troca o dist/, arquivo .json grava nele)
   --prova arquivo.txt     prova de build em pseudocódigo (padrão: ao lado do bundle)
   --fig arquivo.fig       .fig direto do bundle (padrão: ao lado do bundle)
   --sem-navegador         força captura via fetch+parse
@@ -37,7 +40,7 @@ async function main(): Promise<void> {
   let pasta = ".";
   let rotas: string[] | undefined;
   let tamanhos = TAMANHOS_PADRAO;
-  let saida = "makefig-bundle.json";
+  let saida: string | undefined;
   let prova: string | undefined;
   let fig: string | undefined;
   let semNavegador = false;
@@ -81,17 +84,27 @@ async function main(): Promise<void> {
     tamanhos,
     semNavegador,
   });
-  writeFileSync(saida, `${JSON.stringify(bundle, null, 2)}\n`);
-  const base = saida.replace(/\.json$/i, "");
+  // Saídas nunca soltas na raiz do projeto: padrão é dist/ dele;
+  // --saida pasta troca o dist/, --saida arquivo.json grava nele.
+  const caminhoBundle =
+    saida === undefined
+      ? join(pasta, "dist", "makefig-bundle.json")
+      : /\.json$/i.test(saida)
+        ? saida
+        : join(saida, "makefig-bundle.json");
+  const base = caminhoBundle.replace(/\.json$/i, "");
   const caminhoProva = prova ?? `${base}.txt`;
   const caminhoFig = fig ?? `${base}.fig`;
+  for (const caminho of [caminhoBundle, caminhoProva, caminhoFig])
+    mkdirSync(dirname(caminho), { recursive: true });
+  writeFileSync(caminhoBundle, `${JSON.stringify(bundle, null, 2)}\n`);
   writeFileSync(caminhoProva, gerarProva(bundle));
   writeFileSync(caminhoFig, gerarFig(bundle));
   console.log(
     `makefig: ${bundle.projeto.nome} (${bundle.projeto.framework}) via ${bundle.captura} — ` +
       `${bundle.telas.length} telas, ${bundle.componentes.length} componentes, ` +
       `theme ${Object.keys(bundle.theme.claro).length} claras/${Object.keys(bundle.theme.escuro).length} escuras ` +
-      `-> ${saida}, ${caminhoProva}, ${caminhoFig}`,
+      `-> ${caminhoBundle}, ${caminhoProva}, ${caminhoFig}`,
   );
   for (const aviso of bundle.avisos) console.warn(`aviso: ${aviso}`);
 }

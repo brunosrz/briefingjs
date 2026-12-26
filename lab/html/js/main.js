@@ -1015,7 +1015,7 @@ export function build(projeto) {
     telas: bundle.telas,
     // Prova em .txt (pseudocódigo) antes de abrir o .fig:
     // se a prova sai vazia ou curta, o erro já está provado.
-    prova: ["makefig-bundle.txt", "makefig-bundle.fig"],
+    prova: ["dist/makefig-bundle.txt", "dist/makefig-bundle.fig"],
   };
 }
 
@@ -1084,7 +1084,7 @@ export function build(project) {
     screens: bundle.screens,
     // Proof as .txt (pseudocode) before opening the .fig:
     // if the proof comes out empty or short, the bug is proven.
-    proof: ["makefig-bundle.txt", "makefig-bundle.fig"],
+    proof: ["dist/makefig-bundle.txt", "dist/makefig-bundle.fig"],
   };
 }
 
@@ -6085,8 +6085,8 @@ async function iniciarTerminal(focar = false) {
                   "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                   "theme... 13 light variables · 13 dark, dark by default",
                   "components... repetition becomes one component, the rest is instances",
-                  "proof... makefig-bundle.txt written — a missing section is a proven bug, no need to open the .fig",
-                  `output... makefig-bundle.json + makefig-bundle.fig ${cor.verde("✓")}`,
+                  "proof... dist/makefig-bundle.txt written — a missing section is a proven bug, no need to open the .fig",
+                  `output... dist/makefig-bundle.json + dist/makefig-bundle.fig ${cor.verde("✓")}`,
                 ]
               : [
                   `${cor.verde("$")} makefig build lab/html`,
@@ -6094,8 +6094,8 @@ async function iniciarTerminal(focar = false) {
                   "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                   "theme... 13 variáveis claras · 13 escuras, padrão escuro",
                   "componentes... repetição vira componente uma vez, resto é instância",
-                  "prova... makefig-bundle.txt gerada — seção faltando é erro provado, sem abrir o .fig",
-                  `saída... makefig-bundle.json + makefig-bundle.fig ${cor.verde("✓")}`,
+                  "prova... dist/makefig-bundle.txt gerada — seção faltando é erro provado, sem abrir o .fig",
+                  `saída... dist/makefig-bundle.json + dist/makefig-bundle.fig ${cor.verde("✓")}`,
                 ]
           ).join("\n");
         }
