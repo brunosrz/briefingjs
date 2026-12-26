@@ -20,7 +20,9 @@ function escaparTexto(texto: string): string {
 }
 
 const num = (valor: number): string =>
-  Number.isInteger(valor) ? String(valor) : valor.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  Number.isInteger(valor)
+    ? String(valor)
+    : valor.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
 
 export function retanguloPdf(
   paginaAltura: number,
@@ -98,11 +100,21 @@ export function pdfDeTexto(titulo: string, linhas: string[]): Buffer {
     conteudo = "";
     y = margem + 10;
   };
-  conteudo += textoPdf(altura, margem, y, 18, { r: 0.06, g: 0.09, b: 0.16 }, titulo);
+  conteudo += textoPdf(
+    altura,
+    margem,
+    y,
+    18,
+    { r: 0.06, g: 0.09, b: 0.16 },
+    titulo,
+  );
   y += 30;
   for (const bruta of linhas) {
     const ehTitulo = /^#{1,3} /.test(bruta);
-    const texto = bruta.replace(/^#{1,3} /, "").replace(/\*\*/g, "").replace(/`/g, "");
+    const texto = bruta
+      .replace(/^#{1,3} /, "")
+      .replace(/\*\*/g, "")
+      .replace(/`/g, "");
     const tamanho = ehTitulo ? 13 : 10;
     const maxCaracteres = ehTitulo ? 64 : 92;
     const pedacos: string[] = [];
@@ -122,7 +134,9 @@ export function pdfDeTexto(titulo: string, linhas: string[]): Buffer {
           margem,
           y,
           tamanho,
-          ehTitulo ? { r: 0.06, g: 0.09, b: 0.16 } : { r: 0.15, g: 0.15, b: 0.18 },
+          ehTitulo
+            ? { r: 0.06, g: 0.09, b: 0.16 }
+            : { r: 0.15, g: 0.15, b: 0.18 },
           pedaco,
         );
       y += ehTitulo ? 20 : 14;

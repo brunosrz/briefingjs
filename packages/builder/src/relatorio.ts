@@ -5,7 +5,7 @@
 // da página e infos de CSS. Tudo medido da captura real; o que
 // a captura não mediu, o relatório diz que não mediu.
 
-import { coletarPaleta, parseCor, type CorCapturada } from "./cores.js";
+import { type CorCapturada, coletarPaleta, parseCor } from "./cores.js";
 import { pdfDeTexto } from "./pdf.js";
 import type { Bundle, No } from "./types.js";
 
@@ -127,7 +127,9 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     const alturaPagina = tela.raiz.retangulo?.altura;
     linhas.push(
       `- ${tela.rota} · ${tela.tamanho.nome}: viewport ${tela.tamanho.largura}×${tela.tamanho.altura}` +
-        (alturaPagina ? `, página ${Math.round(alturaPagina)}px de altura` : ""),
+        (alturaPagina
+          ? `, página ${Math.round(alturaPagina)}px de altura`
+          : ""),
     );
   }
   if (analise?.css.breakpoints.length)
@@ -157,7 +159,10 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     const estilosFonte: string[] = [];
     andarProduto(raiz, (no) => {
       if (!no.texto) return;
-      const familia = no.estilos["font-family"]?.split(",")[0]?.replace(/["']/g, "").trim();
+      const familia = no.estilos["font-family"]
+        ?.split(",")[0]
+        ?.replace(/["']/g, "")
+        .trim();
       if (familia) familias.push(familia);
       if (no.estilos["font-weight"]) pesos.push(no.estilos["font-weight"]);
       const tamanho = px(no.estilos["font-size"]);
@@ -168,14 +173,23 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     for (const [familia, n] of frequencias(familias).slice(0, 6))
       linhas.push(`- Família: ${familia} (${n} textos)`);
     linhas.push(
-      `- Pesos: ${frequencias(pesos).map(([v, n]) => `${v} (${n}×)`).join(", ") || "não medido"}`,
+      `- Pesos: ${
+        frequencias(pesos)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ") || "não medido"
+      }`,
     );
     linhas.push(
-      `- Tamanhos: ${frequencias(tamanhos).slice(0, 12).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+      `- Tamanhos: ${frequencias(tamanhos)
+        .slice(0, 12)
+        .map(([v, n]) => `${v} (${n}×)`)
+        .join(", ")}`,
     );
     if (estilosFonte.length)
       linhas.push(
-        `- Estilos: ${frequencias(estilosFonte).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+        `- Estilos: ${frequencias(estilosFonte)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ")}`,
       );
   }
   linhas.push("");
@@ -226,7 +240,9 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
 
   // Cores
   linhas.push("## Cores");
-  linhas.push(`- ${paleta.cores.length} cores únicas, ${paleta.gradientes.length} gradientes`);
+  linhas.push(
+    `- ${paleta.cores.length} cores únicas, ${paleta.gradientes.length} gradientes`,
+  );
   for (const cor of paleta.cores.slice(0, 20))
     linhas.push(
       `- ${cor.hex} — ${cor.usos} usos` +
@@ -265,12 +281,15 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     const tracos: string[] = [];
     for (const svg of svgs)
       andar(svg, (no) => {
-        const traco = no.estilos["stroke-width"] ?? no.atributos?.["stroke-width"];
+        const traco =
+          no.estilos["stroke-width"] ?? no.atributos?.["stroke-width"];
         if (traco) tracos.push(traco);
       });
     if (tracos.length)
       linhas.push(
-        `- Traço (stroke-width): ${frequencias(tracos).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+        `- Traço (stroke-width): ${frequencias(tracos)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ")}`,
       );
   }
   linhas.push("");
@@ -313,7 +332,10 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
       `- Base: ${base}px (${cobertura.toFixed(0)}% dos espaçamentos são múltiplos)`,
     );
     linhas.push(
-      `- Escala mais usada: ${freq.slice(0, 16).map(([v, n]) => `${v}px (${n}×)`).join(", ")}`,
+      `- Escala mais usada: ${freq
+        .slice(0, 16)
+        .map(([v, n]) => `${v}px (${n}×)`)
+        .join(", ")}`,
     );
   }
   linhas.push("");
@@ -341,19 +363,31 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
         );
     });
     linhas.push(
-      `- Durações de transição: ${frequencias(duracoes).map(([v, n]) => `${v} (${n}×)`).join(", ") || "nenhuma medida"}`,
+      `- Durações de transição: ${
+        frequencias(duracoes)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ") || "nenhuma medida"
+      }`,
     );
     if (easings.length)
       linhas.push(
-        `- Easings: ${frequencias(easings).slice(0, 6).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+        `- Easings: ${frequencias(easings)
+          .slice(0, 6)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ")}`,
       );
     if (propriedades.length)
       linhas.push(
-        `- Propriedades animadas: ${frequencias(propriedades).slice(0, 6).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+        `- Propriedades animadas: ${frequencias(propriedades)
+          .slice(0, 6)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ")}`,
       );
     if (animacoesUso.length)
       linhas.push(
-        `- Animações em uso: ${frequencias(animacoesUso).map(([v, n]) => `${v} (${n}×)`).join(", ")}`,
+        `- Animações em uso: ${frequencias(animacoesUso)
+          .map(([v, n]) => `${v} (${n}×)`)
+          .join(", ")}`,
       );
   }
   if (analise) {
@@ -362,7 +396,9 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
       `- prefers-reduced-motion: ${analise.css.reduzMovimento ? "respeitado (há regra)" : "sem regra encontrada"}`,
     );
     if (analise.css.animacoes.length)
-      linhas.push(`- @keyframes definidos: ${analise.css.animacoes.join(", ")}`);
+      linhas.push(
+        `- @keyframes definidos: ${analise.css.animacoes.join(", ")}`,
+      );
   }
   linhas.push("");
 
@@ -377,12 +413,11 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
       grande: boolean;
     }
     const pares = new Map<string, Par>();
-    const fundoPadrao =
-      parseCor(
-        bundle.theme.padrao === "claro"
-          ? bundle.theme.claro["--page"]
-          : bundle.theme.escuro["--page"],
-      ) ?? { r: 255, g: 255, b: 255, a: 1 };
+    const fundoPadrao = parseCor(
+      bundle.theme.padrao === "claro"
+        ? bundle.theme.claro["--page"]
+        : bundle.theme.escuro["--page"],
+    ) ?? { r: 255, g: 255, b: 255, a: 1 };
     const visitar = (
       no: No,
       fundo: { r: number; g: number; b: number },
@@ -412,9 +447,7 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     };
     visitar(raiz, fundoPadrao);
     const lista = [...pares.values()].sort((a, b) => a.razao - b.razao);
-    const falhas = lista.filter(
-      (par) => par.razao < (par.grande ? 3 : 4.5),
-    );
+    const falhas = lista.filter((par) => par.razao < (par.grande ? 3 : 4.5));
     linhas.push(
       `- ${lista.length} pares texto/fundo medidos: ${lista.length - falhas.length} OK (AA), ${falhas.length} abaixo do AA`,
     );
@@ -435,8 +468,13 @@ export function gerarRelatorio(bundle: Bundle, fonte: string): string {
     );
     const porTipo = new Map<string, number>();
     for (const recurso of analise.recursos)
-      porTipo.set(recurso.tipo, (porTipo.get(recurso.tipo) ?? 0) + recurso.bytes);
-    for (const [tipo, bytes] of [...porTipo.entries()].sort((a, b) => b[1] - a[1]))
+      porTipo.set(
+        recurso.tipo,
+        (porTipo.get(recurso.tipo) ?? 0) + recurso.bytes,
+      );
+    for (const [tipo, bytes] of [...porTipo.entries()].sort(
+      (a, b) => b[1] - a[1],
+    ))
       linhas.push(`- ${tipo}: ${(bytes / 1024).toFixed(0)} KB`);
     const maiores = [...analise.recursos]
       .sort((a, b) => b.bytes - a.bytes)

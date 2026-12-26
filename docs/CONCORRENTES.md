@@ -49,7 +49,22 @@ Anotar todos, estudar os relevantes.
   hover, prefers-reduced-motion), contraste WCAG (OK/falha),
   peso da página e infos de CSS. É a régua do nosso relatório
   de análise (`dist/<projeto>-relatorio.md`/`.pdf`, gerado pelo
-  builder a partir da mesma captura do .fig).
+  builder a partir da mesma captura do .fig). Além da visão
+  geral, o Restam 7 tem: **DESIGN.md e SKILL.md gerados** —
+  mesmo conteúdo nos dois (o SKILL.md com frontmatter
+  `name`/`description` de skill de agente), em inglês, com
+  Mission, Brand (produto/URL/audiência/superfície), Style
+  Foundations em tokens `chave=valor` (layout, tipografia,
+  papéis de cor, paleta, escala de espaçamento com base,
+  raio/sombra/motion, ícones), Layout System, Accessibility
+  (WCAG 2.2 AA com contraste medido na página), Writing Tone
+  e Rules Do/Don't — pronto pra colar em Claude Code/Cursor/
+  Codex; **galeria de assets** (todos os SVGs e imagens da
+  página com formato, dimensões e download); **inspetor de
+  fontes** (famílias com pesos/estilos e hover em qualquer
+  texto mostrando fonte, tamanho, peso, entrelinha e cor); e
+  **inspetor de elemento** (hover destaca o elemento com tag/
+  classe, dimensões e padding/margem medidos na tela).
 - **Export to Figma** também exporta a paleta capturada num zip
   (figma-colors.json, adobe-swatch.aco, sketch.sketchpalette,
   palette.svg/pdf/jpg) — o builder gera os mesmos formatos em
