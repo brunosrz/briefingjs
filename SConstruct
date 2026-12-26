@@ -11,7 +11,8 @@
 #   prova      builda os labs e valida a prova .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO);
 #              sem rota roda em todos, com rota só naquele:
-#              scons prova -- tanstack (alias: validate)
+#              scons prova --tanstack ou scons prova -- tanstack
+#              (alias: validate)
 #   lint       biome check + prettier --check
 #   format     biome check --write + prettier --write
 #   build      builda todas as peças (figma, builder, navegador,
@@ -24,7 +25,8 @@
 #              da extensão navegador, vsix do vscode, tarball builder)
 #   deploy     server no Cloudflare via wrangler (quando existir)
 #   clean      remove dist/ e artefatos de build
-#   dev        serve um lab: scons dev -- html|tanstack|...
+#   dev        serve um lab: scons dev --html, scons dev --tanstack
+#              ou scons dev -- html|tanstack|...
 #              (html via uv, outros pelo dev server da stack)
 #
 # Sem alvo: help. Qualquer comando que falhar derruba o alvo
@@ -55,6 +57,46 @@ if "--" in sys.argv:
     for argumento in ARGS_DEV:
         if argumento in BUILD_TARGETS:  # noqa: F821
             BUILD_TARGETS.remove(argumento)  # noqa: F821
+
+# Forma grudada também: `scons dev --tanstack`, `scons prova --html`.
+# Sem registrar, o SCons morre com "no such option: --tanstack" antes
+# de ler o alvo — então cada lab vira uma opção booleana própria.
+LABS = (
+    sorted(
+        nome for nome in os.listdir("lab") if os.path.isdir(os.path.join("lab", nome))
+    )
+    if os.path.isdir("lab")
+    else []
+)
+for _lab in LABS:
+    AddOption(  # noqa: F821
+        f"--{_lab}",
+        dest=f"lab_{_lab.replace('-', '_')}",
+        action="store_true",
+        default=False,
+        help=f"lab {_lab} (scons dev --{_lab} / scons prova --{_lab})",
+    )
+LABS_GRUDADOS = [
+    lab
+    for lab in LABS
+    if GetOption(f"lab_{lab.replace('-', '_')}")  # noqa: F821
+]
+if len(LABS_GRUDADOS) > 1:
+    print(f"um lab por vez — veio grudado: {', '.join(LABS_GRUDADOS)}")
+    sys.exit(2)
+if LABS_GRUDADOS:
+    if ARGS_DEV and ARGS_DEV[0].removeprefix("lab/").rstrip("/") != LABS_GRUDADOS[0]:
+        print(
+            f"lab grudado ({LABS_GRUDADOS[0]}) e lab depois do -- "
+            f"({ARGS_DEV[0]}) não batem — passe um só"
+        )
+        sys.exit(2)
+    if not ARGS_DEV:
+        ARGS_DEV = LABS_GRUDADOS
+    else:
+        # Mesmo lab nas duas formas: o resto depois do -- é extra
+        # do servidor, não o nome do lab de novo.
+        ARGS_DEV = [LABS_GRUDADOS[0], *ARGS_DEV[1:]]
 
 PECAS = [
     "packages/figma",
@@ -196,7 +238,8 @@ ALVOS = [
             "builda os labs e valida a prova .txt e o .fig de\n"
             "cada um (seções, componentes, theme, VAZIO); sem\n"
             "rota roda em todos, com rota só naquele:\n"
-            "scons prova -- tanstack (alias: validate)"
+            "scons prova --tanstack ou scons prova -- tanstack\n"
+            "(alias: validate)"
         ),
     ),
     ("lint", "biome check + prettier --check"),
@@ -229,9 +272,10 @@ ALVOS = [
     (
         "dev",
         (
-            "serve um lab: scons dev -- html|tanstack|...\n"
-            "(html via uv em :8000, outros pelo dev server\n"
-            "da stack; argumento extra vai pro servidor)"
+            "serve um lab: scons dev --html, scons dev --tanstack\n"
+            "ou scons dev -- html|tanstack|... (html via uv em\n"
+            ":8000, outros pelo dev server da stack; argumento\n"
+            "extra depois do -- vai pro servidor)"
         ),
     ),
 ]
@@ -389,7 +433,8 @@ def lab_tem_site(lab):
 
 def fazer_prova(target, source, env):
     # Sem rota: prova em TODOS os labs com site. Com rota
-    # (scons prova -- tanstack ou -- lab/tanstack): só aquele.
+    # (scons prova --tanstack, -- tanstack ou -- lab/tanstack):
+    # só aquele.
     # Lab ainda sem site pula reportando, igual peça vazia.
     if ARGS_DEV:
         pedido = ARGS_DEV[0].removeprefix("lab/").rstrip("/")
@@ -565,7 +610,7 @@ def labs():
 
 def fazer_dev(target, source, env):
     if not ARGS_DEV:
-        print("uso: scons dev -- <lab>")
+        print("uso: scons dev --<lab> ou scons dev -- <lab>")
         print(f"labs: {', '.join(labs())}")
         return 1
     lab, extras = ARGS_DEV[0], ARGS_DEV[1:]
