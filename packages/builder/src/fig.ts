@@ -43,21 +43,39 @@ function descomprimir(dados: Uint8Array): Uint8Array {
 }
 
 function lerZip(dados: Uint8Array): Map<string, Uint8Array> {
-  const entradas = new Map<string, Uint8Array>();
+  // Pelo diretório central (EOCD no fim): o .fig real grava os
+  // tamanhos zerados no header local com data descriptor depois
+  // dos dados (flag bit 3) — ler sequencial não funciona nele.
   const view = new DataView(dados.buffer, dados.byteOffset, dados.byteLength);
-  let pos = 0;
-  while (pos + 30 <= dados.length && view.getUint32(pos, true) === 0x04034b50) {
-    const metodo = view.getUint16(pos + 8, true);
-    const tamanho = view.getUint32(pos + 18, true);
-    const nomeLen = view.getUint16(pos + 26, true);
-    const extraLen = view.getUint16(pos + 28, true);
+  let eocd = -1;
+  for (let i = dados.length - 22; i >= Math.max(0, dados.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error(".fig: ZIP sem diretório central");
+  const total = view.getUint16(eocd + 10, true);
+  let pos = view.getUint32(eocd + 16, true);
+  const entradas = new Map<string, Uint8Array>();
+  for (let i = 0; i < total; i++) {
+    if (view.getUint32(pos, true) !== 0x02014b50) break;
+    const metodo = view.getUint16(pos + 10, true);
+    const tamanhoComprimido = view.getUint32(pos + 20, true);
+    const nomeLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const comentarioLen = view.getUint16(pos + 32, true);
+    const offsetLocal = view.getUint32(pos + 42, true);
     const nome = new TextDecoder().decode(
-      dados.subarray(pos + 30, pos + 30 + nomeLen),
+      dados.subarray(pos + 46, pos + 46 + nomeLen),
     );
-    const inicio = pos + 30 + nomeLen + extraLen;
-    const bruto = dados.subarray(inicio, inicio + tamanho);
-    entradas.set(nome, metodo === 8 ? inflateRawSync(bruto) : bruto);
-    pos = inicio + tamanho;
+    const nomeLocalLen = view.getUint16(offsetLocal + 26, true);
+    const extraLocalLen = view.getUint16(offsetLocal + 28, true);
+    const inicio = offsetLocal + 30 + nomeLocalLen + extraLocalLen;
+    const bruto = dados.subarray(inicio, inicio + tamanhoComprimido);
+    if (!nome.endsWith("/"))
+      entradas.set(nome, metodo === 8 ? inflateRawSync(bruto) : bruto);
+    pos += 46 + nomeLen + extraLen + comentarioLen;
   }
   if (!entradas.size) throw new Error(".fig: ZIP sem entradas legíveis");
   return entradas;
@@ -160,8 +178,9 @@ export function escreverFig(
   schema: SchemaKiwi,
   tipoRaiz: string,
   mensagem: ValorKiwi,
-  versao = 106,
+  versao = 101,
   extras?: Map<string, Uint8Array>,
+  nomeArquivo = "makefig",
 ): Uint8Array {
   const schemaBytes = deflateRawSync(codificarSchema(schema));
   const mensagemBytes = deflateRawSync(
@@ -178,9 +197,20 @@ export function escreverFig(
   const pos2 = 16 + schemaBytes.length;
   view.setUint32(pos2, mensagemBytes.length, true);
   canvas.set(mensagemBytes, pos2 + 4);
+  const meta = JSON.stringify({
+    client_meta: {
+      background_color: {
+        r: 0.11764705926179886,
+        g: 0.11764705926179886,
+        b: 0.11764705926179886,
+        a: 1,
+      },
+      thumbnail_size: { width: 1, height: 1 },
+    },
+    file_name: nomeArquivo,
+  });
   const entradas = new Map<string, Uint8Array>([
     ["canvas.fig", canvas],
-    ["meta.json", new TextEncoder().encode('{"file_name":"makefig"}')],
     // thumbnail 1x1 PNG mínimo
     [
       "thumbnail.png",
@@ -191,6 +221,7 @@ export function escreverFig(
         (c) => c.charCodeAt(0),
       ),
     ],
+    ["meta.json", new TextEncoder().encode(meta)],
   ]);
   if (extras) for (const [k, v] of extras) entradas.set(k, v);
   return escreverZip(entradas);

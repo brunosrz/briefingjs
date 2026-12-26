@@ -98,18 +98,16 @@ export async function validarFig(caminhoFig) {
   const lido = lerFig(readFileSync(caminhoFig), "Message");
   const mensagem = lido.mensagem;
   const falhas = [];
-  const tipos = [];
-  const andar = (no) => {
-    tipos.push(String(no.type));
-    for (const filho of no.children ?? []) andar(filho);
-  };
-  for (const no of mensagem.nodeChanges ?? []) andar(no);
+  // nodeChanges é lista plana (parentIndex), como no .fig real.
+  const tipos = (mensagem.nodeChanges ?? []).map((no) => String(no.type));
   if (tipos.length === 0) falhas.push(".fig sem nós no round-trip");
-  if (!tipos.includes("PAGE")) falhas.push(".fig sem PAGE");
+  if (mensagem.type !== "NODE_CHANGES") falhas.push(".fig sem NODE_CHANGES");
+  if (!tipos.includes("DOCUMENT")) falhas.push(".fig sem DOCUMENT");
+  if (!tipos.includes("CANVAS")) falhas.push(".fig sem CANVAS");
   if (!tipos.includes("FRAME")) falhas.push(".fig sem FRAME");
-  if (!tipos.includes("COMPONENT")) falhas.push(".fig sem COMPONENT");
+  if (!tipos.includes("SYMBOL")) falhas.push(".fig sem SYMBOL");
   if (!tipos.includes("INSTANCE")) falhas.push(".fig sem INSTANCE");
-  if (!(mensagem.variables?.length > 0)) falhas.push(".fig sem variáveis");
+  if (!tipos.includes("VARIABLE")) falhas.push(".fig sem VARIABLE");
   return { falhas, nos: tipos.length };
 }
 

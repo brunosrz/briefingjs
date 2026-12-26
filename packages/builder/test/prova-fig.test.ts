@@ -142,28 +142,30 @@ test("prova .txt: variáveis, componente, instâncias, seções e vazio marcado"
   assert.match(prova, /div#monaco \{ {2}\} \/\* VAZIO \*\//);
 });
 
-test(".fig do bundle: gera e relê com componentes, instâncias e variáveis", () => {
+test(".fig do bundle: schema real, nós planos, símbolo/instância/variável", () => {
   const arquivo = gerarFig(bundleDeTeste());
   const lido = lerFig(arquivo, "Message");
+  assert.equal(lido.versao, 101);
   const mensagem = lido.mensagem as {
+    type: string;
     nodeChanges: Record<string, unknown>[];
-    variables: { name: string; claro: string; escuro: string }[];
+    blobs: { bytes: Uint8Array }[];
   };
-  assert.deepEqual(mensagem.variables, [
-    { name: "--page", claro: "#fafafa", escuro: "#111113" },
-  ]);
-
-  const tipos: string[] = [];
-  const andar = (no: Record<string, unknown>) => {
-    tipos.push(String(no.type));
-    for (const filho of (no.children as Record<string, unknown>[]) ?? []) {
-      andar(filho);
-    }
-  };
-  for (const no of mensagem.nodeChanges) andar(no);
+  assert.equal(mensagem.type, "NODE_CHANGES");
+  const tipos = mensagem.nodeChanges.map((no) => String(no.type));
   assert.ok(tipos.includes("DOCUMENT"));
-  assert.ok(tipos.includes("PAGE"));
-  assert.equal(tipos.filter((t) => t === "COMPONENT").length, 1);
+  assert.ok(tipos.includes("CANVAS"));
+  assert.equal(tipos.filter((t) => t === "SYMBOL").length, 1);
   assert.equal(tipos.filter((t) => t === "INSTANCE").length, 2);
   assert.ok(tipos.includes("TEXT"));
+  assert.ok(tipos.includes("VARIABLE_SET"));
+  assert.ok(tipos.includes("VARIABLE"));
+  assert.ok(mensagem.blobs.length > 0);
+  // Todo nó (menos o documento) aponta pro pai via parentIndex.
+  for (const no of mensagem.nodeChanges.slice(1)) {
+    assert.ok(no.parentIndex, `nó ${String(no.name)} sem parentIndex`);
+    assert.equal(no.phase, "CREATED");
+  }
+  const variavel = mensagem.nodeChanges.find((n) => n.type === "VARIABLE");
+  assert.equal(variavel?.name, "page");
 });

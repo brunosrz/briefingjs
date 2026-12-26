@@ -106,7 +106,7 @@ test(".fig: escrever, reler, adicionar frame e regravar", () => {
   };
   const arquivo = escreverFig(schema, "Message", inicial);
   const lido = lerFig(arquivo, "Message");
-  assert.equal(lido.versao, 106);
+  assert.equal(lido.versao, 101);
   assert.deepEqual(lido.mensagem, inicial);
   assert.ok(lido.entradas.has("canvas.fig"));
   assert.ok(lido.entradas.has("thumbnail.png"));
@@ -127,4 +127,33 @@ test(".fig: escrever, reler, adicionar frame e regravar", () => {
     definido(relido.mensagem.nodeChanges[1], "frame novo").name,
     "Novo frame",
   );
+});
+
+test("kiwi: float nos bytes do formato real (rotacionado 23, LE, zero=1 byte)", () => {
+  const schemaFloat: SchemaKiwi = {
+    definicoes: [
+      {
+        nome: "M",
+        tipo: "message",
+        campos: [
+          { nome: "a", tipo: "float", valor: 1 },
+          { nome: "b", tipo: "float", valor: 2 },
+          { nome: "c", tipo: "float", valor: 3 },
+          { nome: "bytes", tipo: "byte", array: true, valor: 4 },
+          { nome: "grande", tipo: "uint64", valor: 5 },
+        ],
+      },
+    ],
+  };
+  const valor = {
+    a: 0,
+    b: 1,
+    c: 390.5,
+    bytes: new Uint8Array([1, 2, 255]),
+    grande: 1798235107,
+  };
+  const bytes = codificarMensagem(schemaFloat, "M", valor);
+  // campo 1 (a=0): id 1 + um byte zero; campo 2 (b=1): id 2 + 7f 00 00 00
+  assert.deepEqual([...bytes.slice(0, 7)], [1, 0, 2, 127, 0, 0, 0]);
+  assert.deepEqual(decodificarMensagem(schemaFloat, "M", bytes), valor);
 });

@@ -5,7 +5,15 @@
 // message = (id, valor)* 0, struct = campos em ordem, enum = varuint.
 
 export type TipoKiwi =
-  "bool" | "byte" | "int" | "uint" | "float" | "string" | string; // nome de outra definição
+  | "bool"
+  | "byte"
+  | "int"
+  | "uint"
+  | "float"
+  | "string"
+  | "int64"
+  | "uint64"
+  | string; // nome de outra definição
 
 export interface CampoKiwi {
   nome: string;
@@ -25,7 +33,12 @@ export interface SchemaKiwi {
 }
 
 export type ValorKiwi =
-  boolean | number | string | ValorKiwi[] | { [campo: string]: ValorKiwi };
+  | boolean
+  | number
+  | string
+  | Uint8Array // byte[]
+  | ValorKiwi[]
+  | { [campo: string]: ValorKiwi };
 
 const TIPOS_BASE: Record<string, number> = {
   bool: -1,
@@ -34,6 +47,8 @@ const TIPOS_BASE: Record<string, number> = {
   uint: -4,
   float: -5,
   string: -6,
+  int64: -7,
+  uint64: -8,
 };
 const BASE_POR_ID = new Map(
   Object.entries(TIPOS_BASE).map(([nome, id]) => [id, nome]),
@@ -58,20 +73,41 @@ class Escritor {
   varint(v: number) {
     this.varuint(((v << 1) ^ (v >> 31)) >>> 0);
   }
+  varuint64(v: number) {
+    let n = BigInt(Math.trunc(v)) & 0xffffffffffffffffn;
+    for (let i = 0; i < 8; i++) {
+      const b = Number(n & 0x7fn);
+      n >>= 7n;
+      if (n === 0n) {
+        this.byte(b);
+        return;
+      }
+      this.byte(b | 0x80);
+    }
+    this.byte(Number(n & 0xffn));
+  }
   texto(s: string) {
-    for (const b of new TextEncoder().encode(s)) this.byte(b);
+    // NUL dentro da string a encerraria cedo: fora.
+    for (const b of new TextEncoder().encode(s.replaceAll("\0", "")))
+      this.byte(b);
     this.byte(0);
   }
   float(v: number) {
+    // Kiwi de verdade (conferido no .fig real e no FigCraft):
+    // bits rotacionados 23 pra direita (expoente primeiro),
+    // little-endian; zero (byte baixo zerado) vira um byte só.
     const buf = new DataView(new ArrayBuffer(4));
     buf.setFloat32(0, v);
     const bits = buf.getUint32(0);
-    const rotacionado = ((bits << 1) | (bits >>> 31)) >>> 0;
-    // big-endian do valor rotacionado (expoente primeiro)
-    this.byte(rotacionado >>> 24);
-    this.byte(rotacionado >>> 16);
-    this.byte(rotacionado >>> 8);
+    const rotacionado = ((bits >>> 23) | (bits << 9)) >>> 0;
+    if ((rotacionado & 0xff) === 0) {
+      this.byte(0);
+      return;
+    }
     this.byte(rotacionado);
+    this.byte(rotacionado >>> 8);
+    this.byte(rotacionado >>> 16);
+    this.byte(rotacionado >>> 24);
   }
   resultado(): Uint8Array {
     return new Uint8Array(this.bytes);
@@ -109,14 +145,33 @@ class Leitor {
     }
     return new TextDecoder().decode(this.dados.subarray(inicio, this.pos - 1));
   }
+  varuint64(): number {
+    let resultado = 0n;
+    let shift = 0n;
+    for (;;) {
+      const b = this.byte();
+      if (shift === 56n) {
+        resultado |= BigInt(b) << 56n;
+        return Number(resultado);
+      }
+      resultado |= BigInt(b & 0x7f) << shift;
+      shift += 7n;
+      if (!(b & 0x80)) return Number(resultado);
+    }
+  }
   float(): number {
+    // Byte 0 sozinho = 0.0; senão 4 bytes LE rotacionados 23.
+    if (this.dados[this.pos] === 0) {
+      this.pos++;
+      return 0;
+    }
     const rotacionado =
-      ((this.byte() << 24) |
-        (this.byte() << 16) |
+      (this.byte() |
         (this.byte() << 8) |
-        this.byte()) >>>
+        (this.byte() << 16) |
+        (this.byte() << 24)) >>>
       0;
-    const bits = ((rotacionado >>> 1) | (rotacionado << 31)) >>> 0;
+    const bits = ((rotacionado << 23) | (rotacionado >>> 9)) >>> 0;
     const buf = new DataView(new ArrayBuffer(4));
     buf.setUint32(0, bits);
     return buf.getFloat32(0);
@@ -214,6 +269,12 @@ function codificarValor(
       return w.float(valor as number);
     case "string":
       return w.texto(valor as string);
+    case "int64": {
+      const v = BigInt(Math.trunc(valor as number));
+      return w.varuint64(Number((v << 1n) ^ (v >> 63n)));
+    }
+    case "uint64":
+      return w.varuint64(valor as number);
   }
   const def = definicao(schema, tipo);
   if (def.tipo === "enum") {
@@ -251,6 +312,11 @@ function codificarCampo(
   campo: CampoKiwi,
   valor: ValorKiwi,
 ) {
+  if (campo.array && campo.tipo === "byte" && valor instanceof Uint8Array) {
+    w.varuint(valor.length);
+    for (const b of valor) w.byte(b);
+    return;
+  }
   if (campo.array) {
     const itens = valor as ValorKiwi[];
     w.varuint(itens.length);
@@ -290,6 +356,12 @@ function decodificarValor(
       return r.float();
     case "string":
       return r.texto();
+    case "uint64":
+      return r.varuint64();
+    case "int64": {
+      const n = BigInt(r.varuint64());
+      return Number((n >> 1n) ^ -(n & 1n));
+    }
   }
   const def = definicao(schema, tipo);
   if (def.tipo === "enum") {
@@ -320,7 +392,12 @@ function decodificarCampo(
   if (!campo.array)
     return decodificarValor(r, schema, campo.tipo, profundidade + 1);
   const total = r.varuint();
-  if (total > 10_000_000) throw new Error("kiwi: array grande demais");
+  if (total > 100_000_000) throw new Error("kiwi: array grande demais");
+  if (campo.tipo === "byte") {
+    const bytes = new Uint8Array(total);
+    for (let i = 0; i < total; i++) bytes[i] = r.byte();
+    return bytes;
+  }
   const itens: ValorKiwi[] = [];
   for (let i = 0; i < total; i++)
     itens.push(decodificarValor(r, schema, campo.tipo, profundidade + 1));

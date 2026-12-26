@@ -1,45 +1,139 @@
-# `.fig` direto — estudo e prova
+# `.fig` direto — estudo, divergências e correção
 
-## O formato
+Estudo feito em 26/12/2026 a partir de duas fontes: o exportador
+`.fig` do **FigCraft** (storytold/figcraft + storytold/craft-libs,
+lidos pelo GitHub, sem clonar — o export deles é provado importando
+no Figma) e um **`.fig` real** exportado pelo Bruno do arquivo dele
+("Sem título", versão 110, 2.683 nós, 1.251 blobs, 83 entradas no
+ZIP). O nosso `.fig` anterior dava **"Internal error during
+import"** no Figma; abaixo está exatamente por quê.
 
-- `.fig` é um **ZIP** (STORE) com `canvas.fig`, `meta.json` e
-  `thumbnail.png`; imagens entram como entradas nomeadas pelo hash.
-- `canvas.fig` começa com o magic `fig-kiwi`, versão u32 LE e
-  chunks com tamanho prefixado: chunk 0 é o **schema kiwi**
-  comprimido, chunk 1 é a **mensagem** comprimida (deflate raw nos
-  arquivos antigos, zstd nos novos).
-- Kiwi (Evan Wallace): schema binário com definições enum/struct/
-  message; mensagem é `(id do campo, valor)* 0`, struct é campos em
-  ordem, enum é varuint, varint é zigzag LEB128, float tem os bits
-  rotacionados com o expoente primeiro, string é NUL-terminada.
-- O documento real é uma mensagem com `nodeChanges` (lista plana de
-  nós, ~390 campos possíveis por nó) — o arquivo carrega o próprio
-  schema, então dá pra decodificar sem conhecer os tipos antes.
+## O formato (conferido no arquivo real)
 
-## O que já funciona aqui
+- `.fig` é um **ZIP**: `canvas.fig` (STORE), `thumbnail.png`,
+  `meta.json` (deflate, com `client_meta.background_color`,
+  `client_meta.thumbnail_size`, `file_name`) e `images/<hash>`
+  (hash SHA-1 em hex, sem extensão). Os headers locais do ZIP real
+  trazem tamanhos **zerados com data descriptor** depois dos dados
+  (flag bit 3) — leitor tem que ir pelo **diretório central**.
+- `canvas.fig`: magic `fig-kiwi` (8 bytes), versão u32 LE (real:
+  **110**; o FigCraft escreve **101** e o Figma importa), depois
+  chunks com tamanho prefixado: chunk 0 = **schema kiwi** binário
+  (deflate raw), chunk 1 = **mensagem** (zstd no arquivo real,
+  deflate raw nos antigos e no que a gente escreve).
+- Kiwi (Evan Wallace): schema com definições enum/struct/message;
+  mensagem é `(id do campo, valor)* 0`; struct é campos em ordem;
+  enum é varuint; varint é zigzag LEB128; string é NUL-terminada;
+  `byte[]` é comprimento + bytes crus; existem `int64`/`uint64`
+  (tipos -7/-8, varuint de até 9 bytes).
+- **Float kiwi**: bits do f32 **rotacionados 23 pra direita**
+  (expoente primeiro), gravados **little-endian**; se o byte baixo
+  do rotacionado é zero, grava **um byte só** (0.0 = `[0]`,
+  1.0 = `[127,0,0,0]`).
+- A mensagem raiz é `Message`: `type=NODE_CHANGES (1)`,
+  `sessionID=0`, `nodeChanges` (campo 4) e `blobs` (campo 6,
+  `Blob{bytes}`).
+- `nodeChanges` é uma **lista plana** (pais antes dos filhos).
+  Cada `NodeChange` (636 campos possíveis no schema real, 680
+  definições no total) tem `guid` (**struct** `GUID{sessionID,
+localID}`), `phase=CREATED`, `parentIndex` (**struct**
+  `{guid do pai, position}` — string ordenável entre irmãos),
+  `type`, `name`, `visible`, `opacity`, `size` (`Vector`),
+  `transform` (`Matrix` m00..m12), `fillPaints`/`strokePaints`
+  (`Paint[]`), `strokeWeight`, `strokeAlign`, `strokeJoin`.
+- Tipos reais: `DOCUMENT=1`, `CANVAS=2` (página), `FRAME=4`,
+  `ROUNDED_RECTANGLE=12`, `TEXT=13`, `SYMBOL=15` (componente),
+  `INSTANCE=16`, `VARIABLE=28`, `VARIABLE_SET=31`.
+- Documento é o nó `0:0` chamado "Document", com
+  `documentColorProfile=SRGB`; páginas são `CANVAS` filhas dele,
+  com `backgroundColor`/`backgroundOpacity`/`backgroundEnabled`.
+  Documento e páginas precisam estar **visíveis e opacos**, com
+  transform identidade, `strokeWeight=0`, `strokeAlign=CENTER`,
+  `strokeJoin=BEVEL` — senão o leitor desenha nada abaixo deles.
+- Variáveis e coleções são **nós** numa página interna
+  `"Internal Only Canvas"` (`internalOnly=true`, invisível,
+  posição `"~"`): `VARIABLE_SET` com `variableSetModes`
+  (id/nome/sortPosition) e `VARIABLE` com `variableSetID`,
+  `variableResolvedType` e `variableDataValues{entries:[{modeID,
+variableData{value,dataType,resolvedDataType}}]}`.
+- Instância: `INSTANCE` + `symbolData{symbolID, symbolOverrides,
+uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
+  instância.
+- Texto: `textData{characters, lines:[TextLineData]}` +
+  `fontName{family,style,postscript}`, `fontSize`, `lineHeight`
+  (`Number{value,units}`), `letterSpacing`, alinhamentos,
+  `textAutoResize`, versões de layout de texto.
+- Auto Layout: `stackMode` (NONE/HORIZONTAL/VERTICAL/GRID),
+  `stackSpacing`, `stackCounterSpacing`, `stackWrap`,
+  `stackHorizontalPadding`/`stackVerticalPadding`/
+  `stackPaddingRight`/`stackPaddingBottom`,
+  `stackPrimaryAlignItems`, `stackCounterAlignItems`,
+  `stackPrimarySizing`, `stackCounterSizing`,
+  `stackCounterAlignContent`, `stackLayoutVersion=1`.
+- Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
+  (`Path{windingRule, commandsBlob, styleID}`), onde
+  `commandsBlob` é índice em `blobs` e o blob é uma sequência de
+  comandos (0 fecha, 1 move, 2 linha, 3 quadrática, 4 cúbica)
+  seguidos de pontos f32 little-endian.
 
-`packages/builder/src/kiwi.ts` + `fig.ts`, com testes:
+## Onde o nosso divergia (o erro de import)
 
-- Codec kiwi genérico: codificar/decodificar schema e mensagem
-  (bool, byte, int, uint, float, string, enum, struct, message,
-  arrays), validado contra um exemplo de bytes conhecido do formato.
-- Contêiner `.fig`: ler e escrever o ZIP + `canvas.fig`
-  (deflate; zstd na leitura quando o Node expõe
-  `zstdDecompressSync`).
-- Round-trip provado com schema sintético no espírito do
-  `NodeChange`: escrever, reler, adicionar um frame, regravar,
-  reparsear.
+1. **Float errado**: gravávamos bits rotacionados 1 pra esquerda,
+   big-endian, sempre 4 bytes. O schema (sem floats) até parseava,
+   mas a mensagem inteira virava lixo a partir do primeiro float.
+2. **Schema inventado**: `guid` string, `type` com valores nossos
+   (PAGE=1, COMPONENT=3...), `children` aninhado, `fill`/`characters`/
+   `layoutMode`/`componentId`/`variables` — nenhum desses campos
+   existe no formato. O Figma lê pelo schema embutido, mas procura
+   os nomes/ids reais pra montar o documento; sem `parentIndex`,
+   sem DOCUMENT/CANVAS de verdade, não há documento pra importar.
+3. **Versão 106** chutada, `meta.json` sem `client_meta`.
+4. **Leitor de ZIP sequencial**: nem abria o `.fig` real (tamanhos
+   zerados + data descriptor).
 
-## O que falta (sem promessa)
+## O que foi corrigido
 
-- **Nenhum `.fig` real foi lido ainda**: não havia arquivo de
-  exemplo no ambiente. Falta exportar um do Figma real, decodificar
-  o schema verdadeiro e confirmar que o nosso codec aguenta os
-  ~390 campos e os blobs de geometria.
-- **Abrir no Figma**: gerar um `.fig` a partir do bundle e o Figma
-  aceitar é a prova que falta — exige o Figma desktop logado.
-- Mapear bundle → `NodeChange` (fills, Auto Layout, texto,
-  instâncias) e variáveis/modos no formato interno.
+- `kiwi.ts`: float no formato real (rotação 23, LE, zero em um
+  byte), `int64`/`uint64`, `byte[]` como `Uint8Array`, NUL fora
+  das strings. Teste com os bytes conhecidos (0.0, 1.0, 390.5).
+- `fig.ts`: leitor de ZIP pelo diretório central; escrita na ordem
+  do real (`canvas.fig`, `thumbnail.png`, `meta.json` com
+  `client_meta`), versão **101** (a que o FigCraft escreve e o
+  Figma importa; o arquivo real atual é 110, mas os campos que a
+  gente escreve existem nos dois).
+- `fig-bundle.ts`: schema subconjunto **real** (53 definições, só
+  o que a gente escreve, nomes/kinds/ids/valores do formato) e
+  mapeamento plano: DOCUMENT > CANVAS > telas/componentes,
+  SYMBOL/INSTANCE com `symbolData`, TEXT com `textData`,
+  `fillPaints`/`strokePaints`, `stack*` completo,
+  `fillGeometry` com blob de contorno (retângulo arredondado),
+  theme como VARIABLE_SET (modos Claro/Escuro) + VARIABLEs na
+  página interna.
+- `tools/validar-prova.mjs` e testes atualizados pros tipos reais.
+
+## Provas
+
+- **Leitura do real inteiro**: nosso leitor decodifica o arquivo do
+  Bruno completo — 680 definições, 2.683 nós, 1.251 blobs,
+  mensagem consumida até o último byte.
+- **Reescrita equivalente**: decodificar o real e regravar com o
+  schema dele produz arquivo que relê com os mesmos 2.683 nós,
+  1.251 blobs e nomes/tipos idênticos.
+- **Lab HTML**: `scons prova` gera `dist/html.fig` com 1.353 nós
+  planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
+  round-trip válido.
+- **Falta a prova final**: abrir o `dist/html.fig` gerado no Figma
+  real (só o Bruno consegue, logado). A estrutura agora segue a
+  receita do exportador que o Figma já importa, mas promessa não é
+  entrega: se der erro de novo, o print decide o próximo passo.
+
+## Limitações honestas
+
+- Sem captura de navegador, tamanho/posição dos nós são estimados
+  pelo conteúdo; com retângulos reais (CDP) ficam exatos.
+- Instância não carrega overrides de texto ainda (mostra o
+  conteúdo do símbolo).
+- Imagens do bundle não viram `images/<hash>` nem paint IMAGE.
 - O formato é interno e não documentado oficialmente: pode mudar
   numa atualização do Figma. O plugin continua sendo o caminho
   suportado; o `.fig` direto é atalho, não fundação.

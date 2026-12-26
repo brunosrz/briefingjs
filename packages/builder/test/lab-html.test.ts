@@ -56,17 +56,11 @@ test("lab html: build, prova e .fig passam na régua", async () => {
   const lido = lerFig(gerarFig(bundle), "Message");
   const mensagem = lido.mensagem as {
     nodeChanges: Record<string, unknown>[];
-    variables: unknown[];
+    blobs: unknown[];
   };
-  const tipos: string[] = [];
-  const andar = (no: Record<string, unknown>) => {
-    tipos.push(String(no.type));
-    for (const filho of (no.children as Record<string, unknown>[]) ?? [])
-      andar(filho);
-  };
-  for (const no of mensagem.nodeChanges) andar(no);
+  const tipos = mensagem.nodeChanges.map((no) => String(no.type));
   assert.ok(tipos.filter((t) => t === "FRAME").length >= 4, "frames");
-  assert.ok(tipos.includes("COMPONENT"), "componente no .fig");
+  assert.ok(tipos.includes("SYMBOL"), "componente no .fig");
   assert.ok(tipos.includes("INSTANCE"), "instância no .fig");
-  assert.ok(mensagem.variables.length > 0, "variáveis no .fig");
+  assert.ok(tipos.includes("VARIABLE"), "variáveis no .fig");
 });
