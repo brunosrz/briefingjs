@@ -139,9 +139,9 @@ Padrão dos repos do Bruno, sem brincadeira:
   `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean|dev`
   — `scons dev --html`, `scons dev --tanstack` ou
   `scons dev -- html|tanstack|...` serve o lab (html via uv
-  em :8000, outros pelo dev server da stack); `scons prova`
-  builda todos os labs com site (`scons prova --tanstack` ou
-  `scons prova -- tanstack` só naquele) e valida a prova `.txt` e
+  em :8000, outros pelo dev server da stack); `scons build-check`
+  builda todos os labs com site (`scons build-check --tanstack` ou
+  `scons build-check -- tanstack` só naquele) e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
   reporta e pula, o resto falha com exit != 0. Clone limpo
   funciona direto: alvo que precisa de dependência roda

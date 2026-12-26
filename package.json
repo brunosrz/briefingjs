@@ -59,7 +59,7 @@
     "dist": "scons dist",
     "format": "scons format",
     "lint": "scons lint",
-    "prova": "scons prova",
+    "build-check": "scons build-check",
     "test": "bun test tests/briefingjs.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

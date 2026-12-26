@@ -134,7 +134,7 @@ interna, não importação fiel no Figma.
 - **Reescrita equivalente**: decodificar o real e regravar com o
   schema dele produz arquivo que relê com os mesmos 2.683 nós,
   1.251 blobs e nomes/tipos idênticos.
-- **Lab HTML**: `scons prova` gera `dist/html.fig` com 1.495 nós
+- **Lab HTML**: `scons build-check` gera `dist/html.fig` com 1.495 nós
   planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
   gradientes e imagens embutidas, round-trip válido. A captura
   que alimenta o bundle foi conferida contra o lab servido:
