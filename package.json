@@ -1,12 +1,25 @@
 {
+  "description": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "prettier": "^3.4.2",
+    "typescript": "^7.1.2"
+  },
   "name": "makefig",
-  "version": "0.1.0",
   "private": true,
-  "description": "Código ⇄ Figma: plugin, package, extensão de navegador e VS Code.",
+  "scripts": {
+    "build": "scons build",
+    "check": "scons check",
+    "clean": "scons clean",
+    "deploy": "scons deploy",
+    "dist": "scons dist",
+    "format": "biome check --write . && prettier --write '**/*.{md,html,css,yaml,yml}'",
+    "lint": "biome check . && prettier --check '**/*.{md,html,css,yaml,yml}'",
+    "test": "node --check packages/figma/code.js && node packages/figma/test-mock.js",
+    "typecheck": "bash -c 'if ls packages/*/tsconfig.json server/tsconfig.json >/dev/null 2>&1; then tsc --noEmit -p .; else echo \"sem tsconfig, pulando typecheck\"; fi'"
+  },
+  "version": "0.1.0",
   "workspaces": [
     "packages/*"
-  ],
-  "scripts": {
-    "test": "node --check packages/figma/code.js && node packages/figma/test-mock.js"
-  }
+  ]
 }

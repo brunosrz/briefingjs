@@ -5,8 +5,8 @@
 // ordena topologicamente: componente base antes de quem usa ele, tela
 // por último. É isso que evita duplicação no Figma: cada componente é
 // criado uma vez e reusado como instância onde o código usa ele.
-import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, basename } from "node:path";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, join, relative } from "node:path";
 
 const frontend = process.argv[2] || "frontend";
 const out = process.argv[3] || "vectora-figma-bundle.json";
@@ -26,7 +26,7 @@ function parseTheme(css) {
   const modes = {};
   const block = (selector) => {
     const m = css.match(
-      new RegExp(selector.replace(".", "\\.") + "\\s*\\{([^}]*)\\}"),
+      new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`),
     );
     const vars = {};
     if (m)

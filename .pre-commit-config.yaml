@@ -6,8 +6,29 @@ repos:
       - id: end-of-file-fixer
       - id: check-json
       - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=2048"]
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.4.2
     hooks:
       - id: prettier
-        types_or: [markdown, html, css, json, yaml, javascript, ts]
+        types_or: [markdown, html, css, yaml]
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.12
+    hooks:
+      - id: biome-check
+  - repo: local
+    hooks:
+      - id: typecheck
+        name: typecheck (tsc)
+        entry: bash -c 'if ls packages/*/tsconfig.json server/tsconfig.json >/dev/null 2>&1; then bunx tsc --noEmit -p .; else echo "sem tsconfig, pulando"; fi'
+        language: system
+        pass_filenames: false
+        types_or: [ts, tsx]
+      - id: ruff
+        name: ruff (python)
+        entry: bash -c 'if git ls-files "*.py" | grep -q .; then uvx ruff check . && uvx ruff format --check .; else echo "sem python, pulando"; fi'
+        language: system
+        pass_filenames: false
+        types: [python]

@@ -13,12 +13,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
       - uses: pre-commit/action@v3.0.1
+      - name: Lint (biome + prettier)
+        run: bun run lint
+      - name: Typecheck
+        run: bun run typecheck
 
-  testes:
+  testes-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install
-      - run: bun run test
+      - name: Testes
+        run: bun run test
+      - name: Build de todas as peças
+        run: bun run build
+      - name: Dist (artefatos)
+        run: |
+          pip install --quiet scons
+          scons dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: makefig-dist
+          path: dist/
+          if-no-files-found: warn

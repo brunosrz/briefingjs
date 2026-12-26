@@ -81,7 +81,7 @@ function colorOf(name) {
   const [base, alpha] = name.split("/");
   const hex = TOKENS[base];
   if (!hex) return null;
-  return hexToRgb(hex, alpha ? parseInt(alpha) / 100 : 1);
+  return hexToRgb(hex, alpha ? parseInt(alpha, 10) / 100 : 1);
 }
 
 // Parser de classes Tailwind -> propriedades Figma
@@ -126,6 +126,10 @@ function parseTw(cls) {
       continue;
     }
     let m;
+    const match = (re) => {
+      m = c.match(re);
+      return m;
+    };
     if (c === "flex" || c === "inline-flex") p.layout = "HORIZONTAL";
     else if (c === "flex-col") p.layout = "VERTICAL";
     else if (c === "flex-row") p.layout = "HORIZONTAL";
@@ -137,46 +141,45 @@ function parseTw(cls) {
     else if (c === "justify-between") p.justify = "SPACE_BETWEEN";
     else if (c === "justify-end") p.justify = "MAX";
     else if (c === "justify-start") p.justify = "MIN";
-    else if ((m = c.match(/^gap-([\d.]+)$/))) p.gap = SPACE(m[1]);
-    else if ((m = c.match(/^space-y-([\d.]+)$/))) p.gap = SPACE(m[1]);
-    else if ((m = c.match(/^p-([\d.]+)$/)))
+    else if (match(/^gap-([\d.]+)$/)) p.gap = SPACE(m[1]);
+    else if (match(/^space-y-([\d.]+)$/)) p.gap = SPACE(m[1]);
+    else if (match(/^p-([\d.]+)$/))
       p.pad = [SPACE(m[1]), SPACE(m[1]), SPACE(m[1]), SPACE(m[1])];
-    else if ((m = c.match(/^px-([\d.]+)$/))) {
+    else if (match(/^px-([\d.]+)$/)) {
       p.pad[1] = p.pad[3] = SPACE(m[1]);
-    } else if ((m = c.match(/^py-([\d.]+)$/))) {
+    } else if (match(/^py-([\d.]+)$/)) {
       p.pad[0] = p.pad[2] = SPACE(m[1]);
-    } else if ((m = c.match(/^pt-([\d.]+)$/))) p.pad[0] = SPACE(m[1]);
-    else if ((m = c.match(/^pb-([\d.]+)$/))) p.pad[2] = SPACE(m[1]);
-    else if ((m = c.match(/^pl-([\d.]+)$/))) p.pad[3] = SPACE(m[1]);
-    else if ((m = c.match(/^pr-([\d.]+)$/))) p.pad[1] = SPACE(m[1]);
-    else if ((m = c.match(/^rounded(?:-(none|xs|sm|md|lg|xl|full))?$/)))
+    } else if (match(/^pt-([\d.]+)$/)) p.pad[0] = SPACE(m[1]);
+    else if (match(/^pb-([\d.]+)$/)) p.pad[2] = SPACE(m[1]);
+    else if (match(/^pl-([\d.]+)$/)) p.pad[3] = SPACE(m[1]);
+    else if (match(/^pr-([\d.]+)$/)) p.pad[1] = SPACE(m[1]);
+    else if (match(/^rounded(?:-(none|xs|sm|md|lg|xl|full))?$/))
       p.radius = RADIUS[m[1] || "md"] ?? 4;
-    else if ((m = c.match(/^h-([\d.]+)$/))) p.h = SPACE(m[1]);
-    else if ((m = c.match(/^w-([\d.]+)$/))) p.w = SPACE(m[1]);
-    else if ((m = c.match(/^size-([\d.]+)$/))) {
+    else if (match(/^h-([\d.]+)$/)) p.h = SPACE(m[1]);
+    else if (match(/^w-([\d.]+)$/)) p.w = SPACE(m[1]);
+    else if (match(/^size-([\d.]+)$/)) {
       p.h = p.w = SPACE(m[1]);
-    } else if ((m = c.match(/^min-h-([\d.]+)$/))) p.minH = SPACE(m[1]);
-    else if ((m = c.match(/^min-w-\[(\d+)rem\]$/)))
-      p.minW = parseInt(m[1]) * 16;
-    else if ((m = c.match(/^max-w-lg$/))) p.w = 512;
+    } else if (match(/^min-h-([\d.]+)$/)) p.minH = SPACE(m[1]);
+    else if (match(/^min-w-\[(\d+)rem\]$/)) p.minW = parseInt(m[1], 10) * 16;
+    else if (match(/^max-w-lg$/)) p.w = 512;
     else if (c === "w-full") p.fillW = true;
     else if (c === "h-full") p.fillH = true;
-    else if ((m = c.match(/^bg-(.+)$/))) p.fill = colorOf(m[1]);
+    else if (match(/^bg-(.+)$/)) p.fill = colorOf(m[1]);
     else if (c === "border") {
       p.strokeW = 1;
       p.stroke = colorOf("border");
-    } else if ((m = c.match(/^border-([1248])$/))) p.strokeW = parseInt(m[1]);
-    else if ((m = c.match(/^border-(.+)$/))) {
+    } else if (match(/^border-([1248])$/)) p.strokeW = parseInt(m[1], 10);
+    else if (match(/^border-(.+)$/)) {
       p.stroke = colorOf(m[1]);
       if (!p.strokeW) p.strokeW = 1;
-    } else if ((m = c.match(/^text-(2xs|xs|sm|base|lg|xl|2xl)$/)))
+    } else if (match(/^text-(2xs|xs|sm|base|lg|xl|2xl)$/))
       p.textSize = TEXT[m[1]];
-    else if ((m = c.match(/^text-\[(\d+)px\]$/)))
-      p.textSize = [parseInt(m[1]), parseInt(m[1])];
-    else if ((m = c.match(/^text-(.+)$/))) p.textColor = colorOf(m[1]);
-    else if ((m = c.match(/^font-(normal|medium|semibold|bold)$/)))
+    else if (match(/^text-\[(\d+)px\]$/))
+      p.textSize = [parseInt(m[1], 10), parseInt(m[1], 10)];
+    else if (match(/^text-(.+)$/)) p.textColor = colorOf(m[1]);
+    else if (match(/^font-(normal|medium|semibold|bold)$/))
       p.weight = WEIGHT[m[1]];
-    else if ((m = c.match(/^opacity-(\d+)$/))) p.opacity = parseInt(m[1]) / 100;
+    else if (match(/^opacity-(\d+)$/)) p.opacity = parseInt(m[1], 10) / 100;
     else if (c === "underline") p.underline = true;
   }
   return p;
@@ -331,7 +334,7 @@ function variantSet(name, propA, valuesA, propB, valuesB, make) {
 const T = (text, cls) => ({ text, cls });
 const ICON = (cls = "size-4") => ({
   name: "icon",
-  cls: cls + " rounded-sm bg-muted-foreground/40",
+  cls: `${cls} rounded-sm bg-muted-foreground/40`,
   children: [],
 });
 
@@ -817,7 +820,7 @@ async function main() {
       ["0", "50", "100"],
       "size",
       ["default"],
-      (v) => ({
+      (_v) => ({
         cls: "relative flex items-center w-64",
         children: [
           {
@@ -1021,7 +1024,7 @@ async function importBundle(bundle, sizes) {
       for (const [tag, count] of Object.entries(node.instances || {})) {
         const target =
           REGISTRY.get(
-            "ui/" + tag.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase(),
+            `ui/${tag.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase()}`,
           ) ||
           REGISTRY.get(tag) ||
           REGISTRY.get(tag.toLowerCase());
@@ -1043,7 +1046,7 @@ if (globalThis.__html__ && figma.showUI) {
   figma.ui.onmessage = async (msg) => {
     if (msg.type !== "import-bundle") return;
     try {
-      if (!msg.bundle || msg.bundle.version !== 1)
+      if (msg.bundle?.version !== 1)
         throw new Error("Bundle inválido ou versão não suportada.");
       figma.ui.postMessage({
         type: "progress",
@@ -1058,7 +1061,7 @@ if (globalThis.__html__ && figma.showUI) {
     } catch (err) {
       figma.ui.postMessage({
         type: "error",
-        label: String((err && err.message) || err),
+        label: String(err?.message || err),
       });
     }
   };

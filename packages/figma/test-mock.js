@@ -62,7 +62,9 @@ global.figma = {
   },
   combineAsVariants(comps, page) {
     const s = new Node("COMPONENT_SET");
-    comps.forEach((c) => s.appendChild(c));
+    comps.forEach((c) => {
+      s.appendChild(c);
+    });
     page.appendChild(s);
     return s;
   },
@@ -72,19 +74,18 @@ global.figma = {
   },
 };
 figma.currentPage = figma.root.children[0];
-require(require("path").join(__dirname, "code.js"));
+require(require("node:path").join(__dirname, "code.js"));
 setTimeout(() => {
   const page = figma.root.children[0];
   const root = page.children[0];
   console.log("root children:", root ? root.children.length : 0);
-  root &&
-    root.children.forEach((w) =>
-      console.log(
-        "-",
-        w.name,
-        w.children
-          .map((c) => c.type + ":" + (c.children ? c.children.length : 0))
-          .join(","),
-      ),
+  root?.children.forEach((w) => {
+    console.log(
+      "-",
+      w.name,
+      w.children
+        .map((c) => `${c.type}:${c.children ? c.children.length : 0}`)
+        .join(","),
     );
+  });
 }, 500);

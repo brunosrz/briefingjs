@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  distribuir:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+
+      - name: Qualidade, testes e build
+        run: |
+          pip install --quiet pre-commit scons
+          pre-commit run --all-files
+          bun run test
+          bun run build
+
+      - name: Empacotar artefatos (dist/)
+        run: scons dist
+
+      - name: GitHub Release com artefatos
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+
+      - name: Publicar builder no npm
+        if: env.NPM_TOKEN != '' && hashFiles('packages/builder/package.json') != ''
+        working-directory: packages/builder
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
+          npm publish --access public
+
+      - name: Deploy server no Cloudflare
+        if: env.CLOUDFLARE_API_TOKEN != '' && (hashFiles('server/wrangler.toml') != '' || hashFiles('server/wrangler.jsonc') != '')
+        working-directory: server
+        run: bunx wrangler deploy
