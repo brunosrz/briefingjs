@@ -199,3 +199,29 @@ interna, não importação fiel no Figma.
   suportado; o `.fig` direto é atalho, não fundação. A fundação é o
   encaixe nos sistemas de build — o `.fig` é só o formato do
   artefato que essa extensão emite.
+
+Quarta rodada: fundo claro/escuro e coleção Theme apareceram,
+mas o tema renderizava invertido — título branco sobre fundo
+claro e preto sobre escuro, cards brancos nos dois modos, trocar
+o modo só recoloria o fundo. Causa: o modelo do componente foi
+capturado na tela clara e o símbolo era emitido assumindo o tema
+padrão escuro; casamento só por valor ligava `#18181b` do título
+em `surface` (valor escuro) e deixava card `#ffffff`, muted e
+line literais. Correção em três frentes: proveniência
+`temaModelo` na detecção de componentes (bundle antigo infere
+pelas cores do modelo), casamento cor→token por papel do paint
+(texto/fundo/borda) + par claro/escuro — texto nunca liga em
+token de fundo — e cor constante entre temas anotada do par de
+capturas (fundo branco UA de textarea/input fica literal nos
+dois modos). Texto com fundo próprio (botão primário) vira
+FRAME de fundo + TEXT filho, senão o fundo sumia. Comparador
+ganhou contraste texto×fundo do pai resolvido por modo no .fig
+decodificado: texto invisível (contraste < 1,5) é divergência
+de erro. Relendo o .fig regenerado do lab html: título ligado
+em `text`, cards em `surface`, 549 paints ligados, contraste
+sem falha, comparador sem divergência de erro. No lab tanstack
+resta 1 falha fiel à captura: aba `briefing.ts` do editor com
+texto `--text` sobre painel escuro constante já nasce invisível
+no claro do site. Reimportação conferindo título legível nos
+dois modos e troca de modo recolorindo conteúdo é a prova que
+falta — até passar, Figma real não provado.

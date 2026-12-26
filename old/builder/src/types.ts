@@ -13,6 +13,12 @@ export interface No {
   oculto?: boolean;
   texto?: string;
   estilos: Estilos;
+  // Props de cor com o MESMO valor literal na captura claro e
+  // escuro (ex.: fundo branco UA de textarea/input): cor constante,
+  // não token — ligar em --surface escurecia o fundo no modo
+  // escuro e o texto preto sumia. Preenchido na detecção de
+  // componentes comparando ocorrências dos dois temas.
+  coresConstantes?: string[];
   // Posição/tamanho reais, só quando a captura foi num navegador.
   retangulo?: { x: number; y: number; largura: number; altura: number };
   // Preenchido quando o nó é instância de um componente detectado.
@@ -43,6 +49,11 @@ export interface Componente {
   // (Li/Link/Div/Campo/Svg/H2) nunca é identidade — issue #4.
   nomeProveniencia?: string;
   ocorrencias: number;
+  // Tema da tela de onde o modelo foi capturado. Sem isso o símbolo
+  // era emitido assumindo o tema padrão e os paints do modelo
+  // (capturado no outro tema) casavam com o token errado — título
+  // branco no claro e preto no escuro (Figma real, 2026-12-26).
+  temaModelo?: "claro" | "escuro";
   // Classes que variam entre ocorrências (ex.: badge amber) = variantes.
   variantes?: string[];
   modelo: No;

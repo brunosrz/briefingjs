@@ -51,6 +51,17 @@ export interface ArtifactRecord {
   kind: "figma" | "engine";
 }
 
+export interface ContrastFailure {
+  nodeName: string;
+  text: string;
+  mode: string;
+  ratio: number;
+  textColor: string;
+  background: string;
+  /** Variável do texto quando ligado (ex.: "surface" = casamento errado). */
+  textVariable: string | null;
+}
+
 export interface PaintInspection {
   nodes: number;
   total: number;
@@ -62,6 +73,8 @@ export interface PaintInspection {
   /** Nós VARIABLE e modos da coleção relidos do .fig. */
   variables: number;
   modes: string[];
+  /** Texto invisível por modo (contraste < 1,5 contra o fundo do pai). */
+  contrastFailures: ContrastFailure[];
   note: string;
   error: string | null;
 }
@@ -150,6 +163,7 @@ export async function inspectFigPaints(figBytes: Uint8Array): Promise<PaintInspe
   const base: PaintInspection = {
     nodes: 0, total: 0, solid: 0, image: 0, gradient: 0,
     boundToVariable: 0, literal: 0, variables: 0, modes: [],
+    contrastFailures: [],
     note: "paint ligado via colorVar recolore ao trocar o modo; literal sem vínculo é cor sem token ou casamento ambíguo",
     error: null,
   };
@@ -183,6 +197,116 @@ export async function inspectFigPaints(figBytes: Uint8Array): Promise<PaintInspe
           else if (type.startsWith("GRADIENT")) base.gradient++;
           if (hasVariableRef(paint)) base.boundToVariable++;
           else if (paint.color) base.literal++;
+        }
+      }
+    }
+    // Contraste texto × fundo do pai, resolvido POR MODO: paint
+    // ligado resolve no valor da variável naquele modo, literal é
+    // o mesmo nos dois. Título ligado em token de fundo passa no
+    // round-trip e some na tela (branco no claro, preto no
+    // escuro — Figma real 2026-12-26); aqui vira falha nomeada.
+    type Cor = { r: number; g: number; b: number; a?: number };
+    const ehCor = (v: unknown): v is Cor =>
+      isObj(v) && typeof v.r === "number" && typeof v.g === "number" && typeof v.b === "number";
+    const hex = (c: Cor) =>
+      `#${[c.r, c.g, c.b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+    const luminancia = (c: Cor) => {
+      const canal = (v: number) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * canal(c.r) + 0.7152 * canal(c.g) + 0.0722 * canal(c.b);
+    };
+    const contraste = (a: Cor, b: Cor) => {
+      const [maior, menor] = [luminancia(a), luminancia(b)].sort((x, y) => y - x);
+      return ((maior ?? 0) + 0.05) / ((menor ?? 0) + 0.05);
+    };
+    const porGuid = new Map<string, Obj>();
+    for (const node of nodes)
+      if (isObj(node) && node.guid) porGuid.set(JSON.stringify(node.guid), node);
+    const modosPorId = new Map<string, string>();
+    for (const node of nodes)
+      if (isObj(node) && node.type === "VARIABLE_SET" && Array.isArray(node.variableSetModes))
+        for (const modo of node.variableSetModes)
+          if (isObj(modo) && modo.id && typeof modo.name === "string")
+            modosPorId.set(JSON.stringify(modo.id), modo.name);
+    const valorVariavel = (variavel: Obj, modo: string): Cor | null => {
+      const valores = isObj(variavel.variableDataValues) && Array.isArray(variavel.variableDataValues.entries)
+        ? variavel.variableDataValues.entries : [];
+      for (const entrada of valores) {
+        if (!isObj(entrada) || modosPorId.get(JSON.stringify(entrada.modeID)) !== modo) continue;
+        const dado = isObj(entrada.variableData) && isObj(entrada.variableData.value)
+          ? entrada.variableData.value.colorValue : null;
+        if (ehCor(dado)) return dado;
+      }
+      return null;
+    };
+    const variavelDoPaint = (paint: Obj): Obj | null => {
+      const alias = isObj(paint.colorVar) && isObj(paint.colorVar.value) && isObj(paint.colorVar.value.alias)
+        ? paint.colorVar.value.alias.guid : null;
+      return alias ? (porGuid.get(JSON.stringify(alias)) ?? null) : null;
+    };
+    const corDoPaint = (paint: Obj, modo: string): Cor | null => {
+      const variavel = variavelDoPaint(paint);
+      const base = variavel
+        ? valorVariavel(variavel, modo) ?? (ehCor(paint.color) ? paint.color : null)
+        : ehCor(paint.color) ? paint.color : null;
+      if (!base) return null;
+      // Alfa mora no opacity do paint (color.a sai 1): texto
+      // desabilitado rgba(...,0.3) não é texto invisível de tema.
+      const alfa = (base.a ?? 1) * (typeof paint.opacity === "number" ? paint.opacity : 1);
+      return { ...base, a: alfa };
+    };
+    const pagina = nodes.find((n) => isObj(n) && n.type === "VARIABLE" && n.name === "page");
+    const fundoDoPai = (node: Obj, modo: string): Cor | null => {
+      let atual: Obj | undefined = node;
+      for (let i = 0; i < 40 && atual; i++) {
+        const pai: Obj | undefined = isObj(atual.parentIndex)
+          ? porGuid.get(JSON.stringify(atual.parentIndex.guid)) : undefined;
+        if (!pai) break;
+        const paints = Array.isArray(pai.fillPaints) ? pai.fillPaints.filter(isObj) : [];
+        const visiveis = paints.filter((p) => p.visible !== false && (typeof p.opacity !== "number" || p.opacity > 0.5));
+        if (visiveis.length) {
+          const solido = visiveis.find((p) => p.type === "SOLID");
+          // Fundo imagem/gradiente: contraste não é decidível aqui.
+          if (!solido) return null;
+          const cor = corDoPaint(solido, modo);
+          if (cor && (cor.a ?? 1) > 0.5) return cor;
+        }
+        atual = pai;
+      }
+      return isObj(pagina) ? valorVariavel(pagina, modo) : null;
+    };
+    const modos = base.modes.length ? base.modes : ["(sem modo)"];
+    const falhasVistas = new Set<string>();
+    for (const node of nodes) {
+      if (!isObj(node) || node.type !== "TEXT" || node.visible === false) continue;
+      // Nó de medição/helper (xterm-char-measure, sr-only): invisível
+      // por construção, não é texto do design.
+      if (typeof node.name === "string" && /measure|helper|sr-only|visually-hidden/i.test(node.name)) continue;
+      const caracteres = isObj(node.textData) && typeof node.textData.characters === "string"
+        ? node.textData.characters.trim() : "";
+      if (!caracteres) continue;
+      const paints = Array.isArray(node.fillPaints) ? node.fillPaints.filter(isObj) : [];
+      const solido = paints.find((p) => p.type === "SOLID" && p.visible !== false);
+      if (!solido) continue;
+      for (const modo of modos) {
+        const corTexto = corDoPaint(solido, modo);
+        const fundo = fundoDoPai(node, modo);
+        if (!corTexto || !fundo || (corTexto.a ?? 1) <= 0.5) continue;
+        const ratio = contraste(corTexto, fundo);
+        const chaveFalha = `${caracteres}|${modo}|${hex(corTexto)}|${hex(fundo)}`;
+        if (ratio < 1.5 && !falhasVistas.has(chaveFalha)) {
+          falhasVistas.add(chaveFalha);
+          base.contrastFailures.push({
+            nodeName: typeof node.name === "string" ? node.name : "(texto)",
+            text: caracteres.slice(0, 60),
+            mode: modo,
+            ratio: Math.round(ratio * 100) / 100,
+            textColor: hex(corTexto),
+            background: hex(fundo),
+            textVariable: (() => {
+              const v = variavelDoPaint(solido);
+              return v && typeof v.name === "string" ? v.name : null;
+            })(),
+          });
         }
       }
     }

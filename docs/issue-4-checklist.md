@@ -405,3 +405,16 @@ Critério de pronto do comparador (§10):
   casamento cor→token pelo modo da tela; regressão em
   `tests/theme.test.mjs`. Reimportação conferindo fundo
   claro/escuro pendente — até passar, Figma real não provado.
+- Figma real, quarta rodada: fundo e variáveis OK, **tema
+  invertido reprovado** — título branco no claro/preto no
+  escuro, cards brancos nos dois modos. Causa: modelo capturado
+  na tela clara emitido assumindo o padrão escuro, casamento só
+  por valor (`#18181b`→`surface`, card literal). Corrigido:
+  `temaModelo` na detecção, casamento por papel + par de modos,
+  cor constante entre temas literal, texto com fundo vira
+  frame+texto, contraste por modo no comparador (texto
+  invisível = erro). Lab html: comparador sem divergência,
+  título em `text`, cards em `surface`. Lab tanstack: 1 falha
+  fiel à captura (aba do editor invisível no claro do próprio
+  site). Reimportação pendente — meta só fecha com tema legível
+  e troca de modo no Figma real.

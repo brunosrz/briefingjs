@@ -276,17 +276,29 @@ export function aplicarComponentes(
 }
 
 export function detectarComponentes(telas: Tela[]): Componente[] {
-  const grupos = new Map<string, { no: No; ancestrais: No[] }[]>();
-  const visitar = (no: No, ancestrais: No[]) => {
+  const grupos = new Map<
+    string,
+    { no: No; ancestrais: No[]; tema?: "claro" | "escuro" }[]
+  >();
+  const visitar = (
+    no: No,
+    ancestrais: No[],
+    tema: "claro" | "escuro" | undefined,
+  ) => {
     if (tamanho(no) >= 3 && no.tag !== "body" && no.tag !== "html") {
       const chave = assinatura(no);
       const grupo = grupos.get(chave) ?? [];
-      grupo.push({ no, ancestrais });
+      grupo.push({ no, ancestrais, ...(tema ? { tema } : {}) });
       grupos.set(chave, grupo);
     }
-    for (const filho of no.filhos) visitar(filho, [...ancestrais, no]);
+    for (const filho of no.filhos) visitar(filho, [...ancestrais, no], tema);
   };
-  for (const tela of telas) visitar(tela.raiz, []);
+  for (const tela of telas)
+    visitar(
+      tela.raiz,
+      [],
+      tela.tema === "claro" || tela.tema === "escuro" ? tela.tema : undefined,
+    );
 
   const componentes: Componente[] = [];
   const candidatos = [...grupos.values()]
@@ -311,7 +323,11 @@ export function detectarComponentes(telas: Tela[]): Componente[] {
     const ordenado = [...grupo].sort(
       (a, b) => (a.no.retangulo?.largura ?? 0) - (b.no.retangulo?.largura ?? 0),
     );
-    const primeiro = ordenado[Math.floor(ordenado.length / 2)] as { no: No; ancestrais: No[] };
+    const primeiro = ordenado[Math.floor(ordenado.length / 2)] as {
+      no: No;
+      ancestrais: No[];
+      tema?: "claro" | "escuro";
+    };
     const { nome: nomeBase, proveniencia } = nomearComponente(
       primeiro.no,
       grupo.map((g) => g.no),
@@ -330,11 +346,38 @@ export function detectarComponentes(telas: Tela[]): Componente[] {
     for (const { no } of grupo)
       for (const c of classesDaArvore(no))
         if (!doModelo.has(c)) variantes.add(c);
+    // Cor constante entre temas: mesma prop, mesmo valor literal
+    // na ocorrência do outro tema = não é token (fundo branco UA
+    // de textarea/input nos dois modos). Anota no modelo pra
+    // emissão não ligar em variável e inverter no outro modo.
+    const outraTema = grupo.find(
+      (g) => g.tema && primeiro.tema && g.tema !== primeiro.tema,
+    );
+    if (outraTema) {
+      const comparar = (modelo: No, outra: No) => {
+        for (const prop of [
+          "color", "background-color", "border-color", "fill", "stroke",
+        ]) {
+          const a = modelo.estilos[prop];
+          const b = outra.estilos[prop];
+          if (a && a === b && !a.includes("var("))
+            modelo.coresConstantes = [
+              ...new Set([...(modelo.coresConstantes ?? []), prop]),
+            ];
+        }
+        modelo.filhos.forEach((filho, i) => {
+          const par = outra.filhos[i];
+          if (par) comparar(filho, par);
+        });
+      };
+      comparar(primeiro.no, outraTema.no);
+    }
     componentes.push({
       id,
       nome,
       nomeProveniencia: proveniencia,
       ocorrencias: grupo.length,
+      ...(primeiro.tema ? { temaModelo: primeiro.tema } : {}),
       ...(variantes.size ? { variantes: [...variantes].sort() } : {}),
       modelo: primeiro.no,
     });

@@ -683,6 +683,16 @@ export async function compareAll(
             `${paints.literal} paint(s) com cor literal, 0 ligados a variável`,
             "paleta catalogada, não ligada: trocar o modo não recolore o desenho",
             "emissor .fig: boundVariables nos paints"));
+        // Texto invisível no modo: contraste texto × fundo do pai
+        // resolvido por modo no .fig decodificado. É o flagra do
+        // título branco no claro / preto no escuro — divergência
+        // de erro, não limitação.
+        for (const falha of paints.contrastFailures ?? [])
+          findings.push(finding("cor-token-theme", "fail", null, "contraste-texto-fundo",
+            `texto legível no modo ${falha.mode} (contraste >= 1,5 contra o fundo do pai)`,
+            `${falha.textColor}${falha.textVariable ? ` (variável ${falha.textVariable})` : " (literal)"} sobre ${falha.background}, contraste ${falha.ratio}`,
+            `texto invisível no modo ${falha.mode}: "${falha.text}" (${falha.nodeName})`,
+            "emissor .fig: casamento cor->token por papel/origem, nunca texto em token de fundo"));
         findings.push(finding("fig-decodificado", "limitation", null, "fig.roundtrip",
           "consistência interna .fig × grafo",
           `${paints.nodes} nós, ${paints.total} paints (${paints.boundToVariable} ligados, ${paints.literal} literais)`,

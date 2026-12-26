@@ -352,3 +352,169 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     });
   }
 });
+
+describe("tema invertido no Figma real (flagra do Bruno)", () => {
+  // Valores reais do lab html: #fafafa é --page no claro e --text
+  // no escuro; #18181b é --text no claro e --surface no escuro;
+  // card claro #ffffff só existe como --surface claro. Modelo de
+  // componente capturado na tela CLARA, tema padrão escuro: emitir
+  // o símbolo assumindo o padrão ligava o título em surface
+  // (branco no claro, preto no escuro) e deixava o card literal.
+  const theme = {
+    claro: {
+      "--page": "#fafafa", "--surface": "#ffffff", "--text": "#18181b",
+      "--muted": "#52525b", "--line": "#e4e4e7", "--blue": "#0070f3",
+    },
+    escuro: {
+      "--page": "#111113", "--surface": "#18181b", "--text": "#fafafa",
+      "--muted": "#a1a1aa", "--line": "#29292e", "--blue": "#3399ff",
+    },
+    padrao: "escuro",
+  };
+  const modeloClaro = no("section", {
+    classes: ["hero"],
+    estilos: { "background-color": "rgba(0, 0, 0, 0)", color: "rgb(24, 24, 27)" },
+    retangulo: { x: 0, y: 0, largura: 1440, altura: 600 },
+    filhos: [
+      no("h1", {
+        texto: "Transformo ideias complexas",
+        estilos: { color: "rgb(24, 24, 27)" },
+        retangulo: { x: 40, y: 40, largura: 800, altura: 60 },
+      }),
+      no("article", {
+        classes: ["card"],
+        estilos: {
+          "background-color": "rgb(255, 255, 255)",
+          color: "rgb(24, 24, 27)",
+          "border-color": "rgb(228, 228, 231)",
+          "border-width": "1px", "border-style": "solid",
+        },
+        retangulo: { x: 40, y: 140, largura: 320, altura: 200 },
+        filhos: [
+          no("p", {
+            texto: "Descricao do card",
+            estilos: { color: "rgb(82, 82, 91)" },
+            retangulo: { x: 60, y: 160, largura: 280, altura: 24 },
+          }),
+          no("input", {
+            estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
+            retangulo: { x: 60, y: 200, largura: 280, altura: 40 },
+          }),
+        ],
+      }),
+    ],
+  });
+  const bundle = (componente) => ({
+    versao: 1, geradoEm: new Date().toISOString(),
+    projeto: { pasta: ".", nome: "probe", framework: "html", gerenciador: null, scriptDev: null },
+    captura: "navegador", theme, biblioteca: [], avisos: [],
+    componentes: [componente],
+    telas: [{
+      rota: "/", titulo: "Probe", tema: "claro",
+      tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+      raiz: no("body", {
+        estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
+        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        filhos: [{ ...modeloClaro, componente: "componente-1" }],
+      }),
+    }],
+  });
+  const variavelDe = (nodes, paint) => {
+    const guid = paint?.colorVar?.value?.alias?.guid;
+    return nodes.find(
+      (n) => n.type === "VARIABLE" && JSON.stringify(n.guid) === JSON.stringify(guid),
+    )?.name;
+  };
+
+  for (const [rotulo, componente] of [
+    ["com temaModelo da captura", { id: "componente-1", nome: "Inicio", ocorrencias: 2, temaModelo: "claro", modelo: modeloClaro }],
+    ["bundle antigo sem temaModelo (infere pelas cores)", { id: "componente-1", nome: "Inicio", ocorrencias: 2, modelo: modeloClaro }],
+  ]) {
+    test(`modelo claro ${rotulo}: titulo em text, card em surface, input em page`, async () => {
+      const bytes = gerarFig(bundle(componente));
+      const { mensagem } = lerFig(bytes, "Message");
+      const nodes = mensagem.nodeChanges;
+      const titulo = nodes.find(
+        (n) => n.type === "TEXT" && n.textData?.characters?.includes("Transformo ideias"),
+      );
+      expect(variavelDe(nodes, titulo.fillPaints[0])).toBe("text");
+      const card = nodes.find((n) => n.name === "article.card");
+      expect(variavelDe(nodes, card.fillPaints[0])).toBe("surface");
+      expect(variavelDe(nodes, card.strokePaints[0])).toBe("line");
+      const descricao = nodes.find(
+        (n) => n.type === "TEXT" && n.textData?.characters?.includes("Descricao do card"),
+      );
+      expect(variavelDe(nodes, descricao.fillPaints[0])).toBe("muted");
+      const input = nodes.find((n) => n.name === "input");
+      expect(variavelDe(nodes, input.fillPaints[0])).toBe("page");
+      const paints = await inspectFigPaints(bytes);
+      expect(paints.contrastFailures).toEqual([]);
+    });
+  }
+
+  test("comparador pega texto invisivel por modo no .fig decodificado", async () => {
+    // Theme quebrado de propósito: --page claro igual ao --text.
+    const quebrado = bundle({
+      id: "componente-1", nome: "Inicio", ocorrencias: 2, temaModelo: "claro", modelo: modeloClaro,
+    });
+    quebrado.theme = {
+      ...theme,
+      claro: { ...theme.claro, "--page": "#18181b" },
+    };
+    const paints = await inspectFigPaints(gerarFig(quebrado));
+    expect(paints.contrastFailures.length).toBeGreaterThan(0);
+    expect(paints.contrastFailures.some((f) => f.mode === "Claro")).toBe(true);
+  });
+});
+
+describe("texto com fundo proprio (botao primario)", () => {
+  test("branco sobre azul nao vira branco sobre branco: frame de fundo + texto filho", async () => {
+    const bundle = {
+      versao: 1, geradoEm: new Date().toISOString(),
+      projeto: { pasta: ".", nome: "probe", framework: "html", gerenciador: null, scriptDev: null },
+      captura: "navegador",
+      theme: {
+        claro: { "--page": "#fafafa", "--text": "#18181b", "--blue": "#0070f3" },
+        escuro: { "--page": "#111113", "--text": "#fafafa", "--blue": "#3399ff" },
+        padrao: "escuro",
+      },
+      componentes: [], biblioteca: [], avisos: [],
+      telas: [{
+        rota: "/", titulo: "Probe", tema: "claro",
+        tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+        raiz: no("body", {
+          estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
+          retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+          filhos: [
+            no("a", {
+              classes: ["btn", "btn-primario"], texto: "Meu GitHub",
+              estilos: {
+                color: "rgb(255, 255, 255)",
+                "background-color": "rgb(0, 112, 243)",
+                "border-color": "rgb(0, 112, 243)",
+                "border-width": "1px", "border-style": "solid",
+                "border-radius": "10px", padding: "10px 18px",
+              },
+              retangulo: { x: 40, y: 40, largura: 160, altura: 44 },
+            }),
+          ],
+        }),
+      }],
+    };
+    const bytes = gerarFig(bundle);
+    const { mensagem } = lerFig(bytes, "Message");
+    const nodes = mensagem.nodeChanges;
+    const texto = nodes.find(
+      (n) => n.type === "TEXT" && n.textData?.characters === "Meu GitHub",
+    );
+    const pai = nodes.find(
+      (n) => JSON.stringify(n.guid) === JSON.stringify(texto.parentIndex.guid),
+    );
+    expect(pai.type).toBe("FRAME");
+    expect(pai.name).toBe("a.btn.btn-primario");
+    const blue = nodes.find((n) => n.type === "VARIABLE" && n.name === "blue");
+    expect(pai.fillPaints[0].colorVar.value.alias.guid).toEqual(blue.guid);
+    const paints = await inspectFigPaints(bytes);
+    expect(paints.contrastFailures).toEqual([]);
+  });
+});
