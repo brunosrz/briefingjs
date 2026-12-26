@@ -1,0 +1,7 @@
+{
+  "name": "@makefig/lab-qwik",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stack de teste do makefig: qwik — mesmo site de referência das outras stacks."
+}

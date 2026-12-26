@@ -2,7 +2,6 @@
 // Gera o bundle a partir da fixture HTML puro do builder (se o dist
 // existir) ou usa um bundle mínimo equivalente.
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 
 // Reusa o mock: ele define global.figma e carrega code.js.

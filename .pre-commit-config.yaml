@@ -10,7 +10,7 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=2048"]
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: v3.4.2
+    rev: v3.10.3
     hooks:
       - id: prettier
         types_or: [markdown, html, css, yaml]
@@ -21,14 +21,14 @@ repos:
   - repo: local
     hooks:
       - id: typecheck
-        name: typecheck (tsc)
-        entry: bash -c 'if ls packages/*/tsconfig.json server/tsconfig.json >/dev/null 2>&1; then bunx tsc --noEmit -p .; else echo "sem tsconfig, pulando"; fi'
+        name: typecheck forte (tsc strict, src + testes)
+        entry: scons typecheck
         language: system
         pass_filenames: false
         types_or: [ts, tsx]
       - id: ruff
-        name: ruff (python)
-        entry: bash -c 'if git ls-files "*.py" | grep -q .; then uvx ruff check . && uvx ruff format --check .; else echo "sem python, pulando"; fi'
+        name: ruff (python + SConstruct)
+        entry: bash -c 'uvx ruff check SConstruct && uvx ruff format --check SConstruct && if git ls-files "*.py" | grep -q .; then uvx ruff check . && uvx ruff format --check .; fi'
         language: system
         pass_filenames: false
-        types: [python]
+        files: ^(SConstruct|.*\.py)$

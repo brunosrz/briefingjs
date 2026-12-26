@@ -1,0 +1,7 @@
+{
+  "name": "@makefig/lab-vinext",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stack de teste do makefig: vinext — mesmo site de referência das outras stacks."
+}

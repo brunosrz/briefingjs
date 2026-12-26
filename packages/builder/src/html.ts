@@ -69,7 +69,7 @@ export function parseHtml(html: string): Elemento {
         .matchAll(
           /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g,
         )) {
-        atributos[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+        atributos[(m[1] ?? "").toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
       }
     }
     const elemento: Elemento = { tag, atributos, filhos: [], pai: atual };

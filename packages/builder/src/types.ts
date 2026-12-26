@@ -6,7 +6,11 @@ export type Estilos = Record<string, string>;
 
 export interface No {
   tag: string;
+  id?: string;
   classes: string[];
+  // display:none / hidden na captura: o nó existe (estado fechado de
+  // dropdown, aba inativa) mas não está visível na tela.
+  oculto?: boolean;
   texto?: string;
   estilos: Estilos;
   // Posição/tamanho reais, só quando a captura foi num navegador.
@@ -24,6 +28,8 @@ export interface Componente {
   id: string;
   nome: string;
   ocorrencias: number;
+  // Classes que variam entre ocorrências (ex.: badge amber) = variantes.
+  variantes?: string[];
   modelo: No;
 }
 
@@ -37,6 +43,8 @@ export interface Tela {
 export interface Theme {
   claro: Record<string, string>;
   escuro: Record<string, string>;
+  // Esquema que o :root declara (dark-first = escuro).
+  padrao?: "claro" | "escuro";
 }
 
 export interface Projeto {

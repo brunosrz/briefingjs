@@ -68,8 +68,11 @@ Resumo do que precisa cobrir:
 Primeira entrega funcionando, em TypeScript, sem dependência de
 runtime:
 
-- CLI `makefig build [pasta]` com `--rotas`, `--tamanhos`, `--saida`
-  e `--sem-navegador`.
+- CLI `makefig build [pasta]` com `--rotas`, `--tamanhos`, `--saida`,
+  `--prova`, `--fig` e `--sem-navegador`. Cada build gera três
+  arquivos: bundle JSON, prova `.txt` em pseudocódigo (variáveis,
+  componentes, instâncias, seções e árvore de nós — audita o build
+  sem abrir o `.fig`) e o `.fig` direto do bundle.
 - Detecção de projeto (vite/next/astro/html puro + gerenciador),
   dev server do próprio projeto numa porta livre (HTML puro ganha
   servidor estático próprio) e descoberta de rotas do roteamento.
@@ -78,8 +81,10 @@ runtime:
   fetch+parse com cascata CSS própria, resolução de `var()` e
   intérprete das classes utilitárias do Tailwind mais comuns.
 - Bundle JSON estruturado: theme (variáveis claro/escuro, incluindo
-  `@theme` do Tailwind v4), componentes detectados por repetição de
-  estrutura com instâncias marcadas, telas por rota × tamanho.
+  `@theme` do Tailwind v4, `data-tema`/`data-theme`, `.dark` e
+  `@media prefers-color-scheme` — dark-first não inverte),
+  componentes detectados por repetição de estrutura com variantes e
+  instâncias marcadas, telas por rota × tamanho.
 - Testes ponta a ponta com fixture HTML+CSS puro e fixture
   Vite+React+Tailwind.
 - Reconhecimento de biblioteca no fonte: shadcn/ui (`components/ui/*`,
@@ -90,8 +95,14 @@ runtime:
   round-trip provado com schema sintético — ver
   [`../../docs/FIG.md`](../../docs/FIG.md).
 
+- `.fig` gerado a partir do bundle (`src/fig-bundle.ts`): página,
+  frames por tela, componentes, instâncias e variáveis, com
+  round-trip de leitura provado em teste. Provado no lab HTML
+  (`lab/html`): 4 telas, 8 componentes, theme 13/13.
+
 Pendente, sem promessa: SPA sem navegador captura só o shell (avisa
 em vez de fingir); captura com navegador (CDP) implementada mas não
-exercitada neste ambiente; `.fig` gerado a partir do bundle e aberto
-no Figma real ainda não existe — a saída de uso hoje é o bundle JSON
-que o plugin importa.
+exercitada neste ambiente; o schema do `.fig` gerado ainda é
+sintético — abrir no Figma real depende de conferir contra um `.fig`
+de verdade. A saída de uso hoje é o bundle JSON que o plugin importa,
+com a prova `.txt` pra auditar.

@@ -106,10 +106,19 @@ Padrão dos repos do Bruno, sem brincadeira:
 
 - **Pre-commit** formatando, passando lint e achando erros: hooks
   básicos, prettier (markdown/html/css/yaml), Biome (lint+format
-  JS/TS/JSON), typecheck quando houver TS, ruff quando houver
+  JS/TS/JSON, `any` proibido), typecheck forte, ruff quando houver
   Python.
-- **SConstruct canivete suíço**: `scons check|test|lint|format|build|dist|deploy|clean`
-  — testes, build e deploy rápidos, peça ainda vazia reporta e pula.
+- **Tipagem forte obrigatória**: TypeScript `strict` +
+  `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` nos
+  pacotes TS, typecheck de src e testes no pre-commit e no CI.
+- **Testes obrigatórios**: unitários e de ponta a ponta (builder,
+  plugin, validador da prova, lab HTML na régua) — `scons test`
+  roda tudo e falha se algo quebrar.
+- **SConstruct canivete suíço**:
+  `scons check|typecheck|test|prova|lint|format|build|dist|deploy|clean`
+  — `scons prova` builda o lab/html e valida a prova `.txt` e
+  o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
+  reporta e pula, o resto falha com exit != 0.
 - **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
   e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
   toda a distribuição — GitHub Release com os artefatos (zip do

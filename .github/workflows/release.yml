@@ -26,8 +26,9 @@ jobs:
         run: |
           pip install --quiet pre-commit scons
           pre-commit run --all-files
-          bun run test
-          bun run build
+          scons test
+          scons build
+          scons prova
 
       - name: Empacotar artefatos (dist/)
         run: scons dist

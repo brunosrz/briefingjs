@@ -75,7 +75,7 @@ const CRC_TABELA = (() => {
 
 function crc32(dados: Uint8Array): number {
   let c = 0xffffffff;
-  for (const b of dados) c = CRC_TABELA[(c ^ b) & 0xff] ^ (c >>> 8);
+  for (const b of dados) c = (CRC_TABELA[(c ^ b) & 0xff] ?? 0) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
@@ -146,10 +146,13 @@ export function lerFig(dados: Uint8Array, tipoRaiz?: string): ArquivoFig {
     pos += tamanho;
   }
   if (chunks.length < 2) throw new Error(".fig: chunks insuficientes");
-  const schema = decodificarSchema(chunks[0]);
+  const [chunkSchema, chunkMensagem] = chunks;
+  if (!chunkSchema || !chunkMensagem)
+    throw new Error(".fig: chunks insuficientes");
+  const schema = decodificarSchema(chunkSchema);
   const mensagem = tipoRaiz
-    ? decodificarMensagem(schema, tipoRaiz, chunks[1])
-    : chunks[1];
+    ? decodificarMensagem(schema, tipoRaiz, chunkMensagem)
+    : chunkMensagem;
   return { versao, schema, mensagem, entradas };
 }
 

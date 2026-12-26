@@ -38,8 +38,11 @@ function variantesCva(fonte: string): {
 } {
   const bloco = (nome: string): string[] => {
     const m = fonte.match(new RegExp(`${nome}:\\s*\\{([\\s\\S]*?)\\n\\s*\\}`));
-    if (!m) return [];
-    return [...m[1].matchAll(/^\s*"?([\w-]+)"?\s*:/gm)].map((x) => x[1]);
+    const corpo = m?.[1];
+    if (!corpo) return [];
+    return [...corpo.matchAll(/^\s*"?([\w-]+)"?\s*:/gm)].flatMap((x) =>
+      x[1] ? [x[1]] : [],
+    );
   };
   return { variantes: bloco("variant"), tamanhos: bloco("size") };
 }
@@ -83,13 +86,14 @@ export function reconhecerBiblioteca(pasta: string): ComponenteBiblioteca[] {
     for (const m of fonte.matchAll(
       /import\s+(?:\{([^}]+)\}|\*\s+as\s+(\w+))\s+from\s+["'](@radix-ui\/react-[\w-]+|lucide-react)["']/g,
     )) {
-      const pacote = m[3];
+      const pacote = m[3] ?? "";
       if (pacote === "lucide-react") {
         for (const nome of (m[1] ?? "").split(",")) {
-          const limpo = nome
-            .trim()
-            .split(/\s+as\s+/)[0]
-            .trim();
+          const limpo =
+            nome
+              .trim()
+              .split(/\s+as\s+/)[0]
+              ?.trim() ?? "";
           if (limpo) garantir(limpo, "lucide");
         }
       } else {
@@ -104,8 +108,8 @@ export function reconhecerBiblioteca(pasta: string): ComponenteBiblioteca[] {
     const rel = relative(pasta, caminho);
     const ehUi = /(^|\/)components\/ui\//.test(rel);
     for (const m of fonte.matchAll(/<([A-Z][\w.]*)\b([^>]*?)\/?>/g)) {
-      const tag = m[1];
-      const attrs = m[2];
+      const tag = m[1] ?? "";
+      const attrs = m[2] ?? "";
       const variante = attrs.match(/\bvariant=["']([\w-]+)["']/)?.[1];
       const tamanho = attrs.match(/\bsize=["']([\w-]+)["']/)?.[1];
       const base = tag.split(".")[0];

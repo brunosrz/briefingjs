@@ -4,25 +4,44 @@
 
 import type { Componente, No, Tela } from "./types.js";
 
+// Assinatura pela classe principal: classes extras (badge amber) são
+// variante do mesmo componente, não outro componente.
 function assinatura(no: No): string {
   const filhos = no.filhos.map(assinatura).join(",");
-  return `${no.tag}.${[...no.classes].sort().join(".")}(${filhos})`;
+  return `${no.tag}.${no.classes[0] ?? ""}(${filhos})`;
+}
+
+function classesDaArvore(no: No, saida = new Set<string>()): Set<string> {
+  for (const c of no.classes) saida.add(c);
+  for (const f of no.filhos) classesDaArvore(f, saida);
+  return saida;
 }
 
 function tamanho(no: No): number {
   return 1 + no.filhos.reduce((soma, f) => soma + tamanho(f), 0);
 }
 
+const NOME_POR_TAG: Record<string, string> = {
+  a: "Link",
+  tr: "LinhaTabela",
+  label: "Campo",
+  details: "AccordionItem",
+  g: "GrafoNo",
+};
+
 function nomeDoComponente(no: No, indice: number): string {
   if (no.biblioteca) return no.biblioteca.nome;
-  const classe = no.classes.find((c) => !c.includes(":") && c.length > 2);
+  const porTag = NOME_POR_TAG[no.tag];
+  if (porTag) return porTag;
+  const classe = no.classes[0];
   if (classe) {
     return classe
       .split(/[-_]/)
       .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
       .join("");
   }
-  return `${no.tag.charAt(0).toUpperCase() + no.tag.slice(1)}${indice + 1}`;
+  void indice;
+  return no.tag.charAt(0).toUpperCase() + no.tag.slice(1);
 }
 
 // Marca instâncias nas demais telas (outros tamanhos da mesma rota).
@@ -56,7 +75,7 @@ export function detectarComponentes(telas: Tela[]): Componente[] {
 
   const componentes: Componente[] = [];
   const candidatos = [...grupos.values()]
-    .filter((grupo) => grupo.length >= 2)
+    .filter((grupo): grupo is [No, ...No[]] => grupo.length >= 2)
     .sort((a, b) => tamanho(b[0]) - tamanho(a[0]));
 
   // Maiores primeiro; subárvore já dentro de um componente não vira outro.
@@ -72,10 +91,19 @@ export function detectarComponentes(telas: Tela[]): Componente[] {
       no.componente = id;
       for (const filho of no.filhos) marcar(filho);
     }
+    let nome = nomeDoComponente(grupo[0], componentes.length);
+    if (componentes.some((c) => c.nome === nome))
+      nome = `${nome}${componentes.length + 1}`;
+    const doModelo = classesDaArvore(grupo[0]);
+    const variantes = new Set<string>();
+    for (const no of grupo)
+      for (const c of classesDaArvore(no))
+        if (!doModelo.has(c)) variantes.add(c);
     componentes.push({
       id,
-      nome: nomeDoComponente(grupo[0], componentes.length),
+      nome,
       ocorrencias: grupo.length,
+      ...(variantes.size ? { variantes: [...variantes].sort() } : {}),
       modelo: grupo[0],
     });
   }

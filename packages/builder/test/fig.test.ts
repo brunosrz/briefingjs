@@ -9,6 +9,12 @@ import {
   type SchemaKiwi,
 } from "../src/kiwi.js";
 
+// noUncheckedIndexedAccess: índice pode faltar; no teste, falta = falha.
+function definido<T>(valor: T | undefined, oQue: string): T {
+  assert.ok(valor !== undefined, `esperava ${oQue}`);
+  return valor;
+}
+
 // Schema sintético no espírito do NodeChange real: enum, struct,
 // message com array e campos opcionais esparsos.
 const schema: SchemaKiwi = {
@@ -56,9 +62,10 @@ test("kiwi: schema binário round-trip", () => {
   const bytes = codificarSchema(schema);
   const lido = decodificarSchema(bytes);
   assert.equal(lido.definicoes.length, 4);
-  assert.equal(lido.definicoes[2].campos[2].nome, "name");
-  assert.equal(lido.definicoes[2].campos[2].valor, 5);
-  assert.equal(lido.definicoes[2].campos[5].array, true);
+  const def2 = definido(lido.definicoes[2], "definição 2");
+  assert.equal(definido(def2.campos[2], "campo name").nome, "name");
+  assert.equal(definido(def2.campos[2], "campo name").valor, 5);
+  assert.equal(definido(def2.campos[5], "campo array").array, true);
   assert.deepEqual(codificarSchema(lido), bytes);
 });
 
@@ -67,10 +74,12 @@ test("kiwi: exemplo conhecido do formato (message ABC { int[] xyz = 1 })", () =>
     1, 65, 66, 67, 0, 2, 1, 120, 121, 122, 0, 5, 1, 1,
   ]);
   const lido = decodificarSchema(bytes);
-  assert.equal(lido.definicoes[0].nome, "ABC");
-  assert.equal(lido.definicoes[0].tipo, "message");
-  assert.equal(lido.definicoes[0].campos[0].tipo, "int");
-  assert.equal(lido.definicoes[0].campos[0].array, true);
+  const abc = definido(lido.definicoes[0], "definição ABC");
+  assert.equal(abc.nome, "ABC");
+  assert.equal(abc.tipo, "message");
+  const xyz = definido(abc.campos[0], "campo xyz");
+  assert.equal(xyz.tipo, "int");
+  assert.equal(xyz.array, true);
   assert.deepEqual(codificarSchema(lido), bytes);
 });
 
@@ -114,5 +123,8 @@ test(".fig: escrever, reler, adicionar frame e regravar", () => {
     mensagem: typeof inicial;
   };
   assert.equal(relido.mensagem.nodeChanges.length, 2);
-  assert.equal(relido.mensagem.nodeChanges[1].name, "Novo frame");
+  assert.equal(
+    definido(relido.mensagem.nodeChanges[1], "frame novo").name,
+    "Novo frame",
+  );
 });

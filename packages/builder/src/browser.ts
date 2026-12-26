@@ -33,7 +33,6 @@ const EXTRATOR = `(() => {
   function converter(el) {
     if (ignorar.has(el.tagName.toLowerCase())) return null;
     const cs = getComputedStyle(el);
-    if (cs.display === "none") return null;
     const estilos = {};
     for (const p of props) estilos[p] = cs.getPropertyValue(p);
     const r = el.getBoundingClientRect();
@@ -48,24 +47,58 @@ const EXTRATOR = `(() => {
       retangulo: { x: r.x, y: r.y, largura: r.width, altura: r.height },
       filhos: [...el.children].map(converter).filter(Boolean),
     };
+    if (el.id) no.id = el.id;
+    if (cs.display === "none" || el.hidden) no.oculto = true;
     if (texto) no.texto = texto;
     const data = {};
     for (const a of el.attributes) if (a.name.startsWith("data-")) data[a.name] = a.value;
     if (Object.keys(data).length) no.atributos = data;
     return no;
   }
-  const vars = (seletor) => {
-    const el = document.querySelector(seletor);
-    const saida = {};
-    if (!el) return saida;
-    const cs = getComputedStyle(el);
-    for (const nome of cs) if (nome.startsWith("--")) saida[nome] = cs.getPropertyValue(nome).trim();
-    return saida;
+  // Theme: :root nem sempre é o claro (dark-first declara o escuro na
+  // base e o claro em html[data-tema="claro"]). Lê as regras das folhas
+  // de estilo e classifica pelo marcador, igual ao caminho fetch.
+  const base = {}, claro = {}, escuro = {};
+  let temClaro = false, temEscuro = false;
+  const marcadorClaro = /[data-(?:tema|theme|mode|color-scheme)s*=s*["']?(?:claro|light)["']?]|.(?:light|claro)\b/i;
+  const marcadorEscuro = /[data-(?:tema|theme|mode|color-scheme)s*=s*["']?(?:escuro|dark)["']?]|.(?:dark|escuro)\b/i;
+  const andarRegras = (regras, esquema) => {
+    for (const regra of regras) {
+      if (regra.cssRules) {
+        const media = /prefers-color-schemes*:s*(dark|light)/i.exec(regra.conditionText || "");
+        andarRegras(regra.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : esquema);
+        continue;
+      }
+      if (!regra.selectorText || !regra.style) continue;
+      const vars = {};
+      for (const nome of regra.style) if (nome.startsWith("--")) vars[nome] = regra.style.getPropertyValue(nome).trim();
+      if (!Object.keys(vars).length) continue;
+      for (const seletor of regra.selectorText.split(",")) {
+        const s = seletor.trim();
+        const alvo = esquema === "claro" || marcadorClaro.test(s) ? claro
+          : esquema === "escuro" || marcadorEscuro.test(s) ? escuro
+          : s === ":root" || s === "html" ? base : null;
+        if (!alvo) continue;
+        if (alvo === claro) temClaro = true;
+        if (alvo === escuro) temEscuro = true;
+        Object.assign(alvo, vars);
+      }
+    }
   };
+  for (const folha of document.styleSheets) {
+    try { andarRegras(folha.cssRules); } catch { /* folha cross-origin */ }
+  }
+  const theme = temClaro && !temEscuro
+    ? { claro: { ...base, ...claro }, escuro: { ...base }, padrao: "escuro" }
+    : temEscuro && !temClaro
+      ? { claro: { ...base }, escuro: { ...base, ...escuro }, padrao: "claro" }
+      : temClaro && temEscuro
+        ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro" }
+        : { claro: { ...base }, escuro: {}, padrao: "claro" };
   return {
     titulo: document.title,
     raiz: converter(document.body),
-    theme: { claro: vars(":root"), escuro: vars(".dark") },
+    theme,
   };
 })()`;
 

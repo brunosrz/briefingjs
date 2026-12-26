@@ -12,6 +12,12 @@ const aqui = dirname(fileURLToPath(import.meta.url));
 // dist-test/test -> test/fixtures fica na raiz do pacote
 const fixtures = join(aqui, "..", "..", "test", "fixtures");
 
+// noUncheckedIndexedAccess: índice pode faltar; no teste, falta = falha.
+function definido<T>(valor: T | undefined, oQue: string): T {
+  assert.ok(valor !== undefined, `esperava ${oQue}`);
+  return valor;
+}
+
 function achar(no: No, predicado: (n: No) => boolean): No | null {
   if (predicado(no)) return no;
   for (const filho of no.filhos) {
@@ -97,7 +103,7 @@ test("vite+react+tailwind: detecta, sobe o dev server e lê o theme do fonte", a
     tamanhos: [{ nome: "laptop", largura: 1440, altura: 900 }],
   });
   assert.equal(bundle.telas.length, 1);
-  assert.equal(bundle.telas[0].titulo, "Fixture Vite React");
+  assert.equal(definido(bundle.telas[0], "tela").titulo, "Fixture Vite React");
   // @theme do Tailwind v4 vira variáveis
   assert.equal(bundle.theme.claro["--color-verde"], "#0a1d14");
   assert.equal(bundle.theme.claro["--raio-card"], "20px");
@@ -131,7 +137,7 @@ test("biblioteca: shadcn, radix e lucide reconhecidos com variante", async () =>
     ),
   );
   // Nó capturado com data-slot anotado; ícone lucide pelo nome da classe.
-  const home = bundle.telas[0];
+  const home = definido(bundle.telas[0], "tela home");
   const botao = achar(
     home.raiz,
     (n) => n.atributos?.["data-slot"] === "button",

@@ -42,16 +42,20 @@ function converter(
   const simples = {
     tag: elemento.tag,
     classes,
-    id: elemento.atributos.id,
-    pai: elemento.pai
+    ...(elemento.atributos.id ? { id: elemento.atributos.id } : {}),
+    ...(elemento.pai
       ? {
-          tag: elemento.pai.tag,
-          classes: (elemento.pai.atributos.class ?? "")
-            .split(/\s+/)
-            .filter(Boolean),
-          id: elemento.pai.atributos.id,
+          pai: {
+            tag: elemento.pai.tag,
+            classes: (elemento.pai.atributos.class ?? "")
+              .split(/\s+/)
+              .filter(Boolean),
+            ...(elemento.pai.atributos.id
+              ? { id: elemento.pai.atributos.id }
+              : {}),
+          },
         }
-      : undefined,
+      : {}),
   };
   const estilos = computarEstilos(
     simples,
@@ -60,7 +64,6 @@ function converter(
     inlineEstilos(elemento.atributos.style),
     paiEstilos,
   );
-  if (estilos.display === "none") return null;
 
   const textoDireto = elemento.filhos
     .filter((f): f is string => typeof f === "string")
@@ -74,6 +77,9 @@ function converter(
     if (convertido) filhos.push(convertido);
   }
   const no: No = { tag: elemento.tag, classes, estilos, filhos };
+  if (elemento.atributos.id) no.id = elemento.atributos.id;
+  if (estilos.display === "none" || "hidden" in elemento.atributos)
+    no.oculto = true;
   const data = Object.fromEntries(
     Object.entries(elemento.atributos).filter(([k]) => k.startsWith("data-")),
   );
@@ -146,7 +152,7 @@ export async function capturarViaFetch(
   await coletar(documento);
 
   const theme = extrairTheme(regras);
-  const vars = { ...theme.claro };
+  const vars = { ...theme[theme.padrao ?? "claro"] };
   const corpo = achar(documento, "body") ?? documento;
   const raiz = converter(corpo, regras, vars, {}) ?? {
     tag: "body",

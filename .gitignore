@@ -5,3 +5,11 @@ dist/
 .sconsign.dblite
 dist-test/
 makefig-bundle.json
+makefig-bundle.txt
+makefig-bundle.fig
+lab/**/.nuxt/
+lab/**/.output/
+lab/**/dist/
+lab/**/.angular/
+lab/**/.svelte-kit/
+lab/**/.turbo/

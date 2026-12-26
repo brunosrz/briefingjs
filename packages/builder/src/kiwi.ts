@@ -83,7 +83,9 @@ class Leitor {
   constructor(private dados: Uint8Array) {}
   byte(): number {
     if (this.pos >= this.dados.length) throw new Error("kiwi: fim inesperado");
-    return this.dados[this.pos++];
+    const valor = this.dados[this.pos++];
+    if (valor === undefined) throw new Error("kiwi: fim inesperado");
+    return valor;
   }
   varuint(): number {
     let resultado = 0;
@@ -180,7 +182,7 @@ export function decodificarSchema(dados: Uint8Array): SchemaKiwi {
           (() => {
             throw new Error(`kiwi: tipoId inválido ${c.tipoId}`);
           })(),
-        array: c.array || undefined,
+        ...(c.array ? { array: true } : {}),
         valor: c.valor,
       })),
     })),
@@ -227,14 +229,18 @@ function codificarValor(
     for (const campo of def.campos) {
       if (!(campo.nome in objeto))
         throw new Error(`kiwi: struct ${tipo} sem ${campo.nome}`);
-      codificarCampo(w, schema, campo, objeto[campo.nome]);
+      const valorCampo = objeto[campo.nome];
+      if (valorCampo === undefined)
+        throw new Error(`kiwi: struct ${tipo} sem ${campo.nome}`);
+      codificarCampo(w, schema, campo, valorCampo);
     }
     return;
   }
   for (const campo of def.campos) {
-    if (!(campo.nome in objeto)) continue;
+    const valorCampo = objeto[campo.nome];
+    if (valorCampo === undefined) continue;
     w.varuint(campo.valor);
-    codificarCampo(w, schema, campo, objeto[campo.nome]);
+    codificarCampo(w, schema, campo, valorCampo);
   }
   w.varuint(0);
 }

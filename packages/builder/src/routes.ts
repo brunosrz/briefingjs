@@ -75,7 +75,8 @@ export function descobrirRotas(projeto: Projeto, avisos: string[]): string[] {
       for (const m of fonte.matchAll(
         /\bpath\s*[:=]\s*["'`](\/[^"'`]*)["'`]/g,
       )) {
-        if (!dinamica(m[1])) rotas.add(m[1]);
+        const rota = m[1];
+        if (rota && !dinamica(rota)) rotas.add(rota);
       }
     }
   } else {

@@ -1,0 +1,20 @@
+# Svelte + SvelteKit
+
+Stack de teste do makefig: mesmo site de referência das outras
+stacks, entregando as mesmas coisas com esta lista.
+
+- SvelteKit
+- Svelte
+- Tailwind v4
+- bits-ui
+- Lucide Svelte
+- Motion
+- Lottie
+- D3
+- Zod
+- date-fns
+- Monaco
+- xterm
+- pdfjs
+- svelte-markdown
+- svelte-dnd-action

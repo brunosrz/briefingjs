@@ -9,6 +9,8 @@ export interface Regra {
   seletor: string;
   declaracoes: Estilos;
   ordem: number;
+  // Esquema forçado pelo @media (prefers-color-scheme) que envolve a regra.
+  esquema?: "claro" | "escuro";
 }
 
 export function parseCss(css: string, ordemInicial = 0): Regra[] {
@@ -18,7 +20,7 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
     .replace(/@charset[^;]+;/g, "");
   const regras: Regra[] = [];
   let ordem = ordemInicial;
-  const andar = (texto: string) => {
+  const andar = (texto: string, esquema?: "claro" | "escuro") => {
     let i = 0;
     while (i < texto.length) {
       const abre = texto.indexOf("{", i);
@@ -37,7 +39,15 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
         seletor.startsWith("@supports") ||
         seletor.startsWith("@layer")
       ) {
-        andar(corpo);
+        const media = seletor.match(/prefers-color-scheme\s*:\s*(dark|light)/i);
+        andar(
+          corpo,
+          media
+            ? (media[1] ?? "").toLowerCase() === "dark"
+              ? "escuro"
+              : "claro"
+            : esquema,
+        );
       } else if (!seletor.startsWith("@") && seletor) {
         const declaracoes: Estilos = {};
         for (const parte of corpo.split(";")) {
@@ -52,7 +62,12 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
           if (prop && valor) declaracoes[prop] = valor;
         }
         for (const um of seletor.split(",")) {
-          regras.push({ seletor: um.trim(), declaracoes, ordem: ordem++ });
+          regras.push({
+            seletor: um.trim(),
+            declaracoes,
+            ordem: ordem++,
+            ...(esquema ? { esquema } : {}),
+          });
         }
       } else if (seletor.startsWith("@theme")) {
         // Tailwind v4: @theme { --color-*: ... } vira variáveis :root.
@@ -64,7 +79,12 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
           if (prop.startsWith("--"))
             declaracoes[prop] = parte.slice(sep + 1).trim();
         }
-        regras.push({ seletor: ":root", declaracoes, ordem: ordem++ });
+        regras.push({
+          seletor: ":root",
+          declaracoes,
+          ordem: ordem++,
+          ...(esquema ? { esquema } : {}),
+        });
       }
       i = j;
     }
@@ -73,20 +93,67 @@ export function parseCss(css: string, ordemInicial = 0): Regra[] {
   return regras;
 }
 
+// O :root nem sempre é o claro: site dark-first declara o escuro no
+// :root e o claro em html[data-tema="claro"] (foi o bug do lab
+// lab/html: escuro caiu no slot claro e o claro ficou vazio).
+// Classifica cada regra pelo marcador explícito (data-tema/data-theme/
+// data-mode, classe .dark/.light/.claro/.escuro ou @media
+// prefers-color-scheme); o :root sem marcador é a base, e a base
+// pertence ao esquema que NÃO tem override explícito.
+const MARCADOR_CLARO =
+  /\[data-(?:tema|theme|mode|color-scheme)\s*=\s*["']?(?:claro|light)["']?\]|\.(?:light|claro)\b/i;
+const MARCADOR_ESCURO =
+  /\[data-(?:tema|theme|mode|color-scheme)\s*=\s*["']?(?:escuro|dark)["']?\]|\.(?:dark|escuro)\b/i;
+
 export function extrairTheme(regras: Regra[]): Theme {
-  const theme: Theme = { claro: {}, escuro: {} };
+  const base: Record<string, string> = {};
+  const claro: Record<string, string> = {};
+  const escuro: Record<string, string> = {};
+  let temClaro = false;
+  let temEscuro = false;
   for (const regra of regras) {
     const vars = Object.entries(regra.declaracoes).filter(([k]) =>
       k.startsWith("--"),
     );
     if (vars.length === 0) continue;
-    if (regra.seletor === ":root" || regra.seletor === "html") {
-      for (const [k, v] of vars) theme.claro[k] = v;
-    } else if (/\.dark\b|\[data-theme=.?dark/.test(regra.seletor)) {
-      for (const [k, v] of vars) theme.escuro[k] = v;
-    }
+    const alvo =
+      regra.esquema === "claro" || MARCADOR_CLARO.test(regra.seletor)
+        ? claro
+        : regra.esquema === "escuro" || MARCADOR_ESCURO.test(regra.seletor)
+          ? escuro
+          : regra.seletor === ":root" || regra.seletor === "html"
+            ? base
+            : null;
+    if (!alvo) continue;
+    if (alvo === claro) temClaro = true;
+    if (alvo === escuro) temEscuro = true;
+    for (const [k, v] of vars) alvo[k] = v;
   }
-  return theme;
+  // Override herda da base o que não redefine (ex.: --amber só no :root
+  // vale pros dois). A base é o padrão do site: se só o claro tem
+  // override, o padrão é escuro, e vice-versa.
+  if (temClaro && !temEscuro) {
+    return {
+      claro: { ...base, ...claro },
+      escuro: { ...base },
+      padrao: "escuro",
+    };
+  }
+  if (temEscuro && !temClaro) {
+    return {
+      claro: { ...base },
+      escuro: { ...base, ...escuro },
+      padrao: "claro",
+    };
+  }
+  if (temClaro && temEscuro) {
+    return {
+      claro: { ...base, ...claro },
+      escuro: { ...base, ...escuro },
+      padrao: "claro",
+    };
+  }
+  return { claro: { ...base }, escuro: {}, padrao: "claro" };
 }
 
 function resolverVars(
@@ -139,11 +206,11 @@ function especificidade(seletor: string): number {
 
 function casa(seletor: string, el: ElementoSimples): boolean {
   const partes = seletor.split(/\s*>\s*|\s+/).filter(Boolean);
-  if (partes.length === 0 || !casaSimples(partes[partes.length - 1], el))
-    return false;
+  const ultimo = partes[partes.length - 1];
+  if (!ultimo || !casaSimples(ultimo, el)) return false;
   let atual: ElementoSimples | undefined = el.pai;
   for (let i = partes.length - 2; i >= 0; i--) {
-    while (atual && !casaSimples(partes[i], atual)) atual = atual.pai;
+    while (atual && !casaSimples(partes[i] ?? "", atual)) atual = atual.pai;
     if (!atual) return false;
     atual = atual.pai;
   }
@@ -207,6 +274,55 @@ const HERDADAS = [
   "text-align",
 ];
 
+// Shorthand que o Figma precisa expandido: background/border/font
+// escritos na forma curta são o comum em CSS puro (sem isso o card
+// perde o fill e a borda na captura).
+function expandir(prop: string, valor: string): [string, string][] {
+  if (prop === "background") {
+    if (/gradient\(|url\(/.test(valor)) return [["background-image", valor]];
+    if (valor === "none") return [];
+    return [["background-color", valor]];
+  }
+  if (prop === "border") {
+    if (valor === "0" || valor === "none")
+      return [
+        ["border-width", "0px"],
+        ["border-style", "none"],
+      ];
+    const saida: [string, string][] = [];
+    const largura = valor.match(/([\d.]+px|thin|medium|thick)/);
+    const estilo = valor.match(
+      /\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b/,
+    );
+    if (largura?.[1]) saida.push(["border-width", largura[1]]);
+    if (estilo?.[1]) saida.push(["border-style", estilo[1]]);
+    const cor = valor
+      .replace(largura?.[1] ?? "", "")
+      .replace(estilo?.[1] ?? "", "")
+      .trim();
+    if (cor) saida.push(["border-color", cor]);
+    return saida;
+  }
+  if (prop === "font" && valor !== "inherit") {
+    const saida: [string, string][] = [];
+    const tamanho = valor.match(
+      /([\d.]+(?:px|rem|em))(?:\/([\d.]+(?:px|rem|em)?))?/,
+    );
+    if (tamanho?.[1]) {
+      saida.push(["font-size", tamanho[1]]);
+      if (tamanho[2]) saida.push(["line-height", tamanho[2]]);
+      const familia = valor
+        .slice(valor.indexOf(tamanho[0]) + tamanho[0].length)
+        .trim();
+      if (familia) saida.push(["font-family", familia]);
+    }
+    const peso = valor.match(/\b([1-9]00|bold|bolder|lighter)\b/);
+    if (peso?.[1]) saida.push(["font-weight", peso[1]]);
+    return saida;
+  }
+  return [[prop, valor]];
+}
+
 export function computarEstilos(
   el: ElementoSimples,
   regras: Regra[],
@@ -228,8 +344,9 @@ export function computarEstilos(
   }
   for (const regra of aplicaveis) {
     for (const [prop, valor] of Object.entries(regra.declaracoes)) {
-      if (PROPRIEDADES.includes(prop))
-        estilos[prop] = resolverVars(valor, vars);
+      for (const [p, v] of expandir(prop, resolverVars(valor, vars))) {
+        if (PROPRIEDADES.includes(p)) estilos[p] = v;
+      }
     }
   }
   // Classes utilitárias do Tailwind (quando o CSS gerado não veio na página).
@@ -239,7 +356,9 @@ export function computarEstilos(
       for (const [prop, valor] of Object.entries(decl)) estilos[prop] = valor;
   }
   for (const [prop, valor] of Object.entries(inline)) {
-    if (PROPRIEDADES.includes(prop)) estilos[prop] = resolverVars(valor, vars);
+    for (const [p, v] of expandir(prop, resolverVars(valor, vars))) {
+      if (PROPRIEDADES.includes(p)) estilos[p] = v;
+    }
   }
   return estilos;
 }
@@ -327,7 +446,7 @@ export function interpretarTailwind(
   // Variantes (hover:, md:, dark:) ficam fora da captura base.
   if (classe.includes(":")) return null;
   const arbitraria = classe.match(/^([\w-]+)-\[(.+)\]$/);
-  const nome = arbitraria ? arbitraria[1] : classe;
+  const nome = arbitraria?.[1] ?? classe;
   const valorBruto = arbitraria?.[2]?.replace(/_/g, " ");
 
   const fixas: Record<string, Estilos> = {
@@ -360,11 +479,13 @@ export function interpretarTailwind(
     "h-full": { height: "100%" },
     "min-h-screen": { "min-height": "100vh" },
   };
-  if (fixas[nome]) return fixas[nome];
+  const fixa = fixas[nome];
+  if (fixa) return fixa;
 
   const m = nome.match(/^([a-z-]+)-(.+)$/);
   if (!m) return null;
-  const [, prefixo, resto] = m;
+  const prefixo = m[1] ?? "";
+  const resto = m[2] ?? "";
 
   const espacamentos: Record<string, string[]> = {
     p: ["padding"],
@@ -391,27 +512,30 @@ export function interpretarTailwind(
     "min-h": ["min-height"],
     "max-h": ["max-height"],
   };
-  if (espacamentos[prefixo]) {
+  const propriedades = espacamentos[prefixo];
+  if (propriedades) {
     const medida = valorBruto ?? espaco(resto);
     if (!medida) return null;
-    return Object.fromEntries(espacamentos[prefixo].map((p) => [p, medida]));
+    return Object.fromEntries(propriedades.map((prop) => [prop, medida]));
   }
   if (prefixo === "bg") {
     const c = valorBruto ?? cor(resto, vars);
     return c ? { "background-color": c } : null;
   }
   if (prefixo === "text") {
-    if (TEXTO[resto])
-      return { "font-size": TEXTO[resto][0], "line-height": TEXTO[resto][1] };
+    const texto = TEXTO[resto];
+    if (texto?.[0] && texto[1])
+      return { "font-size": texto[0], "line-height": texto[1] };
     const c = valorBruto ?? cor(resto, vars);
     return c ? { color: c } : null;
   }
-  if (prefixo === "font" && PESO[resto]) return { "font-weight": PESO[resto] };
+  const peso = PESO[resto];
+  if (prefixo === "font" && peso) return { "font-weight": peso };
   if (prefixo === "rounded") {
     const r = valorBruto ?? RAIO[resto];
     return r ? { "border-radius": r } : null;
   }
-  if (nome === "rounded") return { "border-radius": RAIO[""] };
+  if (nome === "rounded") return { "border-radius": RAIO[""] ?? "0.25rem" };
   if (prefixo === "border") {
     const c = cor(resto, vars);
     if (c) return { "border-color": c };

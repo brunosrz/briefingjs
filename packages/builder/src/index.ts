@@ -123,12 +123,16 @@ function contarNos(no: { filhos: unknown[] }): number {
 }
 
 function mesclarTheme(atual: Theme, novo: Theme): Theme {
+  const padrao = atual.padrao ?? novo.padrao;
   return {
     claro: { ...novo.claro, ...atual.claro },
     escuro: { ...novo.escuro, ...atual.escuro },
+    ...(padrao ? { padrao } : {}),
   };
 }
 
 export { anotarBiblioteca, reconhecerBiblioteca } from "./biblioteca.js";
 export * from "./fig.js";
+export * from "./fig-bundle.js";
 export * from "./kiwi.js";
+export * from "./prova.js";
