@@ -267,7 +267,19 @@ function converter(
     filhos,
   };
   if (elemento.atributos.id) no.id = elemento.atributos.id;
-  if (estilos.display === "none" || "hidden" in elemento.atributos)
+  if (
+    estilos.display === "none" ||
+    "hidden" in elemento.atributos ||
+    // Semântica do navegador: dialog fechado, template e
+    // input hidden não aparecem; details fechado esconde tudo
+    // menos o summary.
+    (elemento.tag === "dialog" && !("open" in elemento.atributos)) ||
+    elemento.tag === "template" ||
+    (elemento.tag === "input" && elemento.atributos.type === "hidden") ||
+    (elemento.pai?.tag === "details" &&
+      !("open" in elemento.pai.atributos) &&
+      elemento.tag !== "summary")
+  )
     no.oculto = true;
   const atributos: Record<string, string> = {};
   for (const [k, v] of Object.entries(elemento.atributos)) {

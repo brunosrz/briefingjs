@@ -44,7 +44,7 @@ test("less: variáveis, nesting, mixin e & viram CSS plano", () => {
     seletores.includes('.playground .tabs button[aria-selected="true"]'),
   );
   const painel = regras.find((r) => r.seletor === ".playground .painel");
-  assert.equal(painel?.declaracoes["background"], "#151518");
+  assert.equal(painel?.declaracoes.background, "#151518");
   assert.equal(painel?.declaracoes["border-radius"], "16px");
 });
 
@@ -63,7 +63,7 @@ test("scss: $variável, @mixin/@include e nesting", () => {
   );
   const regras = parseCss(plano);
   const card = regras.find((r) => r.seletor === ".card");
-  assert.equal(card?.declaracoes["color"], "#3399ff");
+  assert.equal(card?.declaracoes.color, "#3399ff");
   assert.equal(card?.declaracoes["border-radius"], "12px");
   assert.ok(regras.some((r) => r.seletor === ".card .titulo"));
 });

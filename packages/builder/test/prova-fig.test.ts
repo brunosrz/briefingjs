@@ -267,3 +267,38 @@ test(".fig fiel: gradiente, imagem embutida, texto misto e medida rem/clamp", ()
   const tamanho = hero?.size as { x: number } | undefined;
   assert.equal(tamanho?.x, 600, "clamp(200px, 50vw, 600px) em 1440 = 600");
 });
+
+test(".fig: instância com override de texto alinhado por caminho", () => {
+  const bundle = bundleDeTeste();
+  const tela = bundle.telas[0];
+  assert.ok(tela);
+  const secao = tela.raiz.filhos[0];
+  assert.ok(secao);
+  const segundo = secao.filhos[1];
+  assert.ok(segundo);
+  segundo.filhos = [
+    {
+      tag: "h3",
+      classes: [],
+      texto: "makefig",
+      estilos: { "font-size": "20px" },
+      filhos: [],
+    },
+  ];
+  const lido = lerFig(gerarFig(bundle), "Message");
+  const mensagem = lido.mensagem as {
+    nodeChanges: Record<string, unknown>[];
+  };
+  const overrides = mensagem.nodeChanges.flatMap(
+    (no) =>
+      (
+        no.symbolData as
+          | { symbolOverrides: Record<string, unknown>[] }
+          | undefined
+      )?.symbolOverrides ?? [],
+  );
+  const textos = overrides.map(
+    (ov) => (ov.textData as { characters: string } | undefined)?.characters,
+  );
+  assert.ok(textos.includes("makefig"), "override com o texto da instância");
+});

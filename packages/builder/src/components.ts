@@ -7,8 +7,15 @@ import type { Componente, No, Tela } from "./types.js";
 // Assinatura pela classe principal: classes extras (badge amber) são
 // variante do mesmo componente, não outro componente.
 function assinatura(no: No): string {
-  const filhos = no.filhos.map(assinatura).join(",");
-  return `${no.tag}.${no.classes[0] ?? ""}(${filhos})`;
+  // Repetição consecutiva colapsa: card com 1 badge e card com 2
+  // badges são o mesmo componente. Pseudo-elemento não define forma.
+  const formas: string[] = [];
+  for (const filho of no.filhos) {
+    if (filho.tag === "::before" || filho.tag === "::after") continue;
+    const forma = assinatura(filho);
+    if (formas.at(-1) !== forma) formas.push(forma);
+  }
+  return `${no.tag}.${no.classes[0] ?? ""}(${formas.join(",")})`;
 }
 
 function classesDaArvore(no: No, saida = new Set<string>()): Set<string> {
@@ -31,8 +38,8 @@ const NOME_POR_TAG: Record<string, string> = {
 
 function nomeDoComponente(no: No, indice: number): string {
   if (no.biblioteca) return no.biblioteca.nome;
-  const porTag = NOME_POR_TAG[no.tag];
-  if (porTag) return porTag;
+  // Classe manda no nome (a.btn é Btn, não Link); tag é reserva
+  // pra quem não tem classe (tr, label, details).
   const classe = no.classes[0];
   if (classe) {
     return classe
@@ -40,6 +47,8 @@ function nomeDoComponente(no: No, indice: number): string {
       .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
       .join("");
   }
+  const porTag = NOME_POR_TAG[no.tag];
+  if (porTag) return porTag;
   void indice;
   return no.tag.charAt(0).toUpperCase() + no.tag.slice(1);
 }
@@ -92,8 +101,12 @@ export function detectarComponentes(telas: Tela[]): Componente[] {
       for (const filho of no.filhos) marcar(filho);
     }
     let nome = nomeDoComponente(grupo[0], componentes.length);
-    if (componentes.some((c) => c.nome === nome))
-      nome = `${nome}${componentes.length + 1}`;
+    if (componentes.some((c) => c.nome === nome)) {
+      const repetidos = componentes.filter((c) =>
+        c.nome.startsWith(nome),
+      ).length;
+      nome = `${nome}${repetidos + 1}`;
+    }
     const doModelo = classesDaArvore(grupo[0]);
     const variantes = new Set<string>();
     for (const no of grupo)

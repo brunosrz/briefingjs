@@ -138,8 +138,10 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 - Sem captura de navegador, tamanho/posição dos nós são estimados
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
-- Instância não carrega overrides de texto ainda (mostra o
-  conteúdo do símbolo).
+- Instância carrega override de texto e de imagem alinhado por
+  caminho estrutural (card com 1 badge não desloca os textos);
+  o formato do override segue o schema real, mas ainda não foi
+  provado abrindo no Figma.
 - Imagem webp não vira paint IMAGE (o Figma não aceita o formato;
   fica o alt/src). PNG/JPEG/GIF/SVG entram com bytes.
 - Conteúdo que só nasce no JS (Monaco, xterm, grafo, canvas do

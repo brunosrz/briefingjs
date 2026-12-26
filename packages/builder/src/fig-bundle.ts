@@ -1491,7 +1491,20 @@ interface Contexto {
   blobs: Uint8Array[];
   blobIndice: Map<string, number>;
   proximoLocal: number;
-  simbolos: Map<string, { guid: Obj; tamanho: Tamanho; nome: string }>;
+  simbolos: Map<
+    string,
+    {
+      guid: Obj;
+      tamanho: Tamanho;
+      nome: string;
+      textos: { guid: Obj; caminho: string; caracteres: string }[];
+      imagens: { guid: Obj; caminho: string; src: string }[];
+    }
+  >;
+  coletandoTextos?: { guid: Obj; caminho: string; caracteres: string }[];
+  coletandoImagens?: { guid: Obj; caminho: string; src: string }[];
+  filaCaminhosTexto?: string[];
+  filaCaminhosImagem?: string[];
   viewport: { largura: number; altura: number };
   imagens: Map<string, Uint8Array>;
   escalaSvgAtual?: number;
@@ -1595,6 +1608,30 @@ function paintDeImagem(ctx: Contexto, no: No): Obj | null {
   };
 }
 
+// Caminho estrutural de cada texto/imagem na árvore, na ordem em
+// que emitirNo emite (texto misto primeiro). É a chave que alinha
+// símbolo e instância mesmo quando uma repetição falta (card com
+// 1 badge vs 2): alinhar por ordem deslocava todos os textos.
+function caminhosDe(
+  no: No,
+  caminho: string,
+  textos: Map<string, string>,
+  imagens: Map<string, No>,
+): void {
+  if (ehTexto(no)) textos.set(caminho, no.texto ?? "");
+  else if (no.texto && no.tag !== "img")
+    textos.set(`${caminho}/#texto`, no.texto);
+  if (no.tag === "img" && no.imagem) imagens.set(caminho, no);
+  no.filhos.forEach((filho, i) => {
+    caminhosDe(
+      filho,
+      `${caminho}/${filho.tag}.${filho.classes[0] ?? ""}[${i}]`,
+      textos,
+      imagens,
+    );
+  });
+}
+
 function emitirNo(
   ctx: Contexto,
   no: No,
@@ -1619,9 +1656,52 @@ function emitirNo(
       y,
       !no.oculto,
     );
+    // Overrides alinhados por caminho estrutural: texto e imagem
+    // da instância onde diferem do símbolo.
+    const textosInstancia = new Map<string, string>();
+    const imagensInstancia = new Map<string, No>();
+    caminhosDe(
+      no,
+      `${no.tag}.${no.classes[0] ?? ""}`,
+      textosInstancia,
+      imagensInstancia,
+    );
+    const porGuid = new Map<string, Obj>();
+    const overrideDe = (guid: Obj): Obj => {
+      const chave = JSON.stringify(guid);
+      let existente = porGuid.get(chave);
+      if (!existente) {
+        existente = { guid, phase: "CREATED" };
+        porGuid.set(chave, existente);
+      }
+      return existente;
+    };
+    for (const textoSimbolo of simbolo.textos) {
+      const novo = textosInstancia.get(textoSimbolo.caminho);
+      if (novo !== undefined && novo !== textoSimbolo.caracteres) {
+        overrideDe(textoSimbolo.guid).textData = {
+          characters: novo.replaceAll("\0", ""),
+          lines: novo.split("\n").map(() => ({
+            lineType: "PLAIN",
+            styleId: 0,
+            indentationLevel: 0,
+            sourceDirectionality: "AUTO",
+            listStartOffset: 0,
+            isFirstLineOfList: false,
+          })),
+        };
+      }
+    }
+    for (const imagemSimbolo of simbolo.imagens) {
+      const noImagem = imagensInstancia.get(imagemSimbolo.caminho);
+      if (noImagem?.imagem && noImagem.imagem.src !== imagemSimbolo.src) {
+        const paint = paintDeImagem(ctx, noImagem);
+        if (paint) overrideDe(imagemSimbolo.guid).fillPaints = [paint];
+      }
+    }
     campos.symbolData = {
       symbolID: simbolo.guid,
-      symbolOverrides: [],
+      symbolOverrides: [...porGuid.values()],
       uniformScaleFactor: 1,
     };
     campos.frameMaskDisabled = true;
@@ -1661,6 +1741,12 @@ function emitirNo(
     ? paintGradiente(no.estilos["background-image"])
     : null;
   const paintImagem = no.imagem ? paintDeImagem(ctx, no) : null;
+  if (paintImagem && ctx.coletandoImagens)
+    ctx.coletandoImagens.push({
+      guid: campos.guid as Obj,
+      caminho: ctx.filaCaminhosImagem?.shift() ?? "",
+      src: no.imagem?.src ?? "",
+    });
   if (texto) {
     campos.fillPaints = corAtual ? [paintSolido(corAtual)] : [];
   } else if (paintImagem) {
@@ -1814,6 +1900,12 @@ function emitirNo(
     campos.emojiImageSet = "APPLE";
     campos.paragraphSpacing = 0;
     campos.paragraphIndent = 0;
+    if (ctx.coletandoTextos)
+      ctx.coletandoTextos.push({
+        guid: campos.guid as Obj,
+        caminho: ctx.filaCaminhosTexto?.shift() ?? "",
+        caracteres,
+      });
     campos.textData = {
       characters: caracteres,
       lines: caracteres.split("\n").map(() => ({
@@ -1970,6 +2062,18 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   let yComponente = 0;
   for (const componente of bundle.componentes) {
     const antes = ctx.nodes.length;
+    ctx.coletandoTextos = [];
+    ctx.coletandoImagens = [];
+    const textosModelo = new Map<string, string>();
+    const imagensModelo = new Map<string, No>();
+    caminhosDe(
+      componente.modelo,
+      `${componente.modelo.tag}.${componente.modelo.classes[0] ?? ""}`,
+      textosModelo,
+      imagensModelo,
+    );
+    ctx.filaCaminhosTexto = [...textosModelo.keys()];
+    ctx.filaCaminhosImagem = [...imagensModelo.keys()];
     const tamanho = emitirNo(
       ctx,
       componente.modelo,
@@ -1990,8 +2094,14 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         guid: simbolo.guid as Obj,
         tamanho,
         nome: componente.nome,
+        textos: ctx.coletandoTextos ?? [],
+        imagens: ctx.coletandoImagens ?? [],
       });
     }
+    delete ctx.coletandoTextos;
+    delete ctx.coletandoImagens;
+    delete ctx.filaCaminhosTexto;
+    delete ctx.filaCaminhosImagem;
     yComponente += tamanho.altura + 80;
   }
 
