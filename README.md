@@ -8,38 +8,6 @@ feito e telas em vários tamanhos. O código continua sendo a fonte da
 verdade; o Figma vira um espelho fiel dele — e o caminho de volta
 gera código a partir do mesmo espelho.
 
-## O que vamos construir
-
-Quatro peças, um motor só:
-
-1. **Plugin pro Figma** — os dois sentidos: exporta o design pra
-   código e recebe uma URL pra importar pro Figma. Importa também o
-   bundle gerado a partir do código (variáveis do theme dark/light,
-   conjuntos de componentes com variantes, telas montadas com
-   instâncias). É o código que já existe neste repo, em
-   `packages/figma/`, nascido no Vectora.
-2. **Package pro site** — só código → Figma, mas analisando **todos**
-   os componentes e telas do projeto, não só o que aparece numa tela.
-   Pacote TypeScript que o usuário instala temporariamente
-   (`bun add -d makefig`), roda um comando de build (`makefig build`,
-   no espírito de `turbo build` / `nitro build`) e recebe de volta
-   algo pronto pra usar no Figma — se possível, um arquivo `.fig`
-   gerado direto, sem plugin e sem localhost manual.
-3. **Extensão pra navegadores Chromium e Firefox** — só exportar pra
-   Figma (sem importar do Figma pro código): captura a página aberta
-   no navegador, no espírito do
-   [Export to Figma](https://www.exporttofigma.com/).
-4. **Extensão pra VS Code** — basicamente o mesmo package rodando pelo
-   editor: código → Figma com análise completa do projeto.
-
-## Arquitetura
-
-Motor de conversão único, compartilhado pelas quatro peças. Como o
-Figma roda no navegador — inclusive em PC fraco — e o mesmo vale pra
-extensão de navegador, o processamento pesado não pode depender da
-máquina do usuário: um **servidor** (Cloudflare, plano free) concentra
-o backend pra todas as peças, em vez de cada uma ter o seu.
-
 ## Por que existe
 
 Prototipar na mão cria uma segunda fonte da verdade que apodrece:
@@ -48,24 +16,118 @@ token, espaçamento no olho não é o `gap-2`. Aqui, cada componente é
 criado **uma vez** e reusado como instância onde o código usa ele —
 mudou o componente, muda em todo lugar, igual no React.
 
-## Concorrência (pra estudar)
+Os concorrentes ocupam uma pista só: capturam uma tela, colam um
+trecho de código ou convertem um frame. Ninguém faz o ciclo completo
+analisando o projeto inteiro. É aí que o makefig ataca — lista
+completa em [`docs/CONCORRENTES.md`](docs/CONCORRENTES.md).
 
-- [Export to Figma](https://www.exporttofigma.com/) — extensão de
-  Chrome, referência da categoria; o próprio site lista os
-  concorrentes, ótimo mapa pra investigar.
-- [React Tailwind to Design](https://www.figma.com/community/plugin/1575980360466192568/react-tailwind-to-design)
-  — cola JSX + Tailwind, sai frame.
-- [Code-to-Figma](https://www.figma.com/community/plugin/1629968321637489252/code-to-figma-react-next-vite-on-figma)
-  — captura o app rodando em localhost via pacote complementar.
+## As peças
 
-Nenhum deles promete componente + instância + Layout automático +
-variáveis. Mas promessa não é entrega: a meta é rodar a mesma página
-por todos e medir onde estamos atrás.
+Quatro peças, um motor só — mais um servidor pra quando ele for
+necessário:
+
+| Peça                                                 | Papel                            | Sentido        |
+| ---------------------------------------------------- | -------------------------------- | -------------- |
+| [`packages/figma`](packages/figma/README.md)         | Plugin do Figma                  | ⇄ os dois      |
+| [`packages/builder`](packages/builder/README.md)     | Package que builda o app inteiro | código → Figma |
+| [`packages/navegador`](packages/navegador/README.md) | Extensão Chromium/Firefox        | página → Figma |
+| [`packages/vscode`](packages/vscode/README.md)       | Extensão do editor               | código → Figma |
+| [`server`](server/README.md)                         | Backend único no Cloudflare      | — (futuro)     |
+
+### Plugin pro Figma — `packages/figma`
+
+Os dois sentidos: exporta o design pra código e recebe uma URL pra
+importar pro Figma. Importa também o bundle gerado pelo builder —
+variáveis do theme dark/light, conjuntos de componentes com
+variantes, telas montadas com instâncias. É o código que já existe
+neste repo, nascido no Vectora. JS/TS obrigatório: é o que o sandbox
+do Figma permite.
+
+### Builder — `packages/builder`
+
+Onde o makefig tem trabalho de verdade e onde ninguém tá olhando.
+Só código → Figma, mas analisando **todos** os componentes e telas do
+projeto, não só o que aparece numa tela. O usuário instala
+temporariamente (`bun add -d makefig`), roda `makefig build` — no
+espírito de `turbo build` / `nitro build` — e recebe de volta algo
+pronto pra usar no Figma, se possível um arquivo `.fig` gerado
+direto, sem plugin e sem localhost manual. Foco atual do projeto.
+
+### Extensão de navegador — `packages/navegador`
+
+Chromium e Firefox. Só exportar pra Figma, sem importar do Figma pro
+código: captura a página aberta no navegador — inclusive atrás de
+login, do jeito que o usuário tá vendo — e manda pro Figma, no
+espírito do [Export to Figma](https://www.exporttofigma.com/).
+
+### Extensão VS Code — `packages/vscode`
+
+Basicamente o mesmo builder rodando pelo editor: código → Figma com
+análise completa do projeto, sem sair do VS Code e sem decorar
+comando.
+
+### Server — `server`
+
+Backend único pras quatro peças, no Cloudflare (plano free). Como o
+Figma roda no navegador — inclusive em PC fraco — e o mesmo vale pra
+extensão de navegador, o processamento pesado não pode depender da
+máquina do usuário. **Por hora não precisamos dele**: o foco é o
+builder, que roda local. O servidor entra quando alguma peça
+precisar de processamento que o cliente não aguenta, conta/licença
+ou sincronização — decisão de produto, não pré-requisito técnico.
+
+## Arquitetura
+
+Motor de conversão único, compartilhado pelas quatro peças: captura
+(renderizado + código-fonte) vira um modelo intermediário de nós,
+componentes, variantes e tokens; cada peça é uma porta de entrada ou
+saída desse modelo. Um código só, em TypeScript — língua franca do
+plugin, das extensões e do package. O miolo pesado (parse,
+encode/decode do `.fig`) pode virar Rust com binding N-API quando a
+performance provar que precisa; começar assim seria gastar chakra à
+toa.
+
+Sem servidor, tudo roda na máquina do usuário: funciona offline,
+custa zero e o código dele não sai do computador dele. Quando o
+servidor entrar, ele chama o mesmo motor — nada é reescrito.
+
+## Compatibilidade
+
+O builder precisa buildar o app alheio sem quebrar: React, Vue,
+Svelte, Angular, HTML+CSS puros; Tailwind, Radix, shadcn/ui, Motion
+e o resto da lista enorme em
+[`docs/COMPATIBILIDADE.md`](docs/COMPATIBILIDADE.md). A estratégia é
+subir o app do jeito que ele já sobe e capturar o renderizado: "se
+roda no navegador, a gente captura".
+
+## Infra do repo
+
+Padrão dos repos do Bruno, sem brincadeira:
+
+- **Pre-commit** formatando, passando lint e achando erros: hooks
+  básicos, prettier (markdown/html/css/yaml), Biome (lint+format
+  JS/TS/JSON), typecheck quando houver TS, ruff quando houver
+  Python.
+- **SConstruct canivete suíço**: `scons check|test|lint|format|build|dist|deploy|clean`
+  — testes, build e deploy rápidos, peça ainda vazia reporta e pula.
+- **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
+  e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
+  toda a distribuição — GitHub Release com os artefatos (zip do
+  plugin, zip da extensão, vsix, tarball do builder), npm do builder
+  e deploy do server no Cloudflare quando os secrets existirem.
 
 ## Estado atual
 
-- Plugin: scanner + importação validados em partes; importação
-  completa ainda não rodada de ponta a ponta.
-- Package, extensão de navegador e extensão de VS Code: a construir.
-- `.fig` direto: formato é ZIP + binário fig-kiwi com schema
-  embutido; viável por engenharia reversa, a provar com round-trip.
+Honesto, sem promessa disfarçada de entrega:
+
+- **Plugin**: scanner + importação validados em partes (componentes
+  `ui/*` com variantes e Layout automático, registro único com
+  instâncias); importação completa ainda não rodada de ponta a
+  ponta no Figma real.
+- **Builder**: a construir — foco atual. O scanner do plugin é o
+  embrião.
+- **Navegador e VS Code**: a construir.
+- **Server**: pasta reservada, sem código; não é necessário por hora.
+- **`.fig` direto**: formato é ZIP + binário fig-kiwi com schema
+  embutido; viável por engenharia reversa, a provar com round-trip
+  (ler, adicionar um frame, regravar, abrir no Figma).
