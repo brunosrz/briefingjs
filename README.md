@@ -114,7 +114,8 @@ Padrão dos repos do Bruno, sem brincadeira:
 - **Testes obrigatórios**: unitários e de ponta a ponta (builder,
   plugin, validador da prova, lab HTML na régua) — `scons test`
   roda tudo e falha se algo quebrar.
-- **SConstruct canivete suíço**:
+- **SConstruct canivete suíço**: `scons` sem alvo (ou `scons help`)
+  mostra a ajuda com todos os alvos —
   `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean`
   — `scons prova` builda o lab/html e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia

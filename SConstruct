@@ -2,6 +2,7 @@
 #
 # Uso: scons [alvo]
 #
+#   help       esta ajuda (também é o que roda sem alvo)
 #   check      estrutura das peças + qualidade (pre-commit completo,
 #              que inclui typecheck forte)
 #   typecheck  tsc strict em todos os pacotes TS (src + testes)
@@ -23,7 +24,7 @@
 #   deploy     server no Cloudflare via wrangler (quando existir)
 #   clean      remove dist/ e artefatos de build
 #
-# Sem alvo: test. Qualquer comando que falhar derruba o alvo
+# Sem alvo: help. Qualquer comando que falhar derruba o alvo
 # (exit != 0) — nada de "pula" silencioso pra coisa que existe.
 #
 # Clone limpo funciona direto: todo alvo que precisa de
@@ -147,6 +148,76 @@ def alvo(nome, funcao):
     node = env.Command(nome, [], acao)
     env.AlwaysBuild(node)
     return node
+
+
+ALVOS = [
+    ("help", "esta ajuda (também é o que roda sem alvo)"),
+    (
+        "check",
+        (
+            "estrutura das peças + qualidade (pre-commit completo,\n"
+            "que inclui typecheck forte)"
+        ),
+    ),
+    ("typecheck", "tsc strict em todos os pacotes TS (src + testes)"),
+    (
+        "test",
+        (
+            "testes unitários + ponta a ponta de tudo que existe\n"
+            "(plugin figma, builder, validador da prova)"
+        ),
+    ),
+    (
+        "prova",
+        (
+            "builda o lab/html e valida a prova .txt e o .fig\n"
+            "(seções da régua, componentes, theme, VAZIO);\n"
+            "falha de validação = exit != 0 (alias: validate)"
+        ),
+    ),
+    ("lint", "biome check + prettier --check"),
+    ("format", "biome check --write + prettier --write"),
+    (
+        "build",
+        (
+            "builda todas as peças (figma, builder, navegador,\n"
+            "vscode, server); peça ainda vazia reporta e pula"
+        ),
+    ),
+    (
+        "install",
+        (
+            "builda e instala o builder na máquina: binário\n"
+            "`makefig` em ~/.local/bin (PREFIX=... pra mudar),\n"
+            "rodável de qualquer lugar — `makefig build <pasta>`"
+        ),
+    ),
+    ("uninstall", "remove o que o install pôs"),
+    (
+        "dist",
+        (
+            "empacota artefatos em dist/ (zip do plugin figma, zip\n"
+            "da extensão navegador, vsix do vscode, tarball builder)"
+        ),
+    ),
+    ("deploy", "server no Cloudflare via wrangler (quando existir)"),
+    ("clean", "remove dist/ e artefatos de build"),
+]
+
+
+def fazer_help(target, source, env):
+    print("makefig — canivete suíço do repo (SCons)\n")
+    print("Uso: scons [alvo]\n")
+    for nome, descricao in ALVOS:
+        linhas = descricao.split("\n")
+        print(f"  {nome:<10} {linhas[0]}")
+        for linha in linhas[1:]:
+            print(f"  {'':<10} {linha}")
+    print(
+        "\nClone limpo funciona direto: alvo que precisa de dependência\n"
+        "roda `bun install` sozinho antes, se faltar ou estiver velho."
+    )
+    return 0
 
 
 def fazer_check(target, source, env):
@@ -400,6 +471,7 @@ def fazer_clean(target, source, env):
     return 0
 
 
+ajuda = alvo("help", fazer_help)
 check = alvo("check", fazer_check)
 typecheck = alvo("typecheck", fazer_typecheck)
 test = alvo("test", fazer_test)
@@ -414,4 +486,4 @@ dist = alvo("dist", fazer_dist)
 deploy = alvo("deploy", fazer_deploy)
 clean = alvo("clean", fazer_clean)
 
-Default(test)  # noqa: F821
+Default(ajuda)  # noqa: F821
