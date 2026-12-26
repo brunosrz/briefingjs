@@ -568,7 +568,7 @@ def fazer_dist(target, source, env):
                 "code.js",
                 "ui.html",
             ],
-            "packages/figma",
+            "old/figma",
             "dist/briefing-figma.zip ok",
         )
     ]
@@ -599,11 +599,11 @@ def fazer_dist(target, source, env):
         )
     else:
         print("pula dist vscode (ainda vazio)")
-    if os.path.isfile("packages/builder/package.json"):
+    if os.path.isfile("package.json"):
         passos.append(
             (
-                ["bun", "pm", "pack", "--destination", "../../dist"],
-                "packages/builder",
+                ["bun", "pm", "pack", "--destination", "dist"],
+                ".",
                 "dist tarball builder ok",
             )
         )
