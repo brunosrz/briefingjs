@@ -1,10 +1,31 @@
-# Vectora · Tailwind → Figma
+# makefig
 
-**Do código para o Figma, sem redesenhar.** Este plugin importa o
-frontend React + Tailwind inteiro para o Figma: theme em variáveis,
-componentes com variantes e Layout automático, e telas montadas com
-instâncias dos mesmos componentes. O código continua sendo a fonte da
-verdade; o Figma vira um espelho fiel dele.
+**Do código para o Figma, sem redesenhar.** O makefig transforma um
+app React + Tailwind em design nativo do Figma: theme em variáveis,
+componentes criados uma vez e reusados como instâncias, Layout
+automático bem feito e telas em vários tamanhos. O código continua
+sendo a fonte da verdade; o Figma vira um espelho fiel dele.
+
+## O que vamos construir
+
+Quatro peças, um motor só:
+
+1. **Plugin pro Figma** — importa o bundle gerado a partir do código:
+   variáveis do theme (dark/light), conjuntos de componentes com
+   variantes e telas montadas com instâncias. É o código que já
+   existe neste repo (`code.js`, `ui.html`, `scan.mjs`), nascido no
+   Vectora.
+2. **Package pro site** — pacote TypeScript que o usuário instala
+   temporariamente no projeto (`bun add -d makefig`), roda um comando
+   de build (`makefig build`, no espírito de `turbo build` /
+   `nitro build`) e recebe de volta algo pronto pra usar no Figma —
+   se possível, um arquivo `.fig` gerado direto, sem plugin e sem
+   localhost manual.
+3. **Extensão pra navegadores Chromium e Firefox** — captura a página
+   aberta no navegador e manda pro Figma, no espírito do
+   [Export to Figma](https://www.exporttofigma.com/).
+4. **Extensão pra VS Code** — do editor direto: selecionar um
+   componente ou rodar o build sem sair do VS Code.
 
 ## Por que existe
 
@@ -14,51 +35,24 @@ token, espaçamento no olho não é o `gap-2`. Aqui, cada componente é
 criado **uma vez** e reusado como instância onde o código usa ele —
 mudou o componente, muda em todo lugar, igual no React.
 
-## Como funciona
+## Concorrência (pra estudar)
 
-1. **Scanner** (`scan.mjs`): você passa a pasta do frontend; ele lê o
-   theme de `src/styles.css` (modos dark e light), todos os
-   componentes de `components/**` e as telas de `src/routes/**`, monta
-   o grafo de dependências (quem usa quem) e ordena a importação:
-   componente base primeiro, quem usa depois, tela por último.
-2. **Plugin** (`code.js` + `ui.html`): painel de importação com
-   validação do bundle, progresso e seleção de tamanhos. Ele cria a
-   coleção de variáveis do theme, os conjuntos `ui/*` literais das
-   classes Tailwind e as telas nos tamanhos escolhidos.
+- [Export to Figma](https://www.exporttofigma.com/) — extensão de
+  Chrome, referência da categoria; o próprio site lista os
+  concorrentes, ótimo mapa pra investigar.
+- [React Tailwind to Design](https://www.figma.com/community/plugin/1575980360466192568/react-tailwind-to-design)
+  — cola JSX + Tailwind, sai frame.
+- [Code-to-Figma](https://www.figma.com/community/plugin/1629968321637489252/code-to-figma-react-next-vite-on-figma)
+  — captura o app rodando em localhost via pacote complementar.
 
-```bash
-node scan.mjs frontend vectora-figma-bundle.json
-```
+Nenhum deles promete componente + instância + Layout automático +
+variáveis. Mas promessa não é entrega: a meta é rodar a mesma página
+por todos e medir onde estamos atrás.
 
-## Instalação
+## Estado atual
 
-Requer o **Figma desktop** (Mac ou Windows; no Linux, a versão Windows
-via Wine). Importar plugin de desenvolvimento não existe no Figma web.
-
-1. Figma desktop → **Plugins → Development → Import plugin from
-   manifest…**
-2. Selecione o `manifest.json` desta pasta.
-3. Rode **Vectora Tailwind → Figma**, escolha o bundle gerado pelo
-   scanner e os tamanhos de tela: **mobile 390×844, tablet 768×1024,
-   laptop 1440×900, widescreen 1920×1080**.
-
-## Regras do produto
-
-- Só entra componente que existe no código. Nada inventado, duplicado
-  ou com elemento extra.
-- Tudo com Layout automático, igual ao `flex`/`grid` do Tailwind:
-  `gap`, `padding`, raio, altura, `w-full`/`flex-1` e alinhamento são
-  traduzidos, não desenhados no olho.
-- Telas sempre com largura e altura definidas na importação — nada de
-  tamanho aleatório.
-- Fonte de interface no Figma: Noto Sans (decisão do projeto,
-  substituindo a Inter do frontend); código e hash: JetBrains Mono.
-
-## Desenvolvimento
-
-```bash
-npm test   # sintaxe + mock da API do Figma gerando os 23 conjuntos ui/*
-npm run scan
-```
-
-Versões em [CHANGELOG.md](CHANGELOG.md).
+- Plugin: scanner + importação validados em partes; importação
+  completa ainda não rodada de ponta a ponta.
+- Package, extensão de navegador e extensão de VS Code: a construir.
+- `.fig` direto: formato é ZIP + binário fig-kiwi com schema
+  embutido; viável por engenharia reversa, a provar com round-trip.
