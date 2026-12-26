@@ -1,7 +1,7 @@
 {
-  "name": "@makefig/lab-angular",
+  "name": "@briefingjs/lab-angular",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: angular — mesmo site de referência das outras stacks."
+  "description": "Stack de teste do briefing: angular — mesmo site de referência das outras stacks."
 }

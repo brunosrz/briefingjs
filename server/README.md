@@ -1,4 +1,4 @@
-# makefig — server
+# briefing — server
 
 Backend único pras quatro peças — [plugin](../packages/figma/README.md),
 [builder](../packages/builder/README.md),
@@ -7,7 +7,7 @@ Backend único pras quatro peças — [plugin](../packages/figma/README.md),
 plano free**. Um backend só em vez de cada peça ter o seu.
 
 Ele não é o motor de nada: o motor é o sistema de build do projeto
-do usuário (Nitro, Turbo, Vite...), e o makefig é a extensão que
+do usuário (Nitro, Turbo, Vite...), e o briefingjs é a extensão que
 encaixa nele pra buildar Figma em vez de código. O servidor, se um
 dia existir, é só processamento pesado fora da máquina — nunca um
 build paralelo por fora.
@@ -30,7 +30,7 @@ mundo. Quando alguma peça esbarrar nisso, o servidor concentra:
   site aberto (com a ressalva de que Workers não roda navegador de
   verdade: ou Browser Rendering, ou a captura acontece no cliente e
   o servidor só converte).
-- **Conta, licença e sincronização**, se o makefig virar produto
+- **Conta, licença e sincronização**, se o briefing virar produto
   vendido em vez de open source. Teria que ter muito usuário pra
   sair do plano free do Cloudflare.
 

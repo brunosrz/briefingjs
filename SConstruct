@@ -1,4 +1,4 @@
-# makefig — canivete suíço do repo (SCons).
+# briefing — canivete suíço do repo (SCons).
 #
 # Uso: scons [alvo]
 #
@@ -20,8 +20,8 @@
 #   build      builda todas as peças (figma, builder, navegador,
 #              vscode, server); peça ainda vazia reporta e pula
 #   install    builda e instala o builder na máquina: binário
-#              `makefig` em ~/.local/bin (PREFIX=... pra mudar),
-#              rodável de qualquer lugar — `makefig build <pasta>`
+#              `briefing` em ~/.local/bin (PREFIX=... pra mudar),
+#              rodável de qualquer lugar — `briefing build <pasta>`
 #   uninstall  remove o que o install pôs
 #   dist       empacota artefatos em dist/ (zip do plugin figma, zip
 #              da extensão navegador, vsix do vscode, tarball builder)
@@ -166,28 +166,30 @@ def _dependencias_faltando():
     return faltando
 
 
-def garantir_dependencias():
+def garantir_dependencias(forcar=False):
     """bun install automático se node_modules falta ou tá velho.
 
     Sem isso, clone limpo quebra no tsc (@types/node sumido) —
     quem chama o scons não tem que lembrar de instalar antes.
+    forcar=True roda o bun install sempre (scons install: deixar
+    o briefingjs inteiro pronto, não só o que o carimbo acha).
     """
     global _dependencias_prontas
-    if _dependencias_prontas:
+    if _dependencias_prontas and not forcar:
         return 0
-    carimbo = os.path.join("node_modules", ".makefig-deps")
+    carimbo = os.path.join("node_modules", ".briefing-deps")
     impressao = _impressao_dependencias()
     atual = ""
     if os.path.isfile(carimbo):
         with open(carimbo, encoding="utf-8") as arquivo:
             atual = arquivo.read().strip()
-    if atual == impressao and not _dependencias_faltando():
+    if not forcar and atual == impressao and not _dependencias_faltando():
         _dependencias_prontas = True
         return 0
     if not shutil.which("bun"):
         print("bun não encontrado no PATH — instale o bun pra continuar")
         return 1
-    print("dependências faltando ou desatualizadas — bun install")
+    print("bun install em todo o briefingjs (peças + labs, workspaces)")
     codigo = rodar(["bun", "install"])
     if codigo:
         return codigo
@@ -294,8 +296,8 @@ ALVOS = [
         "install",
         (
             "builda e instala o builder na máquina: binário\n"
-            "`makefig` em ~/.local/bin (PREFIX=... pra mudar),\n"
-            "rodável de qualquer lugar — `makefig build <pasta>`"
+            "`briefing` em ~/.local/bin (PREFIX=... pra mudar),\n"
+            "rodável de qualquer lugar — `briefing build <pasta>`"
         ),
     ),
     ("uninstall", "remove o que o install pôs"),
@@ -321,7 +323,7 @@ ALVOS = [
 
 
 def fazer_help(target, source, env):
-    print("makefig — canivete suíço do repo (SCons)\n")
+    print("briefing — canivete suíço do repo (SCons)\n")
     print("Uso: scons [alvo]\n")
     for nome, descricao in ALVOS:
         linhas = descricao.split("\n")
@@ -429,11 +431,16 @@ def prefixo():
 
 
 def fazer_install(target, source, env):
+    # install deixa tudo pronto: bun install em todo o briefingjs
+    # sempre, sem depender do carimbo.
+    codigo = garantir_dependencias(forcar=True)
+    if codigo:
+        return codigo
     codigo = fazer_build(target, source, env)
     if codigo:
         return codigo
-    destino = os.path.join(prefixo(), "share", "makefig")
-    binario = os.path.join(prefixo(), "bin", "makefig")
+    destino = os.path.join(prefixo(), "share", "briefing")
+    binario = os.path.join(prefixo(), "bin", "briefing")
     if os.path.isdir(destino):
         shutil.rmtree(destino)
     shutil.copytree("packages/builder/dist", os.path.join(destino, "dist"))
@@ -450,8 +457,8 @@ def fazer_install(target, source, env):
 
 
 def fazer_uninstall(target, source, env):
-    destino = os.path.join(prefixo(), "share", "makefig")
-    binario = os.path.join(prefixo(), "bin", "makefig")
+    destino = os.path.join(prefixo(), "share", "briefing")
+    binario = os.path.join(prefixo(), "bin", "briefing")
     if os.path.isdir(destino):
         shutil.rmtree(destino)
     if os.path.exists(binario):
@@ -550,21 +557,21 @@ def fazer_dist(target, source, env):
             [
                 "zip",
                 "-qr",
-                "../../dist/makefig-figma.zip",
+                "../../dist/briefing-figma.zip",
                 "manifest.json",
                 "code.js",
                 "ui.html",
             ],
             "packages/figma",
-            "dist/makefig-figma.zip ok",
+            "dist/briefing-figma.zip ok",
         )
     ]
     if os.path.isfile("packages/navegador/manifest.json"):
         passos.append(
             (
-                ["zip", "-qr", "../../dist/makefig-navegador.zip", ".", "-x", "*.md"],
+                ["zip", "-qr", "../../dist/briefing-navegador.zip", ".", "-x", "*.md"],
                 "packages/navegador",
-                "dist/makefig-navegador.zip ok",
+                "dist/briefing-navegador.zip ok",
             )
         )
     else:
@@ -578,10 +585,10 @@ def fazer_dist(target, source, env):
                     "@vscode/vsce",
                     "package",
                     "--out",
-                    "../../dist/makefig-vscode.vsix",
+                    "../../dist/briefing-vscode.vsix",
                 ],
                 "packages/vscode",
-                "dist/makefig-vscode.vsix ok",
+                "dist/briefing-vscode.vsix ok",
             )
         )
     else:

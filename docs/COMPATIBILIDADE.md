@@ -1,6 +1,6 @@
-# Compatibilidade — o que o makefig precisa suportar
+# Compatibilidade — o que o briefing precisa suportar
 
-O makefig é uma extensão pros sistemas de build: encaixa no motor
+O briefingjs é uma extensão pros sistemas de build: encaixa no motor
 que o app já usa (Nitro, Turbo, Vite e demais) e, aproveitando os
 mesmos processos desse build, emite Figma em vez de código. O
 package tem o trabalho de verdade — analisar todos os componentes e
@@ -21,7 +21,7 @@ precisamos ser compatíveis, começando pelos motores.
 - CSS puro, SCSS/Sass, Less, CSS Modules
 - styled-components, Emotion, vanilla-extract
 
-## Motores de build (onde o makefig encaixa)
+## Motores de build (onde o briefingjs encaixa)
 
 - Nitro — motor de servidor/SSR; o primeiro a estudar por dentro
   (descoberta de rotas, presets, hooks, `.output` + manifesto)
@@ -31,7 +31,7 @@ precisamos ser compatíveis, começando pelos motores.
 - webpack, Rollup, esbuild, Parcel, Rspack, Rolldown
 - Builds próprios: Next, Nuxt, Astro, SvelteKit, vinext
 
-Motor não é concorrente nem referência: é o motor. O makefig é o
+Motor não é concorrente nem referência: é o motor. O briefingjs é o
 escapamento que encaixa nele — um adaptador por motor, reaproveitando
 descoberta de rotas, grafo de módulos, presets/hooks e emissão de
 artefato que o motor já faz.
@@ -88,7 +88,7 @@ artefato que o motor já faz.
 
 ## Estratégia
 
-Integrar com cada build, não contornar o build. O makefig pluga nos
+Integrar com cada build, não contornar o build. O briefingjs pluga nos
 pontos de extensão que o motor oferece (module/hooks no Nitro,
 plugin/environments no Vite, pipeline no Turbo...) e aproveita o
 processo: rotas que o motor já descobriu, grafo que ele já resolveu,

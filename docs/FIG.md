@@ -1,8 +1,8 @@
 # `.fig` direto — estudo, divergências e correção
 
-O `.fig` é o artefato que o makefig emite no lugar do código: como
+O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),
-o makefig aproveita o processo de build do projeto e, em vez de
+o briefingjs aproveita o processo de build do projeto e, em vez de
 buildar código, builda Figma — e o arquivo dessa emissão é este
 `.fig`, ao lado do bundle JSON e da prova `.txt`. Este documento é o
 estudo do formato e das correções do codec.
@@ -151,7 +151,7 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   provado abrindo no Figma.
 - Imagem webp/avif o Figma não aceita como paint IMAGE: o builder
   converte pra PNG com o ffmpeg da máquina quando ele existe
-  (`MAKEFIG_FFMPEG` aponta outro binário, `nenhum` desliga); sem
+  (`BRIEFING_FFMPEG` aponta outro binário, `nenhum` desliga); sem
   conversor, fica o alt/src. PNG/JPEG/GIF/SVG entram com bytes.
 - Conteúdo que só nasce no JS (Monaco, xterm, grafo, canvas do
   jogo) continua VAZIO na captura fetch: sem navegador não há

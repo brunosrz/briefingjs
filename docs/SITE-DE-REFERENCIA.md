@@ -8,9 +8,9 @@ que ele deveria ser — animações, estados, Monaco, grafo, playground.
 Motivo duplo: demonstrar capacidade multi-stack (auditoria completa
 de quem entrega; programador hoje entrega feature com qualidade e
 agilidade, não digita código) e servir de bateria de teste do
-makefig. Como o makefig é uma extensão pros sistemas de build, cada
+briefingjs. Como o briefingjs é uma extensão pros sistemas de build, cada
 lab é também uma bancada de um motor: o mesmo site buildado por
-Nitro/Vite, Turborepo, webpack e o resto, com o makefig encaixando em
+Nitro/Vite, Turborepo, webpack e o resto, com o briefingjs encaixando em
 cada um. Mesmo conteúdo, mesma estrutura, mesma paleta em todas as
 stacks — o bundle gerado tem que sair equivalente, diferença é bug
 do builder.
@@ -22,7 +22,7 @@ do builder.
 2. **Hero**: apresentação do Bruno, título grande, texto, dois CTAs,
    animação de entrada.
 3. **Projetos**: cards repetidos (componente + instâncias) com badge,
-   ícone e link — só projeto público/open source: Vectora, makefig,
+   ícone e link — só projeto público/open source: Vectora, briefingjs,
    bau-de-berries, AbilitySystem, hotel, Vectora Bot.
 4. **Trajetória**: frentes paralelas clicáveis da trajetória real
    do Bruno — nada de fases encerradas em linha do tempo. Cada
@@ -30,7 +30,7 @@ do builder.
    com barra do início até hoje, sem ponto final: Vectora como
    produto principal (desde mai/2026), sistemas offline-first e
    jogos/Godot (desde 2025), web/produtos públicos (desde
-   out/2026) e makefig como uma frente entre várias (desde
+   out/2026) e briefing como uma frente entre várias (desde
    dez/2026, a mais nova — nem de longe a principal). Detalhe da
    frente selecionada e **frente preservada após reload** — é isso que
    prova o papel do estado (Zustand com persist/Pinia/RxJS/
@@ -62,11 +62,11 @@ noutras.
 
 1. **Editor (Monaco)** — código real editável com syntax highlight e
    tema seguindo o claro/escuro; abas de arquivos de projetos
-   diferentes (Vectora, makefig, AbilitySystem); botão rodar executando e
+   diferentes (Vectora, briefingjs, AbilitySystem); botão rodar executando e
    mostrando a saída ao lado.
 2. **Terminal (xterm)** — terminal interativo com comandos `help`,
    `sobre`, `projetos`, `stack`, `contato` respondendo com a
-   trajetória dele, e um `makefig build` simulado.
+   trajetória dele, e um `briefing build` simulado.
 3. **Grafo** — mapa real do ecossistema renderizado como o
    Obsidian: grafo de força com todos os nós na mesma tela
    (repo → áreas, apps/pacotes/crates e módulos de verdade,
@@ -82,7 +82,7 @@ noutras.
    público/open source aparece.
 4. **Markdown** — README real de um projeto renderizado, editável ao
    vivo a partir de textarea.
-5. **PDF (pdfjs)** — relatório técnico do makefig em PDF gerado na
+5. **PDF (pdfjs)** — relatório técnico do briefing em PDF gerado na
    hora, várias páginas com títulos, métricas e tabelas. Viewport
    de altura fixa, igual ao do grafo: o zoom amplia a página
    dentro dele (roda do mouse ancorada no cursor, pinch e botões),

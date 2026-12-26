@@ -1,8 +1,8 @@
-# makefig — navegador
+# briefing — navegador
 
 Extensão pra navegadores **Chromium e Firefox** que captura a página
 aberta e manda pro Figma como camadas editáveis. É a peça de entrada
-mais simples do makefig: o usuário já tá olhando pra página, clica, e
+mais simples do briefing: o usuário já tá olhando pra página, clica, e
 ela aparece no Figma — sem screenshot, sem redesenhar.
 
 A referência da categoria é o
@@ -10,7 +10,7 @@ A referência da categoria é o
 dessa pista estão em
 [`../../docs/CONCORRENTES.md`](../../docs/CONCORRENTES.md).
 
-Esta é a única peça **sem motor de build**: o makefig é, no conceito,
+Esta é a única peça **sem motor de build**: o briefingjs é, no conceito,
 uma extensão pros sistemas de build (Nitro, Turbo, Vite...) que em
 vez de buildar código builda Figma — mas página aberta atrás de
 login não tem build pra encaixar. Aqui a captura é da tela viva,

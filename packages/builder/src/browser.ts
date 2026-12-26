@@ -13,7 +13,7 @@ import { portaLivre } from "./server.js";
 import type { No } from "./types.js";
 
 const CANDIDATOS = [
-  process.env.MAKEFIG_CHROME,
+  process.env.BRIEFING_CHROME,
   process.env.CHROME_PATH,
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
@@ -326,7 +326,7 @@ export class Playwright implements Capturador {
     }
     let navegador: NavegadorPlaywright;
     try {
-      const executavel = process.env.MAKEFIG_CHROME ?? process.env.CHROME_PATH;
+      const executavel = process.env.BRIEFING_CHROME ?? process.env.CHROME_PATH;
       navegador = await modulo.chromium.launch({
         args: ["--no-sandbox", "--disable-gpu"],
         ...(executavel && existsSync(executavel)

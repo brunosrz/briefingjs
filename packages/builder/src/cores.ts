@@ -703,7 +703,7 @@ export function paletteSvg(paleta: Paleta, fonte: string): string {
   });
   svg +=
     `<text x="${MARGEM}" y="${altura - 28}" font-family="${fonteSans}" font-size="12" ` +
-    `font-weight="700" fill="#0f172a">makefig</text></svg>\n`;
+    `font-weight="700" fill="#0f172a">briefingjs</text></svg>\n`;
   return svg;
 }
 
@@ -755,7 +755,7 @@ export function palettePdf(paleta: Paleta, fonte: string): Buffer {
     altura - 28,
     12,
     rgb("#0f172a"),
-    "makefig",
+    "briefingjs",
   );
   return gerarPdf([{ largura, altura, conteudo }]);
 }
@@ -763,7 +763,7 @@ export function palettePdf(paleta: Paleta, fonte: string): Buffer {
 function readmePaleta(paleta: Paleta, fonte: string): string {
   return `# Color palette export
 
-Captured from \`${fonte}\` via the makefig builder.
+Captured from \`${fonte}\` via the briefingjs builder.
 
 - **${paleta.cores.length}** unique colors
 - **${paleta.gradientes.length}** unique gradients
@@ -821,7 +821,7 @@ async function paletteJpg(svg: string, caminho: string): Promise<boolean> {
     const dimensoes = svg.match(/width="(\d+)" height="(\d+)"/);
     const largura = Number(dimensoes?.[1] ?? 1032);
     const altura = Number(dimensoes?.[2] ?? 1150);
-    const executavel = process.env.MAKEFIG_CHROME ?? process.env.CHROME_PATH;
+    const executavel = process.env.BRIEFING_CHROME ?? process.env.CHROME_PATH;
     const navegador = await modulo.chromium.launch({
       args: ["--no-sandbox", "--disable-gpu"],
       ...(executavel ? { executablePath: executavel } : {}),

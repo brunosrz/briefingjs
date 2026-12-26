@@ -1,7 +1,7 @@
 {
-  "name": "@makefig/lab-sveltekit",
+  "name": "@briefingjs/lab-sveltekit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: svelte — mesmo site de referência das outras stacks."
+  "description": "Stack de teste do briefing: svelte — mesmo site de referência das outras stacks."
 }

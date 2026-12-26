@@ -254,7 +254,7 @@ export function gerarProva(bundle: Bundle): string {
   linhas.push(
     "/* ============================================================",
   );
-  linhas.push("   makefig — prova de build (.txt)");
+  linhas.push("   briefing — prova de build (.txt)");
   linhas.push(
     `   projeto: ${bundle.projeto.nome} (${bundle.projeto.framework}) · captura: ${bundle.captura}${bundle.navegador ? ` (${bundle.navegador})` : ""}`,
   );

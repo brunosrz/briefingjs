@@ -5,7 +5,7 @@ Figma pra código é concorrente — extensão, plugin ou qualquer magia.
 Anotar todos, estudar os relevantes.
 
 Nitro, Turbo, Vite e os demais sistemas de build **não** entram
-nesta lista: eles são o motor, e o makefig é a extensão que encaixa
+nesta lista: eles são o motor, e o briefingjs é a extensão que encaixa
 neles. Concorrente é quem captura por fora; motor é onde a gente
 pluga.
 
@@ -87,5 +87,5 @@ ele builda. Ninguém é extensão do sistema de build: plugar no motor
 (Nitro, Turbo, Vite...), aproveitar o processo inteiro e emitir
 Figma como artefato do build, com todos os componentes e telas,
 componente + instância + Layout automático + variáveis. É aí que o
-builder do makefig ataca, e é onde ninguém tá olhando. E sem ser só
+builder do briefingjs ataca, e é onde ninguém tá olhando. E sem ser só
 React e Tailwind: somos os primeiros a não ser apenas isso.

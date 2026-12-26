@@ -1,9 +1,9 @@
 # TanStack (Vectora)
 
-Stack de teste do makefig: mesmo site de referência das outras
+Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
-Motor desta bancada: Vite + Nitro — a bancada principal do encaixe do makefig, que como extensão do sistema de build emite Figma em vez de código aproveitando rotas, grafo, prerender e `.output` do motor.
+Motor desta bancada: Vite + Nitro — a bancada principal do encaixe do briefingjs, que como extensão do sistema de build emite Figma em vez de código aproveitando rotas, grafo, prerender e `.output` do motor.
 
 - React 19
 - TanStack Router

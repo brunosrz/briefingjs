@@ -180,7 +180,7 @@ export function escreverFig(
   mensagem: ValorKiwi,
   versao = 101,
   extras?: Map<string, Uint8Array>,
-  nomeArquivo = "makefig",
+  nomeArquivo = "briefing",
 ): Uint8Array {
   const schemaBytes = deflateRawSync(codificarSchema(schema));
   const mensagemBytes = deflateRawSync(

@@ -1,9 +1,9 @@
 # Remix
 
-Stack de teste do makefig: mesmo site de referência das outras
+Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
-Motor desta bancada: webpack/Rspack. O makefig encaixa nesse processo de build e emite Figma em vez de código.
+Motor desta bancada: webpack/Rspack. O briefingjs encaixa nesse processo de build e emite Figma em vez de código.
 
 - Remix
 - MUI

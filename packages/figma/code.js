@@ -1042,7 +1042,7 @@ async function importBundle(bundle, sizes) {
   }
 }
 
-// ===== Importação do bundle do builder (makefig build) =====
+// ===== Importação do bundle do builder (briefing build) =====
 // Formato: {versao:1, theme:{claro,escuro}, componentes:[{id,nome,modelo}],
 // telas:[{rota,titulo,tamanho,raiz}]} — nós com estilos CSS computados.
 function px(v) {
@@ -1067,7 +1067,7 @@ function corCss(v) {
   return null;
 }
 function importThemeBuilder(theme, nome) {
-  const col = figma.variables.createVariableCollection(nome || "makefig");
+  const col = figma.variables.createVariableCollection(nome || "briefing");
   const claro = col.modes[0].modeId;
   col.renameMode(claro, "claro");
   const escuro = col.addMode("escuro");
@@ -1205,11 +1205,11 @@ function buildNo(no, ctx) {
 }
 async function importBundleBuilder(bundle, sizes) {
   await loadFonts();
-  const variaveis = importThemeBuilder(bundle.theme || {}, "makefig");
-  let page = figma.root.children.find((p) => p.name === "makefig");
+  const variaveis = importThemeBuilder(bundle.theme || {}, "briefing");
+  let page = figma.root.children.find((p) => p.name === "briefing");
   if (!page) {
     page = figma.createPage();
-    page.name = "makefig";
+    page.name = "briefing";
   }
   await figma.setCurrentPageAsync(page);
   const ctx = { componentes: new Map(), dentroModelo: false };

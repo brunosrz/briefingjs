@@ -13,7 +13,7 @@
     "vectora",
     "vectora-bot",
     "engine",
-    "makefig",
+    "briefing",
     "bau-de-berries",
     "hotel",
     "ability",
@@ -7537,18 +7537,18 @@
    ]
   },
   {
-   "id": "makefig",
-   "nome": "makefig",
+   "id": "briefing",
+   "nome": "briefing",
    "tipo": "repo",
    "pai": "brunosrz",
    "filhos": [
-    "makefig/packages",
-    "makefig/lab",
-    "makefig/tools",
-    "makefig/server"
+    "briefing/packages",
+    "briefing/lab",
+    "briefing/tools",
+    "briefing/server"
    ],
    "caminho": "",
-   "link": "https://github.com/brunosrz/makefig",
+   "link": "https://github.com/brunosrz/briefingjs",
    "arquivos": 38,
    "linguagens": [
     {
@@ -7568,21 +7568,21 @@
     "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
     "en": "Code ⇄ Figma: plugin, builder, browser extension and VS Code extension."
    },
-   "pacote": "makefig"
+   "pacote": "briefing"
   },
   {
-   "id": "makefig/packages",
+   "id": "briefing/packages",
    "nome": "packages",
    "tipo": "area",
-   "pai": "makefig",
+   "pai": "briefing",
    "filhos": [
-    "makefig/packages/builder",
-    "makefig/packages/figma",
-    "makefig/packages/navegador",
-    "makefig/packages/vscode"
+    "briefing/packages/builder",
+    "briefing/packages/figma",
+    "briefing/packages/navegador",
+    "briefing/packages/vscode"
    ],
    "caminho": "packages",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages",
    "arquivos": 31,
    "linguagens": [
     {
@@ -7600,30 +7600,30 @@
    ]
   },
   {
-   "id": "makefig/packages/builder",
+   "id": "briefing/packages/builder",
    "nome": "builder",
    "tipo": "pacote",
-   "pai": "makefig/packages",
+   "pai": "briefing/packages",
    "filhos": [
-    "makefig/packages/builder/biblioteca",
-    "makefig/packages/builder/browser",
-    "makefig/packages/builder/capture",
-    "makefig/packages/builder/cli",
-    "makefig/packages/builder/components",
-    "makefig/packages/builder/css",
-    "makefig/packages/builder/detect",
-    "makefig/packages/builder/fig-bundle",
-    "makefig/packages/builder/fig",
-    "makefig/packages/builder/html",
-    "makefig/packages/builder/index",
-    "makefig/packages/builder/kiwi",
-    "makefig/packages/builder/prova",
-    "makefig/packages/builder/routes",
-    "makefig/packages/builder/server",
-    "makefig/packages/builder/types"
+    "briefing/packages/builder/biblioteca",
+    "briefing/packages/builder/browser",
+    "briefing/packages/builder/capture",
+    "briefing/packages/builder/cli",
+    "briefing/packages/builder/components",
+    "briefing/packages/builder/css",
+    "briefing/packages/builder/detect",
+    "briefing/packages/builder/fig-bundle",
+    "briefing/packages/builder/fig",
+    "briefing/packages/builder/html",
+    "briefing/packages/builder/index",
+    "briefing/packages/builder/kiwi",
+    "briefing/packages/builder/prova",
+    "briefing/packages/builder/routes",
+    "briefing/packages/builder/server",
+    "briefing/packages/builder/types"
    ],
    "caminho": "packages/builder",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder",
    "arquivos": 26,
    "linguagens": [
     {
@@ -7640,19 +7640,19 @@
     }
    ],
    "descricao": {
-    "pt": "makefig builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
-    "en": "makefig builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas)."
+    "pt": "briefing builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
+    "en": "briefing builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas)."
    },
-   "pacote": "makefig"
+   "pacote": "briefing"
   },
   {
-   "id": "makefig/packages/builder/biblioteca",
+   "id": "briefing/packages/builder/biblioteca",
    "nome": "biblioteca",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/biblioteca.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/biblioteca.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/biblioteca.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7662,13 +7662,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/browser",
+   "id": "briefing/packages/builder/browser",
    "nome": "browser",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/browser.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/browser.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/browser.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7678,13 +7678,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/capture",
+   "id": "briefing/packages/builder/capture",
    "nome": "capture",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/capture.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/capture.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/capture.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7694,13 +7694,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/cli",
+   "id": "briefing/packages/builder/cli",
    "nome": "cli",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/cli.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/cli.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/cli.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7710,13 +7710,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/components",
+   "id": "briefing/packages/builder/components",
    "nome": "components",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/components.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/components.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/components.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7726,13 +7726,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/css",
+   "id": "briefing/packages/builder/css",
    "nome": "css",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/css.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/css.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/css.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7742,13 +7742,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/detect",
+   "id": "briefing/packages/builder/detect",
    "nome": "detect",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/detect.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/detect.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/detect.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7758,13 +7758,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/fig-bundle",
+   "id": "briefing/packages/builder/fig-bundle",
    "nome": "fig-bundle",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/fig-bundle.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/fig-bundle.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/fig-bundle.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7774,13 +7774,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/fig",
+   "id": "briefing/packages/builder/fig",
    "nome": "fig",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/fig.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/fig.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/fig.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7790,13 +7790,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/html",
+   "id": "briefing/packages/builder/html",
    "nome": "html",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/html.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/html.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/html.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7806,13 +7806,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/index",
+   "id": "briefing/packages/builder/index",
    "nome": "index",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/index.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/index.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/index.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7822,13 +7822,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/kiwi",
+   "id": "briefing/packages/builder/kiwi",
    "nome": "kiwi",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/kiwi.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/kiwi.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/kiwi.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7838,13 +7838,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/prova",
+   "id": "briefing/packages/builder/prova",
    "nome": "prova",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/prova.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/prova.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/prova.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7854,13 +7854,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/routes",
+   "id": "briefing/packages/builder/routes",
    "nome": "routes",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/routes.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/routes.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/routes.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7870,13 +7870,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/server",
+   "id": "briefing/packages/builder/server",
    "nome": "server",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/server.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/server.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/server.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7886,13 +7886,13 @@
    ]
   },
   {
-   "id": "makefig/packages/builder/types",
+   "id": "briefing/packages/builder/types",
    "nome": "types",
    "tipo": "modulo",
-   "pai": "makefig/packages/builder",
+   "pai": "briefing/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/types.ts",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/builder/src/types.ts",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/types.ts",
    "arquivos": 1,
    "linguagens": [
     {
@@ -7902,13 +7902,13 @@
    ]
   },
   {
-   "id": "makefig/packages/figma",
+   "id": "briefing/packages/figma",
    "nome": "figma",
    "tipo": "pacote",
-   "pai": "makefig/packages",
+   "pai": "briefing/packages",
    "filhos": [],
    "caminho": "packages/figma",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/figma",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/figma",
    "arquivos": 5,
    "linguagens": [
     {
@@ -7926,13 +7926,13 @@
    }
   },
   {
-   "id": "makefig/packages/navegador",
+   "id": "briefing/packages/navegador",
    "nome": "navegador",
    "tipo": "pacote",
-   "pai": "makefig/packages",
+   "pai": "briefing/packages",
    "filhos": [],
    "caminho": "packages/navegador",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/navegador",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/navegador",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -7941,13 +7941,13 @@
    }
   },
   {
-   "id": "makefig/packages/vscode",
+   "id": "briefing/packages/vscode",
    "nome": "vscode",
    "tipo": "pacote",
-   "pai": "makefig/packages",
+   "pai": "briefing/packages",
    "filhos": [],
    "caminho": "packages/vscode",
-   "link": "https://github.com/brunosrz/makefig/tree/main/packages/vscode",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/vscode",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
@@ -7956,24 +7956,24 @@
    }
   },
   {
-   "id": "makefig/lab",
+   "id": "briefing/lab",
    "nome": "lab",
    "tipo": "area",
-   "pai": "makefig",
+   "pai": "briefing",
    "filhos": [
-    "makefig/lab/html",
-    "makefig/lab/tanstack",
-    "makefig/lab/angular",
-    "makefig/lab/astro",
-    "makefig/lab/qwik",
-    "makefig/lab/remix",
-    "makefig/lab/solid",
-    "makefig/lab/svelte",
-    "makefig/lab/vinext",
-    "makefig/lab/vue-nuxt"
+    "briefing/lab/html",
+    "briefing/lab/tanstack",
+    "briefing/lab/angular",
+    "briefing/lab/astro",
+    "briefing/lab/qwik",
+    "briefing/lab/remix",
+    "briefing/lab/solid",
+    "briefing/lab/svelte",
+    "briefing/lab/vinext",
+    "briefing/lab/vue-nuxt"
    ],
    "caminho": "lab",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab",
    "arquivos": 5,
    "linguagens": [
     {
@@ -7991,16 +7991,16 @@
    ]
   },
   {
-   "id": "makefig/lab/html",
+   "id": "briefing/lab/html",
    "nome": "html",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [
-    "makefig/lab/html/css",
-    "makefig/lab/html/js"
+    "briefing/lab/html/css",
+    "briefing/lab/html/js"
    ],
    "caminho": "lab/html",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/html",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html",
    "arquivos": 4,
    "linguagens": [
     {
@@ -8017,19 +8017,19 @@
     }
    ],
    "descricao": {
-    "pt": "Stack de teste do makefig: html — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: html — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: html — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: html — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-html"
+   "pacote": "@briefingjs/lab-html"
   },
   {
-   "id": "makefig/lab/html/css",
+   "id": "briefing/lab/html/css",
    "nome": "css",
    "tipo": "modulo",
-   "pai": "makefig/lab/html",
+   "pai": "briefing/lab/html",
    "filhos": [],
    "caminho": "lab/html/css",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/html/css",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html/css",
    "arquivos": 2,
    "linguagens": [
     {
@@ -8043,13 +8043,13 @@
    ]
   },
   {
-   "id": "makefig/lab/html/js",
+   "id": "briefing/lab/html/js",
    "nome": "js",
    "tipo": "modulo",
-   "pai": "makefig/lab/html",
+   "pai": "briefing/lab/html",
    "filhos": [],
    "caminho": "lab/html/js",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/html/js",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/html/js",
    "arquivos": 1,
    "linguagens": [
     {
@@ -8059,13 +8059,13 @@
    ]
   },
   {
-   "id": "makefig/lab/tanstack",
+   "id": "briefing/lab/tanstack",
    "nome": "tanstack",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/tanstack",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/tanstack",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/tanstack",
    "arquivos": 1,
    "linguagens": [
     {
@@ -8074,147 +8074,147 @@
     }
    ],
    "descricao": {
-    "pt": "Stack de teste do makefig: tanstack — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: tanstack — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: tanstack — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: tanstack — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-tanstack"
+   "pacote": "@briefingjs/lab-tanstack"
   },
   {
-   "id": "makefig/lab/angular",
+   "id": "briefing/lab/angular",
    "nome": "angular",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/angular",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/angular",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/angular",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: angular — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: angular — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: angular — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: angular — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-angular"
+   "pacote": "@briefingjs/lab-angular"
   },
   {
-   "id": "makefig/lab/astro",
+   "id": "briefing/lab/astro",
    "nome": "astro",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/astro",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/astro",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/astro",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: astro — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: astro — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: astro — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: astro — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-astro"
+   "pacote": "@briefingjs/lab-astro"
   },
   {
-   "id": "makefig/lab/qwik",
+   "id": "briefing/lab/qwik",
    "nome": "qwik",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/qwik",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/qwik",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/qwik",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: qwik — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: qwik — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: qwik — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: qwik — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-qwik"
+   "pacote": "@briefingjs/lab-qwik"
   },
   {
-   "id": "makefig/lab/remix",
+   "id": "briefing/lab/remix",
    "nome": "remix",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/remix",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/remix",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/remix",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: remix — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: remix — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: remix — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: remix — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-remix"
+   "pacote": "@briefingjs/lab-remix"
   },
   {
-   "id": "makefig/lab/solid",
+   "id": "briefing/lab/solid",
    "nome": "solid",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/solid",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/solid",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/solid",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: solid — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: solid — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: solid — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: solid — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-solidstart"
+   "pacote": "@briefingjs/lab-solidstart"
   },
   {
-   "id": "makefig/lab/svelte",
+   "id": "briefing/lab/svelte",
    "nome": "svelte",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/svelte",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/svelte",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/svelte",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: svelte — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: svelte — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: svelte — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: svelte — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-sveltekit"
+   "pacote": "@briefingjs/lab-sveltekit"
   },
   {
-   "id": "makefig/lab/vinext",
+   "id": "briefing/lab/vinext",
    "nome": "vinext",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/vinext",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/vinext",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/vinext",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: vinext — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: vinext — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: vinext — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: vinext — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-vinext"
+   "pacote": "@briefingjs/lab-vinext"
   },
   {
-   "id": "makefig/lab/vue-nuxt",
+   "id": "briefing/lab/vue-nuxt",
    "nome": "vue-nuxt",
    "tipo": "lab",
-   "pai": "makefig/lab",
+   "pai": "briefing/lab",
    "filhos": [],
    "caminho": "lab/vue-nuxt",
-   "link": "https://github.com/brunosrz/makefig/tree/main/lab/vue-nuxt",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/lab/vue-nuxt",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do makefig: vue-nuxt — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do makefig: vue-nuxt — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefing: vue-nuxt — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefing: vue-nuxt — mesmo site de referência das outras stacks."
    },
-   "pacote": "@makefig/lab-nuxt"
+   "pacote": "@briefingjs/lab-nuxt"
   },
   {
-   "id": "makefig/tools",
+   "id": "briefing/tools",
    "nome": "tools",
    "tipo": "area",
-   "pai": "makefig",
+   "pai": "briefing",
    "filhos": [],
    "caminho": "tools",
-   "link": "https://github.com/brunosrz/makefig/tree/main/tools",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/tools",
    "arquivos": 2,
    "linguagens": [
     {
@@ -8228,13 +8228,13 @@
    ]
   },
   {
-   "id": "makefig/server",
+   "id": "briefing/server",
    "nome": "server",
    "tipo": "area",
-   "pai": "makefig",
+   "pai": "briefing",
    "filhos": [],
    "caminho": "server",
-   "link": "https://github.com/brunosrz/makefig/tree/main/server",
+   "link": "https://github.com/brunosrz/briefingjs/tree/main/server",
    "arquivos": 0,
    "linguagens": []
   },

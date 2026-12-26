@@ -1,7 +1,7 @@
 {
-  "name": "@makefig/lab-solidstart",
+  "name": "@briefingjs/lab-solidstart",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: solid — mesmo site de referência das outras stacks."
+  "description": "Stack de teste do briefing: solid — mesmo site de referência das outras stacks."
 }

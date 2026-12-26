@@ -1,10 +1,10 @@
-# makefig — figma
+# briefing — figma
 
 O plugin do Figma é a única peça que anda nos **dois sentidos**:
 exporta o design pra código (figma to code) e importa pro Figma
 (code to figma) — de uma URL ou do bundle gerado pelo
 [builder](../builder/README.md). É também a peça mais antiga do
-makefig: nasceu no Vectora, importando o frontend React + Tailwind
+briefing: nasceu no Vectora, importando o frontend React + Tailwind
 inteiro sem redesenhar nada.
 
 ## Papel
@@ -24,7 +24,7 @@ inteiro sem redesenhar nada.
 O que ele **não** faz: analisar projeto nem buildar. Quem encaixa
 no sistema de build do projeto (Nitro, Turbo, Vite...), aproveita o
 processo e entende todos os componentes e telas é o builder — a
-extensão de build do makefig; o plugin recebe o artefato pronto
+extensão de build do briefingjs; o plugin recebe o artefato pronto
 (bundle/`.fig`) e materializa no canvas.
 
 ## Como o usuário usa
@@ -76,7 +76,7 @@ Código real, herdado do Vectora e já limpo pelo lint do repo.
 Scanner e importação validados em partes — componentes `ui/*` com
 variantes e Layout automático, telas com instâncias, testes com
 mock passando. O plugin também importa o **bundle do builder**
-(`makefig build`): theme vira variáveis claro/escuro, componentes
+(`briefing build`): theme vira variáveis claro/escuro, componentes
 criados uma vez a partir do modelo capturado, telas com instâncias e
 Layout automático a partir dos estilos computados — testado com mock
 (`test-bundle.js`), ainda não no Figma real. O que falta pra ser entrega de verdade: rodar a

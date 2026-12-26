@@ -1,4 +1,4 @@
-// Modelo intermediário do makefig: o bundle que o builder gera e que
+// Modelo intermediário do briefing: o bundle que o builder gera e que
 // o plugin importa. Nós, componentes, telas e theme — sem depender
 // de framework nenhum.
 

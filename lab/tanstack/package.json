@@ -1,9 +1,9 @@
 {
-  "name": "@makefig/lab-tanstack",
+  "name": "@briefingjs/lab-tanstack",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do makefig: tanstack — mesmo site de referência das outras stacks.",
+  "description": "Stack de teste do briefing: tanstack — mesmo site de referência das outras stacks.",
   "scripts": {
     "build": "vite build",
     "dev": "vite dev --port 3101",

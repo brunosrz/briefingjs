@@ -2,10 +2,10 @@
 
 Ideia doente (do jeito bom): uma pasta com vários projetos, todos
 iguais — scaffolds de 1 página com os mesmos componentes — pra botar
-em prática o suporte do builder. Como o makefig é uma extensão pros
+em prática o suporte do builder. Como o briefingjs é uma extensão pros
 sistemas de build, cada stack exercita um **motor** diferente
 (Nitro, Vite, Turborepo, webpack/Rspack, Nx...): o mesmo site
-buildado por cada motor, com o makefig encaixando em cada processo e
+buildado por cada motor, com o briefingjs encaixando em cada processo e
 emitindo Figma em vez de código. Um projeto por framework (cobre a
 família dele); dependências podem e devem repetir entre stacks,
 framework não. Cada stack roda o bootstrap/init oficial, instala o
@@ -44,7 +44,7 @@ animação, estado, gráfico, editor...) troca de pacote a cada stack.
 
 ### 1. vinext + Vite + Turborepo + shadcn/ui
 
-Motor: Vite + Turborepo (orquestração) — o makefig encaixa no pipeline do Turbo e nos plugins do Vite.
+Motor: Vite + Turborepo (orquestração) — o briefingjs encaixa no pipeline do Turbo e nos plugins do Vite.
 
 O vinext é a mesma coisa do Next (API do Next reimplementada sobre
 Vite, da Cloudflare) — ocupa o lugar do Next e exercita o mesmo
@@ -154,7 +154,7 @@ Motor: Vite (Qwik City) — resumability muda o que o build emite.
 
 ### 10. HTML + CSS puros
 
-Motor: nenhum — é o chão da compatibilidade, sem sistema de build pra encaixar; o makefig captura o estático direto.
+Motor: nenhum — é o chão da compatibilidade, sem sistema de build pra encaixar; o briefingjs captura o estático direto.
 
 - Sem bootstrap: arquivos na mão, servidor estático
 - Estilo: CSS puro, Less num arquivo, styled-components não (sem
