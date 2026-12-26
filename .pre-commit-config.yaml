@@ -10,4 +10,4 @@ repos:
     rev: v3.4.2
     hooks:
       - id: prettier
-        types_or: [markdown, html, css, json, yaml, javascript, typescript]
+        types_or: [markdown, html, css, json, yaml, javascript, ts]
