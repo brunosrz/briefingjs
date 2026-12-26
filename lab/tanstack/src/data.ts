@@ -95,14 +95,6 @@ export const linguagens = [
   { nome: "C++", repos: 2 }, { nome: "GDScript", repos: 2 }, { nome: "Rust", repos: 1 },
 ];
 
-export const codigosExemplo: Record<string, { arquivo: string; linguagem: string; codigo: string }> = {
-  makefig: { arquivo: "makefig.ts", linguagem: "typescript", codigo: `// makefig — código vira Figma, sem redesenhar\ntype No = { tipo: string; filhos: No[] };\n\nfunction capturar(raiz: HTMLElement): No {\n  return {\n    tipo: raiz.tagName.toLowerCase(),\n    filhos: [...raiz.children].map((f) => capturar(f as HTMLElement)),\n  };\n}\n\nconsole.log("nós capturados:", capturar(document.body).filhos.length);` },
-  vectora: { arquivo: "vectora.rs", linguagem: "rust", codigo: `// Vectora — escrita só roda com aprovação humana\nfn main() {\n    let evento = "tool.call";\n    println!("{evento} aguardando aprovação");\n}` },
-  imagens: { arquivo: "otimizar_imagens.py", linguagem: "python", codigo: `# Otimiza imagens do site sem perder qualidade visível\ndef otimizar(caminho: str) -> str:\n    return caminho.replace(".png", ".webp")\n\nprint(otimizar("hero.png"))` },
-  healthcheck: { arquivo: "healthcheck.go", linguagem: "go", codigo: `package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("ok")\n}` },
-  ability: { arquivo: "player_fighter.gd", linguagem: "gdscript", codigo: `extends CharacterBody2D\n# AbilitySystem: habilidades .tres desbloqueadas e ativadas\n# por try_activate_ability_by_resource, tags de movimento\n# e stamina por atributo/efeito.\nfunc _physics_process(delta: float) -> void:\n\tmove_and_slide()` },
-};
-
 export const markdownPadrao = `# makefig
 
 **Código ⇄ Figma**, sem redesenhar.

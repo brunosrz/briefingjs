@@ -49,13 +49,42 @@ export interface VistaGrafo {
   y: number;
 }
 
+// Editor/terminal iguais ao lab/html: código editado por arquivo
+// e por idioma, saída da última execução e terminal inteiro
+// (histórico, transcrição, rascunho, programa, input pendente)
+// sobrevivem ao reload.
+export type CodigosSalvos = Record<string, Partial<Record<Idioma, string>>>;
+
+export interface EstadoSaida {
+  texto: string;
+  erro: boolean;
+}
+
+export interface EntradaTranscricao {
+  t: "cmd" | "out";
+  v: string;
+}
+
+export interface EstadoTerminal {
+  historico: string[];
+  transcricao: EntradaTranscricao[] | null;
+  rascunho: string;
+  programa: {
+    variaveis: Record<string, unknown>;
+    constantes: string[];
+    funcoes: Record<string, string>;
+  };
+  aguardandoInput: { pergunta: string; resto: string } | null;
+}
+
 export interface EstadoLab {
   idioma: Idioma;
   tema: "claro" | "escuro";
   aba: Aba;
   arquivo: string;
-  codigos: Record<string, string>;
-  saida: string;
+  codigos: CodigosSalvos;
+  saida: EstadoSaida | null;
+  terminal: EstadoTerminal;
   markdown: string;
   trajetoria: string;
   formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
@@ -186,6 +215,115 @@ function sanitizarVistaGrafo(salvo: Partial<EstadoLab>): VistaGrafo {
   return vista;
 }
 
+const terminalPadrao = (): EstadoTerminal => ({
+  historico: [],
+  transcricao: null,
+  rascunho: "",
+  programa: { variaveis: {}, constantes: [], funcoes: {} },
+  aguardandoInput: null,
+});
+
+const ARQUIVOS = ["makefig", "vectora", "imagens", "healthcheck", "ability"];
+const textoSalvo = (v: unknown, max: number): string | null =>
+  typeof v === "string" ? v.slice(0, max) : null;
+
+// Mesma sanitização do lab/html, migrando o formato antigo deste
+// lab (codigos como string solta e saida como string).
+function sanitizarCodigos(bruto: unknown): CodigosSalvos {
+  const codigos: CodigosSalvos = {};
+  if (!bruto || typeof bruto !== "object") return codigos;
+  const salvo = bruto as Record<string, unknown>;
+  for (const arquivo of ARQUIVOS) {
+    const porIdioma = salvo[arquivo];
+    if (typeof porIdioma === "string") {
+      const codigo = textoSalvo(porIdioma, 60000);
+      if (codigo !== null) codigos[arquivo] = { pt: codigo };
+      continue;
+    }
+    if (!porIdioma || typeof porIdioma !== "object") continue;
+    const limpo: Partial<Record<Idioma, string>> = {};
+    for (const lang of ["pt", "en"] as const) {
+      const codigo = textoSalvo((porIdioma as Record<string, unknown>)[lang], 60000);
+      if (codigo !== null) limpo[lang] = codigo;
+    }
+    if (Object.keys(limpo).length) codigos[arquivo] = limpo;
+  }
+  return codigos;
+}
+
+function sanitizarSaida(bruto: unknown): EstadoSaida | null {
+  if (typeof bruto === "string" && bruto) {
+    return { texto: bruto.slice(0, 20000), erro: false };
+  }
+  if (!bruto || typeof bruto !== "object") return null;
+  const texto = textoSalvo((bruto as Record<string, unknown>).texto, 20000);
+  if (texto === null) return null;
+  return { texto, erro: (bruto as Record<string, unknown>).erro === true };
+}
+
+function sanitizarTerminal(bruto: unknown): EstadoTerminal {
+  const terminal = terminalPadrao();
+  if (!bruto || typeof bruto !== "object") return terminal;
+  const t = bruto as Record<string, unknown>;
+  if (Array.isArray(t.historico)) {
+    terminal.historico = t.historico
+      .filter((v): v is string => typeof v === "string")
+      .map((v) => v.slice(0, 1000))
+      .slice(-100);
+  }
+  if (Array.isArray(t.transcricao)) {
+    terminal.transcricao = t.transcricao
+      .filter(
+        (e): e is EntradaTranscricao =>
+          !!e &&
+          typeof e === "object" &&
+          ((e as EntradaTranscricao).t === "cmd" || (e as EntradaTranscricao).t === "out") &&
+          typeof (e as EntradaTranscricao).v === "string",
+      )
+      .map((e) => ({ t: e.t, v: e.v.slice(0, 6000) }))
+      .slice(-300);
+  }
+  terminal.rascunho = textoSalvo(t.rascunho, 1000) ?? "";
+  if (t.programa && typeof t.programa === "object") {
+    const p = t.programa as Record<string, unknown>;
+    const nomeValido = (n: string) => /^[A-Za-z_$][\w$]*$/.test(n);
+    if (p.variaveis && typeof p.variaveis === "object") {
+      for (const [nome, valor] of Object.entries(p.variaveis).slice(0, 50)) {
+        if (!nomeValido(nome)) continue;
+        try {
+          if (JSON.stringify(valor).length <= 4000) {
+            terminal.programa.variaveis[nome] = valor;
+          }
+        } catch {
+          /* valor não serializável: fora */
+        }
+      }
+    }
+    if (Array.isArray(p.constantes)) {
+      terminal.programa.constantes = p.constantes
+        .filter((n): n is string => typeof n === "string" && nomeValido(n))
+        .slice(0, 50);
+    }
+    if (p.funcoes && typeof p.funcoes === "object") {
+      for (const [nome, fonte] of Object.entries(p.funcoes).slice(0, 20)) {
+        const texto = textoSalvo(fonte, 2000);
+        if (nomeValido(nome) && texto !== null) {
+          terminal.programa.funcoes[nome] = texto;
+        }
+      }
+    }
+  }
+  if (t.aguardandoInput && typeof t.aguardandoInput === "object") {
+    const brutoInput = t.aguardandoInput as Record<string, unknown>;
+    const pergunta = textoSalvo(brutoInput.pergunta, 500);
+    const resto = textoSalvo(brutoInput.resto, 2000);
+    if (pergunta !== null && resto !== null) {
+      terminal.aguardandoInput = { pergunta, resto };
+    }
+  }
+  return terminal;
+}
+
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
@@ -194,7 +332,8 @@ export const useLab = create<EstadoLab>()(
       aba: "editor",
       arquivo: "makefig",
       codigos: {},
-      saida: "",
+      saida: null,
+      terminal: terminalPadrao(),
       markdown: "",
       trajetoria: "vectora",
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
@@ -234,6 +373,9 @@ export const useLab = create<EstadoLab>()(
               : null,
           grafoVista: sanitizarVistaGrafo(salvo),
           grafoCameraVersao: salvo.grafoCameraVersao === 2 ? 2 : 0,
+          codigos: sanitizarCodigos(salvo.codigos),
+          saida: sanitizarSaida(salvo.saida),
+          terminal: sanitizarTerminal(salvo.terminal),
           pdf: sanitizarPdf(salvo.pdf, { pdfPagina, pdfEscala }),
           jogo: sanitizarJogo(salvo.jogo),
           set: atual.set,

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { codigosExemplo, markdownPadrao, t } from "../data";
+import { markdownPadrao, t } from "../data";
 import { useLab, type Aba } from "../store";
+import { Editor } from "./editor";
 import { Jogo } from "./cobrinha";
+import { Terminal } from "./terminal";
 import { Grafo } from "./grafo";
 import { Pdf } from "./pdf";
 
@@ -13,109 +14,6 @@ const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "grafo", rotulo: "Grafo" }, { id: "markdown", rotulo: "Markdown" },
   { id: "pdf", rotulo: "PDF" }, { id: "jogo", rotulo: "Jogo" },
 ];
-
-function Editor() {
-  const { idioma, arquivo, codigos, saida, set } = useLab();
-  const ref = useRef<HTMLDivElement>(null);
-  const exemplo = codigosExemplo[arquivo] ?? codigosExemplo.makefig!;
-  const codigo = codigos[arquivo] ?? exemplo.codigo;
-  useEffect(() => {
-    let editor: { dispose: () => void } | undefined;
-    let cancelado = false;
-    (async () => {
-      const monaco = await import("monaco-editor");
-      if (cancelado || !ref.current) return;
-      const ed = monaco.editor.create(ref.current, {
-        value: codigo, language: exemplo.linguagem, theme: "vs-dark",
-        automaticLayout: true, minimap: { enabled: false }, fontSize: 13,
-      });
-      editor = ed;
-      ed.onDidChangeModelContent(() =>
-        set({ codigos: { ...useLab.getState().codigos, [arquivo]: ed.getValue() } }));
-    })();
-    return () => { cancelado = true; editor?.dispose(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arquivo]);
-  const rodar = () => {
-    if (arquivo !== "makefig") {
-      set({ saida: `$ ${exemplo.arquivo}\n[ok] sintaxe conferida; execução simulada nesta stack.` });
-      return;
-    }
-    const logs: string[] = [];
-    try {
-      const fn = new Function("console", "document", codigo.replace(/: [A-Za-z<>\[\]]+/g, ""));
-      fn({ log: (...a: unknown[]) => logs.push(a.join(" ")) }, document);
-      set({ saida: logs.join("\n") || "[ok] rodou sem saída" });
-    } catch (e) { set({ saida: `erro: ${e instanceof Error ? e.message : String(e)}` }); }
-  };
-  return (
-    <div className="tab-painel pg-janela" data-painel="editor">
-      <div className="pg-topo"><span className="pg-titulo">~/brunosrz/playground/editor</span>
-        <span className="pg-acoes">
-          <button className="pg-acao secundaria" onClick={() => { const c = { ...codigos }; delete c[arquivo]; set({ codigos: c }); }}>{t(idioma, "Resetar")}</button>
-          <button className="pg-acao" onClick={rodar}>{t(idioma, "Rodar")}</button>
-        </span></div>
-      <div className="editor-abas" role="tablist" aria-label={t(idioma, "Arquivos")}>
-        {Object.entries(codigosExemplo).map(([id, ex]) => (
-          <button key={id} aria-selected={arquivo === id} onClick={() => set({ arquivo: id })}>{ex.arquivo}</button>
-        ))}
-      </div>
-      <div className="editor-grade">
-        <div ref={ref} id="monaco" style={{ minHeight: 320 }} aria-label={t(idioma, "Editor de código Monaco")} />
-        <div className="editor-saida"><p className="pg-rotulo">{t(idioma, "Saída")}</p>
-          <pre id="saida-xterm" style={{ whiteSpace: "pre-wrap", padding: 12 }}>{saida || t(idioma, "Saída aparece aqui.")}</pre></div>
-      </div>
-    </div>
-  );
-}
-
-function Terminal() {
-  const { idioma } = useLab();
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let term: { dispose: () => void } | undefined; let cancelado = false;
-    (async () => {
-      const { Terminal: XTerm } = await import("@xterm/xterm");
-      const { FitAddon } = await import("@xterm/addon-fit");
-      await import("@xterm/xterm/css/xterm.css");
-      if (cancelado || !ref.current) return;
-      const x = new XTerm({ theme: { background: "#101013" }, fontFamily: "JetBrains Mono, monospace", fontSize: 13 });
-      const fit = new FitAddon(); x.loadAddon(fit); x.open(ref.current); fit.fit(); term = x;
-      x.writeln("brunosrz — terminal do playground. Digite help.");
-      let linha = ""; const vars: Record<string, number> = {};
-      const prompt = () => x.write("\r\n$ ");
-      prompt();
-      x.onData((d) => {
-        if (d === "\r") {
-          const cmd = linha.trim(); linha = ""; x.write("\r\n");
-          if (cmd === "help") x.writeln("help · sobre · projetos · stack · contato · makefig build · print(\"oi\") · 2+10");
-          else if (cmd === "sobre" || cmd === "about") x.writeln("Bruno Soares — engenheiro de software, IA aplicada.");
-          else if (cmd === "projetos" || cmd === "projects") x.writeln("Vectora · makefig · bau-de-berries · AbilitySystem · hotel · Vectora Bot");
-          else if (cmd === "stack") x.writeln("TanStack Start · React 19 · Vite · Nitro · Tailwind v4 · Radix · Zustand");
-          else if (cmd === "contato" || cmd === "contact") x.writeln("github.com/brunosrz");
-          else if (cmd === "makefig build") x.writeln("makefig: bundle gerado — código ⇄ Figma, sem redesenhar.");
-          else if (/^print\(.*\)$/.test(cmd)) x.writeln(cmd.slice(6, -1).replace(/^["']|["']$/g, ""));
-          else if (/^[\d\s+\-*/().x]+$/.test(cmd) && cmd) {
-            try { x.writeln(String(Function(`return (${cmd.replace(/x/g, "*")})`)())); } catch { x.writeln("erro de sintaxe"); }
-          } else if (/^[A-Za-z_]\w*\s*=/.test(cmd)) {
-            const [n, v] = cmd.split("="); vars[n!.trim()] = Number(v); x.writeln(`${n!.trim()} = ${vars[n!.trim()]}`);
-          } else if (cmd in vars) x.writeln(String(vars[cmd]));
-          else if (cmd) x.writeln(`comando não encontrado: ${cmd} (help lista tudo)`);
-          prompt();
-        } else if (d === "\x7f") { linha = linha.slice(0, -1); x.write("\b \b"); }
-        else { linha += d; x.write(d); }
-      });
-    })();
-    return () => { cancelado = true; term?.dispose(); };
-  }, []);
-  return (
-    <div className="tab-painel pg-janela" data-painel="terminal">
-      <div className="pg-topo"><span className="pg-titulo">~/brunosrz/playground/terminal</span><span className="pg-meta">xterm.js</span></div>
-      <div ref={ref} id="xterm" style={{ minHeight: 300, padding: 8 }} aria-label={t(idioma, "Terminal interativo")} />
-      <p className="dica pg-status">{t(idioma, 'Comandos: help, print("oi"), 2+10, projetos, makefig build')}</p>
-    </div>
-  );
-}
 
 function Markdown() {
   const { idioma, markdown, set } = useLab();
