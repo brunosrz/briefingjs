@@ -115,10 +115,16 @@ Padrão dos repos do Bruno, sem brincadeira:
   plugin, validador da prova, lab HTML na régua) — `scons test`
   roda tudo e falha se algo quebrar.
 - **SConstruct canivete suíço**:
-  `scons check|typecheck|test|prova|lint|format|build|dist|deploy|clean`
+  `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean`
   — `scons prova` builda o lab/html e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
   reporta e pula, o resto falha com exit != 0.
+- **Usar o builder**: `scons install` builda e instala o binário
+  `makefig` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
+  `scons uninstall` remove). Depois, de qualquer pasta:
+  `makefig build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
+  e `.fig` ao lado. Flags: `--rotas`, `--tamanhos`, `--saida`,
+  `--sem-navegador`, `--ajuda`.
 - **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
   e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
   toda a distribuição — GitHub Release com os artefatos (zip do

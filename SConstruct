@@ -14,6 +14,10 @@
 #   format     biome check --write + prettier --write
 #   build      builda todas as peças (figma, builder, navegador,
 #              vscode, server); peça ainda vazia reporta e pula
+#   install    builda e instala o builder na máquina: binário
+#              `makefig` em ~/.local/bin (PREFIX=... pra mudar),
+#              rodável de qualquer lugar — `makefig build <pasta>`
+#   uninstall  remove o que o install pôs
 #   dist       empacota artefatos em dist/ (zip do plugin figma, zip
 #              da extensão navegador, vsix do vscode, tarball builder)
 #   deploy     server no Cloudflare via wrangler (quando existir)
@@ -136,6 +140,42 @@ def fazer_build(target, source, env):
                 return codigo
         else:
             print(f"pula build: {peca} (ainda vazio)")
+    return 0
+
+
+def prefixo():
+    return os.environ.get("PREFIX") or os.path.expanduser("~/.local")
+
+
+def fazer_install(target, source, env):
+    codigo = fazer_build(target, source, env)
+    if codigo:
+        return codigo
+    destino = os.path.join(prefixo(), "share", "makefig")
+    binario = os.path.join(prefixo(), "bin", "makefig")
+    if os.path.isdir(destino):
+        shutil.rmtree(destino)
+    shutil.copytree("packages/builder/dist", os.path.join(destino, "dist"))
+    os.makedirs(os.path.dirname(binario), exist_ok=True)
+    with open(binario, "w", encoding="utf-8") as arquivo:
+        arquivo.write(
+            f'#!/bin/sh\nexec node "{os.path.join(destino, "dist", "cli.js")}" "$@"\n'
+        )
+    os.chmod(binario, 0o755)
+    print(f"instalado: {binario} (builder em {destino})")
+    if os.path.dirname(binario) not in os.environ.get("PATH", "").split(":"):
+        print(f"aviso: {os.path.dirname(binario)} não está no PATH")
+    return rodar([binario, "--ajuda"])
+
+
+def fazer_uninstall(target, source, env):
+    destino = os.path.join(prefixo(), "share", "makefig")
+    binario = os.path.join(prefixo(), "bin", "makefig")
+    if os.path.isdir(destino):
+        shutil.rmtree(destino)
+    if os.path.exists(binario):
+        os.remove(binario)
+    print(f"removido: {binario} e {destino}")
     return 0
 
 
@@ -267,6 +307,8 @@ validate = alvo("validate", fazer_prova)
 lint = alvo("lint", fazer_lint)
 formatar = alvo("format", fazer_format)
 build = alvo("build", fazer_build)
+install = alvo("install", fazer_install)
+uninstall = alvo("uninstall", fazer_uninstall)
 dist = alvo("dist", fazer_dist)
 deploy = alvo("deploy", fazer_deploy)
 clean = alvo("clean", fazer_clean)

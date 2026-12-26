@@ -10,8 +10,16 @@ Só código → Figma. O sentido inverso (Figma → código) é do plugin.
 
 ## Como o usuário usa
 
-Instala temporariamente no projeto e roda um comando de build, no
-espírito de `turbo build` / `nitro build`:
+Hoje, do clone do makefig:
+
+```bash
+scons install          # builda e põe o binário makefig em ~/.local/bin
+makefig build <pasta>  # de qualquer lugar
+```
+
+`scons uninstall` remove; `PREFIX=...` muda o destino. O destino do
+produto é instalar temporariamente no projeto, no espírito de
+`turbo build` / `nitro build`:
 
 ```bash
 bun add -d makefig
