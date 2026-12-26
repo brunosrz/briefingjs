@@ -579,7 +579,14 @@ def fazer_dist(target, source, env):
     if os.path.isfile("extensions/browser/manifest.json"):
         passos.append(
             (
-                ["zip", "-qr", "../../dist/briefingjs-navegador.zip", ".", "-x", "*.md"],
+                [
+                    "zip",
+                    "-qr",
+                    "../../dist/briefingjs-navegador.zip",
+                    ".",
+                    "-x",
+                    "*.md",
+                ],
                 "extensions/browser",
                 "dist/briefingjs-navegador.zip ok",
             )
