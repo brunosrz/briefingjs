@@ -39,8 +39,12 @@ Anotar todos, estudar os relevantes.
 
 ## Análise de produto (design system a partir do site)
 
-- **Restam 7** — concorrente de peso na análise: a "Visão geral"
-  dele é uma análise real do produto, não só captura. Entrega
+- **Extensão de análise mostrada pelo Bruno em 26/12/2026**
+  (nome não identificado nos prints — o "Restam 7" que aparece
+  no painel é o contador de usos gratuitos restantes, não o
+  nome do produto) — concorrente de peso na análise: a "Visão
+  geral" dela é uma análise real do produto, não só captura.
+  Entrega
   banner social capturado, layout, tipografia (famílias com
   pesos/estilos), paleta por teoria das cores
   (primária/secundária/terciária/neutra com escalas), cores,
@@ -50,7 +54,7 @@ Anotar todos, estudar os relevantes.
   peso da página e infos de CSS. É a régua do nosso relatório
   de análise (`dist/<projeto>-relatorio.md`/`.pdf`, gerado pelo
   builder a partir da mesma captura do .fig). Além da visão
-  geral, o Restam 7 tem: **DESIGN.md e SKILL.md gerados** —
+  geral, a extensão tem: **DESIGN.md e SKILL.md gerados** —
   mesmo conteúdo nos dois (o SKILL.md com frontmatter
   `name`/`description` de skill de agente), em inglês, com
   Mission, Brand (produto/URL/audiência/superfície), Style

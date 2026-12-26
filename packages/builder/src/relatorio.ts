@@ -1,9 +1,10 @@
 // Relatório de análise do produto capturado — a "Visão geral"
-// que o Restam entrega e o Bruno cobrou termos também: banner
-// social, layout, tipografia, paleta por teoria das cores,
-// cores, ícones, espaçamento, movimento, contraste WCAG, peso
-// da página e infos de CSS. Tudo medido da captura real; o que
-// a captura não mediu, o relatório diz que não mediu.
+// que a extensão de análise mostrada pelo Bruno entrega e ele
+// cobrou termos também: banner social, layout, tipografia,
+// paleta por teoria das cores, cores, ícones, espaçamento,
+// movimento, contraste WCAG, peso da página e infos de CSS.
+// Tudo medido da captura real; o que a captura não mediu, o
+// relatório diz que não mediu.
 
 import { type CorCapturada, coletarPaleta, parseCor } from "./cores.js";
 import { pdfDeTexto } from "./pdf.js";
