@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { useQuery } from "@tanstack/react-query";
 import { codigosExemplo, markdownPadrao, t } from "../data";
 import { useLab, type Aba } from "../store";
+import { Jogo } from "./cobrinha";
 
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "editor", rotulo: "Editor" }, { id: "terminal", rotulo: "Terminal" },
@@ -230,98 +231,6 @@ function Pdf() {
         </div>
       </div>
       <p className="dica pg-status">{t(idioma, "Relatório técnico do makefig em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.")}</p>
-    </div>
-  );
-}
-
-function Jogo() {
-  const { idioma, jogo, set } = useLab();
-  const ref = useRef<HTMLCanvasElement>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [pontos, setPontos] = useState(3); const [tempo, setTempo] = useState(0);
-  const [rodando, setRodando] = useState(false);
-  const estado = useRef({ cobra: [{ x: 9, y: 9 }, { x: 8, y: 9 }, { x: 7, y: 9 }], dir: { x: 1, y: 0 }, comidas: [] as { x: number; y: number }[], obstaculos: [] as { x: number; y: number }[] });
-  const sortear = () => {
-    const livre = () => { let p: { x: number; y: number }; do { p = { x: Math.floor(Math.random() * 18), y: Math.floor(Math.random() * 18) }; }
-      while (estado.current.cobra.some((c) => c.x === p.x && c.y === p.y)); return p; };
-    estado.current.comidas = Array.from({ length: jogo.comidas }, livre);
-    estado.current.obstaculos = Array.from({ length: jogo.obstaculos }, livre);
-  };
-  const desenhar = () => {
-    const cv = ref.current; if (!cv) return; const ctx = cv.getContext("2d"); if (!ctx) return;
-    const cel = cv.width / 18; ctx.fillStyle = "#101013"; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = "#52525b"; estado.current.obstaculos.forEach((o) => ctx.fillRect(o.x * cel, o.y * cel, cel - 1, cel - 1));
-    ctx.fillStyle = "#fbbf24"; estado.current.comidas.forEach((c) => { ctx.beginPath(); ctx.arc(c.x * cel + cel / 2, c.y * cel + cel / 2, cel / 3, 0, 7); ctx.fill(); });
-    estado.current.cobra.forEach((c, i) => { ctx.fillStyle = i === 0 ? "#77d6a2" : "#3399ff"; ctx.fillRect(c.x * cel, c.y * cel, cel - 1, cel - 1); });
-  };
-  useEffect(() => { sortear(); desenhar(); /* eslint-disable-next-line */ }, [jogo.comidas, jogo.obstaculos]);
-  useEffect(() => {
-    if (!rodando) { audio.current?.pause(); return; }
-    if (!audio.current) audio.current = new Audio("/audio/musica-01.ogg");
-    audio.current.volume = jogo.mudo ? 0 : jogo.volume; audio.current.loop = true;
-    audio.current.play().catch(() => undefined);
-    const iv = setInterval(() => {
-      const e = estado.current; const cabeca = { x: e.cobra[0]!.x + e.dir.x, y: e.cobra[0]!.y + e.dir.y };
-      if (cabeca.x < 0 || cabeca.y < 0 || cabeca.x >= 18 || cabeca.y >= 18 ||
-          e.cobra.some((c) => c.x === cabeca.x && c.y === cabeca.y) ||
-          e.obstaculos.some((o) => o.x === cabeca.x && o.y === cabeca.y)) {
-        setRodando(false);
-        set({ jogo: { ...useLab.getState().jogo, recorde: Math.max(jogo.recorde, e.cobra.length), melhorTempo: Math.max(jogo.melhorTempo, tempo) } });
-        e.cobra = [{ x: 9, y: 9 }, { x: 8, y: 9 }, { x: 7, y: 9 }]; e.dir = { x: 1, y: 0 }; sortear(); setTempo(0);
-      } else {
-        e.cobra.unshift(cabeca);
-        const comeu = e.comidas.findIndex((c) => c.x === cabeca.x && c.y === cabeca.y);
-        if (comeu >= 0) e.comidas[comeu] = { x: Math.floor(Math.random() * 18), y: Math.floor(Math.random() * 18) };
-        else e.cobra.pop();
-        setPontos(e.cobra.length); setTempo((s) => s + 0.16);
-      }
-      desenhar();
-    }, 160);
-    return () => clearInterval(iv);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rodando, jogo.volume, jogo.mudo]);
-  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-  return (
-    <div className="tab-painel pg-janela" data-painel="jogo">
-      <div className="pg-topo"><span className="pg-titulo">{t(idioma, "~/brunosrz/playground/jogo")}</span><span className="pg-meta">canvas</span></div>
-      <div className="jogo-grade">
-        <div className="jogo-info">
-          <h3>{t(idioma, "Cobrinha, a minha do Godot")}</h3>
-          <p className="leitura">{t(idioma, "A Cobrinha que eu fiz na Godot, refeita aqui: tabuleiro 18×18, comidas e obstáculos configuráveis e as músicas originais revezando. Pontos são o tamanho dela; recorde, tempo e partida ficam salvos.")}</p>
-          <div className="jogo-placar">
-            <div><p className="jogo-rotulo">{t(idioma, "Pontos")}</p><p className="jogo-numero">{pontos}</p></div>
-            <div><p className="jogo-rotulo">{t(idioma, "Recorde")}</p><p className="jogo-numero">{jogo.recorde}</p></div>
-            <div><p className="jogo-rotulo">{t(idioma, "Tempo")}</p><p className="jogo-numero">{fmt(tempo)}</p></div>
-            <div><p className="jogo-rotulo">{t(idioma, "Melhor tempo")}</p><p className="jogo-numero">{fmt(jogo.melhorTempo)}</p></div>
-          </div>
-          <div className="jogo-opcoes">
-            <label className="jogo-opcao"><span>{t(idioma, "Comidas")}</span>
-              <input type="range" min={1} max={8} value={jogo.comidas} onChange={(e) => set({ jogo: { ...jogo, comidas: Number(e.target.value) } })} /><output>{jogo.comidas}</output></label>
-            <label className="jogo-opcao"><span>{t(idioma, "Obstáculos")}</span>
-              <input type="range" min={0} max={12} value={jogo.obstaculos} onChange={(e) => set({ jogo: { ...jogo, obstaculos: Number(e.target.value) } })} /><output>{jogo.obstaculos}</output></label>
-            <label className="jogo-opcao"><span>Volume</span>
-              <input type="range" min={0} max={100} value={Math.round(jogo.volume * 100)} onChange={(e) => set({ jogo: { ...jogo, volume: Number(e.target.value) / 100 } })} /><output>{Math.round(jogo.volume * 100)}%</output></label>
-          </div>
-          <div className="jogo-acoes">
-            <button className="pg-acao" onClick={() => setRodando(!rodando)}>{rodando ? "Pausar" : t(idioma, "Continuar")}</button>
-            <button className="pg-acao secundaria" onClick={() => { estado.current.cobra = [{ x: 9, y: 9 }, { x: 8, y: 9 }, { x: 7, y: 9 }]; sortear(); setPontos(3); setTempo(0); desenhar(); }}>{t(idioma, "Reiniciar")}</button>
-            <button className="pg-acao secundaria" onClick={() => set({ jogo: { ...jogo, mudo: !jogo.mudo } })}>{t(idioma, "Mutar")}</button>
-          </div>
-          <p className="dica" aria-live="polite">{t(idioma, "Pausado — aperte as setas, WASD ou espaço para continuar.")}</p>
-        </div>
-        <div className="jogo-palco">
-          <canvas ref={ref} id="jogo-canvas" width={432} height={432} tabIndex={0} aria-label={t(idioma, "Jogo da Cobrinha jogável")}
-            onKeyDown={(e) => {
-              const d = estado.current.dir;
-              if ((e.key === "ArrowUp" || e.key === "w") && d.y !== 1) estado.current.dir = { x: 0, y: -1 };
-              else if ((e.key === "ArrowDown" || e.key === "s") && d.y !== -1) estado.current.dir = { x: 0, y: 1 };
-              else if ((e.key === "ArrowLeft" || e.key === "a") && d.x !== 1) estado.current.dir = { x: -1, y: 0 };
-              else if ((e.key === "ArrowRight" || e.key === "d") && d.x !== -1) estado.current.dir = { x: 1, y: 0 };
-              else if (e.key === " ") { e.preventDefault(); setRodando(!rodando); }
-              if (e.key.startsWith("Arrow")) { e.preventDefault(); setRodando(true); }
-            }} />
-        </div>
-      </div>
     </div>
   );
 }

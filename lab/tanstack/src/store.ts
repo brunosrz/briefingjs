@@ -5,6 +5,32 @@ import { immer } from "zustand/middleware/immer";
 export type Idioma = "pt" | "en";
 export type Aba = "editor" | "terminal" | "grafo" | "markdown" | "pdf" | "jogo";
 
+export interface Celula {
+  x: number;
+  y: number;
+}
+
+// Partida da Cobrinha salva, como o save_player.cfg do original e
+// igual ao lab/html: recarregar volta pra partida pausada.
+export interface PartidaSalva {
+  cobra: Celula[];
+  dir: Celula;
+  comidas: Celula[];
+  obstaculos: Celula[];
+  tempo: number;
+}
+
+export interface EstadoJogo {
+  recorde: number;
+  melhorTempo: number;
+  musica: number;
+  mudo: boolean;
+  volume: number;
+  comidas: number;
+  obstaculos: number;
+  partida: PartidaSalva | null;
+}
+
 export interface EstadoLab {
   idioma: Idioma;
   tema: "claro" | "escuro";
@@ -19,8 +45,86 @@ export interface EstadoLab {
   grafoNo: string | null;
   pdfPagina: number;
   pdfEscala: number;
-  jogo: { recorde: number; melhorTempo: number; comidas: number; obstaculos: number; volume: number; mudo: boolean };
+  jogo: EstadoJogo;
   set: (patch: Partial<EstadoLab>) => void;
+}
+
+const jogoPadrao = (): EstadoJogo => ({
+  recorde: 3,
+  melhorTempo: 0,
+  musica: 0,
+  mudo: false,
+  volume: 0.5,
+  comidas: 2,
+  obstaculos: 2,
+  partida: null,
+});
+
+// Mesma sanitização do estado do lab/html: valor salvo fora da
+// faixa ou partida quebrada não entra; cada visita avança pra
+// próxima música, como no jogo.gd dele.
+function sanitizarJogo(bruto: unknown): EstadoJogo {
+  const jogo = jogoPadrao();
+  if (!bruto || typeof bruto !== "object") return jogo;
+  const salvo = bruto as Partial<Record<keyof EstadoJogo, unknown>>;
+  const recorde = Math.trunc(Number(salvo.recorde));
+  // Recorde antigo era em pontos (10 por mordida); o da Cobrinha
+  // é o tamanho dela. Valor grande demais cai pra conversão.
+  if (Number.isFinite(recorde) && recorde > 0) {
+    jogo.recorde = Math.min(recorde > 324 ? Math.floor(recorde / 10) + 3 : recorde, 324);
+  }
+  const melhorTempo = Number(salvo.melhorTempo);
+  if (Number.isFinite(melhorTempo) && melhorTempo > 0) {
+    jogo.melhorTempo = Math.min(melhorTempo, 86400);
+  }
+  const musica = Math.trunc(Number(salvo.musica));
+  jogo.musica = Number.isFinite(musica) ? (Math.abs(musica) + 1) % 3 : 0;
+  jogo.mudo = salvo.mudo === true;
+  const volume = Number(salvo.volume);
+  if (Number.isFinite(volume)) {
+    jogo.volume = Math.min(1, Math.max(0, volume));
+  }
+  const quantidade = (valor: unknown, min: number, max: number, padrao: number) => {
+    const numero = Math.trunc(Number(valor));
+    return Number.isFinite(numero) ? Math.min(max, Math.max(min, numero)) : padrao;
+  };
+  jogo.comidas = quantidade(salvo.comidas, 1, 8, 2);
+  jogo.obstaculos = quantidade(salvo.obstaculos, 0, 12, 2);
+  const partida = salvo.partida as Partial<PartidaSalva> | null | undefined;
+  const celulasValidas = (lista: unknown, min: number, max: number): lista is Celula[] =>
+    Array.isArray(lista) &&
+    lista.length >= min &&
+    lista.length <= max &&
+    lista.every(
+      (c: Celula) =>
+        c &&
+        Number.isInteger(c.x) &&
+        Number.isInteger(c.y) &&
+        c.x >= 0 &&
+        c.x < 18 &&
+        c.y >= 0 &&
+        c.y < 18,
+    );
+  if (
+    partida &&
+    typeof partida === "object" &&
+    celulasValidas(partida.cobra, 3, 324) &&
+    celulasValidas(partida.comidas, 1, 8) &&
+    celulasValidas(partida.obstaculos, 0, 12) &&
+    partida.dir &&
+    [partida.dir.x, partida.dir.y].every((v) => [-1, 0, 1].includes(v)) &&
+    Math.abs(partida.dir.x) + Math.abs(partida.dir.y) === 1
+  ) {
+    const tempo = Number(partida.tempo);
+    jogo.partida = {
+      cobra: partida.cobra.map((p) => ({ ...p })),
+      dir: { ...partida.dir },
+      comidas: partida.comidas.map((p) => ({ ...p })),
+      obstaculos: partida.obstaculos.map((p) => ({ ...p })),
+      tempo: Number.isFinite(tempo) ? Math.min(Math.max(tempo, 0), 86400) : 0,
+    };
+  }
+  return jogo;
 }
 
 export const useLab = create<EstadoLab>()(
@@ -39,9 +143,17 @@ export const useLab = create<EstadoLab>()(
       grafoNo: null,
       pdfPagina: 1,
       pdfEscala: 1,
-      jogo: { recorde: 3, melhorTempo: 0, comidas: 2, obstaculos: 2, volume: 0.5, mudo: false },
+      jogo: jogoPadrao(),
       set: (patch) => set((s) => Object.assign(s, patch)),
     })),
-    { name: "brunosrz-lab-tanstack-v1" },
+    {
+      name: "brunosrz-lab-tanstack-v1",
+      // Estado salvo antigo (sem musica/partida) migra sem perder
+      // recorde/opções; o resto mantém o merge raso de antes.
+      merge: (persistido, atual) => {
+        const salvo = (persistido ?? {}) as Partial<EstadoLab>;
+        return { ...atual, ...salvo, jogo: sanitizarJogo(salvo.jogo), set: atual.set };
+      },
+    },
   ),
 );
