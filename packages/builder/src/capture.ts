@@ -74,6 +74,10 @@ function converter(
     if (convertido) filhos.push(convertido);
   }
   const no: No = { tag: elemento.tag, classes, estilos, filhos };
+  const data = Object.fromEntries(
+    Object.entries(elemento.atributos).filter(([k]) => k.startsWith("data-")),
+  );
+  if (Object.keys(data).length) no.atributos = data;
   if (textoDireto) no.texto = textoDireto;
   if (elemento.tag === "img" && elemento.atributos.src) {
     no.texto = elemento.atributos.alt || elemento.atributos.src;

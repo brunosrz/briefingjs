@@ -112,7 +112,7 @@
     <button type="button" id="run" disabled>Importar para o Figma</button>
     <progress id="bar" max="100" value="0"></progress>
     <div id="status">
-      Gere o bundle com node scan.mjs frontend e selecione o arquivo.
+      Gere o bundle com makefig build (ou node scan.mjs) e selecione o arquivo.
     </div>
     <script>
       let bundle = null;
@@ -124,20 +124,26 @@
       $("file").onchange = async (e) => {
         try {
           bundle = JSON.parse(await e.target.files[0].text());
-          if (
-            bundle.version !== 1 ||
-            !bundle.theme ||
-            !Array.isArray(bundle.components)
-          )
+          const doBuilder = bundle.versao === 1 && Array.isArray(bundle.telas);
+          const doScan =
+            bundle.version === 1 &&
+            bundle.theme &&
+            Array.isArray(bundle.components);
+          if (!doBuilder && !doScan)
             throw new Error(
-              "Arquivo não é um bundle válido (version/theme/components).",
+              "Arquivo não é um bundle válido (makefig build ou scan.mjs).",
             );
           $("run").disabled = false;
           setStatus(
-            bundle.components.length +
-              " componentes · " +
-              bundle.screens.length +
-              " telas · theme dark/light prontos.",
+            doBuilder
+              ? bundle.componentes.length +
+                  " componentes · " +
+                  bundle.telas.length +
+                  " telas · theme claro/escuro prontos."
+              : bundle.components.length +
+                  " componentes · " +
+                  bundle.screens.length +
+                  " telas · theme dark/light prontos.",
             "ok",
           );
         } catch (err) {

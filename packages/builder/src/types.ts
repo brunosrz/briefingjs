@@ -13,6 +13,10 @@ export interface No {
   retangulo?: { x: number; y: number; largura: number; altura: number };
   // Preenchido quando o nó é instância de um componente detectado.
   componente?: string;
+  // Atributos data-* capturados (data-slot do shadcn etc.).
+  atributos?: Record<string, string>;
+  // Biblioteca reconhecida neste nó (shadcn/radix/lucide).
+  biblioteca?: { nome: string; origem: "shadcn" | "radix" | "lucide" };
   filhos: No[];
 }
 
@@ -43,6 +47,20 @@ export interface Projeto {
   scriptDev: string | null;
 }
 
+export interface ComponenteBiblioteca {
+  nome: string;
+  origem: "shadcn" | "radix" | "lucide";
+  arquivo?: string;
+  variantes?: string[];
+  tamanhos?: string[];
+  usos: {
+    arquivo: string;
+    variante?: string;
+    tamanho?: string;
+    parte?: string;
+  }[];
+}
+
 export interface Bundle {
   versao: 1;
   geradoEm: string;
@@ -50,6 +68,7 @@ export interface Bundle {
   captura: "navegador" | "fetch";
   theme: Theme;
   componentes: Componente[];
+  biblioteca: ComponenteBiblioteca[];
   telas: Tela[];
   avisos: string[];
 }

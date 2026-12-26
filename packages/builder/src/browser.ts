@@ -49,6 +49,9 @@ const EXTRATOR = `(() => {
       filhos: [...el.children].map(converter).filter(Boolean),
     };
     if (texto) no.texto = texto;
+    const data = {};
+    for (const a of el.attributes) if (a.name.startsWith("data-")) data[a.name] = a.value;
+    if (Object.keys(data).length) no.atributos = data;
     return no;
   }
   const vars = (seletor) => {

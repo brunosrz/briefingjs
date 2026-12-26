@@ -14,6 +14,7 @@ function tamanho(no: No): number {
 }
 
 function nomeDoComponente(no: No, indice: number): string {
+  if (no.biblioteca) return no.biblioteca.nome;
   const classe = no.classes.find((c) => !c.includes(":") && c.length > 2);
   if (classe) {
     return classe

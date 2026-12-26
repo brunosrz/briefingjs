@@ -124,10 +124,13 @@ Honesto, sem promessa disfarçada de entrega:
   `ui/*` com variantes e Layout automático, registro único com
   instâncias); importação completa ainda não rodada de ponta a
   ponta no Figma real.
-- **Builder**: a construir — foco atual. O scanner do plugin é o
-  embrião.
+- **Builder**: primeira entrega funcionando — CLI `makefig build`
+  detecta o projeto, sobe o dev server, captura rotas × tamanhos e
+  gera o bundle (theme, componentes, telas, biblioteca reconhecida:
+  shadcn/Radix/Lucide). O plugin já importa esse bundle (testado com
+  mock, não no Figma real).
 - **Navegador e VS Code**: a construir.
 - **Server**: pasta reservada, sem código; não é necessário por hora.
-- **`.fig` direto**: formato é ZIP + binário fig-kiwi com schema
-  embutido; viável por engenharia reversa, a provar com round-trip
-  (ler, adicionar um frame, regravar, abrir no Figma).
+- **`.fig` direto**: codec kiwi + contêiner implementados e
+  round-trip provado com schema sintético ([docs/FIG.md](docs/FIG.md));
+  falta ler um `.fig` real e abrir um gerado no Figma.

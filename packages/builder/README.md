@@ -82,8 +82,16 @@ runtime:
   estrutura com instâncias marcadas, telas por rota × tamanho.
 - Testes ponta a ponta com fixture HTML+CSS puro e fixture
   Vite+React+Tailwind.
+- Reconhecimento de biblioteca no fonte: shadcn/ui (`components/ui/*`,
+  com variantes e tamanhos do cva e usos com `variant`/`size`), Radix
+  (`@radix-ui/react-*`) e Lucide (`lucide-react`); nós capturados
+  anotados via `data-slot` e classes `lucide-*`.
+- Codec kiwi + contêiner `.fig` (`src/kiwi.ts`, `src/fig.ts`):
+  round-trip provado com schema sintético — ver
+  [`../../docs/FIG.md`](../../docs/FIG.md).
 
 Pendente, sem promessa: SPA sem navegador captura só o shell (avisa
-em vez de fingir); reconhecimento de biblioteca (shadcn/Radix) ainda
-é por estrutura, não por nome; `.fig` direto ainda não existe — a
-saída hoje é o bundle JSON que o plugin importa.
+em vez de fingir); captura com navegador (CDP) implementada mas não
+exercitada neste ambiente; `.fig` gerado a partir do bundle e aberto
+no Figma real ainda não existe — a saída de uso hoje é o bundle JSON
+que o plugin importa.

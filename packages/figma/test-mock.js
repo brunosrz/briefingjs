@@ -23,6 +23,21 @@ class Node {
     this.width = w;
     this.height = h;
   }
+  createInstance() {
+    const i = new Node("INSTANCE");
+    i.mainComponent = this;
+    i.name = this.name;
+    return i;
+  }
+  findAll(fn) {
+    const out = [];
+    const visitar = (n) => {
+      if (fn(n)) out.push(n);
+      for (const c of n.children || []) visitar(c);
+    };
+    visitar(this);
+    return out;
+  }
   remove() {
     if (this.parent)
       this.parent.children = this.parent.children.filter((x) => x !== this);
@@ -69,6 +84,39 @@ global.figma = {
     return s;
   },
   viewport: { scrollAndZoomIntoView() {} },
+  variables: {
+    colecoes: [],
+    createVariableCollection(name) {
+      const col = {
+        name,
+        modes: [{ modeId: "m1", name: "Mode 1" }],
+        renameMode(id, nome) {
+          this.modes.find((m) => m.modeId === id).name = nome;
+        },
+        addMode(nome) {
+          const id = `m${this.modes.length + 1}`;
+          this.modes.push({ modeId: id, name: nome });
+          return id;
+        },
+      };
+      this.colecoes.push(col);
+      return col;
+    },
+    criadas: [],
+    createVariable(name, col, tipo) {
+      const v = {
+        name,
+        col,
+        tipo,
+        valores: {},
+        setValueForMode(id, valor) {
+          this.valores[id] = valor;
+        },
+      };
+      this.criadas.push(v);
+      return v;
+    },
+  },
   closePlugin(msg) {
     console.log("CLOSE:", msg);
   },

@@ -40,7 +40,7 @@ check = alvo(
 test = alvo(
     "test",
     "node --check packages/figma/code.js"
-    " && node packages/figma/test-mock.js"
+    " && node packages/figma/test-mock.js && node packages/figma/test-bundle.js"
     " && for p in packages/builder packages/navegador packages/vscode server; do "
     "if [ -f $$p/package.json ] && grep -q '\"test\"' $$p/package.json; "
     "then (cd $$p && bun run test); else echo \"pula testes: $$p (ainda vazio)\"; fi; done",

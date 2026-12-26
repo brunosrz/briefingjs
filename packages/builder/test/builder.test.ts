@@ -104,3 +104,40 @@ test("vite+react+tailwind: detecta, sobe o dev server e lê o theme do fonte", a
   // SPA sem navegador: aviso honesto em vez de tela vazia silenciosa
   assert.ok(bundle.avisos.some((a) => a.includes("SPA")));
 });
+
+test("biblioteca: shadcn, radix e lucide reconhecidos com variante", async () => {
+  const bundle = await build({
+    pasta: join(fixtures, "shadcn"),
+    semNavegador: true,
+    tamanhos: [{ nome: "laptop", largura: 1440, altura: 900 }],
+  });
+  const button = bundle.biblioteca.find((c) => c.nome === "Button");
+  assert.ok(button, JSON.stringify(bundle.biblioteca));
+  assert.equal(button.origem, "shadcn");
+  assert.deepEqual(button.variantes, ["default", "destructive", "outline"]);
+  assert.deepEqual(button.tamanhos, ["default", "sm", "lg"]);
+  assert.ok(
+    button.usos.some((u) => u.variante === "destructive" && u.tamanho === "sm"),
+  );
+  assert.ok(
+    bundle.biblioteca.some((c) => c.nome === "Dialog" && c.origem === "radix"),
+  );
+  assert.ok(
+    bundle.biblioteca.some((c) => c.nome === "Slot" && c.origem === "radix"),
+  );
+  assert.ok(
+    bundle.biblioteca.some(
+      (c) => c.nome === "ChevronDown" && c.origem === "lucide",
+    ),
+  );
+  // Nó capturado com data-slot anotado; ícone lucide pelo nome da classe.
+  const home = bundle.telas[0];
+  const botao = achar(
+    home.raiz,
+    (n) => n.atributos?.["data-slot"] === "button",
+  );
+  assert.equal(botao?.biblioteca?.nome, "Button");
+  assert.equal(botao?.biblioteca?.origem, "shadcn");
+  const icone = achar(home.raiz, (n) => n.classes.includes("lucide"));
+  assert.equal(icone?.biblioteca?.nome, "ChevronDown");
+});

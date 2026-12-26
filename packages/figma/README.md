@@ -73,7 +73,11 @@ Instala o plugin no Figma (comunidade ou importação local do
 Código real, herdado do Vectora e já limpo pelo lint do repo.
 Scanner e importação validados em partes — componentes `ui/*` com
 variantes e Layout automático, telas com instâncias, testes com
-mock passando. O que falta pra ser entrega de verdade: rodar a
+mock passando. O plugin também importa o **bundle do builder**
+(`makefig build`): theme vira variáveis claro/escuro, componentes
+criados uma vez a partir do modelo capturado, telas com instâncias e
+Layout automático a partir dos estilos computados — testado com mock
+(`test-bundle.js`), ainda não no Figma real. O que falta pra ser entrega de verdade: rodar a
 importação completa de ponta a ponta no Figma real, do lado dos
 concorrentes, e medir onde estamos atrás. Exportar pra código e
 importar de URL ainda são desenho, não código.

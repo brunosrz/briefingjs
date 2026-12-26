@@ -1041,19 +1041,239 @@ async function importBundle(bundle, sizes) {
     }
   }
 }
+
+// ===== Importação do bundle do builder (makefig build) =====
+// Formato: {versao:1, theme:{claro,escuro}, componentes:[{id,nome,modelo}],
+// telas:[{rota,titulo,tamanho,raiz}]} — nós com estilos CSS computados.
+function px(v) {
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
+}
+function corCss(v) {
+  if (!v || v === "transparent") return null;
+  let m = v.match(/^#([0-9a-f]{6})$/i);
+  if (m) return hexToRgb(`#${m[1]}`);
+  m = v.match(/^#([0-9a-f]{3})$/i);
+  if (m) return hexToRgb(`#${[...m[1]].map((c) => c + c).join("")}`);
+  m = v.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) {
+    const [r, g, b, a] = m[1].split(",").map((s) => parseFloat(s));
+    return {
+      type: "SOLID",
+      color: { r: r / 255, g: g / 255, b: b / 255 },
+      opacity: a === undefined ? 1 : a,
+    };
+  }
+  return null;
+}
+function importThemeBuilder(theme, nome) {
+  const col = figma.variables.createVariableCollection(nome || "makefig");
+  const claro = col.modes[0].modeId;
+  col.renameMode(claro, "claro");
+  const escuro = col.addMode("escuro");
+  const rgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return {
+      r: ((n >> 16) & 255) / 255,
+      g: ((n >> 8) & 255) / 255,
+      b: (n & 255) / 255,
+    };
+  };
+  const nomes = new Set([
+    ...Object.keys(theme.claro || {}),
+    ...Object.keys(theme.escuro || {}),
+  ]);
+  let criadas = 0;
+  for (const nomeVar of nomes) {
+    const vc = theme.claro?.[nomeVar];
+    const ve = theme.escuro?.[nomeVar];
+    const ehCor = (v) => /^#[0-9a-f]{6}$/i.test(v || "");
+    if (!ehCor(vc) && !ehCor(ve)) continue;
+    const v = figma.variables.createVariable(
+      nomeVar.replace(/^--/, ""),
+      col,
+      "COLOR",
+    );
+    if (ehCor(vc)) v.setValueForMode(claro, rgb(vc));
+    if (ehCor(ve)) v.setValueForMode(escuro, rgb(ve));
+    criadas++;
+  }
+  return criadas;
+}
+const PESO_FONTE = {
+  400: "Regular",
+  500: "Medium",
+  600: "SemiBold",
+  700: "Bold",
+  normal: "Regular",
+  bold: "Bold",
+};
+function nomeNo(no) {
+  if (no.biblioteca?.nome) return no.biblioteca.nome;
+  return no.classes?.length ? `${no.tag}.${no.classes.join(".")}` : no.tag;
+}
+// Nó do bundle -> nó Figma. ctx: {componentes: Map id->COMPONENT, dentroModelo}
+function buildNo(no, ctx) {
+  if (!ctx.dentroModelo && no.componente && ctx.componentes.has(no.componente))
+    return ctx.componentes.get(no.componente).createInstance();
+  const e = no.estilos || {};
+  const filhos = no.filhos || [];
+  if (no.texto && !filhos.length) {
+    const t = figma.createText();
+    t.name = nomeNo(no);
+    t.fontName = {
+      family: /mono/i.test(e["font-family"] || "")
+        ? "JetBrains Mono"
+        : "Noto Sans",
+      style: PESO_FONTE[e["font-weight"]] || "Regular",
+    };
+    t.fontSize = px(e["font-size"]) || 14;
+    const lh = px(e["line-height"]);
+    if (lh) t.lineHeight = { value: lh, unit: "PIXELS" };
+    t.characters = no.texto;
+    const cor = corCss(e.color);
+    t.fills = cor ? [cor] : [];
+    return t;
+  }
+  const f = figma.createFrame();
+  f.name = nomeNo(no);
+  const display = e.display || "";
+  const coluna =
+    e["flex-direction"] === "column" || display === "block" || !filhos.length;
+  f.layoutMode = coluna ? "VERTICAL" : "HORIZONTAL";
+  if (display === "grid") f.layoutWrap = "WRAP";
+  f.itemSpacing = px(e.gap) || px(e["column-gap"]);
+  f.counterAxisSpacing = px(e["row-gap"]) || px(e.gap);
+  f.paddingTop = px(e["padding-top"]);
+  f.paddingRight = px(e["padding-right"]);
+  f.paddingBottom = px(e["padding-bottom"]);
+  f.paddingLeft = px(e["padding-left"]);
+  f.counterAxisAlignItems =
+    e["align-items"] === "center"
+      ? "CENTER"
+      : e["align-items"] === "flex-end"
+        ? "MAX"
+        : "MIN";
+  f.primaryAxisAlignItems =
+    e["justify-content"] === "center"
+      ? "CENTER"
+      : e["justify-content"] === "space-between"
+        ? "SPACE_BETWEEN"
+        : e["justify-content"] === "flex-end"
+          ? "MAX"
+          : "MIN";
+  f.cornerRadius = px(e["border-radius"]);
+  const fundo = corCss(e["background-color"]);
+  f.fills = fundo ? [fundo] : [];
+  const borda = corCss(e["border-color"]);
+  const bordaW = px(e["border-width"]) || px(e["border-top-width"]);
+  if (borda && bordaW) {
+    f.strokes = [borda];
+    f.strokeWeight = bordaW;
+  }
+  f.opacity = e.opacity ? px(e.opacity) : 1;
+  f.clipsContent = f.cornerRadius > 0;
+  if (no.texto) {
+    const t = figma.createText();
+    t.name = "texto";
+    t.fontName = {
+      family: "Noto Sans",
+      style: PESO_FONTE[e["font-weight"]] || "Regular",
+    };
+    t.fontSize = px(e["font-size"]) || 14;
+    t.characters = no.texto;
+    const cor = corCss(e.color);
+    t.fills = cor ? [cor] : [];
+    f.appendChild(t);
+  }
+  for (const filho of filhos) f.appendChild(buildNo(filho, ctx));
+  f.primaryAxisSizingMode = "AUTO";
+  f.counterAxisSizingMode = "AUTO";
+  const w = px(e.width) || no.retangulo?.largura;
+  const h = px(e.height) || no.retangulo?.altura;
+  if (w) {
+    f.resize(w, f.height);
+    if (f.layoutMode === "HORIZONTAL") f.primaryAxisSizingMode = "FIXED";
+    else f.counterAxisSizingMode = "FIXED";
+  }
+  if (h) {
+    f.resize(f.width, h);
+    if (f.layoutMode === "HORIZONTAL") f.counterAxisSizingMode = "FIXED";
+    else f.primaryAxisSizingMode = "FIXED";
+  }
+  return f;
+}
+async function importBundleBuilder(bundle, sizes) {
+  await loadFonts();
+  const variaveis = importThemeBuilder(bundle.theme || {}, "makefig");
+  let page = figma.root.children.find((p) => p.name === "makefig");
+  if (!page) {
+    page = figma.createPage();
+    page.name = "makefig";
+  }
+  await figma.setCurrentPageAsync(page);
+  const ctx = { componentes: new Map(), dentroModelo: false };
+  // Componentes uma vez; telas instanciam.
+  for (const comp of bundle.componentes || []) {
+    const modelo = buildNo(comp.modelo, { ...ctx, dentroModelo: true });
+    const c = figma.createComponent();
+    c.name = comp.nome;
+    c.layoutMode = modelo.layoutMode;
+    c.itemSpacing = modelo.itemSpacing;
+    c.counterAxisSpacing = modelo.counterAxisSpacing;
+    c.paddingTop = modelo.paddingTop;
+    c.paddingRight = modelo.paddingRight;
+    c.paddingBottom = modelo.paddingBottom;
+    c.paddingLeft = modelo.paddingLeft;
+    c.counterAxisAlignItems = modelo.counterAxisAlignItems;
+    c.primaryAxisAlignItems = modelo.primaryAxisAlignItems;
+    c.cornerRadius = modelo.cornerRadius;
+    c.fills = modelo.fills;
+    c.strokes = modelo.strokes;
+    c.strokeWeight = modelo.strokeWeight;
+    c.opacity = modelo.opacity;
+    c.clipsContent = modelo.clipsContent;
+    c.layoutWrap = modelo.layoutWrap;
+    while (modelo.children.length) c.appendChild(modelo.children[0]);
+    c.primaryAxisSizingMode = modelo.primaryAxisSizingMode;
+    c.counterAxisSizingMode = modelo.counterAxisSizingMode;
+    c.resize(modelo.width, modelo.height);
+    modelo.remove();
+    page.appendChild(c);
+    ctx.componentes.set(comp.id, c);
+  }
+  let telas = 0;
+  for (const tela of bundle.telas || []) {
+    if (sizes?.length && !sizes.includes(tela.tamanho.nome)) continue;
+    const frame = buildNo(tela.raiz, ctx);
+    frame.name = `tela${tela.rota} (${tela.tamanho.nome})`;
+    frame.primaryAxisSizingMode = "FIXED";
+    frame.counterAxisSizingMode = "FIXED";
+    frame.resize(tela.tamanho.largura, tela.tamanho.altura);
+    page.appendChild(frame);
+    telas++;
+  }
+  return { variaveis, componentes: ctx.componentes.size, telas };
+}
+function ehBundleBuilder(b) {
+  return b?.versao === 1 && Array.isArray(b.telas);
+}
+
 if (globalThis.__html__ && figma.showUI) {
   figma.showUI(globalThis.__html__, { width: 320, height: 120 });
   figma.ui.onmessage = async (msg) => {
     if (msg.type !== "import-bundle") return;
     try {
-      if (msg.bundle?.version !== 1)
+      const doBuilder = ehBundleBuilder(msg.bundle);
+      if (!doBuilder && msg.bundle?.version !== 1)
         throw new Error("Bundle inválido ou versão não suportada.");
       figma.ui.postMessage({
         type: "progress",
         percent: 10,
         label: "Importando theme…",
       });
-      await importBundle(msg.bundle, msg.sizes);
+      if (doBuilder) await importBundleBuilder(msg.bundle, msg.sizes);
+      else await importBundle(msg.bundle, msg.sizes);
       figma.ui.postMessage({
         type: "done",
         label: "Importação concluída: theme, componentes e telas.",
@@ -1066,3 +1286,6 @@ if (globalThis.__html__ && figma.showUI) {
     }
   };
 }
+
+if (typeof module !== "undefined" && module.exports)
+  module.exports = { importBundleBuilder, ehBundleBuilder, importThemeBuilder };

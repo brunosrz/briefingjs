@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { anotarBiblioteca, reconhecerBiblioteca } from "./biblioteca.js";
 import { acharNavegador, Navegador } from "./browser.js";
 import { capturarViaFetch, cssDoFonte } from "./capture.js";
 import { aplicarComponentes, detectarComponentes } from "./components.js";
@@ -97,6 +98,8 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
   const unicas = telas.filter(
     (tela, i) => telas.findIndex((t) => t.rota === tela.rota) === i,
   );
+  const biblioteca = reconhecerBiblioteca(pasta);
+  anotarBiblioteca(telas, biblioteca);
   const componentes = detectarComponentes(unicas);
   aplicarComponentes(telas, componentes);
   return {
@@ -106,6 +109,7 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
     captura,
     theme,
     componentes,
+    biblioteca,
     telas,
     avisos,
   };
@@ -124,3 +128,7 @@ function mesclarTheme(atual: Theme, novo: Theme): Theme {
     escuro: { ...novo.escuro, ...atual.escuro },
   };
 }
+
+export { anotarBiblioteca, reconhecerBiblioteca } from "./biblioteca.js";
+export * from "./fig.js";
+export * from "./kiwi.js";
