@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -396,6 +397,47 @@ async function expandirImports(
 // alt e o logo some. Limite por imagem pra bundle não explodir.
 const LIMITE_IMAGEM = 2 * 1024 * 1024;
 
+// WebP/AVIF o Figma não aceita como paint IMAGE — e é justamente
+// o formato dos cards do lab (hotel.webp, bau-de-berries.webp
+// sumiam do .fig). Converte pra PNG com o ffmpeg da máquina,
+// integração opcional detectada em runtime: sem ffmpeg, a
+// imagem fica só no src, como antes. MAKEFIG_FFMPEG aponta outro
+// binário (ou "nenhum" pra desligar).
+export function converterParaPng(bytes: Uint8Array): Uint8Array | null {
+  const binario = process.env.MAKEFIG_FFMPEG ?? "ffmpeg";
+  if (binario === "nenhum") return null;
+  try {
+    const resultado = spawnSync(
+      binario,
+      [
+        "-v",
+        "error",
+        "-i",
+        "pipe:0",
+        "-frames:v",
+        "1",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "pipe:1",
+      ],
+      {
+        input: Buffer.from(bytes),
+        maxBuffer: LIMITE_IMAGEM,
+        timeout: 15000,
+      },
+    );
+    if (resultado.status !== 0 || !resultado.stdout?.length) return null;
+    const png = new Uint8Array(resultado.stdout);
+    // Assinatura PNG: conversão que não gerou PNG não entra.
+    const assinatura = [0x89, 0x50, 0x4e, 0x47];
+    return assinatura.every((byte, i) => png[i] === byte) ? png : null;
+  } catch {
+    return null;
+  }
+}
+
 function dimensoesImagem(
   bytes: Uint8Array,
   tipo: "png" | "jpeg" | "gif" | "svg",
@@ -491,7 +533,24 @@ async function coletarImagens(
                     : /\.svg($|\?)/i.test(src)
                       ? "svg"
                       : null;
-      if (!tipo) continue; // webp etc.: Figma não aceita como IMAGE
+      if (!tipo) {
+        // Formato que o Figma não aceita (webp/avif): tenta virar
+        // PNG; sem conversor na máquina, fica só o alt/src.
+        const convertido =
+          tipoConteudo.includes("webp") ||
+          tipoConteudo.includes("avif") ||
+          /\.(webp|avif)($|\?)/i.test(src)
+            ? converterParaPng(bytes)
+            : null;
+        if (!convertido) continue;
+        imagens.set(src, {
+          src,
+          tipo: "png",
+          ...dimensoesImagem(convertido, "png"),
+          dados: Buffer.from(convertido).toString("base64"),
+        });
+        continue;
+      }
       imagens.set(src, {
         src,
         tipo,

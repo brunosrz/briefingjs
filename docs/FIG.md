@@ -142,8 +142,10 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   caminho estrutural (card com 1 badge não desloca os textos);
   o formato do override segue o schema real, mas ainda não foi
   provado abrindo no Figma.
-- Imagem webp não vira paint IMAGE (o Figma não aceita o formato;
-  fica o alt/src). PNG/JPEG/GIF/SVG entram com bytes.
+- Imagem webp/avif o Figma não aceita como paint IMAGE: o builder
+  converte pra PNG com o ffmpeg da máquina quando ele existe
+  (`MAKEFIG_FFMPEG` aponta outro binário, `nenhum` desliga); sem
+  conversor, fica o alt/src. PNG/JPEG/GIF/SVG entram com bytes.
 - Conteúdo que só nasce no JS (Monaco, xterm, grafo, canvas do
   jogo) continua VAZIO na captura fetch: sem navegador não há
   como inventar o que o script renderiza.

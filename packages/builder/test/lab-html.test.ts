@@ -5,9 +5,11 @@
 // labs: se isto quebrar, nenhum lab novo entra.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { converterParaPng } from "../src/capture.js";
 import { lerFig } from "../src/fig.js";
 import { gerarFig } from "../src/fig-bundle.js";
 import { build } from "../src/index.js";
@@ -96,4 +98,28 @@ test("lab html: build, prova e .fig passam na régua", async () => {
   assert.ok(tipos.includes("SYMBOL"), "componente no .fig");
   assert.ok(tipos.includes("INSTANCE"), "instância no .fig");
   assert.ok(tipos.includes("VARIABLE"), "variáveis no .fig");
+
+  // Os cards do lab usam .webp, que o Figma não aceita como
+  // IMAGE: com ffmpeg na máquina eles entram convertidos pra
+  // PNG; sem conversor, ficam só no src (integração opcional).
+  const webp = readFileSync(join(lab, "imagens", "hotel.webp"));
+  const convertido = converterParaPng(webp);
+  if (convertido) {
+    assert.deepEqual(
+      [...convertido.slice(0, 4)],
+      [0x89, 0x50, 0x4e, 0x47],
+      "webp vira PNG de verdade",
+    );
+    const imagensWebp: { tipo: string; dados: string }[] = [];
+    const coletar = (no: (typeof bundle.telas)[number]["raiz"]) => {
+      if (no.imagem?.src.endsWith(".webp")) imagensWebp.push(no.imagem);
+      no.filhos.forEach(coletar);
+    };
+    for (const tela of bundle.telas) coletar(tela.raiz);
+    assert.ok(imagensWebp.length > 0, "cards webp capturados");
+    assert.ok(
+      imagensWebp.every((imagem) => imagem.tipo === "png" && imagem.dados),
+      "webp entra no bundle como PNG embutido",
+    );
+  }
 });

@@ -21,7 +21,8 @@ export interface No {
   atributos?: Record<string, string>;
   // Imagem capturada (img): bytes em base64 pra virar paint IMAGE
   // no .fig e <img> de verdade no plugin. Só formatos que o Figma
-  // aceita (png/jpeg/gif/svg); webp fica só no src.
+  // aceita (png/jpeg/gif/svg); webp/avif viram png na captura
+  // quando há ffmpeg na máquina, senão ficam só no src.
   imagem?: {
     src: string;
     tipo: "png" | "jpeg" | "gif" | "svg";
