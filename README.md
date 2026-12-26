@@ -1,6 +1,6 @@
-# Briefing
+# briefingjs
 
-**Código ⇄ Figma, sem redesenhar.** O Briefing é multifunção: leva um
+**Código ⇄ Figma, sem redesenhar.** O briefingjs é multifunção: leva um
 app React + Tailwind pro Figma (code to figma) e traz o design de
 volta pro código (figma to code). Theme em variáveis, componentes
 criados uma vez e reusados como instâncias, Layout automático bem
@@ -8,7 +8,7 @@ feito e telas em vários tamanhos. O código continua sendo a fonte da
 verdade; o Figma vira um espelho fiel dele — e o caminho de volta
 gera código a partir do mesmo espelho.
 
-> **Por que Briefing?** Briefing é o documento que descreve o que vai ser
+> **Por que briefingjs?** Briefing é o documento que descreve o que vai ser
 > construído. Aqui ele nasce ao contrário: a partir do código pronto.
 > Estamos brifando a partir do código — código ⇄ Figma é exatamente isso.
 
@@ -22,7 +22,7 @@ mudou o componente, muda em todo lugar, igual no React.
 
 Os concorrentes ocupam uma pista só: capturam uma tela, colam um
 trecho de código ou convertem um frame. Ninguém faz o ciclo completo
-analisando o projeto inteiro. É aí que o Briefing ataca — lista
+analisando o projeto inteiro. É aí que o briefingjs ataca — lista
 completa em [`docs/CONCORRENTES.md`](docs/CONCORRENTES.md).
 
 ## As peças
