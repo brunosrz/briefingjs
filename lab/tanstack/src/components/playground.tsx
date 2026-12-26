@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { codigosExemplo, markdownPadrao, t } from "../data";
 import { useLab, type Aba } from "../store";
 import { Jogo } from "./cobrinha";
+import { Pdf } from "./pdf";
 
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "editor", rotulo: "Editor" }, { id: "terminal", rotulo: "Terminal" },
@@ -176,61 +177,6 @@ function Markdown() {
         <div className="pg-subpainel"><p className="pg-rotulo">{t(idioma, "Prévia")}</p>
           <div className="markdown-saida"><ReactMarkdown remarkPlugins={[remarkGfm]}>{fonte}</ReactMarkdown></div></div>
       </div>
-    </div>
-  );
-}
-
-function Pdf() {
-  const { idioma, pdfPagina, pdfEscala, set } = useLab();
-  const ref = useRef<HTMLCanvasElement>(null);
-  const paginas = 3;
-  useEffect(() => {
-    let cancelado = false;
-    (async () => {
-      // Gera o relatório como PDF de verdade (bytes mínimos) e renderiza com pdfjs.
-      const linhas = [
-        "makefig — relatorio tecnico", "", "Codigo <-> Figma, sem redesenhar.",
-        "Builder: bundle, prova .txt e .fig direto.", "Plugin, extensao de navegador e VS Code.",
-        `Pagina ${pdfPagina} de ${paginas}`,
-      ];
-      const conteudo = linhas.map((l, i) => `BT /F1 ${i === 0 ? 20 : 12} Tf 48 ${760 - i * 28} Td (${l.replace(/[()\\]/g, "")}) Tj ET`).join("\n");
-      const objetos = [
-        "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-        `<< /Length ${conteudo.length} >>\nstream\n${conteudo}\nendstream`,
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-      ];
-      let pdf = "%PDF-1.4\n"; const offsets: number[] = [];
-      objetos.forEach((o, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
-      const xref = pdf.length;
-      pdf += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n` +
-        offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("") +
-        `trailer << /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      const doc = await pdfjs.getDocument({ data: new TextEncoder().encode(pdf) }).promise;
-      const page = await doc.getPage(1);
-      if (cancelado || !ref.current) return;
-      const viewport = page.getViewport({ scale: pdfEscala * 1.4 });
-      ref.current.width = viewport.width; ref.current.height = viewport.height;
-      await page.render({ canvas: ref.current, viewport }).promise;
-    })().catch(() => undefined);
-    return () => { cancelado = true; };
-  }, [pdfPagina, pdfEscala]);
-  return (
-    <div className="tab-painel pg-janela" data-painel="pdf">
-      <div className="pg-topo"><span className="pg-titulo">{t(idioma, "~/brunosrz/playground/relatorio-makefig.pdf")}</span><span className="pg-meta">pdfjs</span></div>
-      <div className="pdf-corpo">
-        <canvas ref={ref} id="pdf-canvas" aria-label={t(idioma, "Relatório técnico do makefig em PDF")} style={{ maxWidth: "100%" }} />
-        <div className="pdf-controles">
-          <button onClick={() => set({ pdfPagina: Math.max(1, pdfPagina - 1) })}>{t(idioma, "Anterior")}</button>
-          <span>{t(idioma, "Página 1").replace("1", String(pdfPagina))} / {paginas}</span>
-          <button onClick={() => set({ pdfPagina: Math.min(paginas, pdfPagina + 1) })}>{t(idioma, "Próxima")}</button>
-          <button onClick={() => set({ pdfEscala: Math.max(0.6, pdfEscala - 0.2) })}>Zoom −</button>
-          <button onClick={() => set({ pdfEscala: Math.min(4, pdfEscala + 0.2) })}>Zoom +</button>
-        </div>
-      </div>
-      <p className="dica pg-status">{t(idioma, "Relatório técnico do makefig em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.")}</p>
     </div>
   );
 }

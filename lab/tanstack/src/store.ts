@@ -31,6 +31,16 @@ export interface EstadoJogo {
   partida: PartidaSalva | null;
 }
 
+// PDF: página + câmera (zoom dentro do viewport fixo e pan);
+// x/y null = página centrada/no topo, como ao abrir. Igual ao
+// estado.pdf do lab/html.
+export interface EstadoPdf {
+  pagina: number;
+  escala: number;
+  x: number | null;
+  y: number | null;
+}
+
 export interface EstadoLab {
   idioma: Idioma;
   tema: "claro" | "escuro";
@@ -43,8 +53,7 @@ export interface EstadoLab {
   formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
   ordenacao: "nome" | "stack" | "tipo";
   grafoNo: string | null;
-  pdfPagina: number;
-  pdfEscala: number;
+  pdf: EstadoPdf;
   jogo: EstadoJogo;
   set: (patch: Partial<EstadoLab>) => void;
 }
@@ -127,6 +136,31 @@ function sanitizarJogo(bruto: unknown): EstadoJogo {
   return jogo;
 }
 
+// Mesma sanitização do estado.pdf do lab/html, migrando o
+// formato antigo deste lab (pdfPagina/pdfEscala soltos).
+function sanitizarPdf(bruto: unknown, legado: { pdfPagina?: unknown; pdfEscala?: unknown }): EstadoPdf {
+  const pdf: EstadoPdf = { pagina: 1, escala: 1, x: null, y: null };
+  const salvo =
+    bruto && typeof bruto === "object"
+      ? (bruto as Partial<Record<keyof EstadoPdf, unknown>>)
+      : { pagina: legado.pdfPagina, escala: legado.pdfEscala };
+  const pagina = Math.trunc(Number(salvo.pagina));
+  if (Number.isFinite(pagina) && pagina >= 1) {
+    pdf.pagina = Math.min(pagina, 999);
+  }
+  const escala = Number(salvo.escala);
+  if (Number.isFinite(escala)) {
+    pdf.escala = Math.min(4, Math.max(0.6, escala));
+  }
+  for (const eixo of ["x", "y"] as const) {
+    const valor = salvo[eixo];
+    if (typeof valor === "number" && Number.isFinite(valor)) {
+      pdf[eixo] = Math.min(6000, Math.max(-6000, valor));
+    }
+  }
+  return pdf;
+}
+
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
@@ -141,8 +175,7 @@ export const useLab = create<EstadoLab>()(
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
       ordenacao: "nome",
       grafoNo: null,
-      pdfPagina: 1,
-      pdfEscala: 1,
+      pdf: { pagina: 1, escala: 1, x: null, y: null },
       jogo: jogoPadrao(),
       set: (patch) => set((s) => Object.assign(s, patch)),
     })),
@@ -151,17 +184,22 @@ export const useLab = create<EstadoLab>()(
       // Estado salvo antigo (sem musica/partida) migra sem perder
       // recorde/opções; o resto mantém o merge raso de antes.
       merge: (persistido, atual) => {
-        const salvo = (persistido ?? {}) as Partial<EstadoLab>;
+        const salvo = (persistido ?? {}) as Partial<EstadoLab> & {
+          pdfPagina?: unknown;
+          pdfEscala?: unknown;
+        };
         const formularioSalvo = (salvo.formulario ?? {}) as Partial<EstadoLab["formulario"]>;
+        const { pdfPagina, pdfEscala, ...resto } = salvo;
         return {
           ...atual,
-          ...salvo,
+          ...resto,
           formulario: {
             nome: formularioSalvo.nome ?? "",
             email: formularioSalvo.email ?? "",
             whatsapp: formularioSalvo.whatsapp ?? "",
             mensagem: formularioSalvo.mensagem ?? "",
           },
+          pdf: sanitizarPdf(salvo.pdf, { pdfPagina, pdfEscala }),
           jogo: sanitizarJogo(salvo.jogo),
           set: atual.set,
         };
