@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useQuery } from "@tanstack/react-query";
 import { codigosExemplo, markdownPadrao, t } from "../data";
 import { useLab, type Aba } from "../store";
 import { Jogo } from "./cobrinha";
+import { Grafo } from "./grafo";
 import { Pdf } from "./pdf";
 
 const ABAS: { id: Aba; rotulo: string }[] = [
@@ -113,52 +113,6 @@ function Terminal() {
       <div className="pg-topo"><span className="pg-titulo">~/brunosrz/playground/terminal</span><span className="pg-meta">xterm.js</span></div>
       <div ref={ref} id="xterm" style={{ minHeight: 300, padding: 8 }} aria-label={t(idioma, "Terminal interativo")} />
       <p className="dica pg-status">{t(idioma, 'Comandos: help, print("oi"), 2+10, projetos, makefig build')}</p>
-    </div>
-  );
-}
-
-const NOS = [
-  ["vectora", "Vectora", 450, 90, 38], ["vectora-bot", "Vectora Bot", 640, 140, 34],
-  ["engine", "engine", 720, 280, 32], ["makefig", "makefig", 640, 430, 32],
-  ["bau-de-berries", "bau-de-berries", 450, 475, 36], ["hotel", "hotel", 260, 430, 30],
-  ["ability", "AbilitySystem", 180, 280, 34], ["zyris", "ZyrisEngine", 260, 140, 34],
-] as const;
-
-function Grafo() {
-  const { idioma, grafoNo, set } = useLab();
-  const [zoom, setZoom] = useState(1);
-  const { data } = useQuery({ queryKey: ["grafo"], queryFn: async () => (await fetch("/grafo.json")).json() as Promise<unknown> });
-  const total = data && typeof data === "object" ? Object.keys(data as object).length : 0;
-  return (
-    <div className="tab-painel pg-janela" data-painel="grafo">
-      <div className="pg-topo"><span className="pg-titulo">{t(idioma, "~/brunosrz/playground/grafo")}</span>
-        <span className="pg-meta">{t(idioma, "dados reais dos repos")}{total ? ` · grafo.json` : ""}</span></div>
-      <div className="grafo-barra">
-        <button className="pg-acao secundaria" disabled={!grafoNo} onClick={() => set({ grafoNo: null })}>← {t(idioma, "Voltar")}</button>
-        <span className="grafo-zoom">
-          <button aria-label={t(idioma, "Diminuir zoom do grafo")} onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>−</button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button aria-label={t(idioma, "Aumentar zoom do grafo")} onClick={() => setZoom(Math.min(3, zoom + 0.25))}>+</button>
-          <button onClick={() => { setZoom(1); set({ grafoNo: null }); }}>{t(idioma, "Ver tudo")}</button>
-        </span>
-      </div>
-      <div className="grafo-grade">
-        <svg id="grafo-svg" viewBox="0 0 900 560" role="img" aria-label={t(idioma, "Grafo do ecossistema de projetos")}>
-          <g transform={`translate(${450 - 450 * zoom} ${280 - 280 * zoom}) scale(${zoom})`}>
-            {NOS.map(([id, , x, y]) => <line key={id} x1="450" y1="280" x2={x} y2={y} />)}
-            <g className="no centro" onClick={() => set({ grafoNo: null })}><circle cx="450" cy="280" r="46" /><text x="450" y="284">brunosrz</text></g>
-            {NOS.map(([id, nome, x, y, r]) => (
-              <g key={id} className="no" data-no={id} tabIndex={0} role="button" aria-label={nome}
-                onClick={() => set({ grafoNo: id })} style={grafoNo === id ? { opacity: 1 } : undefined}>
-                <circle cx={x} cy={y} r={r} /><text x={x} y={y + 4}>{nome}</text>
-              </g>
-            ))}
-          </g>
-        </svg>
-        <aside id="grafo-detalhe"><h3>{grafoNo ?? t(idioma, "Ecossistema")}</h3>
-          <p>{t(idioma, "Todos os nós reais na mesma tela, como no Obsidian: clique num nó e a câmera dá zoom nele e nos vizinhos. Arraste um nó ou o fundo, roda do mouse dá zoom.")}</p></aside>
-      </div>
-      <p className="dica pg-status">{t(idioma, "Dados reais dos clones locais (tools/gerar-grafo.py). Todos os nós na mesma tela: clique e a câmera dá zoom no nó e nos vizinhos; arraste um nó ou o fundo, roda dá zoom, Esc volta.")}</p>
     </div>
   );
 }

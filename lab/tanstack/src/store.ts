@@ -41,6 +41,14 @@ export interface EstadoPdf {
   y: number | null;
 }
 
+// Grafo Obsidian: nó selecionado, foco da câmera e vista
+// (zoom/pan), igual ao estado.grafo* do lab/html.
+export interface VistaGrafo {
+  k: number;
+  x: number;
+  y: number;
+}
+
 export interface EstadoLab {
   idioma: Idioma;
   tema: "claro" | "escuro";
@@ -53,6 +61,9 @@ export interface EstadoLab {
   formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
   ordenacao: "nome" | "stack" | "tipo";
   grafoNo: string | null;
+  grafoFoco: string | null;
+  grafoVista: VistaGrafo;
+  grafoCameraVersao: number;
   pdf: EstadoPdf;
   jogo: EstadoJogo;
   set: (patch: Partial<EstadoLab>) => void;
@@ -161,6 +172,20 @@ function sanitizarPdf(bruto: unknown, legado: { pdfPagina?: unknown; pdfEscala?:
   return pdf;
 }
 
+function sanitizarVistaGrafo(salvo: Partial<EstadoLab>): VistaGrafo {
+  const vista: VistaGrafo = { k: 1, x: 0, y: 0 };
+  if (salvo.grafoCameraVersao !== 2) return vista;
+  const bruto = salvo.grafoVista as Partial<VistaGrafo> | undefined;
+  if (!bruto || typeof bruto !== "object") return vista;
+  const k = Number(bruto.k);
+  const x = Number(bruto.x);
+  const y = Number(bruto.y);
+  if (Number.isFinite(k) && k > 0) vista.k = Math.min(8, Math.max(0.16, k));
+  if (Number.isFinite(x)) vista.x = Math.min(6000, Math.max(-6000, x));
+  if (Number.isFinite(y)) vista.y = Math.min(6000, Math.max(-6000, y));
+  return vista;
+}
+
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
@@ -175,6 +200,9 @@ export const useLab = create<EstadoLab>()(
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
       ordenacao: "nome",
       grafoNo: null,
+      grafoFoco: null,
+      grafoVista: { k: 1, x: 0, y: 0 },
+      grafoCameraVersao: 0,
       pdf: { pagina: 1, escala: 1, x: null, y: null },
       jogo: jogoPadrao(),
       set: (patch) => set((s) => Object.assign(s, patch)),
@@ -199,6 +227,13 @@ export const useLab = create<EstadoLab>()(
             whatsapp: formularioSalvo.whatsapp ?? "",
             mensagem: formularioSalvo.mensagem ?? "",
           },
+          grafoNo: typeof salvo.grafoNo === "string" ? salvo.grafoNo.slice(0, 160) : null,
+          grafoFoco:
+            salvo.grafoCameraVersao === 2 && typeof salvo.grafoFoco === "string"
+              ? salvo.grafoFoco.slice(0, 160)
+              : null,
+          grafoVista: sanitizarVistaGrafo(salvo),
+          grafoCameraVersao: salvo.grafoCameraVersao === 2 ? 2 : 0,
           pdf: sanitizarPdf(salvo.pdf, { pdfPagina, pdfEscala }),
           jogo: sanitizarJogo(salvo.jogo),
           set: atual.set,
