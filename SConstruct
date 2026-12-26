@@ -25,7 +25,14 @@
 #
 # Sem alvo: test. Qualquer comando que falhar derruba o alvo
 # (exit != 0) — nada de "pula" silencioso pra coisa que existe.
+#
+# Clone limpo funciona direto: todo alvo que precisa de
+# dependência (tsc, biome, prettier, @types/node...) roda
+# `bun install` sozinho antes, se o node_modules faltar ou
+# estiver desatualizado em relação ao bun.lock/manifests.
 
+import glob
+import hashlib
 import json
 import os
 import shutil
@@ -51,6 +58,82 @@ def rodar(comando, cwd="."):
     return subprocess.run(comando, check=False, cwd=cwd).returncode
 
 
+_dependencias_prontas = False
+
+
+def _manifests():
+    """Manifests cobertos pelo bun install da raiz (workspaces)."""
+    return ["package.json"] + sorted(glob.glob("packages/*/package.json"))
+
+
+def _impressao_dependencias():
+    """Hash do bun.lock + manifests: mudou, node_modules tá velho."""
+    resumo = hashlib.sha256()
+    for caminho in ["bun.lock"] + _manifests():
+        if os.path.isfile(caminho):
+            with open(caminho, "rb") as arquivo:
+                resumo.update(arquivo.read())
+    return resumo.hexdigest()
+
+
+def _dependencias_faltando():
+    """Dependências declaradas que não estão em nenhum node_modules."""
+    faltando = []
+    for manifest in _manifests():
+        with open(manifest, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        declaradas = {
+            **dados.get("dependencies", {}),
+            **dados.get("devDependencies", {}),
+        }
+        pasta = os.path.dirname(manifest)
+        for nome in declaradas:
+            partes = nome.split("/")
+            candidatos = [
+                os.path.join("node_modules", *partes),
+                os.path.join(pasta, "node_modules", *partes),
+            ]
+            if not any(os.path.isdir(c) for c in candidatos):
+                faltando.append(nome)
+    return faltando
+
+
+def garantir_dependencias():
+    """bun install automático se node_modules falta ou tá velho.
+
+    Sem isso, clone limpo quebra no tsc (@types/node sumido) —
+    quem chama o scons não tem que lembrar de instalar antes.
+    """
+    global _dependencias_prontas
+    if _dependencias_prontas:
+        return 0
+    carimbo = os.path.join("node_modules", ".makefig-deps")
+    impressao = _impressao_dependencias()
+    atual = ""
+    if os.path.isfile(carimbo):
+        with open(carimbo, encoding="utf-8") as arquivo:
+            atual = arquivo.read().strip()
+    if atual == impressao and not _dependencias_faltando():
+        _dependencias_prontas = True
+        return 0
+    if not shutil.which("bun"):
+        print("bun não encontrado no PATH — instale o bun pra continuar")
+        return 1
+    print("dependências faltando ou desatualizadas — bun install")
+    codigo = rodar(["bun", "install"])
+    if codigo:
+        return codigo
+    # bun install pode ter atualizado o lock; recalcula a impressão.
+    with open(carimbo, "w", encoding="utf-8") as arquivo:
+        arquivo.write(_impressao_dependencias())
+    faltando = _dependencias_faltando()
+    if faltando:
+        print(f"bun install rodou mas continua faltando: {', '.join(faltando)}")
+        return 1
+    _dependencias_prontas = True
+    return 0
+
+
 def scripts_da_peca(peca):
     caminho = os.path.join(peca, "package.json")
     if not os.path.isfile(caminho):
@@ -67,6 +150,9 @@ def alvo(nome, funcao):
 
 
 def fazer_check(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     faltando = [
         p
         for p in PECAS + ["lab/html", "docs/SITE-DE-REFERENCIA.md"]
@@ -94,6 +180,9 @@ def tsconfigs():
 
 
 def fazer_typecheck(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     configs = tsconfigs()
     if not configs:
         print("nenhum tsconfig encontrado — isso é erro, não pula")
@@ -108,6 +197,9 @@ def fazer_typecheck(target, source, env):
 
 
 def fazer_test(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     passos = [
         ["node", "--check", "packages/figma/code.js"],
         ["node", "packages/figma/test-mock.js"],
@@ -129,6 +221,9 @@ def fazer_test(target, source, env):
 
 
 def fazer_build(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     print("build figma: plugin JS puro, nada a compilar")
     codigo = rodar(["node", "--check", "packages/figma/code.js"])
     if codigo:
@@ -189,6 +284,9 @@ def fazer_prova(target, source, env):
 
 
 def fazer_lint(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     codigo = rodar(["./node_modules/.bin/biome", "check", "."])
     if codigo:
         return codigo
@@ -198,6 +296,9 @@ def fazer_lint(target, source, env):
 
 
 def fazer_format(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
     codigo = rodar(["./node_modules/.bin/biome", "check", "--write", "."])
     if codigo:
         return codigo

@@ -118,7 +118,10 @@ Padrão dos repos do Bruno, sem brincadeira:
   `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean`
   — `scons prova` builda o lab/html e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
-  reporta e pula, o resto falha com exit != 0.
+  reporta e pula, o resto falha com exit != 0. Clone limpo
+  funciona direto: alvo que precisa de dependência roda
+  `bun install` sozinho antes, se o `node_modules` faltar ou
+  estiver desatualizado.
 - **Usar o builder**: `scons install` builda e instala o binário
   `makefig` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
   `scons uninstall` remove). Depois, de qualquer pasta:
