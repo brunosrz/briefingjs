@@ -68,7 +68,7 @@ REPOS = [
     {
         "id": "briefing",
         "nome": "briefing",
-        "link": "https://github.com/brunosrz/Briefing",
+        "link": "https://github.com/brunosrz/briefingjs",
         "caminhos": ["briefing"],
         "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
         "en": "Code ⇄ Figma: plugin, builder, browser extension and VS Code extension.",

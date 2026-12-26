@@ -1,5 +1,5 @@
 {
-  "name": "@briefing/lab-astro",
+  "name": "@briefingjs/lab-astro",
   "version": "0.1.0",
   "private": true,
   "type": "module",

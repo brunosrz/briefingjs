@@ -1,5 +1,5 @@
 {
-  "name": "@briefing/lab-tanstack",
+  "name": "@briefingjs/lab-tanstack",
   "version": "0.1.0",
   "private": true,
   "type": "module",

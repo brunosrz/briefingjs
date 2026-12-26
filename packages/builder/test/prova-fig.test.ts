@@ -76,7 +76,7 @@ function bundleDeTeste(): Bundle {
     geradoEm: "2026-12-25T00:00:00.000Z",
     projeto: {
       pasta: "/tmp/lab",
-      nome: "@briefing/lab-html",
+      nome: "@briefingjs/lab-html",
       framework: "html",
       gerenciador: null,
       scriptDev: null,

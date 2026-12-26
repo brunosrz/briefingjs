@@ -1,5 +1,5 @@
 {
-  "name": "@briefing/lab-sveltekit",
+  "name": "@briefingjs/lab-sveltekit",
   "version": "0.1.0",
   "private": true,
   "type": "module",

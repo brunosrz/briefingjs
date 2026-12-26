@@ -686,7 +686,7 @@ type Resultado struct {
 
 var alvos = []Alvo{
 	{"site", "https://brunosrz.com"},
-	{"briefing", "https://github.com/brunosrz/Briefing"},
+	{"briefing", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 
@@ -779,7 +779,7 @@ type Result struct {
 
 var targets = []Target{
 	{"site", "https://brunosrz.com"},
-	{"briefing", "https://github.com/brunosrz/Briefing"},
+	{"briefing", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 

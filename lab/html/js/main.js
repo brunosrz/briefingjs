@@ -570,7 +570,7 @@ const projetos = [
     textoEn: "Code ⇄ Figma without redesigning: a Figma plugin, a builder that builds the whole app, a browser extension and a VS Code extension.",
     texto:
       "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.",
-    link: "https://github.com/brunosrz/Briefing",
+    link: "https://github.com/brunosrz/briefingjs",
   },
   {
     nome: "bau-de-berries",
@@ -880,7 +880,7 @@ const paradas = [
     ],
     tags: ["figma"],
     tagsEn: ["figma"],
-    link: "https://github.com/brunosrz/Briefing",
+    link: "https://github.com/brunosrz/briefingjs",
     linkTexto: ["Ver projeto →", "View project →"],
   },
 ];
@@ -1706,7 +1706,7 @@ type Resultado struct {
 
 var alvos = []Alvo{
 	{"site", "https://brunosrz.com"},
-	{"briefing", "https://github.com/brunosrz/Briefing"},
+	{"briefing", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 
@@ -1799,7 +1799,7 @@ type Result struct {
 
 var targets = []Target{
 	{"site", "https://brunosrz.com"},
-	{"briefing", "https://github.com/brunosrz/Briefing"},
+	{"briefing", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 

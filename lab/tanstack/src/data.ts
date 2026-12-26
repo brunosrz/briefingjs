@@ -6,7 +6,7 @@ export const t = (idioma: Idioma, pt: string) => (idioma === "en" ? (dict[pt] ??
 
 export const projetos = [
   { nome: "Vectora", img: "/imagens/vectora.svg", alt: "Logo do Vectora", badges: ["ai-assistant", "developer-tools"], texto: "Espaço para explorar runtimes de agentes, workbenches de desenvolvimento e IA sob controle humano.", href: "https://github.com/vectora-company/vectora", stack: "TanStack + Rust" },
-  { nome: "briefing", img: "/imagens/briefing.svg", alt: "Logo do briefing", badges: ["figma"], texto: "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.", href: "https://github.com/brunosrz/Briefing", stack: "TypeScript" },
+  { nome: "briefing", img: "/imagens/briefing.svg", alt: "Logo do briefing", badges: ["figma"], texto: "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.", href: "https://github.com/brunosrz/briefingjs", stack: "TypeScript" },
   { nome: "bau-de-berries", img: "/imagens/bau-de-berries.webp", alt: "Logo do bau-de-berries", badges: ["social-network", "game-store"], texto: "Rede social de um grupo de desenvolvimento de jogos, a caminho de virar loja de jogos e assets; monorepo com backend em Workers.", href: "https://github.com/brunosrz/bau-de-berries", stack: "TanStack + Workers" },
   { nome: "AbilitySystem", img: "/imagens/ability-system.svg", alt: "Logo do AbilitySystem", badges: ["game-development", "multiplayer"], texto: "Framework open source, orientado a dados, para Godot 4.x em C++ e GDExtension: hierarquia de tags, fases de habilidades e predição multiplayer.", href: "https://github.com/brunosrz/AbilitySystem", stack: "C++ + GDExtension" },
   { nome: "hotel", img: "/imagens/hotel.webp", alt: "Logo do hotel", badges: ["hotel", "landing-page"], texto: "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.", href: "https://github.com/brunosrz/hotel", stack: "HTML + CSS" },
@@ -86,7 +86,7 @@ export const frentes = [
     "badges": [
       "figma"
     ],
-    "href": "https://github.com/brunosrz/Briefing"
+    "href": "https://github.com/brunosrz/briefingjs"
   }
 ];
 
