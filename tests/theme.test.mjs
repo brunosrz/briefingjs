@@ -159,16 +159,17 @@ describe("paints ligados a variável no .fig", () => {
       rota: "/", titulo: "Probe", tema: "claro",
       tamanho: { nome: "laptop", largura: 1440, altura: 900 },
       raiz: no("body", {
-        estilos: { "background-color": "rgb(17, 17, 19)" },
+        estilos: { "background-color": "rgb(250, 250, 250)" },
         retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
         filhos: [
           no("div", {
             classes: ["card"], texto: "Ola",
             estilos: {
               "background-color": "var(--page)",
-              color: "rgb(250, 250, 250)",
-              "border-color": "rgb(41, 41, 46)",
+              color: "rgb(24, 24, 27)",
+              "border-color": "rgb(228, 228, 231)",
               "border-width": "1px",
+              "border-style": "solid",
             },
             retangulo: { x: 40, y: 40, largura: 320, altura: 200 },
           }),
@@ -258,4 +259,96 @@ describe("paints ligados a variável no .fig", () => {
     expect(valores[0].r).toBeCloseTo(250 / 255, 3);
     expect(valores[1].r).toBeCloseTo(17 / 255, 3);
   });
+});
+
+describe("fundo do frame no Figma real (flagra do Bruno)", () => {
+  // Computed style de verdade: fill/stroke existem em todo HTML
+  // (fill preto e stroke-width 1px são padrão), border-color sem
+  // borda repete currentColor. Nada disso pode virar paint.
+  const bundleTema = (tema, fundo, texto) => ({
+    versao: 1, geradoEm: new Date().toISOString(),
+    projeto: { pasta: ".", nome: "probe", framework: "html", gerenciador: null, scriptDev: null },
+    captura: "navegador",
+    theme: {
+      claro: { "--page": "#fafafa", "--surface": "#ffffff", "--text": "#18181b" },
+      escuro: { "--page": "#111113", "--surface": "#18181b", "--text": "#fafafa" },
+      padrao: "escuro",
+    },
+    componentes: [], biblioteca: [],
+    telas: [{
+      rota: "/", titulo: "Probe", tema,
+      tamanho: { nome: `laptop·${tema}`, largura: 1440, altura: 900 },
+      raiz: no("body", {
+        estilos: {
+          "background-color": fundo, color: texto,
+          fill: "rgb(0, 0, 0)", stroke: "none", "stroke-width": "1px",
+          "border-width": "0px", "border-style": "none",
+          "border-color": texto,
+        },
+        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        filhos: [
+          no("section", {
+            classes: ["hero"],
+            estilos: {
+              "background-color": "rgba(0, 0, 0, 0)", color: texto,
+              fill: "rgb(0, 0, 0)", "stroke-width": "1px",
+              "border-width": "0px", "border-style": "none",
+            },
+            retangulo: { x: 0, y: 0, largura: 1440, altura: 800 },
+            filhos: [no("p", { texto: "Ola", estilos: { color: texto } })],
+          }),
+          no("svg", {
+            estilos: { fill: "rgb(0, 0, 0)", stroke: texto, "stroke-width": "2px" },
+            retangulo: { x: 0, y: 820, largura: 24, altura: 24 },
+            filhos: [no("path", {
+              atributos: { d: "M0 0 L24 24" },
+              estilos: { fill: "rgb(0, 0, 0)", stroke: texto, "stroke-width": "2px" },
+              retangulo: { x: 0, y: 820, largura: 24, altura: 24 },
+            })],
+          }),
+        ],
+      }),
+    }],
+    avisos: [],
+  });
+
+  for (const [tema, fundo, texto, esperado] of [
+    ["claro", "rgb(250, 250, 250)", "rgb(24, 24, 27)", 250 / 255],
+    ["escuro", "rgb(17, 17, 19)", "rgb(250, 250, 250)", 17 / 255],
+  ]) {
+    test(`body ${tema}: fundo ligado em --page, sem preto fixo nem borda inventada`, () => {
+      const { mensagem } = lerFig(gerarFig(bundleTema(tema, fundo, texto)), "Message");
+      const nodes = mensagem.nodeChanges;
+      const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
+      const body = nodes.find((n) => n.name === "body");
+      // Fundo visível do tema capturado, ligado na variável certa
+      // (no claro, #fafafa NÃO pode casar com --text do escuro).
+      expect(body.fillPaints).toHaveLength(1);
+      expect(body.fillPaints[0].color.r).toBeCloseTo(esperado, 3);
+      expect(body.fillPaints[0].opacity).toBe(1);
+      expect(body.fillPaints[0].colorVar.value.alias.guid).toEqual(page.guid);
+      expect(body.strokePaints).toEqual([]);
+      // Section transparente full-frame: nenhum paint, nunca preto.
+      const hero = nodes.find((n) => n.name === "section.hero");
+      expect(hero.fillPaints).toEqual([]);
+      expect(hero.strokePaints).toEqual([]);
+      // Nenhum nó full-frame com fill literal preto opaco.
+      for (const n of nodes) {
+        if ((n.size?.x ?? 0) < 1440) continue;
+        for (const paint of n.fillPaints ?? []) {
+          const pretoLiteral =
+            paint.type === "SOLID" && !paint.colorVar &&
+            paint.color.r === 0 && paint.color.g === 0 &&
+            paint.color.b === 0 && paint.opacity === 1;
+          expect(pretoLiteral).toBe(false);
+        }
+      }
+      // SVG continua com fill/stroke próprios.
+      const svg = nodes.find((n) => n.name === "svg");
+      expect(svg.fillPaints).toEqual([]);
+      const path = nodes.find((n) => n.name === "path");
+      expect(path.strokePaints).toHaveLength(1);
+      expect(path.strokeWeight).toBe(2);
+    });
+  }
 });

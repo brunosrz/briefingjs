@@ -2559,8 +2559,17 @@ interface Contexto {
   // VARIABLE) pra paint nascer ligado via colorVar; valores do
   // modo padrão pra resolver var(--x) e casar cor literal.
   variaveis: Map<string, RefVariavel>;
-  valoresTema: Map<string, string>;
-  corParaVariavel: Map<string, RefVariavel | null>;
+  // Valores e casamento cor->token POR MODO: a captura de uma tela
+  // clara traz rgb do modo claro, e casar pelo modo padrão ligava
+  // #fafafa (page claro) em --text (que no claro é escuro) — fundo
+  // preto via variável. temaAtual é o tema da tela/símbolo sendo
+  // emitido.
+  valoresTema: Record<"claro" | "escuro", Map<string, string>>;
+  corParaVariavel: Record<
+    "claro" | "escuro",
+    Map<string, RefVariavel | null>
+  >;
+  temaAtual: "claro" | "escuro";
 }
 
 function blob(ctx: Contexto, bytes: Uint8Array): number {
@@ -2619,7 +2628,7 @@ function variavelDoPaint(
   const explicita = valorBruto?.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
   if (explicita?.[1]) return ctx.variaveis.get(explicita[1]) ?? null;
   if (!corResolvida) return null;
-  return ctx.corParaVariavel.get(chaveCor(corResolvida)) ?? null;
+  return ctx.corParaVariavel[ctx.temaAtual].get(chaveCor(corResolvida)) ?? null;
 }
 
 // Cor de um estilo já resolvendo var(--x) pelo valor do modo
@@ -2629,7 +2638,7 @@ function corDeEstilo(ctx: Contexto, valorBruto: string | undefined): Obj | null 
   if (!valorBruto) return null;
   const explicita = valorBruto.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]*))?\)$/);
   if (explicita?.[1]) {
-    const valor = ctx.valoresTema.get(explicita[1]) ?? explicita[2];
+    const valor = ctx.valoresTema[ctx.temaAtual].get(explicita[1]) ?? explicita[2];
     return valor ? corCompleta(valor) : null;
   }
   return corCompleta(valorBruto);
@@ -2899,24 +2908,47 @@ function emitirNo(
   }
 
   // Paints ligados às variáveis do theme (colorVar): var(--x)
-  // explícito ou cor literal inequívoca do modo padrão. Texto,
+  // explícito ou cor literal inequívoca NO MODO DA TELA. Texto,
   // fundo, fill de svg e borda/stroke seguem a mesma regra;
   // currentcolor herda o vínculo do color.
+  //
+  // Flagra do Bruno no Figma real (2026-12-26): fundo preto fixo
+  // cobrindo o frame claro. Causa: a captura entrega o computed
+  // style inteiro, e fill/stroke existem em TODO elemento HTML
+  // (fill: rgb(0,0,0) e stroke-width: 1px são o padrão) — o fill
+  // padrão sobrescrevia o background-color de body/section/div e
+  // o stroke-width padrão inventava borda onde border-width era
+  // 0. fill/stroke só valem em elemento SVG; fundo transparente
+  // (alfa 0) não vira paint preto; borda só com estilo e largura
+  // reais.
+  // Só FORMA svg pinta: o <svg> raiz e <g> são contêineres, e o
+  // fill padrão preto neles virava retângulo cobrindo o gráfico.
+  const ehSvg = [
+    "path", "circle", "ellipse", "rect", "line",
+    "polyline", "polygon", "use",
+  ].includes(no.tag);
+  const visivel = (c: Obj | null): Obj | null =>
+    c && typeof c.a === "number" && c.a <= 0 ? null : c;
   const corAtual = corDeEstilo(ctx, no.estilos.color);
   const varAtual = variavelDoPaint(ctx, no.estilos.color, corAtual);
   const ehCurrent = (v: string | undefined) =>
     v?.trim().toLowerCase() === "currentcolor";
   const fillBruto = no.estilos["background-color"];
-  const fill = ehCurrent(fillBruto) ? corAtual : corDeEstilo(ctx, fillBruto);
+  const fill = visivel(
+    ehCurrent(fillBruto) ? corAtual : corDeEstilo(ctx, fillBruto),
+  );
   const varFill = ehCurrent(fillBruto)
     ? varAtual
     : variavelDoPaint(ctx, fillBruto, fill);
-  const fillSvg =
-    no.estilos.fill?.trim().toLowerCase() === "none"
-      ? null
-      : ehCurrent(no.estilos.fill)
-        ? corAtual
-        : corDeEstilo(ctx, no.estilos.fill);
+  const fillSvg = !ehSvg
+    ? null
+    : visivel(
+        no.estilos.fill?.trim().toLowerCase() === "none"
+          ? null
+          : ehCurrent(no.estilos.fill)
+            ? corAtual
+            : corDeEstilo(ctx, no.estilos.fill),
+      );
   const varFillSvg = ehCurrent(no.estilos.fill)
     ? varAtual
     : variavelDoPaint(ctx, no.estilos.fill, fillSvg);
@@ -2943,16 +2975,33 @@ function emitirNo(
       : [];
   }
 
-  const bordaBruta = no.estilos["border-color"] ?? no.estilos.stroke;
-  const bordaCor = ehCurrent(bordaBruta)
-    ? corAtual
-    : corDeEstilo(ctx, bordaBruta);
+  // Borda HTML: estilo diferente de none/hidden E largura > 0
+  // (border-color computado sem borda é só currentColor repetido).
+  // Stroke SVG: stroke diferente de none E stroke-width > 0.
+  const estiloBorda = no.estilos["border-style"]?.trim().toLowerCase();
+  const larguraBorda = px(no.estilos["border-width"]) ?? 0;
+  const temBorda =
+    !ehSvg && larguraBorda > 0 && estiloBorda !== "none" &&
+    estiloBorda !== "hidden" && estiloBorda !== undefined;
+  const strokeBruto = no.estilos.stroke;
+  const larguraStroke = px(no.estilos["stroke-width"]) ?? 0;
+  const temStroke =
+    ehSvg && larguraStroke > 0 &&
+    strokeBruto?.trim().toLowerCase() !== "none" &&
+    strokeBruto !== undefined;
+  const bordaBruta = temBorda
+    ? no.estilos["border-color"]
+    : temStroke
+      ? strokeBruto
+      : undefined;
+  const bordaCor = visivel(
+    ehCurrent(bordaBruta) ? corAtual : corDeEstilo(ctx, bordaBruta),
+  );
   const varBorda = ehCurrent(bordaBruta)
     ? varAtual
     : variavelDoPaint(ctx, bordaBruta, bordaCor);
-  const bordaLargura =
-    px(no.estilos["border-width"]) ?? px(no.estilos["stroke-width"]);
-  if (bordaCor && bordaLargura) {
+  const bordaLargura = temBorda ? larguraBorda : larguraStroke;
+  if (bordaCor && bordaLargura > 0) {
     campos.strokePaints = [paintSolido(bordaCor, varBorda)];
     campos.strokeWeight = bordaLargura;
     campos.bordersTakeSpace = true;
@@ -3196,8 +3245,9 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     viewport: { largura: 1440, altura: 900 },
     imagens: new Map(),
     variaveis: new Map(),
-    valoresTema: new Map(),
-    corParaVariavel: new Map(),
+    valoresTema: { claro: new Map(), escuro: new Map() },
+    corParaVariavel: { claro: new Map(), escuro: new Map() },
+    temaAtual: bundle.theme.padrao === "claro" ? "claro" : "escuro",
   };
   ultimoContexto = ctx;
 
@@ -3221,32 +3271,33 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   const colecaoLocal = nomesVars.length ? ctx.proximoLocal++ : 0;
   for (const nome of nomesVars)
     ctx.variaveis.set(nome, { guid: guid(1, ctx.proximoLocal++) });
-  const valoresPadrao =
-    bundle.theme.padrao === "escuro" ? bundle.theme.escuro : bundle.theme.claro;
-  const valoresOutro =
-    bundle.theme.padrao === "escuro" ? bundle.theme.claro : bundle.theme.escuro;
-  for (const nome of nomesVars) {
-    const valor = valoresPadrao[nome] ?? valoresOutro[nome];
-    if (valor) ctx.valoresTema.set(nome, valor);
-    const corPadrao = valor ? corCompleta(valor) : null;
-    if (!corPadrao) continue;
-    const chave = chaveCor(corPadrao);
-    const existente = ctx.corParaVariavel.get(chave);
-    if (existente === undefined)
-      ctx.corParaVariavel.set(chave, ctx.variaveis.get(nome) ?? null);
-    else if (existente !== null) {
-      // Mesma cor no modo padrão: só continua inequívoco se o
-      // outro modo também coincide (tokens gêmeos).
-      const outroNome = [...ctx.variaveis].find(
-        ([, g]) => g === existente,
-      )?.[0];
-      const corOutroA = outroNome
-        ? corCompleta(valoresOutro[outroNome] ?? "")
-        : null;
-      const corOutroB = corCompleta(valoresOutro[nome] ?? "");
-      const gemeos =
-        corOutroA && corOutroB && chaveCor(corOutroA) === chaveCor(corOutroB);
-      if (!gemeos) ctx.corParaVariavel.set(chave, null);
+  for (const tema of ["claro", "escuro"] as const) {
+    const valores = bundle.theme[tema];
+    const valoresOutro = bundle.theme[tema === "claro" ? "escuro" : "claro"];
+    for (const nome of nomesVars) {
+      const valor = valores[nome] ?? valoresOutro[nome];
+      if (valor) ctx.valoresTema[tema].set(nome, valor);
+      const corTema = valores[nome] ? corCompleta(valores[nome]) : null;
+      if (!corTema) continue;
+      const chave = chaveCor(corTema);
+      const mapa = ctx.corParaVariavel[tema];
+      const existente = mapa.get(chave);
+      if (existente === undefined)
+        mapa.set(chave, ctx.variaveis.get(nome) ?? null);
+      else if (existente !== null) {
+        // Mesma cor neste modo: só continua inequívoco se o outro
+        // modo também coincide (tokens gêmeos).
+        const outroNome = [...ctx.variaveis].find(
+          ([, g]) => g === existente,
+        )?.[0];
+        const corOutroA = outroNome
+          ? corCompleta(valoresOutro[outroNome] ?? "")
+          : null;
+        const corOutroB = corCompleta(valoresOutro[nome] ?? "");
+        const gemeos =
+          corOutroA && corOutroB && chaveCor(corOutroA) === chaveCor(corOutroB);
+        if (!gemeos) mapa.set(chave, null);
+      }
     }
   }
 
@@ -3396,6 +3447,8 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
           : tela.tamanho.nome.includes("escuro")
             ? "escuro"
             : null;
+    ctx.temaAtual =
+      temaTela ?? (bundle.theme.padrao === "claro" ? "claro" : "escuro");
     const fundoTela =
       (temaTela ? cor(bundle.theme[temaTela]["--page"]) : null) ??
       fundoPagina;

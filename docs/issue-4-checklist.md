@@ -394,5 +394,14 @@ Critério de pronto do comparador (§10):
   biblioteca publicada, variável local é só `guid`. Corrigido
   no formato do exportador provado (FigCraft) + modo explícito
   por frame (`variableModeBySetMap`), regressão em
-  `tests/theme.test.mjs`; reimportação conferindo variáveis e
-  frame claro pendente — até passar, Figma real não provado.
+  `tests/theme.test.mjs`.
+- Figma real, terceira rodada: variáveis/modos OK, **fundo
+  reprovado pelo Bruno** — frame claro com fundo preto fixo do
+  body/instância cobrindo o `#FAFAFA`. Causa: `fill`/`stroke`
+  computados padrão de todo HTML (`rgb(0,0,0)`/`1px`) aplicados
+  em qualquer tag, sobrescrevendo `background-color` e
+  inventando borda. Corrigido: fill/stroke só em forma SVG,
+  transparente sem paint, borda só com estilo+largura reais,
+  casamento cor→token pelo modo da tela; regressão em
+  `tests/theme.test.mjs`. Reimportação conferindo fundo
+  claro/escuro pendente — até passar, Figma real não provado.

@@ -124,7 +124,7 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
-**Figma real: importou, mas variáveis ainda não provadas.**
+**Figma real: importou e variáveis apareceram, mas fundo reprovado pelo Bruno.**
 Duas rodadas em 2026-12-26 nos Rascunhos do Figma real (sessão do
 Bruno). Na primeira o importador recusou com "Internal error
 during import": vínculo paint→variável com
@@ -139,7 +139,26 @@ local é só `guid`, como escreve o exportador provado do FigCraft
 `guid`, página interna na sessão de camadas). Corrigido assim,
 mais modo explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
 `tests/theme.test.mjs`; a reimportação conferindo painel de
-variáveis e frame claro é a prova que falta. As provas abaixo são
+variáveis e frame claro era a prova que faltava.
+Terceira rodada: coleção Theme local com 13 variáveis e modos
+Claro/Escuro apareceu e o frame claro tinha modo Claro e fill
+`#FAFAFA`, mas o Bruno viu na tela o fundo preto — gráfico
+colorido, sem cor de fundo. Causa: a captura entrega o computed
+style inteiro e `fill: rgb(0,0,0)`/`stroke-width: 1px` são o
+padrão de TODO elemento HTML; o emissor aplicava fill/stroke em
+qualquer tag, então o fill padrão sobrescrevia o
+`background-color` de body/section/div (298 fills pretos literais
+opacos) e o stroke-width padrão inventava borda onde
+`border-width` era 0. Correção: fill/stroke só em forma SVG
+(`<svg>` raiz e `<g>` são contêineres, não pintam), fundo
+transparente não vira paint, borda só com estilo e largura
+reais, e casamento cor→token pelo modo da tela (no claro,
+`#fafafa` é `--page`, não o `--text` do escuro). Relendo o .fig
+regenerado: body claro `#fafafa` ligado em `page` sem stroke,
+body escuro `#111113` ligado em `page`, `svg#grafico-svg` sem
+fill. Regressão em `tests/theme.test.mjs`; reimportação
+conferindo fundo claro/escuro na tela é a prova que falta.
+As provas abaixo são
 leitura/reescrita/round-trip com o nosso codec — consistência
 interna, não importação fiel no Figma.
 
