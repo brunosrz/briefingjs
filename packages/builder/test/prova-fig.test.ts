@@ -76,7 +76,7 @@ function bundleDeTeste(): Bundle {
     geradoEm: "2026-12-25T00:00:00.000Z",
     projeto: {
       pasta: "/tmp/lab",
-      nome: "@makefig/lab-html",
+      nome: "@briefingjs/lab-html",
       framework: "html",
       gerenciador: null,
       scriptDev: null,
@@ -280,7 +280,7 @@ test(".fig: instância com override de texto alinhado por caminho", () => {
     {
       tag: "h3",
       classes: [],
-      texto: "makefig",
+      texto: "briefing",
       estilos: { "font-size": "20px" },
       filhos: [],
     },
@@ -300,7 +300,7 @@ test(".fig: instância com override de texto alinhado por caminho", () => {
   const textos = overrides.map(
     (ov) => (ov.textData as { characters: string } | undefined)?.characters,
   );
-  assert.ok(textos.includes("makefig"), "override com o texto da instância");
+  assert.ok(textos.includes("briefing"), "override com o texto da instância");
 });
 
 test("theme: @layer theme do Tailwind não sobrescreve --font-* do site", () => {

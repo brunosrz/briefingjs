@@ -11,7 +11,7 @@ import { portaLivre } from "./server.js";
 import type { No } from "./types.js";
 
 const CANDIDATOS = [
-  process.env.MAKEFIG_CHROME,
+  process.env.BRIEFING_CHROME,
   process.env.CHROME_PATH,
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",

@@ -144,7 +144,7 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   provado abrindo no Figma.
 - Imagem webp/avif o Figma não aceita como paint IMAGE: o builder
   converte pra PNG com o ffmpeg da máquina quando ele existe
-  (`MAKEFIG_FFMPEG` aponta outro binário, `nenhum` desliga); sem
+  (`BRIEFING_FFMPEG` aponta outro binário, `nenhum` desliga); sem
   conversor, fica o alt/src. PNG/JPEG/GIF/SVG entram com bytes.
 - Conteúdo que só nasce no JS (Monaco, xterm, grafo, canvas do
   jogo) continua VAZIO na captura fetch: sem navegador não há

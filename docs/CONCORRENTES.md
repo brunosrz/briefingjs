@@ -43,4 +43,4 @@ Cada concorrente ocupa uma pista só: captura de site, importação de
 HTML, ou design → código. Ninguém faz o ciclo completo analisando o
 projeto inteiro (todos os componentes e telas) com componente +
 instância + Layout automático + variáveis — é aí que o builder do
-makefig ataca, e é onde ninguém tá olhando.
+briefing ataca, e é onde ninguém tá olhando.

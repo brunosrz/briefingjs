@@ -1,12 +1,16 @@
-# makefig
+# briefingjs
 
-**Código ⇄ Figma, sem redesenhar.** O makefig é multifunção: leva um
+**Código ⇄ Figma, sem redesenhar.** O briefingjs é multifunção: leva um
 app React + Tailwind pro Figma (code to figma) e traz o design de
 volta pro código (figma to code). Theme em variáveis, componentes
 criados uma vez e reusados como instâncias, Layout automático bem
 feito e telas em vários tamanhos. O código continua sendo a fonte da
 verdade; o Figma vira um espelho fiel dele — e o caminho de volta
 gera código a partir do mesmo espelho.
+
+> **Por que briefingjs?** Briefing é o documento que descreve o que vai ser
+> construído. Aqui ele nasce ao contrário: a partir do código pronto.
+> Estamos brifando a partir do código — código ⇄ Figma é exatamente isso.
 
 ## Por que existe
 
@@ -18,7 +22,7 @@ mudou o componente, muda em todo lugar, igual no React.
 
 Os concorrentes ocupam uma pista só: capturam uma tela, colam um
 trecho de código ou convertem um frame. Ninguém faz o ciclo completo
-analisando o projeto inteiro. É aí que o makefig ataca — lista
+analisando o projeto inteiro. É aí que o briefingjs ataca — lista
 completa em [`docs/CONCORRENTES.md`](docs/CONCORRENTES.md).
 
 ## As peças
@@ -45,10 +49,10 @@ do Figma permite.
 
 ### Builder — `packages/builder`
 
-Onde o makefig tem trabalho de verdade e onde ninguém tá olhando.
+Onde o briefing tem trabalho de verdade e onde ninguém tá olhando.
 Só código → Figma, mas analisando **todos** os componentes e telas do
 projeto, não só o que aparece numa tela. O usuário instala
-temporariamente (`bun add -d makefig`), roda `makefig build` — no
+temporariamente (`bun add -d briefing`), roda `briefing build` — no
 espírito de `turbo build` / `nitro build` — e recebe de volta algo
 pronto pra usar no Figma, se possível um arquivo `.fig` gerado
 direto, sem plugin e sem localhost manual. Foco atual do projeto.
@@ -128,9 +132,9 @@ Padrão dos repos do Bruno, sem brincadeira:
   `bun install` sozinho antes, se o `node_modules` faltar ou
   estiver desatualizado.
 - **Usar o builder**: `scons install` builda e instala o binário
-  `makefig` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
+  `briefing` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
   `scons uninstall` remove). Depois, de qualquer pasta:
-  `makefig build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
+  `briefing build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
   e `.fig` em `dist/` na raiz de onde o comando roda, nomeados pelo
   projeto (ex.: `dist/html.fig`; `--saida` troca a pasta). Flags: `--rotas`, `--tamanhos`, `--saida`,
   `--sem-navegador`, `--ajuda`.
@@ -148,7 +152,7 @@ Honesto, sem promessa disfarçada de entrega:
   `ui/*` com variantes e Layout automático, registro único com
   instâncias); importação completa ainda não rodada de ponta a
   ponta no Figma real.
-- **Builder**: primeira entrega funcionando — CLI `makefig build`
+- **Builder**: primeira entrega funcionando — CLI `briefing build`
   detecta o projeto, sobe o dev server, captura rotas × tamanhos e
   gera o bundle (theme, componentes, telas, biblioteca reconhecida:
   shadcn/Radix/Lucide). O plugin já importa esse bundle (testado com

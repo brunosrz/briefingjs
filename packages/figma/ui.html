@@ -112,7 +112,7 @@
     <button type="button" id="run" disabled>Importar para o Figma</button>
     <progress id="bar" max="100" value="0"></progress>
     <div id="status">
-      Gere o bundle com makefig build (ou node scan.mjs) e selecione o arquivo.
+      Gere o bundle com briefing build (ou node scan.mjs) e selecione o arquivo.
     </div>
     <script>
       let bundle = null;
@@ -131,7 +131,7 @@
             Array.isArray(bundle.components);
           if (!doBuilder && !doScan)
             throw new Error(
-              "Arquivo não é um bundle válido (makefig build ou scan.mjs).",
+              "Arquivo não é um bundle válido (briefing build ou scan.mjs).",
             );
           $("run").disabled = false;
           setStatus(

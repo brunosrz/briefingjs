@@ -1,8 +1,8 @@
 {
   "bin": {
-    "makefig": "./dist/cli.js"
+    "briefing": "./dist/cli.js"
   },
-  "description": "makefig builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
+  "description": "briefing builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.1.2"
@@ -17,7 +17,7 @@
     "dist"
   ],
   "main": "./dist/index.js",
-  "name": "makefig",
+  "name": "briefingjs",
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "tsc -p tsconfig.test.json && node --test \"dist-test/test/*.test.js\"",

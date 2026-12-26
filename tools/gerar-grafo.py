@@ -8,7 +8,7 @@ consome na aba Grafo. Nada aqui roda no site: é uma ferramenta
 manual, rodada na máquina de quem tem os clones, e o resultado
 (``lab/html/grafo.json``) é commitado junto.
 
-Uso (na raiz do makefig, clones irmãos em ``~/workspace``):
+Uso (na raiz do briefing, clones irmãos em ``~/workspace``):
 
     python3 tools/gerar-grafo.py
 
@@ -66,10 +66,10 @@ REPOS = [
         "en": "Vectora's engine: a shared Rust core with Python and TypeScript bindings.",
     },
     {
-        "id": "makefig",
-        "nome": "makefig",
-        "link": "https://github.com/brunosrz/makefig",
-        "caminhos": ["makefig"],
+        "id": "briefing",
+        "nome": "briefing",
+        "link": "https://github.com/brunosrz/briefingjs",
+        "caminhos": ["briefing"],
         "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
         "en": "Code ⇄ Figma: plugin, builder, browser extension and VS Code extension.",
     },
@@ -644,7 +644,7 @@ def gerar(raiz_clones: Path, sobrescritas: dict[str, Path]) -> dict:
         if pasta is None:
             for candidato in repo["caminhos"]:
                 tentativa = raiz_clones / candidato
-                # O makefig é este repo: a raiz de clones é o pai dele.
+                # O briefing é este repo: a raiz de clones é o pai dele.
                 if tentativa.is_dir() and (tentativa / ".git").exists():
                     pasta = tentativa
                     break
@@ -694,7 +694,7 @@ def gerar(raiz_clones: Path, sobrescritas: dict[str, Path]) -> dict:
             if alvo and alvo != id_no:
                 arestas.append({"de": id_no, "para": alvo, "tipo": "depende"})
     # Relações entre repos que o código confirma (binding da engine
-    # consumido pelo bot e pelo desktop; makefig nasce do plugin).
+    # consumido pelo bot e pelo desktop; briefing nasce do plugin).
     for de, para in (("vectora-bot", "engine"), ("vectora", "engine")):
         if de in gerador.nos and para in gerador.nos:
             arestas.append({"de": de, "para": para, "tipo": "relaciona"})
@@ -726,7 +726,7 @@ def main() -> int:
         "--raiz",
         type=Path,
         default=raiz_repo.parent,
-        help="pasta onde moram os clones (padrão: pai do makefig)",
+        help="pasta onde moram os clones (padrão: pai do briefing)",
     )
     parser.add_argument(
         "--saida",

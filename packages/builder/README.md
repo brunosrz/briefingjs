@@ -1,6 +1,6 @@
-# makefig — builder
+# briefing — builder
 
-O builder é onde o makefig tem trabalho de verdade — e onde ninguém
+O builder é onde o briefing tem trabalho de verdade — e onde ninguém
 tá olhando. Os concorrentes capturam uma tela ou colam um trecho de
 código; o builder **builda o app inteiro** e analisa **todos os
 componentes e telas do projeto**, não só o que aparece numa tela
@@ -10,11 +10,11 @@ Só código → Figma. O sentido inverso (Figma → código) é do plugin.
 
 ## Como o usuário usa
 
-Hoje, do clone do makefig:
+Hoje, do clone do briefing:
 
 ```bash
-scons install          # builda e põe o binário makefig em ~/.local/bin
-makefig build <pasta>  # de qualquer lugar
+scons install          # builda e põe o binário briefing em ~/.local/bin
+briefing build <pasta>  # de qualquer lugar
 ```
 
 `scons uninstall` remove; `PREFIX=...` muda o destino. Clone
@@ -25,8 +25,8 @@ produto é instalar temporariamente no projeto, no espírito de
 `turbo build` / `nitro build`:
 
 ```bash
-bun add -d makefig
-makefig build
+bun add -d briefing
+briefing build
 ```
 
 De volta, algo pronto pra usar no Figma — se possível, um arquivo
@@ -79,7 +79,7 @@ Resumo do que precisa cobrir:
 Primeira entrega funcionando, em TypeScript, sem dependência de
 runtime:
 
-- CLI `makefig build [pasta]` com `--rotas`, `--tamanhos`, `--saida`,
+- CLI `briefing build [pasta]` com `--rotas`, `--tamanhos`, `--saida`,
   `--prova`, `--fig` e `--sem-navegador`. Cada build gera três
   arquivos em `dist/` na raiz de onde o comando roda, nomeados pelo
   projeto — buildando `lab/html` sai `dist/html.json`, `dist/html.txt`

@@ -1,4 +1,4 @@
-# Compatibilidade — o que o makefig precisa suportar
+# Compatibilidade — o que o briefing precisa suportar
 
 O package tem o trabalho de verdade: basicamente buildar o app do
 usuário e analisar todos os componentes e telas. Esta é a lista do

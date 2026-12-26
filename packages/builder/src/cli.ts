@@ -7,10 +7,10 @@ import { gerarProva } from "./prova.js";
 import { TAMANHOS_PADRAO } from "./types.js";
 
 function ajuda(): void {
-  console.log(`makefig — código → Figma
+  console.log(`briefing — código → Figma
 
 Uso:
-  makefig build [pasta] [opções]
+  briefing build [pasta] [opções]
 
 Opções:
   --rotas /,/sobre        rotas pra capturar (padrão: descobrir do projeto)
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   // projeto (pasta alvo): buildando lab/html sai dist/html.json,
   // dist/html.txt e dist/html.fig. --saida pasta troca o dist/,
   // --saida arquivo.json grava nele.
-  const nomeProjeto = basename(resolve(pasta)) || "makefig";
+  const nomeProjeto = basename(resolve(pasta)) || "briefing";
   const caminhoBundle =
     saida === undefined
       ? join(process.cwd(), "dist", `${nomeProjeto}.json`)
@@ -106,7 +106,7 @@ async function main(): Promise<void> {
   writeFileSync(caminhoProva, gerarProva(bundle));
   writeFileSync(caminhoFig, gerarFig(bundle));
   console.log(
-    `makefig: ${bundle.projeto.nome} (${bundle.projeto.framework}) via ${bundle.captura} — ` +
+    `briefing: ${bundle.projeto.nome} (${bundle.projeto.framework}) via ${bundle.captura} — ` +
       `${bundle.telas.length} telas, ${bundle.componentes.length} componentes, ` +
       `theme ${Object.keys(bundle.theme.claro).length} claras/${Object.keys(bundle.theme.escuro).length} escuras ` +
       `-> ${caminhoBundle}, ${caminhoProva}, ${caminhoFig}`,
@@ -115,6 +115,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((erro) => {
-  console.error(`makefig: ${String(erro)}`);
+  console.error(`briefing: ${String(erro)}`);
   process.exitCode = 1;
 });

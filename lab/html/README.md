@@ -1,6 +1,6 @@
 # HTML
 
-Stack de teste do makefig: mesmo site de referência das outras
+Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
 - HTML
@@ -109,7 +109,7 @@ a aba abre.
 
 Os dados não nascem no site: `grafo.json` é gerado fora, na
 máquina de quem tem os clones, e commitado. Pra regenerar (na
-raiz do makefig, clones irmãos):
+raiz do briefing, clones irmãos):
 
 ```bash
 python3 tools/gerar-grafo.py
@@ -117,7 +117,7 @@ python3 tools/gerar-grafo.py
 ```
 
 O gerador lê a estrutura de verdade dos clones (Vectora, Vectora
-Bot, engine, makefig, bau-de-berries, hotel, AbilitySystem,
+Bot, engine, briefing, bau-de-berries, hotel, AbilitySystem,
 ZyrisEngine) e emite JSON versionado. A ligação AbilitySystem →
 Zyris aponta pro módulo nativo `modules/ability_system` dentro da
 engine (a outra distribuição do AbilitySystem é o plugin
@@ -130,7 +130,7 @@ mostra o ecossistema estático de reserva.
 
 Terminal interativo (xterm.js) com comandos de verdade: `help`
 lista tudo (sobre, projetos com detalhe, stack completa, contato,
-`makefig build` simulado, `abrir <alvo>`, `tema claro|escuro`,
+`briefing build` simulado, `abrir <alvo>`, `tema claro|escuro`,
 `idioma pt|en`, eco, data/hora, histórico, limpar e uns easter
 eggs discretos), Tab completando comando e subargumento, setas
 navegando o histórico e edição de linha com cursor (←/→,
