@@ -1,5 +1,12 @@
 # Changelog
 
+## Não lançado — 2026-12-26
+
+- Documentação do repo refeita pro conceito fechado: briefingjs é uma
+  extensão pros sistemas de build (Nitro, Turbo, Vite e demais
+  motores) — aproveita os mesmos processos do build e, em vez de
+  buildar código, builda Figma. Sem mudança de código nesta entrada.
+
 ## 1.0.0 — 2026-12-25
 
 - Scanner do frontend: theme (dark/light), componentes, telas e grafo de dependências em ordem topológica.

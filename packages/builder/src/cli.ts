@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { exportarPaleta } from "./cores.js";
 import { gerarFig } from "./fig-bundle.js";
 import { build } from "./index.js";
 import { gerarProva } from "./prova.js";
+import { gerarRelatorio, gerarRelatorioPdf } from "./relatorio.js";
 import { TAMANHOS_PADRAO } from "./types.js";
 
 function ajuda(): void {
@@ -23,6 +25,11 @@ Opções:
   --prova arquivo.txt     prova de build em pseudocódigo (padrão: ao lado do bundle)
   --fig arquivo.fig       .fig direto do bundle (padrão: ao lado do bundle)
   --sem-navegador         força captura via fetch+parse
+  --exigir-navegador      falha se Playwright/Chromium não renderizar
+                          (sem cair pra fetch em silêncio)
+  --sem-cores             não exporta a paleta (figma-colors.json,
+                          .aco, .sketchpalette, palette.svg/pdf/jpg)
+  --sem-relatorio         não gera o relatório de análise (.md/.pdf)
   --ajuda                 esta ajuda`);
 }
 
@@ -46,6 +53,9 @@ async function main(): Promise<void> {
   let prova: string | undefined;
   let fig: string | undefined;
   let semNavegador = false;
+  let exigirNavegador = false;
+  let semCores = false;
+  let semRelatorio = false;
 
   const valor = (opcao: string, indice: number): string => {
     const v = resto[indice];
@@ -72,6 +82,9 @@ async function main(): Promise<void> {
     else if (arg === "--prova") prova = valor(arg, ++i);
     else if (arg === "--fig") fig = valor(arg, ++i);
     else if (arg === "--sem-navegador") semNavegador = true;
+    else if (arg === "--exigir-navegador") exigirNavegador = true;
+    else if (arg === "--sem-cores") semCores = true;
+    else if (arg === "--sem-relatorio") semRelatorio = true;
     else if (!arg.startsWith("-")) pasta = arg;
     else {
       console.error(`opção desconhecida: ${arg}`);
@@ -85,6 +98,7 @@ async function main(): Promise<void> {
     ...(rotas ? { rotas } : {}),
     tamanhos,
     semNavegador,
+    exigirNavegador,
   });
   // Saídas no dist/ da raiz de onde o comando roda, nomeadas pelo
   // projeto (pasta alvo): buildando lab/html sai dist/html.json,
@@ -105,11 +119,26 @@ async function main(): Promise<void> {
   writeFileSync(caminhoBundle, `${JSON.stringify(bundle, null, 2)}\n`);
   writeFileSync(caminhoProva, gerarProva(bundle));
   writeFileSync(caminhoFig, gerarFig(bundle));
+  const fonte = bundle.analise?.meta["og:url"] ?? nomeProjeto;
+  const extras: string[] = [];
+  if (!semRelatorio) {
+    const caminhoMd = `${base}-relatorio.md`;
+    const caminhoPdf = `${base}-relatorio.pdf`;
+    writeFileSync(caminhoMd, gerarRelatorio(bundle, fonte));
+    writeFileSync(caminhoPdf, gerarRelatorioPdf(bundle, fonte));
+    extras.push(caminhoMd, caminhoPdf);
+  }
+  if (!semCores) {
+    const pastaCores = `${base}-cores`;
+    const resultado = await exportarPaleta(bundle, pastaCores, fonte);
+    extras.push(`${pastaCores}/ (${resultado.arquivos.join(", ")})`);
+    for (const aviso of resultado.avisos) console.warn(`aviso: ${aviso}`);
+  }
   console.log(
     `briefing: ${bundle.projeto.nome} (${bundle.projeto.framework}) via ${bundle.captura} — ` +
       `${bundle.telas.length} telas, ${bundle.componentes.length} componentes, ` +
       `theme ${Object.keys(bundle.theme.claro).length} claras/${Object.keys(bundle.theme.escuro).length} escuras ` +
-      `-> ${caminhoBundle}, ${caminhoProva}, ${caminhoFig}`,
+      `-> ${[caminhoBundle, caminhoProva, caminhoFig, ...extras].join(", ")}`,
   );
   for (const aviso of bundle.avisos) console.warn(`aviso: ${aviso}`);
 }

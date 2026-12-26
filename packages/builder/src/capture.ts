@@ -17,12 +17,13 @@ import {
   type TipoEstilo,
   tipoDoEstilo,
 } from "./preprocessar.js";
-import type { Estilos, No, Theme } from "./types.js";
+import type { AnaliseCaptura, Estilos, No, Theme } from "./types.js";
 
 export interface CapturaRota {
   titulo: string;
   raiz: No;
   theme: Theme;
+  analise?: AnaliseCaptura;
 }
 
 const IGNORAR = new Set([
@@ -253,8 +254,37 @@ function converter(
   const filhos: No[] = [];
   const antes = noPseudo(elemento, simples, "before", ctx, vars, estilos);
   if (antes) filhos.push(antes);
+  const temElemento = elemento.filhos.some((f) => typeof f !== "string");
   for (const filho of elemento.filhos) {
-    if (typeof filho === "string") continue;
+    if (typeof filho === "string") {
+      // Texto misto na posição real (ícone antes do texto no
+      // eyebrow/badge): vira span filho, não texto solto no pai.
+      const texto = filho.replace(/\s+/g, " ").trim();
+      if (texto && temElemento) {
+        const herdados: Estilos = {};
+        for (const prop of [
+          "color",
+          "font-family",
+          "font-size",
+          "font-weight",
+          "font-style",
+          "line-height",
+          "letter-spacing",
+          "text-align",
+          "text-transform",
+          "white-space",
+        ])
+          if (estilos[prop]) herdados[prop] = estilos[prop];
+        filhos.push({
+          tag: "span",
+          classes: [],
+          estilos: { ...herdados, display: "inline" },
+          texto,
+          filhos: [],
+        });
+      }
+      continue;
+    }
     const convertido = converter(filho, ctx, estilos, vars);
     if (convertido) filhos.push(convertido);
   }
@@ -287,7 +317,7 @@ function converter(
     if (k.startsWith("data-") || ATRIBUTOS_UTEIS.includes(k)) atributos[k] = v;
   }
   if (Object.keys(atributos).length) no.atributos = atributos;
-  if (textoDireto) no.texto = textoDireto;
+  if (textoDireto && !temElemento) no.texto = textoDireto;
   if (elemento.tag === "img") {
     no.texto = elemento.atributos.alt || elemento.atributos.src || "";
     if (!no.texto) delete no.texto;
@@ -495,6 +525,28 @@ async function coletarImagens(
       if (typeof filho !== "string") andar(filho);
   };
   andar(documento);
+  return coletarImagensDeFontes(fontes, urlRota);
+}
+
+// Mesma coleta pra captura renderizada (Playwright/CDP): os img
+// vêm com src nos atributos, os bytes buscamos aqui.
+export async function aplicarImagensDaArvore(
+  raiz: No,
+  urlRota: URL,
+): Promise<void> {
+  const fontes = new Set<string>();
+  const andar = (no: No) => {
+    if (no.tag === "img" && no.atributos?.src) fontes.add(no.atributos.src);
+    for (const filho of no.filhos) andar(filho);
+  };
+  andar(raiz);
+  aplicarImagens(raiz, await coletarImagensDeFontes(fontes, urlRota));
+}
+
+async function coletarImagensDeFontes(
+  fontes: Set<string>,
+  urlRota: URL,
+): Promise<Map<string, NonNullable<No["imagem"]>>> {
   const imagens = new Map<string, NonNullable<No["imagem"]>>();
   for (const src of fontes) {
     try {
@@ -647,6 +699,44 @@ export async function capturarViaFetch(
 
   const imagens = await coletarImagens(documento, urlRota);
   const theme = extrairTheme(regras);
+  // Análise via fetch é parcial: meta e CSS do fonte, sem peso de
+  // recursos (isso só o navegador mede). O relatório diz a origem.
+  const meta: Record<string, string> = {};
+  const coletarMeta = (elemento: Elemento): void => {
+    if (elemento.tag === "meta") {
+      const chave =
+        elemento.atributos.property ?? elemento.atributos.name ?? "";
+      if (chave && elemento.atributos.content)
+        meta[chave] = elemento.atributos.content;
+    }
+    for (const filho of elemento.filhos)
+      if (typeof filho !== "string") coletarMeta(filho);
+  };
+  coletarMeta(documento);
+  const analise: AnaliseCaptura = {
+    meta,
+    recursos: [],
+    css: {
+      folhas: 0,
+      regras: regras.length,
+      regrasHover: regras.filter((r) => r.seletor.includes(":hover")).length,
+      reduzMovimento: cssFonte.includes("prefers-reduced-motion"),
+      breakpoints: [
+        ...new Set(
+          [...cssFonte.matchAll(/(?:min|max)-width:\s*([\d.]+)px/g)].map((m) =>
+            Number(m[1]),
+          ),
+        ),
+      ].sort((a, b) => a - b),
+      animacoes: [
+        ...new Set(
+          [...cssFonte.matchAll(/@keyframes\s+([\w-]+)/g)].map(
+            (m) => m[1] ?? "",
+          ),
+        ),
+      ].filter(Boolean),
+    },
+  };
   const varsTheme = { ...theme[theme.padrao ?? "claro"] };
   const corpo = achar(documento, "body") ?? documento;
   // Uma árvore por tamanho: @media de largura muda o layout de
@@ -669,6 +759,6 @@ export async function capturarViaFetch(
       filhos: [],
     };
     aplicarImagens(raiz, imagens);
-    return { titulo, raiz, theme };
+    return { titulo, raiz, theme, analise };
   });
 }

@@ -10,12 +10,18 @@ A referência da categoria é o
 dessa pista estão em
 [`../../docs/CONCORRENTES.md`](../../docs/CONCORRENTES.md).
 
+Esta é a única peça **sem motor de build**: o briefingjs é, no conceito,
+uma extensão pros sistemas de build (Nitro, Turbo, Vite...) que em
+vez de buildar código builda Figma — mas página aberta atrás de
+login não tem build pra encaixar. Aqui a captura é da tela viva,
+mesmo; quem encaixa no motor é o [builder](../builder/README.md).
+
 ## Papel
 
 **Só página → Figma.** Sem importar do Figma pro código — esse
 sentido é do [plugin](../figma/README.md). E sem analisar projeto:
-quem entende todos os componentes e telas a partir do código-fonte é
-o [builder](../builder/README.md). A extensão captura **o que tá na
+quem entende todos os componentes e telas encaixando no sistema de
+build é o [builder](../builder/README.md). A extensão captura **o que tá na
 tela**, do jeito que o usuário tá vendo:
 
 - Página atrás de login, estado atual da SPA, modal aberto, aba

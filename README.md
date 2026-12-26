@@ -1,12 +1,26 @@
 # briefingjs
 
-**Código ⇄ Figma, sem redesenhar.** O briefingjs é multifunção: leva um
-app React + Tailwind pro Figma (code to figma) e traz o design de
-volta pro código (figma to code). Theme em variáveis, componentes
-criados uma vez e reusados como instâncias, Layout automático bem
-feito e telas em vários tamanhos. O código continua sendo a fonte da
-verdade; o Figma vira um espelho fiel dele — e o caminho de volta
-gera código a partir do mesmo espelho.
+**Extensão pros sistemas de build — em vez de buildar código,
+builda Figma.**
+
+O briefingjs não é mais um capturador de tela solto por fora do
+projeto, nem um builder concorrendo com o builder que o app já usa.
+Ele é o escapamento stage 2/3 que encaixa no motor: **Nitro, Turbo,
+Vite e os demais motores de build são o motor** — não prova, não
+referência, motor. O briefingjs aproveita os mesmos processos desse
+build (descoberta de rotas, grafo de módulos, presets, hooks,
+emissão de artefato e manifesto) e troca a saída: onde o motor
+emitiria código, o briefingjs emite Figma — `.fig`, bundle e prova com
+theme em variáveis, componentes criados uma vez e reusados como
+instâncias, Layout automático bem feito e telas em vários tamanhos.
+
+E não é só React e Tailwind pra Figma: somos os primeiros a não ser
+apenas isso. O conceito vale pra qualquer stack que tenha um sistema
+de build — React, Vue, Svelte, Angular, HTML puro e o resto da
+[lista de compatibilidade](docs/COMPATIBILIDADE.md). O código
+continua sendo a fonte da verdade; o Figma vira um espelho fiel
+dele — e o caminho de volta (figma to code) gera código a partir do
+mesmo espelho.
 
 > **Por que briefingjs?** Briefing é o documento que descreve o que vai ser
 > construído. Aqui ele nasce ao contrário: a partir do código pronto.
@@ -21,22 +35,25 @@ criado **uma vez** e reusado como instância onde o código usa ele —
 mudou o componente, muda em todo lugar, igual no React.
 
 Os concorrentes ocupam uma pista só: capturam uma tela, colam um
-trecho de código ou convertem um frame. Ninguém faz o ciclo completo
-analisando o projeto inteiro. É aí que o briefingjs ataca — lista
-completa em [`docs/CONCORRENTES.md`](docs/CONCORRENTES.md).
+trecho de código ou convertem um frame — todos por fora, sem saber
+como o projeto builda. Ninguém pluga no sistema de build pra
+aproveitar o processo inteiro e emitir Figma como artefato do build.
+É aí que o briefingjs ataca — lista completa em
+[`docs/CONCORRENTES.md`](docs/CONCORRENTES.md).
 
 ## As peças
 
-Quatro peças, um motor só — mais um servidor pra quando ele for
-necessário:
+Quatro peças, um modelo só — mais um servidor pra quando ele for
+necessário. O motor de build é o do projeto do usuário; o briefingjs
+encaixa nele:
 
-| Peça                                                 | Papel                            | Sentido        |
-| ---------------------------------------------------- | -------------------------------- | -------------- |
-| [`packages/figma`](packages/figma/README.md)         | Plugin do Figma                  | ⇄ os dois      |
-| [`packages/builder`](packages/builder/README.md)     | Package que builda o app inteiro | código → Figma |
-| [`packages/navegador`](packages/navegador/README.md) | Extensão Chromium/Firefox        | página → Figma |
-| [`packages/vscode`](packages/vscode/README.md)       | Extensão do editor               | código → Figma |
-| [`server`](server/README.md)                         | Backend único no Cloudflare      | — (futuro)     |
+| Peça                                                 | Papel                          | Sentido        |
+| ---------------------------------------------------- | ------------------------------ | -------------- |
+| [`packages/figma`](packages/figma/README.md)         | Plugin do Figma                | ⇄ os dois      |
+| [`packages/builder`](packages/builder/README.md)     | Extensão dos sistemas de build | código → Figma |
+| [`packages/navegador`](packages/navegador/README.md) | Extensão Chromium/Firefox      | página → Figma |
+| [`packages/vscode`](packages/vscode/README.md)       | Extensão do editor             | código → Figma |
+| [`server`](server/README.md)                         | Backend único no Cloudflare    | — (futuro)     |
 
 ### Plugin pro Figma — `packages/figma`
 
@@ -51,10 +68,13 @@ do Figma permite.
 
 Onde o briefing tem trabalho de verdade e onde ninguém tá olhando.
 Só código → Figma, mas analisando **todos** os componentes e telas do
-projeto, não só o que aparece numa tela. O usuário instala
-temporariamente (`bun add -d briefing`), roda `briefing build` — no
-espírito de `turbo build` / `nitro build` — e recebe de volta algo
-pronto pra usar no Figma, se possível um arquivo `.fig` gerado
+projeto, não só o que aparece numa tela — porque quem descobre rota,
+resolve o grafo e sabe o que entra no artefato é o sistema de build
+do próprio projeto, e o briefingjs se encaixa nele em vez de adivinhar
+por fora. O usuário instala temporariamente (`bun add -d briefingjs`),
+roda `briefingjs build` — no espírito de `turbo build` / `nitro build`,
+porque é literalmente uma extensão desses motores — e recebe de
+volta algo pronto pra usar no Figma: um arquivo `.fig` gerado
 direto, sem plugin e sem localhost manual. Foco atual do projeto.
 
 ### Extensão de navegador — `packages/navegador`
@@ -82,10 +102,14 @@ ou sincronização — decisão de produto, não pré-requisito técnico.
 
 ## Arquitetura
 
-Motor de conversão único, compartilhado pelas quatro peças: captura
-(renderizado + código-fonte) vira um modelo intermediário de nós,
-componentes, variantes e tokens; cada peça é uma porta de entrada ou
-saída desse modelo. Um código só, em TypeScript — língua franca do
+Motor de conversão único, compartilhado pelas quatro peças — e
+atenção ao vocabulário: o **motor de build** é o do projeto do
+usuário (Nitro, Turbo, Vite...); o briefingjs é a extensão que encaixa
+nele. Captura (renderizado + código-fonte) vira um modelo
+intermediário de nós, componentes, variantes e tokens; cada peça é
+uma porta de entrada ou saída desse modelo. O builder é a peça que
+pluga nos motores de build; plugin, navegador e VS Code são portas
+em volta do mesmo modelo. Um código só, em TypeScript — língua franca do
 plugin, das extensões e do package. O miolo pesado (parse,
 encode/decode do `.fig`) pode virar Rust com binding N-API quando a
 performance provar que precisa; começar assim seria gastar chakra à
@@ -97,12 +121,16 @@ servidor entrar, ele chama o mesmo motor — nada é reescrito.
 
 ## Compatibilidade
 
-O builder precisa buildar o app alheio sem quebrar: React, Vue,
-Svelte, Angular, HTML+CSS puros; Tailwind, Radix, shadcn/ui, Motion
-e o resto da lista enorme em
+O builder precisa encaixar no build do app alheio sem quebrar:
+React, Vue, Svelte, Angular, HTML+CSS puros; Tailwind, Radix,
+shadcn/ui, Motion e o resto da lista enorme em
 [`docs/COMPATIBILIDADE.md`](docs/COMPATIBILIDADE.md). A estratégia é
-subir o app do jeito que ele já sobe e capturar o renderizado: "se
-roda no navegador, a gente captura".
+integrar com cada sistema de build — aproveitar descoberta de
+rotas, grafo, presets e hooks do motor em vez de contornar o motor
+subindo um servidor solto por fora. Capturar o renderizado continua
+fazendo parte ("se roda no navegador, a gente captura"), mas sobre
+o artefato que o build de verdade produziu, não sobre um rascunho de
+dev server.
 
 ## Infra do repo
 
@@ -137,7 +165,11 @@ Padrão dos repos do Bruno, sem brincadeira:
   `briefing build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
   e `.fig` em `dist/` na raiz de onde o comando roda, nomeados pelo
   projeto (ex.: `dist/html.fig`; `--saida` troca a pasta). Flags: `--rotas`, `--tamanhos`, `--saida`,
-  `--sem-navegador`, `--ajuda`.
+  `--sem-navegador`, `--exigir-navegador`, `--sem-cores`,
+  `--sem-relatorio`, `--ajuda`. Além do bundle/prova/.fig, cada
+  build gera `dist/<projeto>-relatorio.md`/`.pdf` (análise do
+  produto) e `dist/<projeto>-cores/` (paleta em
+  figma-colors.json, .aco, .sketchpalette, palette.svg/pdf/jpg).
 - **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
   e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
   toda a distribuição — GitHub Release com os artefatos (zip do
@@ -155,10 +187,16 @@ Honesto, sem promessa disfarçada de entrega:
 - **Builder**: primeira entrega funcionando — CLI `briefing build`
   detecta o projeto, sobe o dev server, captura rotas × tamanhos e
   gera o bundle (theme, componentes, telas, biblioteca reconhecida:
-  shadcn/Radix/Lucide). O plugin já importa esse bundle (testado com
+  shadcn/Radix/Lucide), a prova `.txt` e o `.fig`. Honesto: hoje ele
+  ainda roda **por fora** do sistema de build (dev server + captura),
+  não encaixado no motor. Plugar de verdade nos motores — Nitro
+  primeiro, pelo estudo do processo dele — é o norte definido, não
+  um recurso entregue. O plugin já importa esse bundle (testado com
   mock, não no Figma real).
 - **Navegador e VS Code**: a construir.
 - **Server**: pasta reservada, sem código; não é necessário por hora.
-- **`.fig` direto**: codec kiwi + contêiner implementados e
-  round-trip provado com schema sintético ([docs/FIG.md](docs/FIG.md));
-  falta ler um `.fig` real e abrir um gerado no Figma.
+- **`.fig` direto**: codec kiwi + contêiner corrigidos contra um
+  `.fig` real e contra o exportador do FigCraft
+  ([docs/FIG.md](docs/FIG.md)) — leitura do arquivo real inteira e
+  reescrita equivalente provadas; falta a prova final de abrir um
+  gerado no Figma real.

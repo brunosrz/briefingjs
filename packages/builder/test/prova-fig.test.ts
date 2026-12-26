@@ -360,3 +360,212 @@ test("fonte: pilha genérica/de sistema não vai pro .fig", () => {
   assert.equal(resolverFamilia(undefined), "Inter");
   assert.equal(resolverFamilia(""), "Inter");
 });
+
+test(".fig layout: grid em colunas, oculto fora do fluxo, frame altura da página", () => {
+  const bundle = bundleDeTeste();
+  const tela = bundle.telas[0];
+  assert.ok(tela);
+  const card = (texto: string) => ({
+    tag: "article",
+    classes: ["card"],
+    estilos: { padding: "22px", "background-color": "#18181b" },
+    filhos: [
+      {
+        tag: "h3",
+        classes: [],
+        texto,
+        estilos: { "font-size": "20px" },
+        filhos: [],
+      },
+    ],
+  });
+  tela.raiz = {
+    tag: "body",
+    classes: [],
+    estilos: {},
+    filhos: [
+      {
+        tag: "main",
+        classes: [],
+        estilos: {
+          "max-width": "1200px",
+          margin: "0 auto",
+          padding: "0 54px",
+        },
+        filhos: [
+          {
+            tag: "div",
+            classes: ["grade"],
+            estilos: {
+              display: "grid",
+              "grid-template-columns":
+                "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
+              gap: "20px",
+            },
+            filhos: [card("A"), card("B"), card("C"), card("D")],
+          },
+          {
+            tag: "div",
+            classes: ["painel-oculto"],
+            oculto: true,
+            estilos: { display: "none", height: "900px" },
+            filhos: [],
+          },
+          {
+            tag: "p",
+            classes: ["depois"],
+            texto: "depois do oculto",
+            estilos: { "font-size": "16px" },
+            filhos: [],
+          },
+        ],
+      },
+    ],
+  };
+  const lido = lerFig(gerarFig(bundle), "Message");
+  const mensagem = lido.mensagem as {
+    nodeChanges: Record<string, unknown>[];
+  };
+  const nos = mensagem.nodeChanges;
+  const tamanho = (no: Record<string, unknown>) =>
+    no.size as { x: number; y: number };
+  const posicao = (no: Record<string, unknown>) =>
+    no.transform as { m02: number; m12: number };
+  const frame = nos.find((no) => no.name === "/ · laptop");
+  assert.ok(frame);
+  assert.equal(tamanho(frame).x, 1440);
+  // Altura da página (viewport 900 é o piso; conteúdo menor não
+  // transborda, e o oculto de 900px não empurra a página).
+  assert.ok(tamanho(frame).y <= 1000, `frame ${tamanho(frame).y}`);
+  const main = nos.find((no) => no.name === "main");
+  assert.ok(main);
+  assert.equal(tamanho(main).x, 1200, "max-width respeitado");
+  assert.equal(posicao(main).m02, 120, "margin auto centra");
+  const cards = nos.filter((no) => no.name === "article.card");
+  assert.equal(cards.length, 4);
+  // (1200 - 108 padding - 40 gap) / 3 = 350,67 por coluna.
+  for (const c of cards)
+    assert.ok(
+      Math.abs(tamanho(c).x - 350.67) < 1,
+      `card ${tamanho(c).x} não é a coluna do grid`,
+    );
+  const xs = cards.map((c) => Math.round(posicao(c).m02));
+  assert.deepEqual(xs.slice(0, 3), [0, 371, 741], "3 colunas lado a lado");
+  assert.equal(xs[3], 0, "quarto card quebra pra linha de baixo");
+  const depois = nos.find((no) => no.name === "p.depois");
+  assert.ok(depois);
+  assert.ok(posicao(depois).m12 < 400, "oculto não ocupa espaço no fluxo");
+});
+
+test(".fig layout: flex linha distribui, não estica filho pra largura do pai", () => {
+  const bundle = bundleDeTeste();
+  const tela = bundle.telas[0];
+  assert.ok(tela);
+  tela.raiz = {
+    tag: "body",
+    classes: [],
+    estilos: {},
+    filhos: [
+      {
+        tag: "header",
+        classes: [],
+        estilos: {
+          display: "flex",
+          "justify-content": "space-between",
+          "align-items": "center",
+          height: "72px",
+          padding: "0 24px",
+        },
+        filhos: [
+          {
+            tag: "span",
+            classes: ["logo"],
+            texto: "brunosrz",
+            estilos: { "font-size": "16px" },
+            filhos: [],
+          },
+          {
+            tag: "a",
+            classes: ["contato"],
+            texto: "Contato",
+            estilos: { "font-size": "16px", padding: "8px 16px" },
+            filhos: [],
+          },
+        ],
+      },
+    ],
+  };
+  const lido = lerFig(gerarFig(bundle), "Message");
+  const nos = (lido.mensagem as { nodeChanges: Record<string, unknown>[] })
+    .nodeChanges;
+  const logo = nos.find((no) => no.name === "span.logo");
+  const contato = nos.find((no) => no.name === "a.contato");
+  assert.ok(logo && contato);
+  const tamanho = (no: Record<string, unknown>) =>
+    no.size as { x: number; y: number };
+  const posicao = (no: Record<string, unknown>) =>
+    no.transform as { m02: number; m12: number };
+  assert.ok(tamanho(logo).x < 200, `logo ${tamanho(logo).x} esticada`);
+  assert.ok(
+    posicao(contato).m02 + tamanho(contato).x <= 1440 - 24 + 1,
+    "space-between encosta na direita",
+  );
+  assert.ok(posicao(logo).m12 > 10, "align-items center centra na altura");
+});
+
+test("paleta: formatos do zip (json, sketch, aco, svg, pdf)", async () => {
+  const {
+    coletarPaleta,
+    figmaColorsJson,
+    sketchPalette,
+    adobeSwatch,
+    paletteSvg,
+    palettePdf,
+    rgbParaOklch,
+    tailwindMaisProximo,
+  } = await import("../src/cores.js");
+  const bundle = bundleDeTeste();
+  const paleta = coletarPaleta(bundle);
+  assert.ok(paleta.cores.length > 0);
+  const json = JSON.parse(figmaColorsJson(paleta, "lab"));
+  assert.equal(json.colors.length, paleta.cores.length);
+  assert.match(json.colors[0].name, /^color-001-[0-9A-F]{6}$/);
+  assert.match(json.colors[0].oklch, /^oklch\(/);
+  const sketch = JSON.parse(sketchPalette(paleta));
+  assert.equal(sketch.compatibleVersion, "2.0");
+  assert.equal(sketch.colors.length, paleta.cores.length);
+  const aco = adobeSwatch(paleta);
+  assert.equal(aco.readUInt16BE(0), 1);
+  assert.equal(aco.readUInt16BE(2), paleta.cores.length);
+  const svg = paletteSvg(paleta, "lab");
+  assert.match(svg, /Color Palette/);
+  assert.equal(palettePdf(paleta, "lab").subarray(0, 5).toString(), "%PDF-");
+  // OKLCH do zip: #d4d4d8 -> oklch(87.1% 0.005 286.3)
+  assert.equal(
+    rgbParaOklch({ r: 212, g: 212, b: 216 }),
+    "oklch(87.1% 0.005 286.3)",
+  );
+  assert.equal(tailwindMaisProximo({ r: 51, g: 153, b: 255 }), "blue-400");
+});
+
+test("relatório: visão geral com contraste e paleta", async () => {
+  const { gerarRelatorio, contraste } = await import("../src/relatorio.js");
+  assert.ok(
+    Math.abs(contraste({ r: 0, g: 0, b: 0 }, { r: 255, g: 255, b: 255 }) - 21) <
+      0.1,
+  );
+  const relatorio = gerarRelatorio(bundleDeTeste(), "lab");
+  for (const secao of [
+    "## Banner social",
+    "## Layout",
+    "## Tipografia",
+    "## Paleta (teoria das cores)",
+    "## Ícones",
+    "## Espaçamento",
+    "## Movimento",
+    "## Contraste (WCAG)",
+    "## Peso da página",
+    "## CSS",
+  ])
+    assert.ok(relatorio.includes(secao), `faltou ${secao}`);
+});

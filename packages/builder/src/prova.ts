@@ -256,7 +256,7 @@ export function gerarProva(bundle: Bundle): string {
   );
   linhas.push("   briefing — prova de build (.txt)");
   linhas.push(
-    `   projeto: ${bundle.projeto.nome} (${bundle.projeto.framework}) · captura: ${bundle.captura}`,
+    `   projeto: ${bundle.projeto.nome} (${bundle.projeto.framework}) · captura: ${bundle.captura}${bundle.navegador ? ` (${bundle.navegador})` : ""}`,
   );
   linhas.push(`   gerado em: ${bundle.geradoEm}`);
   linhas.push(

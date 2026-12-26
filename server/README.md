@@ -6,6 +6,12 @@ Backend único pras quatro peças — [plugin](../packages/figma/README.md),
 [vscode](../packages/vscode/README.md) — rodando no **Cloudflare, no
 plano free**. Um backend só em vez de cada peça ter o seu.
 
+Ele não é o motor de nada: o motor é o sistema de build do projeto
+do usuário (Nitro, Turbo, Vite...), e o briefingjs é a extensão que
+encaixa nele pra buildar Figma em vez de código. O servidor, se um
+dia existir, é só processamento pesado fora da máquina — nunca um
+build paralelo por fora.
+
 **Por hora não precisamos dele.** O foco do projeto é o builder, que
 roda local na máquina do usuário. Esta pasta existe pra deixar o
 lugar reservado e o papel definido — não pra começar a codar antes

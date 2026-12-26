@@ -3,6 +3,8 @@
 Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
+Motor desta bancada: Vite + Nitro — a bancada principal do encaixe do briefingjs, que como extensão do sistema de build emite Figma em vez de código aproveitando rotas, grafo, prerender e `.output` do motor.
+
 - React 19
 - TanStack Router
 - TanStack Query
@@ -50,8 +52,6 @@ Paraglide no título/descrição.
 Rodar: `bun install && bun run dev` (porta 3101) ou
 `bun run build && bun run start`.
 
-Limitações desta rodada: exemplos do editor são recortes menores que
-os do lab/html e só o TypeScript roda de verdade; terminal cobre os
-comandos principais, não o interpretador inteiro; grafo mostra o
-ecossistema de topo (sem a câmera física completa); PDF gera o
-relatório em 3 páginas simples via pdfjs.
+Os labs são o mesmo site: editor, terminal, grafo, PDF e jogo aqui
+são porte fiel dos do `lab/html`, não versão resumida — diferença
+entre labs é bug, não característica da stack.

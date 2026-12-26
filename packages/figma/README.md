@@ -21,9 +21,11 @@ inteiro sem redesenhar nada.
   mesmos componentes. Nada duplicado: mudou o componente, muda em
   todo lugar, igual no React.
 
-O que ele **não** faz: analisar projeto. Quem lê código-fonte, sobe
-o app e entende todos os componentes e telas é o builder; o plugin
-recebe o bundle pronto e materializa no canvas.
+O que ele **não** faz: analisar projeto nem buildar. Quem encaixa
+no sistema de build do projeto (Nitro, Turbo, Vite...), aproveita o
+processo e entende todos os componentes e telas é o builder — a
+extensão de build do briefingjs; o plugin recebe o artefato pronto
+(bundle/`.fig`) e materializa no canvas.
 
 ## Como o usuário usa
 

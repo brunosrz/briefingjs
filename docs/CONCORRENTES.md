@@ -4,6 +4,11 @@ Regra: todo mundo que exporta código pra Figma, site pra Figma ou
 Figma pra código é concorrente — extensão, plugin ou qualquer magia.
 Anotar todos, estudar os relevantes.
 
+Nitro, Turbo, Vite e os demais sistemas de build **não** entram
+nesta lista: eles são o motor, e o briefingjs é a extensão que encaixa
+neles. Concorrente é quem captura por fora; motor é onde a gente
+pluga.
+
 ## Site/código → Figma
 
 - **Export to Figma** — extensão Chrome, referência da categoria.
@@ -37,10 +42,50 @@ Anotar todos, estudar os relevantes.
 - Galileo AI, Magician, UX Pilot, Codia AI Remixr, Uizard
 - v0, Bolt, Lovable (geradores de site por prompt)
 
+## Análise de produto (design system a partir do site)
+
+- **Extensão de análise mostrada pelo Bruno em 26/12/2026**
+  (nome não identificado nos prints — o "Restam 7" que aparece
+  no painel é o contador de usos gratuitos restantes, não o
+  nome do produto) — concorrente de peso na análise: a "Visão
+  geral" dela é uma análise real do produto, não só captura.
+  Entrega
+  banner social capturado, layout, tipografia (famílias com
+  pesos/estilos), paleta por teoria das cores
+  (primária/secundária/terciária/neutra com escalas), cores,
+  ícones (detecta a biblioteca, ex.: Lucide, com tamanho/traço),
+  espaçamento (base e escala), movimento (durações, easings,
+  hover, prefers-reduced-motion), contraste WCAG (OK/falha),
+  peso da página e infos de CSS. É a régua do nosso relatório
+  de análise (`dist/<projeto>-relatorio.md`/`.pdf`, gerado pelo
+  builder a partir da mesma captura do .fig). Além da visão
+  geral, a extensão tem: **DESIGN.md e SKILL.md gerados** —
+  mesmo conteúdo nos dois (o SKILL.md com frontmatter
+  `name`/`description` de skill de agente), em inglês, com
+  Mission, Brand (produto/URL/audiência/superfície), Style
+  Foundations em tokens `chave=valor` (layout, tipografia,
+  papéis de cor, paleta, escala de espaçamento com base,
+  raio/sombra/motion, ícones), Layout System, Accessibility
+  (WCAG 2.2 AA com contraste medido na página), Writing Tone
+  e Rules Do/Don't — pronto pra colar em Claude Code/Cursor/
+  Codex; **galeria de assets** (todos os SVGs e imagens da
+  página com formato, dimensões e download); **inspetor de
+  fontes** (famílias com pesos/estilos e hover em qualquer
+  texto mostrando fonte, tamanho, peso, entrelinha e cor); e
+  **inspetor de elemento** (hover destaca o elemento com tag/
+  classe, dimensões e padding/margem medidos na tela).
+- **Export to Figma** também exporta a paleta capturada num zip
+  (figma-colors.json, adobe-swatch.aco, sketch.sketchpalette,
+  palette.svg/pdf/jpg) — o builder gera os mesmos formatos em
+  `dist/<projeto>-cores/`.
+
 ## Leitura
 
 Cada concorrente ocupa uma pista só: captura de site, importação de
-HTML, ou design → código. Ninguém faz o ciclo completo analisando o
-projeto inteiro (todos os componentes e telas) com componente +
-instância + Layout automático + variáveis — é aí que o builder do
-briefing ataca, e é onde ninguém tá olhando.
+HTML, ou design → código — todos por fora do projeto, sem saber como
+ele builda. Ninguém é extensão do sistema de build: plugar no motor
+(Nitro, Turbo, Vite...), aproveitar o processo inteiro e emitir
+Figma como artefato do build, com todos os componentes e telas,
+componente + instância + Layout automático + variáveis. É aí que o
+builder do briefingjs ataca, e é onde ninguém tá olhando. E sem ser só
+React e Tailwind: somos os primeiros a não ser apenas isso.

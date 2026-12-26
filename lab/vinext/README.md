@@ -3,6 +3,8 @@
 Stack de teste do briefing: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
+Motor desta bancada: Vite + Turborepo na orquestração. O briefingjs encaixa nesse processo de build e emite Figma em vez de código.
+
 - vinext
 - Vite
 - Turborepo

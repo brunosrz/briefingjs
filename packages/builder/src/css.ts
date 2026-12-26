@@ -808,6 +808,19 @@ export const PROPRIEDADES = [
   "margin-right",
   "margin-bottom",
   "margin-left",
+  "margin-inline",
+  "margin-inline-start",
+  "margin-inline-end",
+  "margin-block",
+  "margin-block-start",
+  "margin-block-end",
+  "padding-inline",
+  "padding-inline-start",
+  "padding-inline-end",
+  "padding-block",
+  "padding-block-start",
+  "padding-block-end",
+  "grid-area",
   "color",
   "background-color",
   "background-image",
@@ -833,9 +846,17 @@ export const PROPRIEDADES = [
   "overflow-x",
   "overflow-y",
   "object-fit",
+  "box-sizing",
   "fill",
   "stroke",
   "stroke-width",
+  "transition-property",
+  "transition-duration",
+  "transition-timing-function",
+  "animation-name",
+  "animation-duration",
+  "animation-timing-function",
+  "cursor",
 ];
 
 const HERDADAS = [
@@ -897,6 +918,20 @@ function expandir(prop: string, valor: string): [string, string][] {
     if (cor) saida.push(["border-color", cor]);
     return saida;
   }
+  const logico = prop.match(/^(margin|padding)-(inline|block)(-start|-end)?$/);
+  if (logico) {
+    const [, base, eixo, ponta] = logico;
+    const partes = dividirTopo(valor, " ").filter(Boolean);
+    const inicio = partes[0] ?? "0";
+    const fim = partes[1] ?? inicio;
+    const lados = eixo === "inline" ? ["left", "right"] : ["top", "bottom"];
+    if (ponta === "-start") return [[`${base}-${lados[0]}`, inicio]];
+    if (ponta === "-end") return [[`${base}-${lados[1]}`, inicio]];
+    return [
+      [`${base}-${lados[0]}`, inicio],
+      [`${base}-${lados[1]}`, fim],
+    ];
+  }
   if (prop === "inset") {
     const partes = valor.split(/\s+/);
     const [topo, direita = topo, baixo = topo, esquerda = direita] = partes;
@@ -914,11 +949,16 @@ function expandir(prop: string, valor: string): [string, string][] {
         ["flex-shrink", "0"],
         ["flex-basis", "auto"],
       ];
-    const partes = valor.split(/\s+/);
+    // flex: 0 0 min(340px, 85vw) — partir por espaço cru truncava
+    // o basis no meio do min( e o card do carrossel perdia a largura.
+    const partes = dividirTopo(valor, " ").filter(Boolean);
     const saida: [string, string][] = [];
-    if (partes[0]) saida.push(["flex-grow", partes[0]]);
-    if (partes[1]) saida.push(["flex-shrink", partes[1]]);
-    if (partes[2]) saida.push(["flex-basis", partes[2]]);
+    const numericos = partes.filter((parte) => /^-?[\d.]+$/.test(parte));
+    const basis = partes.find((parte) => !/^-?[\d.]+$/.test(parte));
+    if (numericos[0]) saida.push(["flex-grow", numericos[0]]);
+    if (numericos[1]) saida.push(["flex-shrink", numericos[1]]);
+    if (basis) saida.push(["flex-basis", basis]);
+    else if (numericos.length === 1) saida.push(["flex-basis", "0%"]);
     return saida;
   }
   if (prop === "font" && valor !== "inherit") {

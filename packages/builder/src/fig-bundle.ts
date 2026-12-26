@@ -1197,10 +1197,9 @@ function padding(no: No, lado: string, indice: number, base = 0): number {
   const ctx: ContextoMedida = { base };
   const direto = px(no.estilos[`padding-${lado}`], ctx);
   if (direto !== null) return direto;
-  const partes = (no.estilos.padding ?? "")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((v) => px(v, ctx));
+  const partes = dividirEspacos(no.estilos.padding ?? "").map((v) =>
+    px(v, ctx),
+  );
   if (partes.some((p) => p === null)) return 0;
   if (partes.length === 1) return partes[0] ?? 0;
   if (partes.length === 2) return partes[indice % 2] ?? 0;
@@ -1400,95 +1399,1015 @@ interface Tamanho {
   altura: number;
 }
 
-// Sem captura de navegador não há retângulo: estima pelo conteúdo
-// (texto pela fonte, contêiner somando os filhos na direção do flex).
-function tamanhoEstimado(
+// --- Layout: caixa real de cada nó (largura, altura e posição dos
+// filhos), com ou sem retângulo do navegador.
+//
+// Era aqui o abismo pro Export to Figma: sem retângulo, todo filho
+// ganhava a largura inteira do pai (card de grid esticado em
+// largura absurda), grid virava pilha vertical, oculto ocupava
+// espaço e a tela tinha altura de viewport com o conteúdo
+// transbordando pra baixo do frame. Agora: block/flex/grid/inline
+// de verdade, margem (auto centra), padding/borda, oculto fora do
+// fluxo, absoluto fora do fluxo e frame com a altura da página.
+// Com retângulo (Playwright/CDP), o retângulo manda.
+interface Caixa {
+  largura: number;
+  altura: number;
+  filhos: { no: No; x: number; y: number; caixa: Caixa }[];
+}
+
+interface OpcoesMedir {
+  preencher?: boolean;
+  larguraForcada?: number;
+  alturaForcada?: number;
+}
+
+const TAGS_INLINE = new Set([
+  "span",
+  "a",
+  "strong",
+  "em",
+  "code",
+  "small",
+  "label",
+  "abbr",
+  "cite",
+  "mark",
+  "sub",
+  "sup",
+  "time",
+  "b",
+  "i",
+  "u",
+  "s",
+]);
+
+function dividirEspacos(texto: string): string[] {
+  const partes: string[] = [];
+  let atual = "";
+  let parenteses = 0;
+  for (const c of texto) {
+    if (c === "(") parenteses++;
+    else if (c === ")") parenteses--;
+    if (/\s/.test(c) && parenteses === 0) {
+      if (atual) partes.push(atual);
+      atual = "";
+    } else atual += c;
+  }
+  if (atual) partes.push(atual);
+  return partes;
+}
+
+// Margem dos 4 lados; auto vira flag (centra no block, empurra no flex).
+function margens(
+  no: No,
+  base: number,
+): {
+  topo: number;
+  direita: number;
+  baixo: number;
+  esquerda: number;
+  autoEsquerda: boolean;
+  autoDireita: boolean;
+  autoTopo: boolean;
+} {
+  const ctx: ContextoMedida = { base };
+  const bruto: (string | undefined)[] = [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ];
+  const partes = dividirEspacos(no.estilos.margin ?? "");
+  if (partes.length === 1) bruto.fill(partes[0]);
+  else if (partes.length === 2) {
+    bruto[0] = bruto[2] = partes[0];
+    bruto[1] = bruto[3] = partes[1];
+  } else if (partes.length === 3) {
+    bruto[0] = partes[0];
+    bruto[1] = bruto[3] = partes[1];
+    bruto[2] = partes[2];
+  } else if (partes.length >= 4) {
+    bruto[0] = partes[0];
+    bruto[1] = partes[1];
+    bruto[2] = partes[2];
+    bruto[3] = partes[3];
+  }
+  const lados = ["top", "right", "bottom", "left"] as const;
+  const valores = lados.map((lado, i) => {
+    const direto = no.estilos[`margin-${lado}`];
+    return direto !== undefined ? direto : bruto[i];
+  });
+  const numero = (v: string | undefined) =>
+    v === undefined || v.trim() === "auto" ? 0 : (px(v, ctx) ?? 0);
+  return {
+    topo: numero(valores[0]),
+    direita: numero(valores[1]),
+    baixo: numero(valores[2]),
+    esquerda: numero(valores[3]),
+    autoEsquerda: valores[3]?.trim() === "auto",
+    autoDireita: valores[1]?.trim() === "auto",
+    autoTopo: valores[0]?.trim() === "auto",
+  };
+}
+
+function bordas(no: No): { h: number; v: number } {
+  if (
+    no.estilos["border-style"] === "none" ||
+    no.estilos["border-style"] === "hidden"
+  )
+    return { h: 0, v: 0 };
+  const largura = px(no.estilos["border-width"]) ?? 0;
+  return { h: largura * 2, v: largura * 2 };
+}
+
+// Largura do texto estimado por caractere (Inter/mono): é o que
+// decide quebra de linha sem navegador.
+function larguraTexto(no: No, texto: string): number {
+  const f = fonte(no);
+  const mono = /mono|code|courier/i.test(f.familia);
+  const espacamento =
+    px(no.estilos["letter-spacing"], { fonte: f.tamanho }) ?? 0;
+  let soma = 0;
+  for (const c of texto) {
+    let fator: number;
+    if (mono) fator = 0.6;
+    else if (c === " ") fator = 0.28;
+    else if ("ilj.,:;'|!()[]".includes(c)) fator = 0.3;
+    else if ("mwMW@".includes(c)) fator = 0.88;
+    else if (c >= "A" && c <= "Z") fator = 0.68;
+    else if (c >= "0" && c <= "9") fator = 0.56;
+    else if (c === "-") fator = 0.36;
+    else fator = 0.52;
+    soma += fator * f.tamanho + espacamento;
+  }
+  if (f.estilo === "Bold" || f.estilo === "Semi Bold") soma *= 1.03;
+  if (no.estilos["text-transform"] === "uppercase") soma *= 1.08;
+  return soma;
+}
+
+function alturaLinha(no: No): number {
+  const f = fonte(no);
+  const lh = px(no.estilos["line-height"], { fonte: f.tamanho });
+  if (lh !== null && lh > 0) return lh < 4 ? lh * f.tamanho : lh;
+  return f.tamanho * 1.4;
+}
+
+// Linhas do texto quebrando por palavra na largura dada.
+function linhasTexto(no: No, texto: string, largura: number): number {
+  if (no.estilos["white-space"] === "nowrap") return 1;
+  let linhas = 0;
+  for (const paragrafo of texto.split("\n")) {
+    const palavras = paragrafo.split(/\s+/).filter(Boolean);
+    if (!palavras.length) {
+      linhas++;
+      continue;
+    }
+    let atual = 0;
+    linhas++;
+    for (const palavra of palavras) {
+      const w = larguraTexto(no, palavra);
+      const espaco = atual > 0 ? larguraTexto(no, " ") : 0;
+      if (atual > 0 && atual + espaco + w > largura) {
+        linhas++;
+        atual = w;
+      } else atual += espaco + w;
+    }
+  }
+  return Math.max(1, linhas);
+}
+
+function filhosDe(no: No): No[] {
+  const filhos = [...no.filhos];
+  // Texto misto (label "Nome" + input, botão + svg): o texto
+  // direto vira filho, senão some no .fig.
+  if (no.texto && no.tag !== "img" && !ehTexto(no)) {
+    const herdados: Record<string, string> = {};
+    for (const prop of [
+      "color",
+      "font-family",
+      "font-size",
+      "font-weight",
+      "font-style",
+      "line-height",
+      "letter-spacing",
+      "text-align",
+      "text-transform",
+      "white-space",
+    ]) {
+      const valor = no.estilos[prop];
+      if (valor) herdados[prop] = valor;
+    }
+    filhos.unshift({
+      tag: "span",
+      classes: [],
+      estilos: { ...herdados, display: "inline" },
+      texto: no.texto,
+      filhos: [],
+    });
+  }
+  return filhos;
+}
+
+function ehInline(no: No): boolean {
+  const display = no.estilos.display;
+  if (display) return display.startsWith("inline");
+  return TAGS_INLINE.has(no.tag);
+}
+
+function ehAbsoluto(no: No): boolean {
+  return no.estilos.position === "absolute" || no.estilos.position === "fixed";
+}
+
+// Largura intrínseca (shrink-to-fit), limitada ao teto quando o
+// conteúdo pode quebrar; nowrap/flex sem shrink estoura de verdade.
+function larguraIntrinseca(
+  no: No,
+  teto: number,
+  viewport: { largura: number; altura: number },
+  profundidade = 0,
+): number {
+  if (no.retangulo) return no.retangulo.largura;
+  const ctx: ContextoMedida = {
+    base: teto,
+    larguraViewport: viewport.largura,
+    alturaViewport: viewport.altura,
+  };
+  const css = px(no.estilos.width, ctx);
+  const padH =
+    padding(no, "left", 3, teto) + padding(no, "right", 1, teto) + bordas(no).h;
+  if (css !== null)
+    return no.estilos["box-sizing"] === "content-box" ? css + padH : css;
+  if (ehTexto(no)) return larguraTexto(no, no.texto ?? "") + padH;
+  if (no.tag === "img")
+    return Math.min(no.imagem?.largura ?? 300, Math.max(teto, 0)) || 300;
+  if (no.tag === "svg") {
+    const viewBox = (no.atributos?.viewbox ?? "")
+      .trim()
+      .split(/\s+/)
+      .map(Number);
+    return viewBox[2] && viewBox[2] <= 64 ? viewBox[2] : 24;
+  }
+  if (no.tag === "input" || no.tag === "select")
+    return Math.max(120, larguraTexto(no, no.texto ?? "") + padH + 16);
+  if (profundidade > 12) return Math.min(teto, 200);
+  const filhos = filhosDe(no).filter((f) => !f.oculto && !ehAbsoluto(f));
+  if (!filhos.length) {
+    return no.texto ? larguraTexto(no, no.texto) + padH : padH;
+  }
+  const gap = px(no.estilos.gap ?? no.estilos["column-gap"], ctx) ?? 0;
+  const display = no.estilos.display;
+  let conteudo: number;
+  if (
+    (display === "flex" || display === "inline-flex") &&
+    no.estilos["flex-direction"] !== "column"
+  ) {
+    conteudo =
+      filhos.reduce(
+        (s, f) =>
+          s +
+          larguraIntrinseca(f, teto, viewport, profundidade + 1) +
+          margens(f, teto).esquerda +
+          margens(f, teto).direita,
+        0,
+      ) +
+      gap * Math.max(0, filhos.length - 1);
+    if (no.estilos["flex-wrap"] === "wrap") conteudo = Math.min(conteudo, teto);
+  } else if (display === "grid" || display === "inline-grid") {
+    const colunas = colunasGrid(no, teto, viewport, filhos.length);
+    conteudo = colunas.reduce((s, c) => s + c, 0) + gap * (colunas.length - 1);
+  } else {
+    conteudo = Math.max(
+      ...filhos.map(
+        (f) =>
+          larguraIntrinseca(f, teto, viewport, profundidade + 1) +
+          margens(f, teto).esquerda +
+          margens(f, teto).direita,
+      ),
+    );
+  }
+  const total = conteudo + padH;
+  const maxLargura = px(no.estilos["max-width"], ctx);
+  return maxLargura !== null ? Math.min(total, maxLargura) : total;
+}
+
+// Trilhas do grid-template-columns resolvidas em px.
+function colunasGrid(
+  no: No,
+  interna: number,
+  viewport: { largura: number; altura: number },
+  totalItens: number,
+): number[] {
+  const ctx: ContextoMedida = {
+    base: interna,
+    larguraViewport: viewport.largura,
+    alturaViewport: viewport.altura,
+  };
+  const gap = px(no.estilos["column-gap"] ?? no.estilos.gap, ctx) ?? 0;
+  const modelo = no.estilos["grid-template-columns"]?.trim();
+  if (!modelo || modelo === "none") return [interna];
+  interface Trilha {
+    fixo?: number;
+    fr?: number;
+    minimo: number;
+    auto?: boolean;
+  }
+  const trilhas: Trilha[] = [];
+  const lerTrilha = (parte: string): Trilha => {
+    const minmax = parte.match(/^minmax\(([\s\S]+)\)$/);
+    if (minmax?.[1]) {
+      const [minimoBruto = "0", maximoBruto = "1fr"] = dividirTopo(minmax[1]);
+      const minimo = px(minimoBruto.trim(), ctx) ?? 0;
+      const fr = maximoBruto.trim().match(/^([\d.]+)fr$/);
+      if (fr) return { fr: Number(fr[1]), minimo };
+      const maximo = px(maximoBruto.trim(), ctx);
+      return {
+        fixo: Math.max(minimo, Math.min(maximo ?? minimo, interna)),
+        minimo,
+      };
+    }
+    const fr = parte.match(/^([\d.]+)fr$/);
+    if (fr) return { fr: Number(fr[1]), minimo: 0 };
+    if (parte === "auto" || parte === "max-content" || parte === "min-content")
+      return { auto: true, minimo: 0 };
+    return { fixo: px(parte, ctx) ?? 0, minimo: 0 };
+  };
+  for (const parte of dividirEspacos(modelo)) {
+    const repeat = parte.match(/^repeat\(([\s\S]+)\)$/);
+    if (repeat?.[1]) {
+      const [quantidade = "", ...resto] = dividirTopo(repeat[1]);
+      const trilhaTexto = resto.join(",").trim();
+      if (
+        quantidade.trim() === "auto-fit" ||
+        quantidade.trim() === "auto-fill"
+      ) {
+        const trilha = lerTrilha(trilhaTexto);
+        const minimo = Math.max(1, trilha.minimo || trilha.fixo || 200);
+        let n = Math.max(1, Math.floor((interna + gap) / (minimo + gap)));
+        if (quantidade.trim() === "auto-fit")
+          n = Math.min(n, Math.max(1, totalItens));
+        for (let i = 0; i < n; i++) trilhas.push({ ...trilha });
+      } else {
+        const n = Math.max(1, Number(quantidade) || 1);
+        for (const sub of dividirEspacos(trilhaTexto))
+          for (let i = 0; i < n; i++) trilhas.push(lerTrilha(sub));
+      }
+      continue;
+    }
+    trilhas.push(lerTrilha(parte));
+  }
+  if (!trilhas.length) return [interna];
+  const filhos = filhosDe(no).filter((f) => !f.oculto && !ehAbsoluto(f));
+  const larguras = trilhas.map((trilha, i) => {
+    if (trilha.fixo !== undefined) return trilha.fixo;
+    if (trilha.auto) {
+      const itens = filhos.filter((_, indice) => indice % trilhas.length === i);
+      return itens.length
+        ? Math.max(...itens.map((f) => larguraIntrinseca(f, interna, viewport)))
+        : 0;
+    }
+    return trilha.minimo;
+  });
+  const totalFr = trilhas.reduce((s, t) => s + (t.fr ?? 0), 0);
+  if (totalFr > 0) {
+    const fixo =
+      trilhas.reduce(
+        (s, trilha, i) => s + (trilha.fr ? 0 : (larguras[i] ?? 0)),
+        0,
+      ) +
+      gap * (trilhas.length - 1);
+    // minmax(min, 1fr): min é piso da trilha, não base somada ao fr
+    // (era o hero com a coluna visual maior que a do texto).
+    let restante = Math.max(0, interna - fixo);
+    let frRestante = totalFr;
+    const pendentes = trilhas
+      .map((trilha, i) => ({ trilha, i }))
+      .filter(({ trilha }) => trilha.fr);
+    for (const { trilha, i } of pendentes) {
+      const proporcional = (restante * (trilha.fr ?? 0)) / frRestante;
+      if (proporcional < trilha.minimo) {
+        larguras[i] = trilha.minimo;
+        restante -= trilha.minimo;
+        frRestante -= trilha.fr ?? 0;
+      }
+    }
+    for (const { trilha, i } of pendentes) {
+      if ((larguras[i] ?? 0) <= trilha.minimo && frRestante > 0)
+        larguras[i] = Math.max(
+          trilha.minimo,
+          (restante * (trilha.fr ?? 0)) / frRestante,
+        );
+    }
+  }
+  return larguras;
+}
+
+function spanGrid(no: No): number {
+  const valor = no.estilos["grid-column"] ?? "";
+  const span = valor.match(/span\s+(\d+)/);
+  if (span) return Math.max(1, Number(span[1]));
+  const faixa = valor.match(/^(\d+)\s*\/\s*(-?\d+)$/);
+  if (faixa && Number(faixa[2]) > 0)
+    return Math.max(1, Number(faixa[2]) - Number(faixa[1]));
+  return 1;
+}
+
+function medir(
   no: No,
   larguraDisp: number,
-  viewport: { largura: number; altura: number } = {
-    largura: 1440,
-    altura: 900,
-  },
-): Tamanho {
-  if (no.retangulo)
-    return {
-      largura: Math.max(1, no.retangulo.largura),
-      altura: Math.max(1, no.retangulo.altura),
-    };
+  viewport: { largura: number; altura: number },
+  opcoes: OpcoesMedir = {},
+): Caixa {
   const ctxLargura: ContextoMedida = {
     base: larguraDisp,
     larguraViewport: viewport.largura,
     alturaViewport: viewport.altura,
   };
   const ctxAltura: ContextoMedida = { ...ctxLargura, base: viewport.altura };
-  let larguraCss = px(no.estilos.width, ctxLargura);
-  const alturaCss = px(no.estilos.height, ctxAltura);
-  const maxLargura = px(no.estilos["max-width"], ctxLargura);
-  const minLargura = px(no.estilos["min-width"], ctxLargura);
-  if (larguraCss !== null && maxLargura !== null)
-    larguraCss = Math.min(larguraCss, maxLargura);
-  if (larguraCss !== null && minLargura !== null)
-    larguraCss = Math.max(larguraCss, minLargura);
-  // Imagem sem CSS: tamanho natural (limitado ao disponível).
-  if (no.tag === "img" && no.imagem?.largura && larguraCss === null) {
-    larguraCss = Math.min(no.imagem.largura, larguraDisp);
-  }
-  const proporcao = no.estilos["aspect-ratio"]?.match(
-    /^([\d.]+)\s*\/\s*([\d.]+)$/,
-  );
-  if (ehTexto(no)) {
-    const f = fonte(no);
-    const texto = no.texto ?? "";
-    const larguraTexto = Math.ceil(texto.length * f.tamanho * 0.55);
-    const largura =
-      larguraCss ?? Math.min(larguraDisp, Math.max(8, larguraTexto));
-    const linhas = Math.max(1, Math.ceil(larguraTexto / Math.max(8, largura)));
-    const lh = px(no.estilos["line-height"], { fonte: f.tamanho });
-    const alturaLinha =
-      lh !== null && lh > 0 ? (lh < 4 ? lh * f.tamanho : lh) : f.tamanho * 1.4;
+  const padL = padding(no, "left", 3, larguraDisp);
+  const padR = padding(no, "right", 1, larguraDisp);
+  const padT = padding(no, "top", 0, larguraDisp);
+  const padB = padding(no, "bottom", 2, larguraDisp);
+  const borda = bordas(no);
+  const margem = margens(no, larguraDisp);
+  const borderBox = no.estilos["box-sizing"] !== "content-box";
+
+  // Retângulo do navegador manda: posição dos filhos é o retângulo
+  // deles menos o do pai (scroll em 0 na captura).
+  if (no.retangulo) {
+    const filhos = filhosDe(no).map((filho) => {
+      const caixa = medir(
+        filho,
+        no.retangulo?.largura ?? larguraDisp,
+        viewport,
+        {
+          preencher: false,
+        },
+      );
+      const x = filho.retangulo
+        ? filho.retangulo.x - (no.retangulo?.x ?? 0)
+        : padL;
+      const y = filho.retangulo
+        ? filho.retangulo.y - (no.retangulo?.y ?? 0)
+        : padT;
+      return { no: filho, x, y, caixa };
+    });
     return {
-      largura,
-      altura: alturaCss ?? Math.ceil(linhas * alturaLinha),
+      largura: Math.max(0, no.retangulo.largura),
+      altura: Math.max(0, no.retangulo.altura),
+      filhos,
     };
   }
-  const padH =
-    padding(no, "left", 3, larguraDisp) + padding(no, "right", 1, larguraDisp);
-  const padV =
-    padding(no, "top", 0, larguraDisp) + padding(no, "bottom", 2, larguraDisp);
-  let largura = larguraCss ?? Math.max(40, larguraDisp);
-  if (maxLargura !== null) largura = Math.min(largura, maxLargura);
-  if (minLargura !== null) largura = Math.max(largura, minLargura);
-  const interna = Math.max(20, largura - padH);
-  const gap = px(no.estilos.gap ?? no.estilos["column-gap"], ctxLargura) ?? 0;
-  const filhos = no.filhos.map((f) => tamanhoEstimado(f, interna, viewport));
-  const linha =
-    no.estilos.display === "flex" && no.estilos["flex-direction"] !== "column";
-  const alturaFilhos = filhos.length
-    ? linha
-      ? Math.max(...filhos.map((f) => f.altura))
-      : filhos.reduce((s, f) => s + f.altura, 0) +
-        gap * Math.max(0, filhos.length - 1)
-    : 40;
-  let altura = alturaCss ?? Math.max(20, alturaFilhos + padV);
-  if (alturaCss === null && proporcao?.[1] && proporcao[2]) {
-    altura = Math.max(
-      20,
-      (largura * Number(proporcao[2])) / Number(proporcao[1]),
+
+  // --- largura ---
+  let largura: number;
+  const larguraCssBruta = no.estilos.width?.trim();
+  const larguraCss =
+    larguraCssBruta &&
+    !/^(auto|fit-content|max-content|min-content)$/.test(larguraCssBruta)
+      ? px(larguraCssBruta, ctxLargura)
+      : null;
+  if (opcoes.larguraForcada !== undefined) largura = opcoes.larguraForcada;
+  else if (larguraCss !== null)
+    largura = borderBox ? larguraCss : larguraCss + padL + padR + borda.h;
+  else if (no.tag === "img" && no.imagem?.largura)
+    largura = Math.min(no.imagem.largura, larguraDisp);
+  else if (
+    opcoes.preencher &&
+    !ehInline(no) &&
+    !/^(fit-content|max-content|min-content)$/.test(larguraCssBruta ?? "")
+  )
+    largura = larguraDisp - margem.esquerda - margem.direita;
+  else
+    largura = Math.min(
+      larguraIntrinseca(no, larguraDisp, viewport),
+      Math.max(0, larguraDisp - margem.esquerda - margem.direita),
     );
+  const maxLargura = px(no.estilos["max-width"], ctxLargura);
+  const minLargura = px(no.estilos["min-width"], ctxLargura);
+  if (maxLargura !== null && opcoes.larguraForcada === undefined)
+    largura = Math.min(
+      largura,
+      borderBox ? maxLargura : maxLargura + padL + padR + borda.h,
+    );
+  if (minLargura !== null) largura = Math.max(largura, minLargura);
+  largura = Math.max(0, largura);
+  const interna = Math.max(0, largura - padL - padR - borda.h);
+  const origemX = padL + borda.h / 2;
+  const origemY = padT + borda.v / 2;
+
+  // --- altura definida (antes dos filhos: justify distribui nela) ---
+  const alturaCssBruta = no.estilos.height?.trim();
+  let alturaCss =
+    alturaCssBruta && alturaCssBruta !== "auto"
+      ? px(alturaCssBruta, ctxAltura)
+      : null;
+  if (alturaCss !== null && !borderBox) alturaCss += padT + padB + borda.v;
+  if (opcoes.alturaForcada !== undefined) alturaCss = opcoes.alturaForcada;
+
+  // --- filhos / conteúdo ---
+  const filhos = filhosDe(no);
+  const posicionados: Caixa["filhos"] = [];
+  let alturaConteudo = 0;
+
+  const medirAbsolutos = (alturaPai: number) => {
+    for (const filho of filhos.filter(ehAbsoluto)) {
+      const m = margens(filho, interna);
+      const esquerda = px(filho.estilos.left, { ...ctxLargura, base: largura });
+      const direita = px(filho.estilos.right, { ...ctxLargura, base: largura });
+      const topo = px(filho.estilos.top, { ...ctxAltura, base: alturaPai });
+      const baixo = px(filho.estilos.bottom, { ...ctxAltura, base: alturaPai });
+      const forcada =
+        esquerda !== null && direita !== null && !filho.estilos.width
+          ? Math.max(0, largura - esquerda - direita)
+          : undefined;
+      const caixa = medir(filho, largura, viewport, {
+        preencher: false,
+        ...(forcada !== undefined ? { larguraForcada: forcada } : {}),
+      });
+      const x =
+        esquerda !== null
+          ? esquerda + m.esquerda
+          : direita !== null
+            ? largura - direita - caixa.largura - m.direita
+            : Math.max(0, (largura - caixa.largura) / 2);
+      const y =
+        topo !== null
+          ? topo + m.topo
+          : baixo !== null
+            ? alturaPai - baixo - caixa.altura - m.baixo
+            : Math.max(0, (alturaPai - caixa.altura) / 2);
+      posicionados.push({ no: filho, x, y, caixa });
+    }
+  };
+
+  if (ehTexto(no)) {
+    const linhas = linhasTexto(no, no.texto ?? "", Math.max(8, interna));
+    alturaConteudo = linhas * alturaLinha(no);
+  } else if (no.tag === "svg") {
+    const viewBox = (no.atributos?.viewbox ?? "")
+      .trim()
+      .split(/\s+/)
+      .map(Number);
+    const escala = viewBox[2] && viewBox[2] > 0 ? largura / viewBox[2] : 1;
+    for (const filho of filhos) {
+      const caixa = medir(filho, largura, viewport, { preencher: false });
+      const x = filho.atributos?.x ? Number(filho.atributos.x) * escala : 0;
+      const y = filho.atributos?.y ? Number(filho.atributos.y) * escala : 0;
+      posicionados.push({ no: filho, x, y, caixa });
+    }
+    alturaConteudo =
+      viewBox[3] && viewBox[2] ? (largura * viewBox[3]) / viewBox[2] : largura;
+  } else if (filhos.length) {
+    const display = no.estilos.display;
+    const emFluxo = filhos.filter((f) => !ehAbsoluto(f));
+    const gapPartes = dividirEspacos(no.estilos.gap ?? "");
+    const gapLinha = px(no.estilos["row-gap"] ?? gapPartes[0], ctxLargura) ?? 0;
+    const gapColuna =
+      px(
+        no.estilos["column-gap"] ?? gapPartes[1] ?? gapPartes[0],
+        ctxLargura,
+      ) ?? 0;
+
+    if (display === "grid" || display === "inline-grid") {
+      const colunas = colunasGrid(
+        no,
+        interna,
+        viewport,
+        emFluxo.filter((f) => !f.oculto).length,
+      );
+      const xColuna: number[] = [];
+      let acumulado = origemX;
+      for (const coluna of colunas) {
+        xColuna.push(acumulado);
+        acumulado += coluna + gapColuna;
+      }
+      let y = origemY;
+      let indice = 0;
+      const visiveis = emFluxo.filter((f) => !f.oculto);
+      for (const filho of emFluxo.filter((f) => f.oculto)) {
+        posicionados.push({
+          no: filho,
+          x: origemX,
+          y: origemY,
+          caixa: medir(filho, interna, viewport, { preencher: false }),
+        });
+      }
+      while (indice < visiveis.length) {
+        const linhaItens: {
+          no: No;
+          x: number;
+          caixa: Caixa;
+          margem: ReturnType<typeof margens>;
+        }[] = [];
+        let coluna = 0;
+        while (indice < visiveis.length && coluna < colunas.length) {
+          const filho = visiveis[indice];
+          if (!filho) break;
+          const span = Math.min(spanGrid(filho), colunas.length - coluna);
+          const larguraItem =
+            colunas.slice(coluna, coluna + span).reduce((s, c) => s + c, 0) +
+            gapColuna * (span - 1);
+          const m = margens(filho, interna);
+          const justificar =
+            filho.estilos["justify-self"] ?? no.estilos["place-items"];
+          const caixa = medir(filho, larguraItem, viewport, {
+            preencher: !(
+              justificar === "center" ||
+              justificar === "start" ||
+              justificar === "end" ||
+              justificar === "flex-start" ||
+              justificar === "flex-end"
+            ),
+          });
+          let x = (xColuna[coluna] ?? origemX) + m.esquerda;
+          if (caixa.largura < larguraItem) {
+            if (justificar === "center") x += (larguraItem - caixa.largura) / 2;
+            else if (justificar === "end" || justificar === "flex-end")
+              x += larguraItem - caixa.largura;
+          }
+          linhaItens.push({ no: filho, x, caixa, margem: m });
+          coluna += span;
+          indice++;
+        }
+        const alturaLinhaGrid = Math.max(
+          0,
+          ...linhaItens.map(
+            (item) => item.caixa.altura + item.margem.topo + item.margem.baixo,
+          ),
+        );
+        for (const item of linhaItens) {
+          const alinhar = no.estilos["align-items"];
+          if (
+            (!alinhar || alinhar === "stretch" || alinhar === "normal") &&
+            !item.no.estilos.height &&
+            item.caixa.altura < alturaLinhaGrid
+          )
+            item.caixa.altura =
+              alturaLinhaGrid - item.margem.topo - item.margem.baixo;
+          let yItem = y + item.margem.topo;
+          if (alinhar === "center")
+            yItem += (alturaLinhaGrid - item.caixa.altura) / 2;
+          else if (alinhar === "end" || alinhar === "flex-end")
+            yItem += alturaLinhaGrid - item.caixa.altura;
+          posicionados.push({
+            no: item.no,
+            x: item.x,
+            y: yItem,
+            caixa: item.caixa,
+          });
+        }
+        y += alturaLinhaGrid + gapLinha;
+      }
+      alturaConteudo = Math.max(0, y - gapLinha - origemY);
+    } else if (
+      (display === "flex" || display === "inline-flex") &&
+      no.estilos["flex-direction"] !== "column" &&
+      no.estilos["flex-direction"] !== "column-reverse"
+    ) {
+      // Flex linha: base (basis/width/intrínseca), grow/shrink, wrap.
+      interface Item {
+        no: No;
+        caixa: Caixa;
+        margem: ReturnType<typeof margens>;
+        base: number;
+      }
+      const itens: Item[] = [];
+      for (const filho of emFluxo) {
+        const m = margens(filho, interna);
+        if (filho.oculto) {
+          posicionados.push({
+            no: filho,
+            x: origemX,
+            y: origemY,
+            caixa: medir(filho, interna, viewport, { preencher: false }),
+          });
+          continue;
+        }
+        const basisBruto = filho.estilos["flex-basis"]?.trim();
+        const basis =
+          basisBruto && basisBruto !== "auto" && basisBruto !== "content"
+            ? px(basisBruto, { ...ctxLargura, base: interna })
+            : null;
+        const base =
+          basis ??
+          px(filho.estilos.width, { ...ctxLargura, base: interna }) ??
+          (no.tag === "tr"
+            ? interna / Math.max(1, emFluxo.filter((f) => !f.oculto).length)
+            : larguraIntrinseca(filho, interna, viewport));
+        itens.push({
+          no: filho,
+          margem: m,
+          base: Math.max(0, base),
+          caixa: { largura: 0, altura: 0, filhos: [] },
+        });
+      }
+      const linhasFlex: Item[][] = [];
+      if (no.estilos["flex-wrap"] === "wrap") {
+        let linhaAtual: Item[] = [];
+        let ocupado = 0;
+        for (const item of itens) {
+          const larguraItem =
+            item.base + item.margem.esquerda + item.margem.direita;
+          if (
+            linhaAtual.length &&
+            ocupado + gapColuna + larguraItem > interna
+          ) {
+            linhasFlex.push(linhaAtual);
+            linhaAtual = [];
+            ocupado = 0;
+          }
+          ocupado += (linhaAtual.length ? gapColuna : 0) + larguraItem;
+          linhaAtual.push(item);
+        }
+        if (linhaAtual.length) linhasFlex.push(linhaAtual);
+      } else if (itens.length) linhasFlex.push(itens);
+
+      let y = origemY;
+      for (const linhaFlex of linhasFlex) {
+        const ocupadoBase =
+          linhaFlex.reduce(
+            (s, item) =>
+              s + item.base + item.margem.esquerda + item.margem.direita,
+            0,
+          ) +
+          gapColuna * Math.max(0, linhaFlex.length - 1);
+        const livre = interna - ocupadoBase;
+        const totalGrow = linhaFlex.reduce(
+          (s, item) => s + (Number(item.no.estilos["flex-grow"]) || 0),
+          0,
+        );
+        const totalShrink = linhaFlex.reduce(
+          (s, item) =>
+            s + (Number(item.no.estilos["flex-shrink"] ?? 1) || 0) * item.base,
+          0,
+        );
+        for (const item of linhaFlex) {
+          let larguraItem = item.base;
+          const grow = Number(item.no.estilos["flex-grow"]) || 0;
+          const shrink = Number(item.no.estilos["flex-shrink"] ?? 1) || 0;
+          if (livre > 0 && totalGrow > 0)
+            larguraItem += (livre * grow) / totalGrow;
+          else if (livre < 0 && totalShrink > 0 && shrink > 0)
+            larguraItem = Math.max(
+              0,
+              larguraItem + (livre * shrink * item.base) / totalShrink,
+            );
+          item.caixa = medir(item.no, interna, viewport, {
+            larguraForcada: larguraItem,
+          });
+        }
+        const ocupadoFinal =
+          linhaFlex.reduce(
+            (s, item) =>
+              s +
+              item.caixa.largura +
+              item.margem.esquerda +
+              item.margem.direita,
+            0,
+          ) +
+          gapColuna * Math.max(0, linhaFlex.length - 1);
+        const sobra = Math.max(0, interna - ocupadoFinal);
+        const justificar = no.estilos["justify-content"];
+        let x = origemX;
+        let extraGap = 0;
+        if (justificar === "center") x += sobra / 2;
+        else if (justificar === "flex-end" || justificar === "end") x += sobra;
+        else if (justificar === "space-between" && linhaFlex.length > 1)
+          extraGap = sobra / (linhaFlex.length - 1);
+        else if (justificar === "space-around" && linhaFlex.length) {
+          extraGap = sobra / linhaFlex.length;
+          x += extraGap / 2;
+        } else if (justificar === "space-evenly" && linhaFlex.length) {
+          extraGap = sobra / (linhaFlex.length + 1);
+          x += extraGap;
+        }
+        const alturaLinhaFlex = Math.max(
+          alturaCss !== null && linhasFlex.length === 1
+            ? alturaCss - padT - padB - borda.v
+            : 0,
+          ...linhaFlex.map(
+            (item) => item.caixa.altura + item.margem.topo + item.margem.baixo,
+          ),
+        );
+        for (const item of linhaFlex) {
+          const alinhar =
+            item.no.estilos["align-self"] ?? no.estilos["align-items"];
+          if (
+            (!alinhar || alinhar === "stretch" || alinhar === "normal") &&
+            !item.no.estilos.height &&
+            item.caixa.altura < alturaLinhaFlex
+          )
+            item.caixa.altura =
+              alturaLinhaFlex - item.margem.topo - item.margem.baixo;
+          let yItem = y + item.margem.topo;
+          if (alinhar === "center")
+            yItem += (alturaLinhaFlex - item.caixa.altura) / 2;
+          else if (alinhar === "flex-end" || alinhar === "end")
+            yItem += alturaLinhaFlex - item.caixa.altura;
+          if (item.margem.autoTopo && alturaCss !== null)
+            yItem = Math.max(yItem, alturaCss - padB - item.caixa.altura);
+          posicionados.push({
+            no: item.no,
+            x: x + item.margem.esquerda,
+            y: yItem,
+            caixa: item.caixa,
+          });
+          x +=
+            item.margem.esquerda +
+            item.caixa.largura +
+            item.margem.direita +
+            gapColuna +
+            extraGap;
+        }
+        y += alturaLinhaFlex + gapLinha;
+      }
+      alturaConteudo = Math.max(0, y - gapLinha - origemY);
+    } else if (display === "flex" || display === "inline-flex") {
+      // Flex coluna.
+      const alinhar = no.estilos["align-items"];
+      const estica = !alinhar || alinhar === "stretch" || alinhar === "normal";
+      const itens: {
+        no: No;
+        caixa: Caixa;
+        margem: ReturnType<typeof margens>;
+      }[] = [];
+      for (const filho of emFluxo) {
+        const m = margens(filho, interna);
+        if (filho.oculto) {
+          posicionados.push({
+            no: filho,
+            x: origemX,
+            y: origemY,
+            caixa: medir(filho, interna, viewport, { preencher: false }),
+          });
+          continue;
+        }
+        const caixa = medir(filho, interna, viewport, {
+          preencher: estica,
+        });
+        itens.push({ no: filho, caixa, margem: m });
+      }
+      const ocupado =
+        itens.reduce(
+          (s, item) =>
+            s + item.caixa.altura + item.margem.topo + item.margem.baixo,
+          0,
+        ) +
+        gapLinha * Math.max(0, itens.length - 1);
+      const internaAltura =
+        alturaCss !== null ? alturaCss - padT - padB - borda.v : ocupado;
+      const sobra = Math.max(0, internaAltura - ocupado);
+      const justificar = no.estilos["justify-content"];
+      let y = origemY;
+      let extraGap = 0;
+      if (justificar === "center") y += sobra / 2;
+      else if (justificar === "flex-end" || justificar === "end") y += sobra;
+      else if (justificar === "space-between" && itens.length > 1)
+        extraGap = sobra / (itens.length - 1);
+      else if (justificar === "space-around" && itens.length) {
+        extraGap = sobra / itens.length;
+        y += extraGap / 2;
+      } else if (justificar === "space-evenly" && itens.length) {
+        extraGap = sobra / (itens.length + 1);
+        y += extraGap;
+      }
+      for (const item of itens) {
+        let x = origemX + item.margem.esquerda;
+        if (item.caixa.largura < interna) {
+          if (
+            alinhar === "center" ||
+            (item.margem.autoEsquerda && item.margem.autoDireita)
+          )
+            x = origemX + (interna - item.caixa.largura) / 2;
+          else if (alinhar === "flex-end" || alinhar === "end")
+            x = origemX + interna - item.caixa.largura - item.margem.direita;
+        }
+        posicionados.push({
+          no: item.no,
+          x,
+          y: y + item.margem.topo,
+          caixa: item.caixa,
+        });
+        y +=
+          item.margem.topo +
+          item.caixa.altura +
+          item.margem.baixo +
+          gapLinha +
+          extraGap;
+      }
+      alturaConteudo = ocupado;
+    } else {
+      // Block + inline flow.
+      let y = origemY;
+      let margemAnterior = 0;
+      let i = 0;
+      while (i < emFluxo.length) {
+        const filho = emFluxo[i];
+        if (!filho) break;
+        if (filho.oculto) {
+          posicionados.push({
+            no: filho,
+            x: origemX,
+            y,
+            caixa: medir(filho, interna, viewport, { preencher: false }),
+          });
+          i++;
+          continue;
+        }
+        if (ehInline(filho) && filho.tag !== "img") {
+          // Linha inline: itens lado a lado quebrando na largura.
+          let x = origemX;
+          let alturaLinhaInline = 0;
+          while (i < emFluxo.length) {
+            const item = emFluxo[i];
+            if (!item || item.oculto || !ehInline(item) || item.tag === "img")
+              break;
+            const m = margens(item, interna);
+            const caixa = medir(item, interna, viewport, {
+              preencher: false,
+            });
+            const larguraItem = caixa.largura + m.esquerda + m.direita;
+            if (x > origemX && x + larguraItem > origemX + interna) {
+              y += alturaLinhaInline;
+              x = origemX;
+              alturaLinhaInline = 0;
+            }
+            posicionados.push({
+              no: item,
+              x: x + m.esquerda,
+              y: y + Math.max(margemAnterior, m.topo),
+              caixa,
+            });
+            x += larguraItem + 4;
+            alturaLinhaInline = Math.max(
+              alturaLinhaInline,
+              caixa.altura + m.topo + m.baixo,
+            );
+            i++;
+          }
+          y += alturaLinhaInline;
+          margemAnterior = 0;
+          continue;
+        }
+        const m = margens(filho, interna);
+        const caixa = medir(filho, interna, viewport, { preencher: true });
+        let x = origemX + m.esquerda;
+        if (caixa.largura < interna && m.autoEsquerda && m.autoDireita)
+          x = origemX + (interna - caixa.largura) / 2;
+        else if (caixa.largura < interna && m.autoEsquerda)
+          x = origemX + interna - caixa.largura;
+        const yItem = y + Math.max(margemAnterior, m.topo);
+        posicionados.push({ no: filho, x, y: yItem, caixa });
+        y = yItem + caixa.altura;
+        margemAnterior = m.baixo;
+        i++;
+      }
+      alturaConteudo = Math.max(0, y + margemAnterior - origemY);
+    }
+  } else if (no.texto) {
+    alturaConteudo =
+      linhasTexto(no, no.texto, Math.max(8, interna)) * alturaLinha(no);
   }
-  if (
-    alturaCss === null &&
-    no.tag === "img" &&
-    no.imagem?.largura &&
-    no.imagem.altura
-  ) {
-    altura = Math.max(20, (largura * no.imagem.altura) / no.imagem.largura);
-  }
+
+  // --- altura final ---
+  let altura: number;
+  const proporcaoBruta = no.estilos["aspect-ratio"]?.trim();
+  const proporcao =
+    proporcaoBruta?.match(/^([\d.]+)\s*\/\s*([\d.]+)$/) ??
+    (proporcaoBruta && /^[\d.]+$/.test(proporcaoBruta)
+      ? [proporcaoBruta, proporcaoBruta, "1"]
+      : null);
+  if (alturaCss !== null) altura = alturaCss;
+  else if (proporcao?.[1] && proporcao[2])
+    altura = (largura * Number(proporcao[2])) / Number(proporcao[1]);
+  else if (no.tag === "img" && no.imagem?.largura && no.imagem.altura)
+    altura = (largura * no.imagem.altura) / no.imagem.largura;
+  else if (no.tag === "canvas" && no.atributos?.width && no.atributos.height)
+    altura =
+      (largura * Number(no.atributos.height)) / Number(no.atributos.width);
+  else if (no.tag === "input" || no.tag === "select")
+    altura = alturaLinha(no) + padT + padB + borda.v;
+  else if (no.tag === "textarea")
+    altura =
+      alturaLinha(no) * (Number(no.atributos?.rows) || 3) +
+      padT +
+      padB +
+      borda.v;
+  else if (no.tag === "hr") altura = Math.max(1, borda.v);
+  else altura = alturaConteudo + padT + padB + borda.v;
   const minAltura = px(no.estilos["min-height"], ctxAltura);
   const maxAltura = px(no.estilos["max-height"], ctxAltura);
   if (minAltura !== null) altura = Math.max(altura, minAltura);
   if (maxAltura !== null) altura = Math.min(altura, maxAltura);
-  return { largura, altura };
+  altura = Math.max(0, altura);
+
+  medirAbsolutos(altura);
+  // Ordem do documento preservada (absoluto não vai pro fim da
+  // pilha de camadas).
+  const ordem = new Map(filhos.map((filho, indice) => [filho, indice]));
+  posicionados.sort((a, b) => (ordem.get(a.no) ?? 0) - (ordem.get(b.no) ?? 0));
+  return { largura, altura, filhos: posicionados };
 }
 
 // Blob de geometria: comandos (0 fecha, 1 move, 2 linha, 4 cúbica)
@@ -1710,6 +2629,24 @@ function caminhosDe(
   });
 }
 
+// Filho de Auto Layout: absoluto sai do fluxo, grow vira
+// stackChildPrimaryGrow e stretch vira align-self — sem isso o
+// Figma relayouta diferente do CSS na importação.
+function aplicarFilhoFlex(
+  campos: Obj,
+  no: No,
+  paiFlex: "linha" | "coluna" | undefined,
+): void {
+  if (!paiFlex) return;
+  if (ehAbsoluto(no)) {
+    campos.stackPositioning = "ABSOLUTE";
+    return;
+  }
+  const grow = Number(no.estilos["flex-grow"]) || 0;
+  if (paiFlex === "linha" && grow > 0) campos.stackChildPrimaryGrow = grow;
+  if (paiFlex === "coluna" && grow > 0) campos.stackChildPrimaryGrow = grow;
+}
+
 function emitirNo(
   ctx: Contexto,
   no: No,
@@ -1717,12 +2654,13 @@ function emitirNo(
   indice: number,
   x: number,
   y: number,
-  larguraDisp: number,
+  caixa: Caixa,
   expandir: boolean,
+  paiFlex?: "linha" | "coluna",
 ): Tamanho {
   const simbolo = no.componente ? ctx.simbolos.get(no.componente) : undefined;
   if (simbolo && !expandir) {
-    const tamanho = tamanhoEstimado(no, larguraDisp, ctx.viewport);
+    const tamanho = { largura: caixa.largura, altura: caixa.altura };
     const campos = camposComuns(
       ctx,
       pai,
@@ -1783,11 +2721,12 @@ function emitirNo(
       uniformScaleFactor: 1,
     };
     campos.frameMaskDisabled = true;
+    aplicarFilhoFlex(campos, no, paiFlex);
     ctx.nodes.push(campos);
     return tamanho;
   }
 
-  const tamanho = tamanhoEstimado(no, larguraDisp, ctx.viewport);
+  const tamanho = { largura: caixa.largura, altura: caixa.altura };
   const texto = ehTexto(no);
   const campos = camposComuns(
     ctx,
@@ -1802,6 +2741,55 @@ function emitirNo(
   );
   const opacidade = Number(no.estilos.opacity);
   if (Number.isFinite(opacidade)) campos.opacity = opacidade;
+  // Transform CSS (rotate/scale/translate) vira matriz em volta do
+  // centro da caixa — terminal inclinado do hero não sai reto.
+  const transformCss = no.estilos.transform;
+  if (transformCss && transformCss !== "none") {
+    const rotacao = transformCss.match(/rotate\((-?[\d.]+)deg\)/);
+    const escalaCss = transformCss.match(/scale\(([\d.]+)(?:,\s*([\d.]+))?\)/);
+    const translacao = transformCss.match(
+      /translate(?:3d)?\((-?[\d.]+)(px|%)?(?:,\s*(-?[\d.]+)(px|%)?)?/,
+    );
+    const translateY = transformCss.match(/translateY\((-?[\d.]+)(px|%)?\)/);
+    const translateX = transformCss.match(/translateX\((-?[\d.]+)(px|%)?\)/);
+    const angulo = rotacao ? (Number(rotacao[1]) * Math.PI) / 180 : 0;
+    const sx = escalaCss ? Number(escalaCss[1]) : 1;
+    const sy = escalaCss ? Number(escalaCss[2] ?? escalaCss[1]) : 1;
+    const tx = translacao
+      ? translacao[2] === "%"
+        ? (Number(translacao[1]) / 100) * tamanho.largura
+        : Number(translacao[1])
+      : translateX
+        ? translateX[2] === "%"
+          ? (Number(translateX[1]) / 100) * tamanho.largura
+          : Number(translateX[1])
+        : 0;
+    const ty = translacao
+      ? translacao[4] === "%"
+        ? (Number(translacao[3] ?? 0) / 100) * tamanho.altura
+        : Number(translacao[3] ?? 0)
+      : translateY
+        ? translateY[2] === "%"
+          ? (Number(translateY[1]) / 100) * tamanho.altura
+          : Number(translateY[1])
+        : 0;
+    const cos = Math.cos(angulo);
+    const sen = Math.sin(angulo);
+    const m00 = cos * sx;
+    const m01 = -sen * sy;
+    const m10 = sen * sx;
+    const m11 = cos * sy;
+    const cx = tamanho.largura / 2;
+    const cy = tamanho.altura / 2;
+    campos.transform = {
+      m00,
+      m01,
+      m02: finito(x + tx + cx - (m00 * cx + m01 * cy)),
+      m10,
+      m11,
+      m12: finito(y + ty + cy - (m10 * cx + m11 * cy)),
+    };
+  }
 
   const corAtual = corCompleta(no.estilos.color);
   const fillBruto = no.estilos["background-color"];
@@ -1852,7 +2840,7 @@ function emitirNo(
   }
 
   const raio =
-    px((no.estilos["border-radius"] ?? "").split(/\s+/)[0], {
+    px(dividirEspacos(no.estilos["border-radius"] ?? "")[0], {
       base: Math.min(tamanho.largura, tamanho.altura),
     }) ?? 0;
   if (raio > 0) {
@@ -1864,7 +2852,10 @@ function emitirNo(
   }
 
   if (!texto) {
-    campos.frameMaskDisabled = true;
+    // Overflow hidden/clip/auto recorta no Figma igual ao navegador
+    // (carrossel não vaza, card não transborda); visible não recorta.
+    const overflow = `${no.estilos.overflow ?? ""} ${no.estilos["overflow-x"] ?? ""} ${no.estilos["overflow-y"] ?? ""}`;
+    campos.frameMaskDisabled = !/hidden|clip|auto|scroll/.test(overflow);
     const geometria = geometriaSvg(no);
     campos.fillGeometry = [
       {
@@ -1883,17 +2874,37 @@ function emitirNo(
       campos.strokeGeometry = campos.fillGeometry;
     }
     const display = no.estilos.display;
-    if (display === "flex" || display === "inline-flex" || display === "grid") {
-      const coluna =
-        display === "grid" || no.estilos["flex-direction"] === "column";
-      campos.stackMode =
-        display === "grid" ? "GRID" : coluna ? "VERTICAL" : "HORIZONTAL";
+    // Auto Layout só onde o Figma relayouta igual ao CSS: flex
+    // linha/coluna, sem margem nos filhos (Figma não tem margem) e
+    // sem filho absoluto no fluxo. Grid/block vão com posição
+    // absoluta calculada — stackMode GRID sem as trilhas deformava
+    // a tela inteira no import.
+    const filhosFluxo = caixa.filhos.filter(
+      (f) => !f.no.oculto && !ehAbsoluto(f.no),
+    );
+    const semMargem = filhosFluxo.every((f) => {
+      const m = margens(f.no, tamanho.largura);
+      return (
+        m.topo === 0 && m.baixo === 0 && m.esquerda === 0 && m.direita === 0
+      );
+    });
+    if ((display === "flex" || display === "inline-flex") && semMargem) {
+      const coluna = no.estilos["flex-direction"]?.startsWith("column");
+      campos.stackMode = coluna ? "VERTICAL" : "HORIZONTAL";
       campos.stackSpacing =
-        px(no.estilos.gap ?? no.estilos["column-gap"], {
-          base: tamanho.largura,
-        }) ?? 0;
+        px(
+          coluna
+            ? (no.estilos["row-gap"] ?? no.estilos.gap)
+            : (no.estilos["column-gap"] ?? no.estilos.gap),
+          { base: tamanho.largura },
+        ) ?? 0;
       campos.stackCounterSpacing =
-        px(no.estilos["row-gap"], { base: tamanho.largura }) ?? 0;
+        px(
+          coluna
+            ? (no.estilos["column-gap"] ?? no.estilos.gap)
+            : (no.estilos["row-gap"] ?? no.estilos.gap),
+          { base: tamanho.largura },
+        ) ?? 0;
       campos.stackWrap =
         no.estilos["flex-wrap"] === "wrap" ? "WRAP" : "NO_WRAP";
       campos.stackHorizontalPadding = padding(no, "left", 3, tamanho.largura);
@@ -1997,85 +3008,34 @@ function emitirNo(
     };
   }
 
+  aplicarFilhoFlex(campos, no, paiFlex);
   ctx.nodes.push(campos);
   const meuGuid = campos.guid as Obj;
 
   if (!texto) {
-    // Texto misto (label "Nome" + input, botão + svg): o texto
-    // direto vira nó TEXT filho, senão some no .fig.
-    const filhos: No[] = [...no.filhos];
-    if (no.texto && no.tag !== "img" && no.tag !== "input") {
-      filhos.unshift({
-        tag: "span",
-        classes: [],
-        estilos: { ...no.estilos },
-        texto: no.texto,
-        filhos: [],
-      });
-    } else if ((no.tag === "input" || no.tag === "textarea") && no.texto) {
-      filhos.unshift({
-        tag: "span",
-        classes: [],
-        estilos: { ...no.estilos },
-        texto: no.texto,
-        filhos: [],
-      });
-    }
-    const padL = padding(no, "left", 3, tamanho.largura);
-    const padT = padding(no, "top", 0, tamanho.largura);
-    const gap =
-      px(no.estilos.gap ?? no.estilos["column-gap"], {
-        base: tamanho.largura,
-      }) ?? 0;
-    const linha =
-      no.estilos.display === "flex" &&
-      no.estilos["flex-direction"] !== "column";
     const escalaFilhos = no.tag === "svg" ? escalaSvg(ctx, no, tamanho) : 1;
     const escalaAnterior = ctx.escalaSvgAtual;
     if (no.tag === "svg") ctx.escalaSvgAtual = escalaFilhos;
-    let cx = padL;
-    let cy = padT;
-    filhos.forEach((filho, i) => {
-      const absoluto =
-        filho.estilos.position === "absolute" ||
-        filho.estilos.position === "fixed";
-      const ctxMedida: ContextoMedida = {
-        base: tamanho.largura,
-        larguraViewport: ctx.viewport.largura,
-        alturaViewport: ctx.viewport.altura,
-      };
-      const fx = absoluto
-        ? (px(filho.estilos.left, ctxMedida) ??
-          (filho.atributos?.x ? Number(filho.atributos.x) * escalaFilhos : cx))
-        : filho.atributos?.x && no.tag === "svg"
-          ? Number(filho.atributos.x) * escalaFilhos
-          : cx;
-      const fy = absoluto
-        ? (px(filho.estilos.top, {
-            ...ctxMedida,
-            base: tamanho.altura,
-          }) ??
-          (filho.atributos?.y ? Number(filho.atributos.y) * escalaFilhos : cy))
-        : filho.atributos?.y && no.tag === "svg"
-          ? Number(filho.atributos.y) * escalaFilhos
-          : cy;
-      const t = emitirNo(
+    const display = no.estilos.display;
+    const paiFlex =
+      campos.stackMode === "HORIZONTAL"
+        ? ("linha" as const)
+        : campos.stackMode === "VERTICAL"
+          ? ("coluna" as const)
+          : undefined;
+    void display;
+    caixa.filhos.forEach((filho, i) => {
+      emitirNo(
         ctx,
-        filho,
+        filho.no,
         meuGuid,
         i,
-        fx,
-        fy,
-        Math.max(
-          20,
-          tamanho.largura - padL - padding(no, "right", 1, tamanho.largura),
-        ),
+        filho.x,
+        filho.y,
+        filho.caixa,
         false,
+        paiFlex,
       );
-      if (!absoluto) {
-        if (linha) cx += t.largura + gap;
-        else cy += t.altura + gap;
-      }
     });
     if (escalaAnterior === undefined) delete ctx.escalaSvgAtual;
     else ctx.escalaSvgAtual = escalaAnterior;
@@ -2096,6 +3056,13 @@ function camposRaiz(nome: string, tipo: string): Obj {
     strokeAlign: "CENTER",
     strokeJoin: "BEVEL",
   };
+}
+
+function desocultar(no: No): No {
+  const clone: No = { ...no, filhos: no.filhos.map(desocultar) };
+  delete clone.oculto;
+  if (clone.retangulo && clone.retangulo.largura === 0) delete clone.retangulo;
+  return clone;
 }
 
 export function bundleParaMensagem(bundle: Bundle): Obj {
@@ -2135,9 +3102,47 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   ctx.nodes.push(pagina);
   const paginaGuid = guid(0, 1);
 
+  // Layout das telas primeiro: a largura real das instâncias
+  // decide a largura do símbolo (antes era 480 fixo e a instância
+  // no grid esticava o conteúdo do componente).
+  const caixasTelas = bundle.telas.map((tela) => {
+    const viewport = {
+      largura: tela.tamanho.largura,
+      altura: tela.tamanho.altura,
+    };
+    return medir(tela.raiz, tela.tamanho.largura, viewport, {
+      preencher: true,
+    });
+  });
+  const largurasInstancia = new Map<string, number[]>();
+  const coletarLarguras = (caixa: Caixa) => {
+    for (const filho of caixa.filhos) {
+      if (filho.no.componente) {
+        const lista = largurasInstancia.get(filho.no.componente) ?? [];
+        lista.push(filho.caixa.largura);
+        largurasInstancia.set(filho.no.componente, lista);
+      }
+      coletarLarguras(filho.caixa);
+    }
+  };
+  // Maior tela primeiro: é onde o layout está completo.
+  [...caixasTelas]
+    .sort((a, b) => b.largura - a.largura)
+    .forEach(coletarLarguras);
+  const larguraSimbolo = (id: string): number => {
+    // Instância oculta (dialog fechado, aba escondida) mede 0:
+    // fora da mediana, senão o símbolo nasce 0x0.
+    const lista = [...(largurasInstancia.get(id) ?? [])]
+      .filter((largura) => largura > 0)
+      .sort((a, b) => a - b);
+    if (!lista.length) return 360;
+    return lista[Math.floor(lista.length / 2)] ?? 360;
+  };
+
   // Componentes primeiro (SYMBOL), instâncias apontam pra eles.
   let indicePagina = 0;
   let yComponente = 0;
+  let larguraMaxSimbolo = 0;
   for (const componente of bundle.componentes) {
     const antes = ctx.nodes.length;
     ctx.coletandoTextos = [];
@@ -2152,14 +3157,24 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     );
     ctx.filaCaminhosTexto = [...textosModelo.keys()];
     ctx.filaCaminhosImagem = [...imagensModelo.keys()];
+    ctx.viewport = { largura: 1440, altura: 900 };
+    const largura = larguraSimbolo(componente.id);
+    larguraMaxSimbolo = Math.max(larguraMaxSimbolo, largura);
+    // Modelo cujas ocorrências nascem ocultas (dialog fechado, aba
+    // inativa) mediria 0x0: o símbolo é a definição do componente,
+    // então desoculta o clone antes de medir/emitir.
+    const modelo = desocultar(componente.modelo);
+    const caixaModelo = medir(modelo, largura, ctx.viewport, {
+      larguraForcada: largura,
+    });
     const tamanho = emitirNo(
       ctx,
-      componente.modelo,
+      modelo,
       paginaGuid,
       indicePagina++,
       0,
       yComponente,
-      480,
+      caixaModelo,
       true,
     );
     const simbolo = ctx.nodes[antes];
@@ -2183,12 +3198,20 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     yComponente += tamanho.altura + 80;
   }
 
-  let xTela = 640;
-  for (const tela of bundle.telas) {
+  let xTela = larguraMaxSimbolo + 160;
+  bundle.telas.forEach((tela, indiceTela) => {
     ctx.viewport = {
       largura: tela.tamanho.largura,
       altura: tela.tamanho.altura,
     };
+    const caixaRaiz = caixasTelas[indiceTela] ?? {
+      largura: tela.tamanho.largura,
+      altura: tela.tamanho.altura,
+      filhos: [],
+    };
+    // Frame com a altura da página inteira, não do viewport: o
+    // conteúdo não transborda pra baixo do frame.
+    const alturaFrame = Math.max(tela.tamanho.altura, caixaRaiz.altura);
     const frame: Obj = {
       ...camposComuns(
         ctx,
@@ -2196,52 +3219,39 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         indicePagina++,
         "FRAME",
         `${tela.rota} · ${tela.tamanho.nome}`,
-        { largura: tela.tamanho.largura, altura: tela.tamanho.altura },
+        { largura: tela.tamanho.largura, altura: alturaFrame },
         xTela,
         0,
         true,
       ),
       fillPaints: [paintSolido(fundoPagina)],
       strokePaints: [],
-      frameMaskDisabled: true,
-      stackMode: "VERTICAL",
-      stackSpacing: 0,
-      stackCounterSpacing: 0,
-      stackWrap: "NO_WRAP",
-      stackHorizontalPadding: 0,
-      stackVerticalPadding: 0,
-      stackPaddingRight: 0,
-      stackPaddingBottom: 0,
-      stackPrimaryAlignItems: "MIN",
-      stackCounterAlignItems: "MIN",
-      stackPrimarySizing: "FIXED",
-      stackCounterSizing: "FIXED",
-      stackCounterAlignContent: "AUTO",
-      stackLayoutVersion: 1,
+      frameMaskDisabled: false,
       fillGeometry: [
         {
           windingRule: "NONZERO",
           commandsBlob: blob(
             ctx,
-            blobRetangulo(tela.tamanho.largura, tela.tamanho.altura, 0),
+            blobRetangulo(tela.tamanho.largura, alturaFrame, 0),
           ),
           styleID: 0,
         },
       ],
     };
     ctx.nodes.push(frame);
+    const margemRaiz = margens(tela.raiz, tela.tamanho.largura);
     emitirNo(
       ctx,
       tela.raiz,
       frame.guid as Obj,
       0,
-      0,
-      0,
-      tela.tamanho.largura,
+      margemRaiz.esquerda,
+      margemRaiz.topo,
+      caixaRaiz,
       false,
     );
     xTela += tela.tamanho.largura + 120;
-  }
+  });
 
   // Theme: coleção com modos Claro/Escuro na página interna.
   const nomesVars = [
