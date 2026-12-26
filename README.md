@@ -1,31 +1,34 @@
 # makefig
 
-**Do código para o Figma, sem redesenhar.** O makefig transforma um
-app React + Tailwind em design nativo do Figma: theme em variáveis,
-componentes criados uma vez e reusados como instâncias, Layout
-automático bem feito e telas em vários tamanhos. O código continua
-sendo a fonte da verdade; o Figma vira um espelho fiel dele.
+**Código ⇄ Figma, sem redesenhar.** O makefig é multifunção: leva um
+app React + Tailwind pro Figma (code to figma) e traz o design de
+volta pro código (figma to code). Theme em variáveis, componentes
+criados uma vez e reusados como instâncias, Layout automático bem
+feito e telas em vários tamanhos. O código continua sendo a fonte da
+verdade; o Figma vira um espelho fiel dele — e o caminho de volta
+gera código a partir do mesmo espelho.
 
 ## O que vamos construir
 
 Quatro peças, um motor só:
 
-1. **Plugin pro Figma** — importa o bundle gerado a partir do código:
-   variáveis do theme (dark/light), conjuntos de componentes com
-   variantes e telas montadas com instâncias. É o código que já
-   existe neste repo (`code.js`, `ui.html`, `scan.mjs`), nascido no
-   Vectora.
+1. **Plugin pro Figma** — importa o bundle gerado a partir do código
+   (variáveis do theme dark/light, conjuntos de componentes com
+   variantes, telas montadas com instâncias) e exporta o design de
+   volta pra código. É o código que já existe neste repo (`code.js`,
+   `ui.html`, `scan.mjs`), nascido no Vectora.
 2. **Package pro site** — pacote TypeScript que o usuário instala
    temporariamente no projeto (`bun add -d makefig`), roda um comando
    de build (`makefig build`, no espírito de `turbo build` /
    `nitro build`) e recebe de volta algo pronto pra usar no Figma —
    se possível, um arquivo `.fig` gerado direto, sem plugin e sem
-   localhost manual.
+   localhost manual. No sentido inverso, lê o `.fig`/design e gera o
+   código React + Tailwind.
 3. **Extensão pra navegadores Chromium e Firefox** — captura a página
    aberta no navegador e manda pro Figma, no espírito do
    [Export to Figma](https://www.exporttofigma.com/).
 4. **Extensão pra VS Code** — do editor direto: selecionar um
-   componente ou rodar o build sem sair do VS Code.
+   componente, rodar o build ou importar do Figma sem sair do VS Code.
 
 ## Por que existe
 
