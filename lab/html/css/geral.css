@@ -132,6 +132,75 @@ body {
   height: 15px;
 }
 
+.nav-labs {
+  position: relative;
+}
+
+.topo-nav .nav-labs-botao {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.topo-nav .nav-labs-botao:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+
+.nav-labs-botao svg {
+  width: 14px;
+  height: 14px;
+}
+
+.labs-menu {
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  z-index: 60;
+}
+
+.nav-labs .labs-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+}
+
+.labs-menu[hidden] {
+  display: none;
+}
+
+.labs-item {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.labs-item:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+
+.labs-item.atual {
+  color: var(--blue);
+}
+
 .topo-acoes {
   display: flex;
   align-items: center;
@@ -199,6 +268,14 @@ body {
 
   .topo-nav > a {
     min-height: 38px;
+    padding-inline: 0.7rem;
+    font-size: 0.77rem;
+  }
+
+  .topo-nav .nav-labs-botao {
+    width: auto;
+    min-height: 38px;
+    justify-content: flex-start;
     padding-inline: 0.7rem;
     font-size: 0.77rem;
   }
@@ -935,6 +1012,7 @@ h2 {
 }
 
 .grafico {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -943,6 +1021,27 @@ h2 {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
+}
+
+.grafico-tooltip {
+  position: absolute;
+  z-index: 5;
+  padding: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.grafico-tooltip p {
+  margin: 0;
+}
+
+.grafico-tooltip .grafico-tooltip-item {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 .grafico svg {

@@ -612,9 +612,18 @@
       opacity: 0.92;
     }
 
-    // Reserva estática (sem grafo.json): rótulo visível.
+    // Antes da câmera marcar data-rotulos: rótulo visível.
     &:not([data-rotulos]) .no text {
       opacity: 0.95;
+    }
+
+    // Sem grafo de reserva: carregando/erro é texto neutro no centro.
+    .grafo-vazio {
+      fill: #a1a1aa;
+      font-family:
+        "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      text-anchor: middle;
     }
   }
 

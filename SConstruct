@@ -8,9 +8,11 @@
 #   typecheck  tsc strict em todos os pacotes TS (src + testes)
 #   test       testes unitários + ponta a ponta de tudo que existe
 #              (plugin figma, builder, validador da prova)
-#   prova      builda o lab/html e valida a prova .txt e o
-#              .fig (seções da régua, componentes, theme, VAZIO);
-#              falha de validação = exit != 0 (alias: validate)
+#   prova      builda os labs e valida a prova .txt e o .fig
+#              de cada um (seções, componentes, theme, VAZIO);
+#              sem rota roda em todos, com rota só naquele:
+#              scons prova --tanstack ou scons prova -- tanstack
+#              (alias: validate)
 #   lint       biome check + prettier --check
 #   format     biome check --write + prettier --write
 #   build      builda todas as peças (figma, builder, navegador,
@@ -23,6 +25,9 @@
 #              da extensão navegador, vsix do vscode, tarball builder)
 #   deploy     server no Cloudflare via wrangler (quando existir)
 #   clean      remove dist/ e artefatos de build
+#   dev        serve um lab: scons dev --html, scons dev --tanstack
+#              ou scons dev -- html|tanstack|...
+#              (html via uv, outros pelo dev server da stack)
 #
 # Sem alvo: help. Qualquer comando que falhar derruba o alvo
 # (exit != 0) — nada de "pula" silencioso pra coisa que existe.
@@ -38,9 +43,60 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
-# Environment/Action/Default são globais injetados pelo SCons.
+# Environment/Action/Default/BUILD_TARGETS são globais do SCons.
 env = Environment(ENV=os.environ)  # noqa: F821
+
+# `scons dev -- <lab>`: o que vem depois do -- é argumento do alvo
+# dev, não alvo do SCons — tira de BUILD_TARGETS pra ele não
+# tentar buildar um alvo chamado "html".
+ARGS_DEV = []
+if "--" in sys.argv:
+    ARGS_DEV = sys.argv[sys.argv.index("--") + 1 :]
+    for argumento in ARGS_DEV:
+        if argumento in BUILD_TARGETS:  # noqa: F821
+            BUILD_TARGETS.remove(argumento)  # noqa: F821
+
+# Forma grudada também: `scons dev --tanstack`, `scons prova --html`.
+# Sem registrar, o SCons morre com "no such option: --tanstack" antes
+# de ler o alvo — então cada lab vira uma opção booleana própria.
+LABS = (
+    sorted(
+        nome for nome in os.listdir("lab") if os.path.isdir(os.path.join("lab", nome))
+    )
+    if os.path.isdir("lab")
+    else []
+)
+for _lab in LABS:
+    AddOption(  # noqa: F821
+        f"--{_lab}",
+        dest=f"lab_{_lab.replace('-', '_')}",
+        action="store_true",
+        default=False,
+        help=f"lab {_lab} (scons dev --{_lab} / scons prova --{_lab})",
+    )
+LABS_GRUDADOS = [
+    lab
+    for lab in LABS
+    if GetOption(f"lab_{lab.replace('-', '_')}")  # noqa: F821
+]
+if len(LABS_GRUDADOS) > 1:
+    print(f"um lab por vez — veio grudado: {', '.join(LABS_GRUDADOS)}")
+    sys.exit(2)
+if LABS_GRUDADOS:
+    if ARGS_DEV and ARGS_DEV[0].removeprefix("lab/").rstrip("/") != LABS_GRUDADOS[0]:
+        print(
+            f"lab grudado ({LABS_GRUDADOS[0]}) e lab depois do -- "
+            f"({ARGS_DEV[0]}) não batem — passe um só"
+        )
+        sys.exit(2)
+    if not ARGS_DEV:
+        ARGS_DEV = LABS_GRUDADOS
+    else:
+        # Mesmo lab nas duas formas: o resto depois do -- é extra
+        # do servidor, não o nome do lab de novo.
+        ARGS_DEV = [LABS_GRUDADOS[0], *ARGS_DEV[1:]]
 
 PECAS = [
     "packages/figma",
@@ -63,8 +119,17 @@ _dependencias_prontas = False
 
 
 def _manifests():
-    """Manifests cobertos pelo bun install da raiz (workspaces)."""
-    return ["package.json"] + sorted(glob.glob("packages/*/package.json"))
+    """Manifests cobertos pelo bun install da raiz (workspaces).
+
+    Peças e labs são workspaces do monorepo: um bun install na
+    raiz instala tudo, dependência compartilhada uma vez só no
+    node_modules da raiz — nada de node_modules repetido por lab.
+    """
+    return (
+        ["package.json"]
+        + sorted(glob.glob("packages/*/package.json"))
+        + sorted(glob.glob("lab/*/package.json"))
+    )
 
 
 def _impressao_dependencias():
@@ -170,9 +235,11 @@ ALVOS = [
     (
         "prova",
         (
-            "builda o lab/html e valida a prova .txt e o .fig\n"
-            "(seções da régua, componentes, theme, VAZIO);\n"
-            "falha de validação = exit != 0 (alias: validate)"
+            "builda os labs e valida a prova .txt e o .fig de\n"
+            "cada um (seções, componentes, theme, VAZIO); sem\n"
+            "rota roda em todos, com rota só naquele:\n"
+            "scons prova --tanstack ou scons prova -- tanstack\n"
+            "(alias: validate)"
         ),
     ),
     ("lint", "biome check + prettier --check"),
@@ -202,6 +269,15 @@ ALVOS = [
     ),
     ("deploy", "server no Cloudflare via wrangler (quando existir)"),
     ("clean", "remove dist/ e artefatos de build"),
+    (
+        "dev",
+        (
+            "serve um lab: scons dev --html, scons dev --tanstack\n"
+            "ou scons dev -- html|tanstack|... (html via uv em\n"
+            ":8000, outros pelo dev server da stack; argumento\n"
+            "extra depois do -- vai pro servidor)"
+        ),
+    ),
 ]
 
 
@@ -345,13 +421,57 @@ def fazer_uninstall(target, source, env):
     return 0
 
 
+def lab_tem_site(lab):
+    # Script dev sozinho não é site: lab só com manifest
+    # (vue-nuxt) ainda não tem página pra provar.
+    pasta = os.path.join("lab", lab)
+    return any(
+        os.path.exists(os.path.join(pasta, caminho))
+        for caminho in ("index.html", "src", "app", "pages")
+    )
+
+
 def fazer_prova(target, source, env):
+    # Sem rota: prova em TODOS os labs com site. Com rota
+    # (scons prova --tanstack, -- tanstack ou -- lab/tanstack):
+    # só aquele.
+    # Lab ainda sem site pula reportando, igual peça vazia.
+    if ARGS_DEV:
+        pedido = ARGS_DEV[0].removeprefix("lab/").rstrip("/")
+        if pedido not in labs():
+            print(f"lab '{pedido}' não existe — labs: {', '.join(labs())}")
+            return 1
+        if not lab_tem_site(pedido):
+            print(f"lab '{pedido}' ainda não tem site — nada pra provar")
+            return 1
+        escolhidos = [pedido]
+    else:
+        escolhidos = []
+        for lab in labs():
+            if lab_tem_site(lab):
+                escolhidos.append(lab)
+            else:
+                print(f"pula prova: lab {lab} (ainda sem site)")
     # A prova valida o builder compilado; builda antes pra não
     # validar binário velho.
     codigo = fazer_build(target, source, env)
     if codigo:
         return codigo
-    return rodar(["node", "tools/validar-prova.mjs"])
+    for lab in escolhidos:
+        # Builder sobe o dev server do lab: dependência instalada.
+        if lab != "html":
+            if not shutil.which("bun"):
+                print("bun não encontrado no PATH — instale o bun pra continuar")
+                return 1
+            codigo = garantir_dependencias_lab(lab, os.path.join("lab", lab))
+            if codigo:
+                return codigo
+        codigo = rodar(["node", "tools/validar-prova.mjs", lab])
+        if codigo:
+            print(f"prova do lab {lab} FALHOU")
+            return codigo
+    print(f"prova válida em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
+    return 0
 
 
 def fazer_lint(target, source, env):
@@ -471,6 +591,72 @@ def fazer_clean(target, source, env):
     return 0
 
 
+def garantir_dependencias_lab(lab, pasta):
+    """Dependências do lab = dependências do monorepo.
+
+    Labs são workspaces: o bun install da raiz instala peças e
+    todos os labs de uma vez, compartilhando o node_modules.
+    Sem isso, `bun dev` num lab recém-clonado morre com
+    "vite: comando não encontrado".
+    """
+    return garantir_dependencias()
+
+
+def labs():
+    return sorted(
+        nome for nome in os.listdir("lab") if os.path.isdir(os.path.join("lab", nome))
+    )
+
+
+def fazer_dev(target, source, env):
+    if not ARGS_DEV:
+        print("uso: scons dev --<lab> ou scons dev -- <lab>")
+        print(f"labs: {', '.join(labs())}")
+        return 1
+    lab, extras = ARGS_DEV[0], ARGS_DEV[1:]
+    pasta = os.path.join("lab", lab)
+    if not os.path.isdir(pasta):
+        print(f"lab '{lab}' não existe — labs: {', '.join(labs())}")
+        return 1
+    if lab == "html":
+        # HTML puro: servidor estático via uv, nada de python direto.
+        if not shutil.which("uv"):
+            print("uv não encontrado no PATH — instale o uv pra servir o lab html")
+            return 1
+        comando = [
+            "uv",
+            "run",
+            "--no-project",
+            "python",
+            "-m",
+            "http.server",
+            "8000",
+            "--directory",
+            pasta,
+            *extras,
+        ]
+        print("lab html em http://127.0.0.1:8000 (Ctrl+C pra parar)")
+        codigo = rodar(comando)
+        return 0 if codigo in (0, -2) else codigo
+    scripts = scripts_da_peca(pasta)
+    if "dev" not in scripts:
+        print(
+            f"lab '{lab}' ainda não tem site nem dev server "
+            f"(sem script dev em {pasta}/package.json) — "
+            "só html e tanstack servem por enquanto"
+        )
+        return 1
+    if not shutil.which("bun"):
+        print("bun não encontrado no PATH — instale o bun pra continuar")
+        return 1
+    codigo = garantir_dependencias_lab(lab, pasta)
+    if codigo:
+        return codigo
+    print(f"lab {lab}: bun run dev (Ctrl+C pra parar)")
+    codigo = rodar(["bun", "run", "dev", *extras], cwd=pasta)
+    return 0 if codigo in (0, -2) else codigo
+
+
 ajuda = alvo("help", fazer_help)
 check = alvo("check", fazer_check)
 typecheck = alvo("typecheck", fazer_typecheck)
@@ -485,5 +671,6 @@ uninstall = alvo("uninstall", fazer_uninstall)
 dist = alvo("dist", fazer_dist)
 deploy = alvo("deploy", fazer_deploy)
 clean = alvo("clean", fazer_clean)
+dev = alvo("dev", fazer_dev)
 
 Default(ajuda)  # noqa: F821

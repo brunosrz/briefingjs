@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { escreverFig } from "./fig.js";
 import type { SchemaKiwi, ValorKiwi } from "./kiwi.js";
+import { dividirTopo } from "./preprocessar.js";
 import type { Bundle, No } from "./types.js";
 
 type Obj = { [campo: string]: ValorKiwi };
@@ -1299,12 +1300,89 @@ function ehTexto(no: No): boolean {
   return !TAGS_NAO_TEXTO.has(no.tag);
 }
 
+// A pilha do CSS não é a fonte do Figma: o primeiro nome costuma
+// ser genérico/de sistema (-apple-system, ui-monospace, system-ui)
+// e o Figma marca "fonte ausente" — foi o print do lab/tanstack.
+// Pula genérica, de sistema e de emoji, usa a primeira fonte real
+// da pilha (Inter, JetBrains Mono, Roboto...); se a pilha só tem
+// genérica/de sistema, mapeia pra equivalente do Google Fonts,
+// que o Figma já tem.
+const FONTES_GENERICAS = new Map<string, string>([
+  ["sans-serif", "Inter"],
+  ["system-ui", "Inter"],
+  ["ui-sans-serif", "Inter"],
+  ["ui-rounded", "Inter"],
+  ["serif", "Lora"],
+  ["ui-serif", "Lora"],
+  ["monospace", "Roboto Mono"],
+  ["ui-monospace", "Roboto Mono"],
+  ["cursive", "Caveat"],
+  ["fantasy", "Archivo Black"],
+  ["emoji", "Inter"],
+  ["math", "Inter"],
+  ["fangsong", "Inter"],
+]);
+// Fonte de sistema nomeada: não existe no Figma de quem abre em
+// outra máquina. Equivalente do Google (métrica quando existe).
+const FONTES_DE_SISTEMA = new Map<string, string>([
+  ["-apple-system", "Inter"],
+  ["blinkmacsystemfont", "Inter"],
+  ["segoe ui", "Inter"],
+  ["helvetica neue", "Inter"],
+  ["helvetica", "Inter"],
+  ["arial", "Arimo"],
+  ["arial narrow", "Arimo"],
+  ["times new roman", "Tinos"],
+  ["times", "Tinos"],
+  ["georgia", "Lora"],
+  ["courier new", "Cousine"],
+  ["courier", "Cousine"],
+  ["sfmono-regular", "Roboto Mono"],
+  ["sf mono", "Roboto Mono"],
+  ["menlo", "Roboto Mono"],
+  ["monaco", "Roboto Mono"],
+  ["consolas", "Roboto Mono"],
+  ["liberation mono", "Cousine"],
+  ["liberation sans", "Arimo"],
+  ["liberation serif", "Tinos"],
+  ["dejavu sans", "Inter"],
+  ["dejavu serif", "Lora"],
+  ["dejavu sans mono", "Roboto Mono"],
+  ["tahoma", "Inter"],
+  ["verdana", "Inter"],
+  ["trebuchet ms", "Inter"],
+  ["apple color emoji", "Inter"],
+  ["segoe ui emoji", "Inter"],
+  ["segoe ui symbol", "Inter"],
+  ["noto color emoji", "Inter"],
+]);
+
+export function resolverFamilia(pilha: string | undefined): string {
+  let reserva: string | undefined;
+  for (const parte of dividirTopo(pilha ?? "")) {
+    const nome = parte
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    if (!nome || /^(var|env)\(/i.test(nome)) continue;
+    const chave = nome.toLowerCase();
+    if (["inherit", "initial", "unset", "revert"].includes(chave)) continue;
+    const equivalente =
+      FONTES_GENERICAS.get(chave) ?? FONTES_DE_SISTEMA.get(chave);
+    if (equivalente) {
+      // Genérica/de sistema só vira a fonte se nenhuma real
+      // aparecer depois na pilha; a primeira reserva manda
+      // (ui-monospace antes de monospace = mono, não sans).
+      reserva ??= equivalente;
+      continue;
+    }
+    return nome;
+  }
+  return reserva ?? "Inter";
+}
+
 function fonte(no: No): { familia: string; estilo: string; tamanho: number } {
-  const familia =
-    (no.estilos["font-family"] ?? "Inter")
-      .split(",")[0]
-      ?.trim()
-      .replace(/^["']|["']$/g, "") || "Inter";
+  const familia = resolverFamilia(no.estilos["font-family"]);
   const peso = no.estilos["font-weight"] ?? "";
   const estilo =
     peso === "bold" || Number(peso) >= 700

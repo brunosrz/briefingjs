@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Stack de teste do makefig: html — mesmo site de referência das outras stacks.",
   "scripts": {
-    "serve": "python3 -m http.server 3105"
+    "serve": "uv run --no-project python -m http.server 8000"
   }
 }

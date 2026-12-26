@@ -116,8 +116,12 @@ Padrão dos repos do Bruno, sem brincadeira:
   roda tudo e falha se algo quebrar.
 - **SConstruct canivete suíço**: `scons` sem alvo (ou `scons help`)
   mostra a ajuda com todos os alvos —
-  `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean`
-  — `scons prova` builda o lab/html e valida a prova `.txt` e
+  `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean|dev`
+  — `scons dev --html`, `scons dev --tanstack` ou
+  `scons dev -- html|tanstack|...` serve o lab (html via uv
+  em :8000, outros pelo dev server da stack); `scons prova`
+  builda todos os labs com site (`scons prova --tanstack` ou
+  `scons prova -- tanstack` só naquele) e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
   reporta e pula, o resto falha com exit != 0. Clone limpo
   funciona direto: alvo que precisa de dependência roda

@@ -182,3 +182,52 @@ test("html: entidades e fechamento implícito", () => {
     | undefined;
   assert.equal(ul?.filhos.length, 2);
 });
+
+test("@layer: sem layer vence layer, mesmo vindo antes (bug do tanstack)", () => {
+  // O @layer theme do Tailwind declarava --font-sans de sistema
+  // DEPOIS do :root do site; sem layer, o site vence no navegador
+  // — e tem que vencer na captura, senão o .fig sai -apple-system.
+  const regras = parseCss(`
+    :root { --font-sans: "Inter", ui-sans-serif, sans-serif; }
+    @layer theme, base, utilities;
+    @layer theme {
+      :root { --font-sans: -apple-system, "Segoe UI", Roboto, sans-serif; }
+    }
+    body { font-family: var(--font-sans); }
+  `);
+  const body: ElementoSimples = { tag: "body", classes: [] };
+  const vars = variaveisDoElemento(
+    { tag: "html", classes: [] },
+    regras,
+    {},
+    {},
+  );
+  assert.equal(vars["--font-sans"], '"Inter", ui-sans-serif, sans-serif');
+  const estilos = computarEstilos(body, regras, vars, {}, {});
+  assert.equal(estilos["font-family"], '"Inter", ui-sans-serif, sans-serif');
+});
+
+test("@layer: ordem de declaração manda entre layers, acima da especificidade", () => {
+  const regras = parseCss(`
+    @layer base, utilities;
+    @layer utilities { .caixa { color: blue; } }
+    @layer base { div.caixa { color: red; } }
+    .caixa { background-color: black; }
+    @layer utilities { .caixa { background-color: white; } }
+  `);
+  const el: ElementoSimples = { tag: "div", classes: ["caixa"] };
+  const estilos = computarEstilos(el, regras, {}, {}, {});
+  // utilities declarada depois de base: vence mesmo com seletor
+  // menos específico; sem layer vence utilities.
+  assert.equal(estilos.color, "blue");
+  assert.equal(estilos["background-color"], "black");
+});
+
+test("@layer: !important inverte — layer vence sem layer", () => {
+  const regras = parseCss(`
+    @layer base { .caixa { color: red !important; } }
+    .caixa { color: blue !important; }
+  `);
+  const el: ElementoSimples = { tag: "div", classes: ["caixa"] };
+  assert.equal(computarEstilos(el, regras, {}, {}, {}).color, "red");
+});

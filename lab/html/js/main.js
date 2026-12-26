@@ -47,7 +47,7 @@ const estadoPadrao = () => ({
   // x/y null = página centrada/no topo, como ao abrir.
   pdf: { pagina: 1, escala: 1, x: null, y: null },
   trajetoria: "vectora", // frente selecionada na trajetória
-  formulario: { nome: "", email: "", mensagem: "" },
+  formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
   ordenacao: null,
 });
 const textoSalvo = (v, max) =>
@@ -262,7 +262,7 @@ function sanitizarEstado(bruto) {
   }[bruto.trajetoria];
   if (frenteMigrada) estado.trajetoria = frenteMigrada;
   if (bruto.formulario && typeof bruto.formulario === "object") {
-    for (const campo of ["nome", "email", "mensagem"]) {
+    for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
       estado.formulario[campo] =
         textoSalvo(bruto.formulario[campo], 5000) ?? "";
     }
@@ -630,6 +630,49 @@ const tecnologias = [
 // ---------- tema ----------
 const raiz = document.documentElement;
 raiz.dataset.tema = estado.tema;
+// Mesmo botão de tema do lab tanstack: sol no escuro, lua no
+// claro; troca, persiste e acompanha o comando `tema` do terminal.
+const ICONE_SOL =
+  '<circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />';
+const ICONE_LUA = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />';
+function aplicarTema(novo) {
+  estado.tema = novo;
+  raiz.dataset.tema = novo;
+  document.getElementById("tema-icone").innerHTML =
+    novo === "escuro" ? ICONE_SOL : ICONE_LUA;
+  salvarEstado();
+  window.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
+}
+document.getElementById("tema-icone").innerHTML =
+  estado.tema === "escuro" ? ICONE_SOL : ICONE_LUA;
+document.getElementById("botao-tema").addEventListener("click", () => {
+  aplicarTema(estado.tema === "escuro" ? "claro" : "escuro");
+});
+
+// ---------- Labs no header (igual ao lab tanstack) ----------
+const labsBotao = document.getElementById("nav-labs-botao");
+const labsMenu = document.getElementById("labs-menu");
+function fecharLabs() {
+  labsMenu.hidden = true;
+  labsBotao.setAttribute("aria-expanded", "false");
+}
+labsBotao.addEventListener("click", () => {
+  const abrir = labsMenu.hidden;
+  labsMenu.hidden = !abrir;
+  labsBotao.setAttribute("aria-expanded", String(abrir));
+});
+document.addEventListener("click", (e) => {
+  if (!labsMenu.hidden && !e.target.closest(".nav-labs")) fecharLabs();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !labsMenu.hidden) {
+    fecharLabs();
+    labsBotao.focus();
+  }
+});
+for (const item of labsMenu.querySelectorAll("a")) {
+  item.addEventListener("click", fecharLabs);
+}
 
 // ---------- menu mobile (layout do header original) ----------
 const menuBotao = document.querySelector(".menu-botao");
@@ -907,6 +950,56 @@ svgGrafico.innerHTML = tecnologias
   })
   .join("");
 
+// Card flutuante ao passar o mouse, igual ao tooltip do Recharts no
+// lab tanstack: destaque da coluna + nome da linguagem e "repos : N".
+const figuraGrafico = svgGrafico.closest(".grafico");
+const destaqueGrafico = document.createElementNS(
+  "http://www.w3.org/2000/svg",
+  "rect",
+);
+destaqueGrafico.setAttribute("y", "0");
+destaqueGrafico.setAttribute("width", "50");
+destaqueGrafico.setAttribute("height", "165");
+destaqueGrafico.setAttribute("fill", "var(--blue-soft)");
+destaqueGrafico.setAttribute("visibility", "hidden");
+svgGrafico.prepend(destaqueGrafico);
+const tooltipGrafico = document.createElement("div");
+tooltipGrafico.className = "grafico-tooltip";
+tooltipGrafico.hidden = true;
+figuraGrafico.append(tooltipGrafico);
+svgGrafico.addEventListener("pointermove", (e) => {
+  const caixaSvg = svgGrafico.getBoundingClientRect();
+  const x = ((e.clientX - caixaSvg.left) / caixaSvg.width) * 320;
+  const i = Math.floor((x - 10) / 50);
+  const tecnologia = tecnologias[i];
+  if (!tecnologia || x < 10 || x > 310) {
+    destaqueGrafico.setAttribute("visibility", "hidden");
+    tooltipGrafico.hidden = true;
+    return;
+  }
+  destaqueGrafico.setAttribute("x", String(10 + i * 50));
+  destaqueGrafico.setAttribute("visibility", "visible");
+  tooltipGrafico.innerHTML = `<p>${tecnologia.nome}</p><p class="grafico-tooltip-item">repos : ${tecnologia.valor}</p>`;
+  tooltipGrafico.hidden = false;
+  const caixaFigura = figuraGrafico.getBoundingClientRect();
+  const largura = tooltipGrafico.offsetWidth;
+  const altura = tooltipGrafico.offsetHeight;
+  let esquerda = e.clientX - caixaFigura.left + 12;
+  let topo = e.clientY - caixaFigura.top + 12;
+  if (esquerda + largura > caixaFigura.width) {
+    esquerda = e.clientX - caixaFigura.left - largura - 12;
+  }
+  if (topo + altura > caixaFigura.height) {
+    topo = e.clientY - caixaFigura.top - altura - 12;
+  }
+  tooltipGrafico.style.left = `${Math.max(0, esquerda)}px`;
+  tooltipGrafico.style.top = `${Math.max(0, topo)}px`;
+});
+svgGrafico.addEventListener("pointerleave", () => {
+  destaqueGrafico.setAttribute("visibility", "hidden");
+  tooltipGrafico.hidden = true;
+});
+
 // ---------- tabela ordenável ----------
 const corpoTabela = document.querySelector("#tabela-repos tbody");
 function desenharTabela() {
@@ -930,7 +1023,7 @@ for (const botao of document.querySelectorAll("[data-ordena]")) {
 
 // ---------- formulário validado na mão ----------
 const form = document.getElementById("form-contato");
-for (const campo of ["nome", "email", "mensagem"]) {
+for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
   const input = form.querySelector(`[name="${campo}"]`);
   input.value = estado.formulario[campo];
   input.addEventListener("input", () => {
@@ -948,6 +1041,8 @@ form.addEventListener("submit", (e) => {
   };
   checar("nome", String(dados.get("nome") || "").trim().length >= 2, en() ? "Enter your name." : "Informe seu nome.");
   checar("email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(dados.get("email") || "")), en() ? "Invalid email." : "E-mail inválido.");
+  const digitosWhats = String(dados.get("whatsapp") || "").replace(/\D/g, "");
+  checar("whatsapp", digitosWhats.length >= 10 && digitosWhats.length <= 13, en() ? "Enter a valid WhatsApp number with area code." : "Informe um WhatsApp válido com DDD.");
   checar("mensagem", String(dados.get("mensagem") || "").trim().length >= 10, en() ? "Message is too short." : "Mensagem muito curta.");
   document.getElementById("form-ok").hidden = !valido;
 });
@@ -6150,10 +6245,7 @@ async function iniciarTerminal(focar = false) {
             ? `unknown theme: ${args} — light or dark`
             : `tema desconhecido: ${args} — claro ou escuro`;
         }
-        estado.tema = novo;
-        raiz.dataset.tema = novo;
-        salvarEstado();
-        window.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
+        aplicarTema(novo);
         return en()
           ? `theme: ${novo === "claro" ? "light" : "dark"}`
           : `tema: ${novo}`;
@@ -6613,6 +6705,9 @@ async function iniciarTerminal(focar = false) {
 // anima o zoom até ele e os vizinhos. Seleção, foco da câmera
 // e vista persistem no estado único, como o resto da página.
 // A busca/fetch e a simulação só nascem quando a aba abre.
+// Sem grafo de reserva: enquanto o grafo.json não chega, estado
+// de carregamento neutro; se ele falhar, erro honesto e nenhum
+// nó inventado na tela.
 
 // [grafo-fisica:inicio]
 // Parte pura (sem DOM) pra dar pra testar o layout fora do
@@ -6932,6 +7027,7 @@ let grafoFocoId = estado.grafoFoco;
 let grafoVista = { ...estado.grafoVista };
 let grafoIniciado = false;
 let grafoCarregando = false;
+let grafoErro = false;
 let grafoPendente = null;
 let grafoHistorico = [];
 let grafoHoverId = null;
@@ -7100,12 +7196,34 @@ function enquadrarNoGrafo(id, animar = true) {
   animarCameraGrafo(enquadrarNosGrafo(alvos, 92, kMaximo), animar ? 780 : 0);
 }
 
+// Caminho inteiro do nó até a raiz (brunosrz no centro): os nós
+// ancestrais e cada trecho pai→filho da cadeia. O destaque do
+// hover/seleção acende a linha em todo o caminho, não só no
+// primeiro trecho até o vizinho direto.
+function caminhoAteRaizGrafo(id) {
+  const nos = new Set();
+  const trechos = new Set();
+  let atual = id ? grafoPorId[id] : null;
+  while (atual) {
+    nos.add(atual.id);
+    if (atual.pai) trechos.add(`${atual.pai}>${atual.id}`);
+    atual = atual.pai ? grafoPorId[atual.pai] : null;
+  }
+  return { nos, trechos };
+}
+
 function atualizarDestaqueGrafo() {
   if (!grafoLayout) return;
-  const vizinhosSelecionado = grafoLayout.vizinhos.get(noSelecionado) ?? new Set();
-  const vizinhosHover = grafoHoverId
-    ? (grafoLayout.vizinhos.get(grafoHoverId) ?? new Set())
-    : new Set();
+  const caminhoSelecionado = caminhoAteRaizGrafo(noSelecionado);
+  const caminhoHover = caminhoAteRaizGrafo(grafoHoverId);
+  const vizinhosSelecionado = new Set([
+    ...(grafoLayout.vizinhos.get(noSelecionado) ?? []),
+    ...caminhoSelecionado.nos,
+  ]);
+  const vizinhosHover = new Set([
+    ...(grafoHoverId ? (grafoLayout.vizinhos.get(grafoHoverId) ?? []) : []),
+    ...caminhoHover.nos,
+  ]);
   grafoSvg.classList.toggle("tem-hover", Boolean(grafoHoverId));
   for (const [id, el] of grafoElementosNo) {
     el.classList.toggle("selecionado", id === noSelecionado);
@@ -7115,11 +7233,19 @@ function atualizarDestaqueGrafo() {
     el.setAttribute("tabindex", id === noSelecionado ? "0" : "-1");
   }
   for (const { ligacao, el } of grafoElementosAresta) {
+    const trecho = `${ligacao.de.id}>${ligacao.para.id}`;
+    const trechoInvertido = `${ligacao.para.id}>${ligacao.de.id}`;
     const ligadaSelecao =
-      ligacao.de.id === noSelecionado || ligacao.para.id === noSelecionado;
+      ligacao.de.id === noSelecionado ||
+      ligacao.para.id === noSelecionado ||
+      caminhoSelecionado.trechos.has(trecho) ||
+      caminhoSelecionado.trechos.has(trechoInvertido);
     const ligadaHover =
       grafoHoverId &&
-      (ligacao.de.id === grafoHoverId || ligacao.para.id === grafoHoverId);
+      (ligacao.de.id === grafoHoverId ||
+        ligacao.para.id === grafoHoverId ||
+        caminhoHover.trechos.has(trecho) ||
+        caminhoHover.trechos.has(trechoInvertido));
     el.classList.toggle("ligada", Boolean(ligadaSelecao));
     el.classList.toggle("ligada-hover", Boolean(ligadaHover));
   }
@@ -7337,6 +7463,13 @@ function montarGrafo() {
   grafoElementosAresta = [...grafoSvg.querySelectorAll("[data-aresta]")].map(
     (el) => ({ ligacao: grafoLayout.ligacoes[Number(el.dataset.aresta)], el }),
   );
+  // Busca nasce dos nós reais, não de lista estática no markup.
+  document.getElementById("grafo-busca-lista").innerHTML = grafoLayout.nos
+    .map(
+      (no) =>
+        `<option value="${escGrafo(`${no.nome} — ${no.id}`)}">${escGrafo(`${no.nome} — ${no.id}`)}</option>`,
+    )
+    .join("");
   posicionarGrafo();
   aplicarVistaGrafo();
   atualizarDestaqueGrafo();
@@ -7345,10 +7478,41 @@ function montarGrafo() {
   textosGrafo();
 }
 
+// Sem grafo montado (carregando ou erro): texto neutro no centro
+// do SVG e no painel. Nada de sistema solar de reserva.
+function estadoVazioGrafo() {
+  const vazio = document.getElementById("grafo-vazio");
+  if (vazio) {
+    vazio.textContent = grafoErro
+      ? en()
+        ? "grafo.json did not load — no graph to show."
+        : "grafo.json não carregou — sem grafo pra mostrar."
+      : en()
+        ? "Loading graph…"
+        : "Carregando grafo…";
+  }
+  document.getElementById("grafo-detalhe").innerHTML = grafoErro
+    ? `<h3>${en() ? "Graph unavailable" : "Grafo indisponível"}</h3>
+       <p>${
+         en()
+           ? "grafo.json did not load (serve the folder over HTTP). Without it there is no graph to show — no fallback, no invented nodes."
+           : "O grafo.json não carregou (sirva a pasta via HTTP). Sem ele não há grafo pra mostrar — sem reserva, sem nó inventado."
+       }</p>`
+    : `<h3>${en() ? "Loading graph…" : "Carregando grafo…"}</h3>
+       <p>${
+         en()
+           ? "Fetching grafo.json with the real nodes from the local clones."
+           : "Buscando o grafo.json com os nós reais dos clones locais."
+       }</p>`;
+}
+
 // Nome que aplicarIdioma já chama: só retraduz trilha, painel e
 // textos — o grafo montado e a física não nascem de novo.
 function desenharDetalheGrafo() {
-  if (!grafoLayout) return;
+  if (!grafoLayout) {
+    estadoVazioGrafo();
+    return;
+  }
   desenharTrilhaGrafo();
   detalheGrafo();
   textosGrafo();
@@ -7404,9 +7568,11 @@ function iniciarGrafo() {
       aquecerFisicaGrafo(0.16);
     })
     .catch(() => {
+      grafoErro = true;
+      estadoVazioGrafo();
       document.getElementById("grafo-status").textContent = en()
-        ? "grafo.json did not load (serve the folder over HTTP); showing the static ecosystem."
-        : "grafo.json não carregou (sirva a pasta via HTTP); mostrando o ecossistema estático.";
+        ? "grafo.json did not load (serve the folder over HTTP); without it there is no graph to show."
+        : "grafo.json não carregou (sirva a pasta via HTTP); sem ele, não há grafo pra mostrar.";
     })
     .finally(() => {
       grafoCarregando = false;
@@ -7596,14 +7762,7 @@ for (const evento of ["pointerup", "pointercancel"]) {
       salvarGrafo();
       return;
     }
-    if (arrasto.noId) {
-      if (!grafoLayout) {
-        grafoPendente = arrasto.noId;
-        iniciarGrafo();
-      } else {
-        selecionarNoGrafo(arrasto.noId);
-      }
-    }
+    if (arrasto.noId && grafoLayout) selecionarNoGrafo(arrasto.noId);
   });
 }
 

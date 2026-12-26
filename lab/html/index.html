@@ -164,6 +164,40 @@
           <a href="#inicio">Sobre</a>
           <a href="#projetos">Projetos</a>
           <a href="#trajetoria">Trajetória</a>
+          <div class="nav-labs">
+            <button
+              class="nav-labs-botao"
+              id="nav-labs-botao"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              Labs
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div class="labs-menu" id="labs-menu" hidden>
+              <a class="labs-item" href="#playground">TanStack</a>
+              <a class="labs-item atual" href="#playground">HTML</a>
+              <a class="labs-item" href="#playground">vinext</a>
+              <a class="labs-item" href="#playground">Remix</a>
+              <a class="labs-item" href="#playground">Vue + Nuxt</a>
+              <a class="labs-item" href="#playground">Svelte</a>
+              <a class="labs-item" href="#playground">Angular</a>
+              <a class="labs-item" href="#playground">Astro</a>
+              <a class="labs-item" href="#playground">Solid</a>
+              <a class="labs-item" href="#playground">Qwik</a>
+            </div>
+          </div>
           <a class="nav-contato" href="#contato">
             Contato
             <svg
@@ -178,6 +212,30 @@
           </a>
         </nav>
         <div class="topo-acoes">
+          <button
+            class="seletor-idioma"
+            id="botao-tema"
+            type="button"
+            aria-label="Tema"
+          >
+            <svg
+              id="tema-icone"
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+              />
+            </svg>
+          </button>
           <button
             class="seletor-idioma"
             id="seletor-idioma"
@@ -926,22 +984,7 @@
                 placeholder="Buscar no grafo"
                 aria-label="Buscar no grafo"
               />
-              <datalist id="grafo-busca-lista">
-                <option value="Vectora — vectora">Vectora — vectora</option>
-                <option value="Vectora Bot — vectora-bot">
-                  Vectora Bot — vectora-bot
-                </option>
-                <option value="engine — engine">engine — engine</option>
-                <option value="makefig — makefig">makefig — makefig</option>
-                <option value="bau-de-berries — bau-de-berries">
-                  bau-de-berries — bau-de-berries
-                </option>
-                <option value="hotel — hotel">hotel — hotel</option>
-                <option value="AbilitySystem — ability">
-                  AbilitySystem — ability
-                </option>
-                <option value="ZyrisEngine — zyris">ZyrisEngine — zyris</option>
-              </datalist>
+              <datalist id="grafo-busca-lista"></datalist>
             </span>
             <span class="grafo-zoom">
               <button id="grafo-zoom-menos" aria-label="Diminuir zoom do grafo">
@@ -961,112 +1004,13 @@
               role="img"
               aria-label="Grafo do ecossistema de projetos"
             >
-              <line x1="450" y1="280" x2="450" y2="90"></line>
-              <line x1="450" y1="280" x2="640" y2="140"></line>
-              <line x1="450" y1="280" x2="720" y2="280"></line>
-              <line x1="450" y1="280" x2="640" y2="430"></line>
-              <line x1="450" y1="280" x2="450" y2="475"></line>
-              <line x1="450" y1="280" x2="260" y2="430"></line>
-              <line x1="450" y1="280" x2="180" y2="280"></line>
-              <line x1="450" y1="280" x2="260" y2="140"></line>
-              <g
-                class="no centro"
-                data-no="brunosrz"
-                tabindex="0"
-                role="button"
-                aria-label="brunosrz"
-              >
-                <circle cx="450" cy="280" r="46"></circle>
-                <text x="450" y="284">brunosrz</text>
-              </g>
-              <g
-                class="no"
-                data-no="vectora"
-                tabindex="0"
-                role="button"
-                aria-label="Vectora"
-              >
-                <circle cx="450" cy="90" r="38"></circle>
-                <text x="450" y="94">Vectora</text>
-              </g>
-              <g
-                class="no"
-                data-no="vectora-bot"
-                tabindex="0"
-                role="button"
-                aria-label="Vectora Bot"
-              >
-                <circle cx="640" cy="140" r="34"></circle>
-                <text x="640" y="144">Vectora Bot</text>
-              </g>
-              <g
-                class="no"
-                data-no="engine"
-                tabindex="0"
-                role="button"
-                aria-label="engine"
-              >
-                <circle cx="720" cy="280" r="32"></circle>
-                <text x="720" y="284">engine</text>
-              </g>
-              <g
-                class="no"
-                data-no="makefig"
-                tabindex="0"
-                role="button"
-                aria-label="makefig"
-              >
-                <circle cx="640" cy="430" r="32"></circle>
-                <text x="640" y="434">makefig</text>
-              </g>
-              <g
-                class="no"
-                data-no="bau-de-berries"
-                tabindex="0"
-                role="button"
-                aria-label="bau-de-berries"
-              >
-                <circle cx="450" cy="475" r="36"></circle>
-                <text x="450" y="479">bau-de-berries</text>
-              </g>
-              <g
-                class="no"
-                data-no="hotel"
-                tabindex="0"
-                role="button"
-                aria-label="hotel"
-              >
-                <circle cx="260" cy="430" r="30"></circle>
-                <text x="260" y="434">hotel</text>
-              </g>
-              <g
-                class="no"
-                data-no="ability"
-                tabindex="0"
-                role="button"
-                aria-label="AbilitySystem"
-              >
-                <circle cx="180" cy="280" r="34"></circle>
-                <text x="180" y="284">AbilitySystem</text>
-              </g>
-              <g
-                class="no"
-                data-no="zyris"
-                tabindex="0"
-                role="button"
-                aria-label="ZyrisEngine"
-              >
-                <circle cx="260" cy="140" r="34"></circle>
-                <text x="260" y="144">ZyrisEngine</text>
-              </g>
+              <text class="grafo-vazio" id="grafo-vazio" x="450" y="280">
+                Carregando grafo…
+              </text>
             </svg>
             <aside id="grafo-detalhe">
-              <h3>Ecossistema</h3>
-              <p>
-                Todos os nós reais na mesma tela, como no Obsidian: clique num
-                nó e a câmera dá zoom nele e nos vizinhos. Arraste um nó ou o
-                fundo, roda do mouse dá zoom.
-              </p>
+              <h3>Carregando grafo…</h3>
+              <p>Buscando o grafo.json com os nós reais dos clones locais.</p>
             </aside>
           </div>
           <p class="dica pg-status" id="grafo-status">
@@ -1364,6 +1308,18 @@
               E-mail
               <input name="email" type="email" autocomplete="email" required />
               <span class="erro" data-erro="email"></span>
+            </label>
+            <label>
+              WhatsApp
+              <input
+                name="whatsapp"
+                type="tel"
+                autocomplete="tel"
+                inputmode="tel"
+                placeholder="(11) 99999-9999"
+                required
+              />
+              <span class="erro" data-erro="whatsapp"></span>
             </label>
             <label>
               Mensagem
