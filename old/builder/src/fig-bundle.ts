@@ -285,12 +285,15 @@ export const SCHEMA_FIG: SchemaKiwi = {
     ]),
     // Paint.colorVar (21) e stopsVar (23) são o vínculo real com
     // variável no formato (conferido no schema extraído de .fig
-    // real, gridaco/grida .ref/figma/fig.kiwi): VariableData com
-    // dataType ALIAS, resolvedDataType COLOR e
-    // value.alias.assetRef.key = key (40 hex) do nó VARIABLE;
-    // color/stops ficam como fallback literal do modo padrão.
-    // Sem assetRef.key e com os tipos trocados o importador real
-    // recusou com "Internal error during import" (2026-12-26).
+    // real, gridaco/grida .ref/figma/fig.kiwi, e no exportador
+    // provado do FigCraft): VariableData com dataType ALIAS,
+    // resolvedDataType COLOR e value.alias.guid = guid do nó
+    // VARIABLE local. Variável LOCAL não leva key nem assetRef:
+    // key/assetRef endereçam asset de biblioteca publicada — com
+    // eles o Figma real importou o arquivo mas o painel disse
+    // "Nenhuma variável foi criada neste arquivo" e os frames
+    // claro renderizaram escuros (2026-12-26). color/stops ficam
+    // como fallback literal do modo da tela.
     msgDef("ColorStopVar", [
       ["color", "Color", 1],
       ["colorVar", "VariableData", 2],
@@ -373,6 +376,16 @@ export const SCHEMA_FIG: SchemaKiwi = {
     msgDef("VariableDataValues", [
       ["entries", "VariableDataValuesEntry", 1, true],
     ]),
+    // Modo explícito da coleção num frame (o "Apply variable
+    // mode" da interface): sem isso todo frame resolve no modo
+    // padrão da coleção e o frame claro renderiza escuro.
+    msgDef("VariableModeBySetMapEntry", [
+      ["variableSetID", "VariableSetID", 1],
+      ["variableModeID", "GUID", 2],
+    ]),
+    msgDef("VariableModeBySetMap", [
+      ["entries", "VariableModeBySetMapEntry", 1, true],
+    ]),
     msgDef("NodeChange", [
       ["guid", "GUID", 1],
       ["phase", "NodePhase", 2],
@@ -444,6 +457,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["variableSetID", "VariableSetID", 313],
       ["variableResolvedType", "VariableResolvedDataType", 314],
       ["variableDataValues", "VariableDataValues", 315],
+      ["variableModeBySetMap", "VariableModeBySetMap", 316],
       ["key", "string", 319],
       ["sortPosition", "string", 320],
       ["stackWrap", "StackWrap", 323],
@@ -2559,21 +2573,17 @@ function blob(ctx: Contexto, bytes: Uint8Array): number {
   return indice;
 }
 
-// Referência a um nó VARIABLE: guid local + key estável de
-// publicação (40 hex), que é como o formato endereça a variável
-// no alias (assetRef.key) e no próprio nó (key).
+// Referência a um nó VARIABLE local: só o guid. key/assetRef são
+// endereço de asset publicado de biblioteca; variável local com
+// key some do painel de variáveis do arquivo (Figma real,
+// 2026-12-26).
 interface RefVariavel {
   guid: Obj;
-  chave: string;
-}
-
-function chavePublicacao(semente: string): string {
-  return createHash("sha1").update(`briefingjs:${semente}`).digest("hex");
 }
 
 function vinculoVariavel(ref: RefVariavel): Obj {
   return {
-    value: { alias: { guid: ref.guid, assetRef: { key: ref.chave } } },
+    value: { alias: { guid: ref.guid } },
     dataType: "ALIAS",
     resolvedDataType: "COLOR",
   };
@@ -3210,10 +3220,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     .sort();
   const colecaoLocal = nomesVars.length ? ctx.proximoLocal++ : 0;
   for (const nome of nomesVars)
-    ctx.variaveis.set(nome, {
-      guid: guid(1, ctx.proximoLocal++),
-      chave: chavePublicacao(`variable:${nome}`),
-    });
+    ctx.variaveis.set(nome, { guid: guid(1, ctx.proximoLocal++) });
   const valoresPadrao =
     bundle.theme.padrao === "escuro" ? bundle.theme.escuro : bundle.theme.claro;
   const valoresOutro =
@@ -3378,6 +3385,20 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     // Frame com a altura da página inteira, não do viewport: o
     // conteúdo não transborda pra baixo do frame.
     const alturaFrame = Math.max(tela.tamanho.altura, caixaRaiz.altura);
+    // Tema da tela manda no modo explícito do frame e no fundo
+    // literal de fallback: frame claro nasce claro, não escuro
+    // esperando o modo padrão da coleção.
+    const temaTela =
+      tela.tema === "claro" || tela.tema === "escuro"
+        ? tela.tema
+        : tela.tamanho.nome.includes("claro")
+          ? "claro"
+          : tela.tamanho.nome.includes("escuro")
+            ? "escuro"
+            : null;
+    const fundoTela =
+      (temaTela ? cor(bundle.theme[temaTela]["--page"]) : null) ??
+      fundoPagina;
     const frame: Obj = {
       ...camposComuns(
         ctx,
@@ -3390,9 +3411,21 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         0,
         true,
       ),
-      fillPaints: [paintSolido(fundoPagina, ctx.variaveis.get("--page"))],
+      fillPaints: [paintSolido(fundoTela, ctx.variaveis.get("--page"))],
       strokePaints: [],
       frameMaskDisabled: false,
+      ...(nomesVars.length && temaTela
+        ? {
+            variableModeBySetMap: {
+              entries: [
+                {
+                  variableSetID: { guid: guid(1, colecaoLocal) },
+                  variableModeID: guid(2, temaTela === "claro" ? 1 : 2),
+                },
+              ],
+            },
+          }
+        : {}),
       fillGeometry: [
         {
           windingRule: "NONZERO",
@@ -3422,15 +3455,18 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   // Theme: coleção com modos Claro/Escuro na página interna,
   // com os guids pré-alocados que os paints já referenciam.
   if (nomesVars.length) {
+    // Página interna como no exportador provado (FigCraft): guid
+    // da sessão de camadas (1), filha do documento logo depois
+    // das páginas reais, invisível e internalOnly.
+    const internaGuid = guid(1, ctx.proximoLocal++);
     const interna: Obj = {
       ...camposRaiz("Internal Only Canvas", "CANVAS"),
-      guid: guid(0, 2),
-      parentIndex: { guid: guid(0, 0), position: "~" },
+      guid: internaGuid,
+      parentIndex: { guid: guid(0, 0), position: posicao(1) },
       visible: false,
       internalOnly: true,
     };
     ctx.nodes.push(interna);
-    const internaGuid = guid(0, 2);
     const modoClaro = guid(2, 1);
     const modoEscuro = guid(2, 2);
     ctx.nodes.push({
@@ -3439,13 +3475,10 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       parentIndex: { guid: internaGuid, position: posicao(0) },
       type: "VARIABLE_SET",
       name: "Theme",
-      key: chavePublicacao("variable-set:Theme"),
       sortPosition: posicao(0),
-      visible: false,
-      locked: true,
       variableSetModes: [
-        { id: modoClaro, name: "Claro", sortPosition: "!" },
-        { id: modoEscuro, name: "Escuro", sortPosition: '"' },
+        { id: modoClaro, name: "Claro", sortPosition: posicao(0) },
+        { id: modoEscuro, name: "Escuro", sortPosition: posicao(1) },
       ],
     });
     nomesVars.forEach((nome, i) => {
@@ -3468,18 +3501,12 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
             };
       ctx.nodes.push({
         guid: ctx.variaveis.get(nome)?.guid ?? guid(1, ctx.proximoLocal++),
-        key: ctx.variaveis.get(nome)?.chave ?? chavePublicacao(`variable:${nome}`),
         phase: "CREATED",
         parentIndex: { guid: internaGuid, position: posicao(i + 1) },
         type: "VARIABLE",
         name: nome.replace(/^--/, ""),
         sortPosition: posicao(i + 1),
-        visible: false,
-        locked: true,
-        variableSetID: {
-          guid: guid(1, colecaoLocal),
-          assetRef: { key: chavePublicacao("variable-set:Theme") },
-        },
+        variableSetID: { guid: guid(1, colecaoLocal) },
         variableResolvedType: ehCor ? "COLOR" : "STRING",
         variableDataValues: {
           entries: [

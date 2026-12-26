@@ -386,9 +386,13 @@ Critério de pronto do comparador (§10):
 - Equivalência html×tanstack: textos, imagens, tokens e componentes
   batem; geometria/estilo divergem entre os labs reais (flagra do
   comparador, divergência dos labs, não equivalência zerada).
-- Figma real: **reprovou a emissão anterior** em 2026-12-26
-  ("Internal error during import" nos Rascunhos, sessão do Bruno):
-  vínculo `colorVar` com tipos trocados, alias sem `assetRef.key`
-  e VARIABLE sem `key`. Corrigido com regressão em
-  `tests/theme.test.mjs`; reimportação do artefato corrigido
-  pendente — até passar, Figma real continua não provado.
+- Figma real: **importou, variáveis reprovadas** em 2026-12-26.
+  Primeira rodada recusada ("Internal error during import",
+  tipos do `colorVar` trocados). Segunda importou nos Rascunhos
+  (16 frames, 5 componentes), mas painel Variáveis vazio e
+  frames claro escuros: `key`/`assetRef` são endereço de
+  biblioteca publicada, variável local é só `guid`. Corrigido
+  no formato do exportador provado (FigCraft) + modo explícito
+  por frame (`variableModeBySetMap`), regressão em
+  `tests/theme.test.mjs`; reimportação conferindo variáveis e
+  frame claro pendente — até passar, Figma real não provado.

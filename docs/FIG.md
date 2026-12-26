@@ -124,18 +124,22 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
-**Figma real: não provado nesta rodada — e já reprovou uma vez.**
-Em 2026-12-26 o `.fig` do lab html foi importado nos Rascunhos do
-Figma real (sessão do Bruno) e o importador recusou com
-"Internal error during import", 0 de 1 arquivos importados, mesmo
-com round-trip interno verde. Causa: o vínculo paint→variável
-saiu com `dataType`/`resolvedDataType` trocados (`COLOR`/`ALIAS`
-em vez de `ALIAS`/`COLOR`), alias só por `guid` sem
-`assetRef.key`, e nós VARIABLE/VARIABLE_SET sem `key` de
-publicação (40 hex) — o formato endereça variável pela key, não
-pelo guid. Corrigido no emissor com teste de regressão
-(`tests/theme.test.mjs`); a reimportação do artefato corrigido é
-a prova que falta. As provas abaixo são
+**Figma real: importou, mas variáveis ainda não provadas.**
+Duas rodadas em 2026-12-26 nos Rascunhos do Figma real (sessão do
+Bruno). Na primeira o importador recusou com "Internal error
+during import": vínculo paint→variável com
+`dataType`/`resolvedDataType` trocados. Na segunda, com tipos
+corrigidos e `key`/`assetRef.key` de publicação adicionados, o
+arquivo importou (16 frames, 5 componentes), mas o painel
+Variáveis disse "Nenhuma variável foi criada neste arquivo" e os
+frames claro renderizaram escuros: `key`/`assetRef` endereçam
+asset de biblioteca publicada, não variável local — variável
+local é só `guid`, como escreve o exportador provado do FigCraft
+(coleção/variáveis sem `key`, alias e `variableSetID` só por
+`guid`, página interna na sessão de camadas). Corrigido assim,
+mais modo explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
+`tests/theme.test.mjs`; a reimportação conferindo painel de
+variáveis e frame claro é a prova que falta. As provas abaixo são
 leitura/reescrita/round-trip com o nosso codec — consistência
 interna, não importação fiel no Figma.
 

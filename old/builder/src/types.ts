@@ -53,6 +53,11 @@ export interface Tela {
   titulo: string;
   tamanho: { nome: string; largura: number; altura: number };
   raiz: No;
+  // Eixos da captura multi-tema/idioma/estado: o tema vira modo
+  // explícito do frame no .fig (variableModeBySetMap).
+  tema?: string;
+  idioma?: string;
+  estado?: string;
 }
 
 export interface Theme {

@@ -156,7 +156,7 @@ describe("paints ligados a variável no .fig", () => {
     },
     componentes: [], biblioteca: [],
     telas: [{
-      rota: "/", titulo: "Probe",
+      rota: "/", titulo: "Probe", tema: "claro",
       tamanho: { nome: "laptop", largura: 1440, altura: 900 },
       raiz: no("body", {
         estilos: { "background-color": "rgb(17, 17, 19)" },
@@ -200,17 +200,30 @@ describe("paints ligados a variável no .fig", () => {
       nodes.filter((n) => n.type === "VARIABLE").map((n) => [n.name, n]),
     );
     expect([...variaveis.keys()].sort()).toEqual(["line", "page", "text"]);
-    // Regressão do "Internal error during import" do Figma real
-    // (2026-12-26): o vínculo saiu com dataType/resolvedDataType
-    // trocados e alias só por guid, sem assetRef.key, e os nós
-    // VARIABLE sem key. O formato real endereça a variável pela
-    // key de publicação (40 hex) — sem isso o importador recusa
-    // o arquivo inteiro, mesmo com round-trip interno verde.
+    // Regressões do Figma real (2026-12-26), em duas rodadas:
+    // 1) vínculo com dataType/resolvedDataType trocados recusou a
+    //    importação ("Internal error during import");
+    // 2) key/assetRef de publicação nos nós e no alias fizeram o
+    //    arquivo importar SEM variáveis locais — painel "Nenhuma
+    //    variável foi criada neste arquivo", frames claro escuros.
+    // Variável local é só guid: sem key, sem assetRef, morando na
+    // página interna, com coleção e modos que os valores cobrem.
     const colecao = nodes.find((n) => n.type === "VARIABLE_SET");
-    expect(colecao.key).toMatch(/^[0-9a-f]{40}$/);
+    const interna = nodes.find((n) => n.name === "Internal Only Canvas");
+    expect(interna.type).toBe("CANVAS");
+    expect(interna.internalOnly).toBe(true);
+    expect(interna.visible).toBe(false);
+    expect(colecao.key).toBeUndefined();
+    expect(colecao.parentIndex.guid).toEqual(interna.guid);
+    const modos = colecao.variableSetModes;
+    expect(modos.map((m) => m.name)).toEqual(["Claro", "Escuro"]);
     for (const variavel of variaveis.values()) {
-      expect(variavel.key).toMatch(/^[0-9a-f]{40}$/);
-      expect(variavel.variableSetID.assetRef.key).toBe(colecao.key);
+      expect(variavel.key).toBeUndefined();
+      expect(variavel.parentIndex.guid).toEqual(interna.guid);
+      expect(variavel.variableSetID).toEqual({ guid: colecao.guid });
+      expect(
+        variavel.variableDataValues.entries.map((e) => e.modeID),
+      ).toEqual(modos.map((m) => m.id));
     }
     const aliases = [];
     for (const n of nodes)
@@ -221,16 +234,22 @@ describe("paints ligados a variável no .fig", () => {
             if (stop.colorVar) aliases.push(stop.colorVar);
         }
     expect(aliases.length).toBeGreaterThanOrEqual(paints.boundToVariable);
-    const porChave = new Map(
-      [...variaveis.values()].map((v) => [v.key, v]),
+    const porGuid = new Map(
+      [...variaveis.values()].map((v) => [JSON.stringify(v.guid), v]),
     );
     for (const alias of aliases) {
       expect(alias.dataType).toBe("ALIAS");
       expect(alias.resolvedDataType).toBe("COLOR");
-      const alvo = porChave.get(alias.value.alias.assetRef.key);
-      expect(alvo).toBeDefined();
-      expect(alias.value.alias.guid).toEqual(alvo.guid);
+      expect(alias.value.alias.assetRef).toBeUndefined();
+      expect(porGuid.get(JSON.stringify(alias.value.alias.guid))).toBeDefined();
     }
+    // Frame claro: modo explícito Claro na coleção e fundo literal
+    // claro (#fafafa) — sem isso ele renderiza no modo padrão.
+    const frame = nodes.find((n) => n.type === "FRAME");
+    expect(frame.variableModeBySetMap.entries).toEqual([
+      { variableSetID: { guid: colecao.guid }, variableModeID: modos[0].id },
+    ]);
+    expect(frame.fillPaints[0].color.r).toBeCloseTo(250 / 255, 3);
     // Valores por modo na variável: page claro #fafafa / escuro #111113.
     const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
     const valores = page.variableDataValues.entries.map(
