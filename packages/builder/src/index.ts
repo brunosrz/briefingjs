@@ -67,26 +67,34 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
           });
         }
       } else {
-        const capturaRota = await capturarViaFetch(
+        const capturas = await capturarViaFetch(
           servidor.url,
           rota,
           cssFonte,
+          tamanhos,
         );
-        theme = mesclarTheme(theme, capturaRota.theme);
-        if (projeto.framework !== "html" && contarNos(capturaRota.raiz) <= 3) {
+        const primeira = capturas[0];
+        if (primeira) theme = mesclarTheme(theme, primeira.theme);
+        if (
+          projeto.framework !== "html" &&
+          primeira &&
+          contarNos(primeira.raiz) <= 3
+        ) {
           avisos.push(
             `rota ${rota} veio quase vazia via fetch (SPA renderiza no navegador); ` +
               "instale um Chromium/Chrome pra captura completa",
           );
         }
-        for (const tamanho of tamanhos) {
+        capturas.forEach((capturaRota, i) => {
+          const tamanho = tamanhos[i];
+          if (!tamanho) return;
           telas.push({
             rota,
             titulo: capturaRota.titulo,
             tamanho,
-            raiz: structuredClone(capturaRota.raiz),
+            raiz: capturaRota.raiz,
           });
-        }
+        });
       }
     }
   } finally {
@@ -94,10 +102,15 @@ export async function build(opcoes: OpcoesBuild): Promise<Bundle> {
     await servidor.fechar();
   }
 
-  // Componentes contam uma vez por rota (não por tamanho).
-  const unicas = telas.filter(
-    (tela, i) => telas.findIndex((t) => t.rota === tela.rota) === i,
-  );
+  // Componentes contam uma vez por rota (não por tamanho), no
+  // maior tamanho: é onde o layout está completo.
+  const unicas = [...new Set(telas.map((t) => t.rota))].flatMap((rota) => {
+    const daRota = telas.filter((t) => t.rota === rota);
+    const maior = daRota.reduce((a, b) =>
+      b.tamanho.largura > a.tamanho.largura ? b : a,
+    );
+    return maior ? [maior] : [];
+  });
   const biblioteca = reconhecerBiblioteca(pasta);
   anotarBiblioteca(telas, biblioteca);
   const componentes = detectarComponentes(unicas);

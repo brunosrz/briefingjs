@@ -9,6 +9,19 @@ import type { Bundle, No, Tela } from "./types.js";
 
 const PROPS_LAYOUT = [
   "display",
+  "position",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z-index",
+  "flex-grow",
+  "flex-shrink",
+  "flex-basis",
+  "order",
+  "align-self",
+  "justify-self",
+  "aspect-ratio",
   "flex-direction",
   "flex-wrap",
   "align-items",
@@ -35,6 +48,13 @@ const PROPS_LAYOUT = [
   "margin-bottom",
   "margin-left",
   "overflow",
+  "overflow-x",
+  "overflow-y",
+  "visibility",
+  "transform",
+  "object-fit",
+  "fill",
+  "stroke",
   "border-radius",
   "border-width",
   "border-style",
@@ -51,6 +71,9 @@ const PROPS_TEXTO = [
   "letter-spacing",
   "text-align",
   "text-transform",
+  "text-decoration",
+  "font-style",
+  "white-space",
 ];
 
 function seletor(no: No): string {
@@ -97,6 +120,8 @@ interface Contexto {
 }
 
 const FOLHAS = new Set([
+  "::before",
+  "::after",
   "path",
   "circle",
   "rect",
@@ -197,6 +222,26 @@ function blocoVariaveis(
   linhas.push("");
 }
 
+function diferencasDeEstilo(a: No, b: No, caminho = ""): string[] {
+  const aqui = caminho ? `${caminho} > ${seletor(b)}` : seletor(b);
+  const saida: string[] = [];
+  const props = new Set([...Object.keys(a.estilos), ...Object.keys(b.estilos)]);
+  const mudancas = [...props]
+    .filter((p) => a.estilos[p] !== b.estilos[p])
+    .map((p) => `${p}: ${b.estilos[p] ?? "(sem)"}`);
+  if (mudancas.length) saida.push(`${aqui} { ${mudancas.join("; ")} }`);
+  const total = Math.max(a.filhos.length, b.filhos.length);
+  for (let i = 0; i < total; i++) {
+    const fa = a.filhos[i];
+    const fb = b.filhos[i];
+    if (fa && fb) saida.push(...diferencasDeEstilo(fa, fb, aqui));
+    else if (fb) saida.push(`${aqui} > ${seletor(fb)} /* só neste tamanho */`);
+    else if (fa)
+      saida.push(`${aqui} > ${seletor(fa)} /* ausente neste tamanho */`);
+  }
+  return saida;
+}
+
 export function gerarProva(bundle: Bundle): string {
   const linhas: string[] = [];
   const nomes = new Map(bundle.componentes.map((c) => [c.id, c.nome]));
@@ -294,6 +339,19 @@ export function gerarProva(bundle: Bundle): string {
     }
     linhas.push(`/* seções: ${secoesDaTela(principal).join(" · ")} */`);
     renderNo(principal.raiz, 0, { nomes, expandirInstancias: false }, linhas);
+    // Outros tamanhos: só o que muda de estilo em relação ao
+    // principal (@media de verdade), sem repetir a árvore inteira.
+    for (const tela of daRota) {
+      if (tela === principal) continue;
+      const diferencas = diferencasDeEstilo(principal.raiz, tela.raiz);
+      linhas.push(
+        `/* @tela ${tela.rota} ${tela.tamanho.nome}: ${diferencas.length} nó(s) com estilo diferente do ${principal.tamanho.nome} */`,
+      );
+      for (const diferenca of diferencas.slice(0, 80))
+        linhas.push(`/*   ${diferenca} */`);
+      if (diferencas.length > 80)
+        linhas.push(`/*   ... e mais ${diferencas.length - 80} */`);
+    }
     linhas.push("");
   }
 

@@ -41,6 +41,39 @@ test("lab html: build, prova e .fig passam na régua", async () => {
   );
   assert.equal(bundle.theme.padrao, "escuro");
 
+  // Fidelidade ao site servido: o playground é Less
+  // (rel="stylesheet/less") e o layout muda por @media — mobile
+  // e widescreen não podem ser a mesma tela clonada.
+  const achar = (
+    no: (typeof bundle.telas)[number]["raiz"],
+    classe: string,
+  ): typeof no | null => {
+    if (no.classes.includes(classe)) return no;
+    for (const filho of no.filhos) {
+      const achado = achar(filho, classe);
+      if (achado) return achado;
+    }
+    return null;
+  };
+  const mobile = bundle.telas.find((t) => t.tamanho.nome === "mobile");
+  const larga = bundle.telas.find((t) => t.tamanho.nome === "widescreen");
+  assert.ok(mobile && larga);
+  assert.equal(
+    achar(larga.raiz, "editor-grade")?.estilos.display,
+    "grid",
+    "Less do playground capturado",
+  );
+  assert.equal(
+    achar(larga.raiz, "trajetoria")?.estilos["grid-template-columns"],
+    "minmax(260px, 1fr) minmax(0, 1.5fr)",
+  );
+  assert.equal(
+    achar(mobile.raiz, "trajetoria")?.estilos["grid-template-columns"],
+    "1fr",
+    "@media mobile aplicado só no mobile",
+  );
+  assert.notDeepEqual(mobile.raiz, larga.raiz);
+
   const prova = gerarProva(bundle);
   const linhaSecoes = prova.match(/\/\* seções: (.+?) \*\//)?.[1] ?? "";
   const presentes = linhaSecoes.split(" · ");
