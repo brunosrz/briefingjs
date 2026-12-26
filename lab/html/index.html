@@ -164,6 +164,40 @@
           <a href="#inicio">Sobre</a>
           <a href="#projetos">Projetos</a>
           <a href="#trajetoria">Trajetória</a>
+          <div class="nav-labs">
+            <button
+              class="nav-labs-botao"
+              id="nav-labs-botao"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+            >
+              Labs
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div class="labs-menu" id="labs-menu" hidden>
+              <a class="labs-item" href="#playground">TanStack</a>
+              <a class="labs-item atual" href="#playground">HTML</a>
+              <a class="labs-item" href="#playground">vinext</a>
+              <a class="labs-item" href="#playground">Remix</a>
+              <a class="labs-item" href="#playground">Vue + Nuxt</a>
+              <a class="labs-item" href="#playground">Svelte</a>
+              <a class="labs-item" href="#playground">Angular</a>
+              <a class="labs-item" href="#playground">Astro</a>
+              <a class="labs-item" href="#playground">Solid</a>
+              <a class="labs-item" href="#playground">Qwik</a>
+            </div>
+          </div>
           <a class="nav-contato" href="#contato">
             Contato
             <svg
@@ -178,6 +212,30 @@
           </a>
         </nav>
         <div class="topo-acoes">
+          <button
+            class="seletor-idioma"
+            id="botao-tema"
+            type="button"
+            aria-label="Tema"
+          >
+            <svg
+              id="tema-icone"
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+              />
+            </svg>
+          </button>
           <button
             class="seletor-idioma"
             id="seletor-idioma"
@@ -1364,6 +1422,18 @@
               E-mail
               <input name="email" type="email" autocomplete="email" required />
               <span class="erro" data-erro="email"></span>
+            </label>
+            <label>
+              WhatsApp
+              <input
+                name="whatsapp"
+                type="tel"
+                autocomplete="tel"
+                inputmode="tel"
+                placeholder="(11) 99999-9999"
+                required
+              />
+              <span class="erro" data-erro="whatsapp"></span>
             </label>
             <label>
               Mensagem

@@ -47,7 +47,7 @@ const estadoPadrao = () => ({
   // x/y null = página centrada/no topo, como ao abrir.
   pdf: { pagina: 1, escala: 1, x: null, y: null },
   trajetoria: "vectora", // frente selecionada na trajetória
-  formulario: { nome: "", email: "", mensagem: "" },
+  formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
   ordenacao: null,
 });
 const textoSalvo = (v, max) =>
@@ -262,7 +262,7 @@ function sanitizarEstado(bruto) {
   }[bruto.trajetoria];
   if (frenteMigrada) estado.trajetoria = frenteMigrada;
   if (bruto.formulario && typeof bruto.formulario === "object") {
-    for (const campo of ["nome", "email", "mensagem"]) {
+    for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
       estado.formulario[campo] =
         textoSalvo(bruto.formulario[campo], 5000) ?? "";
     }
@@ -630,6 +630,49 @@ const tecnologias = [
 // ---------- tema ----------
 const raiz = document.documentElement;
 raiz.dataset.tema = estado.tema;
+// Mesmo botão de tema do lab tanstack: sol no escuro, lua no
+// claro; troca, persiste e acompanha o comando `tema` do terminal.
+const ICONE_SOL =
+  '<circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />';
+const ICONE_LUA = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />';
+function aplicarTema(novo) {
+  estado.tema = novo;
+  raiz.dataset.tema = novo;
+  document.getElementById("tema-icone").innerHTML =
+    novo === "escuro" ? ICONE_SOL : ICONE_LUA;
+  salvarEstado();
+  window.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
+}
+document.getElementById("tema-icone").innerHTML =
+  estado.tema === "escuro" ? ICONE_SOL : ICONE_LUA;
+document.getElementById("botao-tema").addEventListener("click", () => {
+  aplicarTema(estado.tema === "escuro" ? "claro" : "escuro");
+});
+
+// ---------- Labs no header (igual ao lab tanstack) ----------
+const labsBotao = document.getElementById("nav-labs-botao");
+const labsMenu = document.getElementById("labs-menu");
+function fecharLabs() {
+  labsMenu.hidden = true;
+  labsBotao.setAttribute("aria-expanded", "false");
+}
+labsBotao.addEventListener("click", () => {
+  const abrir = labsMenu.hidden;
+  labsMenu.hidden = !abrir;
+  labsBotao.setAttribute("aria-expanded", String(abrir));
+});
+document.addEventListener("click", (e) => {
+  if (!labsMenu.hidden && !e.target.closest(".nav-labs")) fecharLabs();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !labsMenu.hidden) {
+    fecharLabs();
+    labsBotao.focus();
+  }
+});
+for (const item of labsMenu.querySelectorAll("a")) {
+  item.addEventListener("click", fecharLabs);
+}
 
 // ---------- menu mobile (layout do header original) ----------
 const menuBotao = document.querySelector(".menu-botao");
@@ -980,7 +1023,7 @@ for (const botao of document.querySelectorAll("[data-ordena]")) {
 
 // ---------- formulário validado na mão ----------
 const form = document.getElementById("form-contato");
-for (const campo of ["nome", "email", "mensagem"]) {
+for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
   const input = form.querySelector(`[name="${campo}"]`);
   input.value = estado.formulario[campo];
   input.addEventListener("input", () => {
@@ -998,6 +1041,8 @@ form.addEventListener("submit", (e) => {
   };
   checar("nome", String(dados.get("nome") || "").trim().length >= 2, en() ? "Enter your name." : "Informe seu nome.");
   checar("email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(dados.get("email") || "")), en() ? "Invalid email." : "E-mail inválido.");
+  const digitosWhats = String(dados.get("whatsapp") || "").replace(/\D/g, "");
+  checar("whatsapp", digitosWhats.length >= 10 && digitosWhats.length <= 13, en() ? "Enter a valid WhatsApp number with area code." : "Informe um WhatsApp válido com DDD.");
   checar("mensagem", String(dados.get("mensagem") || "").trim().length >= 10, en() ? "Message is too short." : "Mensagem muito curta.");
   document.getElementById("form-ok").hidden = !valido;
 });
@@ -6200,10 +6245,7 @@ async function iniciarTerminal(focar = false) {
             ? `unknown theme: ${args} — light or dark`
             : `tema desconhecido: ${args} — claro ou escuro`;
         }
-        estado.tema = novo;
-        raiz.dataset.tema = novo;
-        salvarEstado();
-        window.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
+        aplicarTema(novo);
         return en()
           ? `theme: ${novo === "claro" ? "light" : "dark"}`
           : `tema: ${novo}`;

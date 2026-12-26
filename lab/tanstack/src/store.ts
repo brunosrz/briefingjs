@@ -40,7 +40,7 @@ export interface EstadoLab {
   saida: string;
   markdown: string;
   trajetoria: string;
-  formulario: { nome: string; email: string; mensagem: string; assunto: string; aceita: boolean };
+  formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
   ordenacao: "nome" | "stack" | "tipo";
   grafoNo: string | null;
   pdfPagina: number;
@@ -138,7 +138,7 @@ export const useLab = create<EstadoLab>()(
       saida: "",
       markdown: "",
       trajetoria: "vectora",
-      formulario: { nome: "", email: "", mensagem: "", assunto: "produto", aceita: false },
+      formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
       ordenacao: "nome",
       grafoNo: null,
       pdfPagina: 1,
@@ -152,7 +152,19 @@ export const useLab = create<EstadoLab>()(
       // recorde/opções; o resto mantém o merge raso de antes.
       merge: (persistido, atual) => {
         const salvo = (persistido ?? {}) as Partial<EstadoLab>;
-        return { ...atual, ...salvo, jogo: sanitizarJogo(salvo.jogo), set: atual.set };
+        const formularioSalvo = (salvo.formulario ?? {}) as Partial<EstadoLab["formulario"]>;
+        return {
+          ...atual,
+          ...salvo,
+          formulario: {
+            nome: formularioSalvo.nome ?? "",
+            email: formularioSalvo.email ?? "",
+            whatsapp: formularioSalvo.whatsapp ?? "",
+            mensagem: formularioSalvo.mensagem ?? "",
+          },
+          jogo: sanitizarJogo(salvo.jogo),
+          set: atual.set,
+        };
       },
     },
   ),

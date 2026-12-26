@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import * as Select from "@radix-ui/react-select";
-import * as Checkbox from "@radix-ui/react-checkbox";
 import useEmblaCarousel from "embla-carousel-react";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, Globe, Lightbulb, Mail, Menu, MessageCircle, Moon, Sparkles, Sun } from "lucide-react";
+import { ArrowRight, ArrowUp, ArrowUpRight, ChevronDown, Globe, Lightbulb, Mail, Menu, MessageCircle, Moon, Sparkles, Sun } from "lucide-react";
 import { z } from "zod";
 import { format } from "date-fns";
 import { frentes, linguagens, projetos, t } from "../data";
@@ -21,7 +18,6 @@ export function Pagina() {
   const s = useLab();
   const { idioma, tema, set } = s;
   const [menu, setMenu] = useState(false);
-  const [dialogo, setDialogo] = useState(false);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [ok, setOk] = useState(false);
   const [emblaRef, embla] = useEmblaCarousel({ loop: true, align: "start" });
@@ -40,6 +36,10 @@ export function Pagina() {
     const schema = z.object({
       nome: z.string().min(2, idioma === "en" ? "Tell me your name." : "Me diz seu nome."),
       email: z.email(idioma === "en" ? "Invalid email." : "E-mail inválido."),
+      whatsapp: z.string().refine(
+        (v) => { const d = v.replace(/\D/g, ""); return d.length >= 10 && d.length <= 13; },
+        idioma === "en" ? "Enter a valid WhatsApp number with area code." : "Informe um WhatsApp válido com DDD.",
+      ),
       mensagem: z.string().min(10, idioma === "en" ? "Write a bit more." : "Escreve um pouco mais."),
     });
     const r = schema.safeParse(s.formulario);
@@ -62,15 +62,15 @@ export function Pagina() {
             <a href="#trajetoria">{t(idioma, "Trajetória")}</a>
             <DropdownMenu.Root>
               <DropdownMenu.Trigger asChild>
-                <button type="button" style={{ display: "flex", alignItems: "center", gap: 4, background: "none", border: 0, color: "var(--muted)", font: "inherit", fontSize: "0.77rem", fontWeight: 500, cursor: "pointer", padding: "0 0.7rem", minHeight: 38 }}>
+                <button type="button" className="nav-labs-botao">
                   Labs <ChevronDown size={14} />
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
-                <DropdownMenu.Content sideOffset={8} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: 6, zIndex: 60, minWidth: 180 }}>
+                <DropdownMenu.Content className="labs-menu" sideOffset={8}>
                   {["TanStack", "HTML", "vinext", "Remix", "Vue + Nuxt", "Svelte", "Angular", "Astro", "Solid", "Qwik"].map((lab) => (
                     <DropdownMenu.Item key={lab} asChild>
-                      <a href="#playground" style={{ display: "block", padding: "8px 12px", borderRadius: 8, color: lab === "TanStack" ? "var(--blue)" : "var(--muted)", textDecoration: "none", fontSize: "0.85rem" }}>{lab}</a>
+                      <a className={`labs-item${lab === "TanStack" ? " atual" : ""}`} href="#playground">{lab}</a>
                     </DropdownMenu.Item>
                   ))}
                 </DropdownMenu.Content>
@@ -248,9 +248,6 @@ export function Pagina() {
                 </div>
               ))}
             </div>
-            <button className="btn btn-claro" style={{ marginTop: 20 }} onClick={() => setDialogo(true)}>
-              {t(idioma, "Vamos conversar")}
-            </button>
           </div>
           <div className="contato-card">
             <div className="contato-card-topo">
@@ -268,34 +265,14 @@ export function Pagina() {
                 <input name="email" type="email" autoComplete="email" value={s.formulario.email}
                   onChange={(e) => set({ formulario: { ...s.formulario, email: e.target.value } })} />
                 <span className="erro">{erros.email ?? ""}</span></label>
-              <label>{idioma === "en" ? "Subject" : "Assunto"}
-                <Select.Root value={s.formulario.assunto}
-                  onValueChange={(v) => set({ formulario: { ...s.formulario, assunto: v } })}>
-                  <Select.Trigger style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", padding: "8px 12px", background: "var(--page)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: "0.6rem", fontSize: "0.875rem" }}>
-                    <Select.Value /><Select.Icon><ChevronDown size={15} /></Select.Icon>
-                  </Select.Trigger>
-                  <Select.Portal>
-                    <Select.Content style={{ background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: 6, zIndex: 60 }}>
-                      {[["produto", idioma === "en" ? "Product" : "Produto"], ["ia", "IA"], ["ferramentas", idioma === "en" ? "Developer tools" : "Ferramentas para devs"], ["outro", idioma === "en" ? "Other" : "Outro"]].map(([v, rotulo]) => (
-                        <Select.Item key={v} value={v} style={{ padding: "8px 12px", borderRadius: 8, color: "var(--text)", fontSize: "0.875rem", cursor: "pointer" }}>
-                          <Select.ItemText>{rotulo}</Select.ItemText>
-                        </Select.Item>
-                      ))}
-                    </Select.Content>
-                  </Select.Portal>
-                </Select.Root></label>
+              <label>WhatsApp
+                <input name="whatsapp" type="tel" autoComplete="tel" inputMode="tel" placeholder="(11) 99999-9999" value={s.formulario.whatsapp}
+                  onChange={(e) => set({ formulario: { ...s.formulario, whatsapp: e.target.value } })} />
+                <span className="erro">{erros.whatsapp ?? ""}</span></label>
               <label>{t(idioma, "Mensagem")}
                 <textarea name="mensagem" rows={3} value={s.formulario.mensagem}
                   onChange={(e) => set({ formulario: { ...s.formulario, mensagem: e.target.value } })} />
                 <span className="erro">{erros.mensagem ?? ""}</span></label>
-              <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, textTransform: "none", letterSpacing: "normal", fontFamily: "var(--font-sans)", fontSize: "0.8rem", color: "var(--muted)" }}>
-                <Checkbox.Root checked={s.formulario.aceita}
-                  onCheckedChange={(v) => set({ formulario: { ...s.formulario, aceita: v === true } })}
-                  style={{ width: 18, height: 18, borderRadius: 5, border: "1px solid var(--line)", background: s.formulario.aceita ? "var(--blue)" : "var(--page)", display: "grid", placeItems: "center", color: "#fff" }}>
-                  <Checkbox.Indicator><Check size={13} /></Checkbox.Indicator>
-                </Checkbox.Root>
-                {idioma === "en" ? "You can reply by email." : "Pode responder pelo e-mail."}
-              </label>
               <button className="btn btn-primario contato-enviar" type="submit">
                 {t(idioma, "Enviar")} <ArrowUpRight size={15} />
               </button>
@@ -314,21 +291,6 @@ export function Pagina() {
         </div>
       </footer>
 
-      <Dialog.Root open={dialogo} onOpenChange={setDialogo}>
-        <Dialog.Portal>
-          <Dialog.Overlay style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 70 }} />
-          <Dialog.Content style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%,-50%)", width: "min(440px,92vw)", padding: 28, background: "var(--surface-raised)", color: "var(--text)", border: "1px solid var(--line)", borderRadius: 18, zIndex: 71 }}>
-            <Dialog.Title>{t(idioma, "Vamos conversar")}</Dialog.Title>
-            <Dialog.Description style={{ color: "var(--muted)" }}>
-              {t(idioma, "Aberto a conversas sobre engenharia de software, IA aplicada, ferramentas para devs e desenvolvimento de produtos.")}
-            </Dialog.Description>
-            <div className="dialog-acoes">
-              <a className="btn btn-primario" href="https://github.com/brunosrz">{t(idioma, "Meu GitHub")}</a>
-              <Dialog.Close asChild><button className="btn btn-claro">{t(idioma, "Fechar")}</button></Dialog.Close>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
     </>
   );
 }
