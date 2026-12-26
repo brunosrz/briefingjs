@@ -81,8 +81,9 @@ runtime:
 
 - CLI `makefig build [pasta]` com `--rotas`, `--tamanhos`, `--saida`,
   `--prova`, `--fig` e `--sem-navegador`. Cada build gera três
-  arquivos em `dist/` do projeto (`--saida` troca a pasta ou aponta
-  o arquivo do bundle): bundle JSON, prova `.txt` em pseudocódigo (variáveis,
+  arquivos em `dist/` na raiz de onde o comando roda, nomeados pelo
+  projeto — buildando `lab/html` sai `dist/html.json`, `dist/html.txt`
+  e `dist/html.fig` (`--saida` troca a pasta ou aponta o arquivo do bundle): bundle JSON, prova `.txt` em pseudocódigo (variáveis,
   componentes, instâncias, seções e árvore de nós — audita o build
   sem abrir o `.fig`) e o `.fig` direto do bundle.
 - Detecção de projeto (vite/next/astro/html puro + gerenciador),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { gerarFig } from "./fig-bundle.js";
 import { build } from "./index.js";
 import { gerarProva } from "./prova.js";
@@ -16,8 +16,10 @@ Opções:
   --rotas /,/sobre        rotas pra capturar (padrão: descobrir do projeto)
   --tamanhos 390x844,...  tamanhos das telas (padrão: mobile,tablet,laptop,widescreen)
   --saida pasta|arquivo.json
-                          onde gravar as saídas (padrão: dist/ do projeto;
-                          pasta troca o dist/, arquivo .json grava nele)
+                          onde gravar as saídas (padrão: dist/ na raiz de
+                          onde o comando roda, nomeado pelo projeto —
+                          ex.: dist/html.fig; pasta troca o dist/,
+                          arquivo .json grava nele)
   --prova arquivo.txt     prova de build em pseudocódigo (padrão: ao lado do bundle)
   --fig arquivo.fig       .fig direto do bundle (padrão: ao lado do bundle)
   --sem-navegador         força captura via fetch+parse
@@ -84,14 +86,17 @@ async function main(): Promise<void> {
     tamanhos,
     semNavegador,
   });
-  // Saídas nunca soltas na raiz do projeto: padrão é dist/ dele;
-  // --saida pasta troca o dist/, --saida arquivo.json grava nele.
+  // Saídas no dist/ da raiz de onde o comando roda, nomeadas pelo
+  // projeto (pasta alvo): buildando lab/html sai dist/html.json,
+  // dist/html.txt e dist/html.fig. --saida pasta troca o dist/,
+  // --saida arquivo.json grava nele.
+  const nomeProjeto = basename(resolve(pasta)) || "makefig";
   const caminhoBundle =
     saida === undefined
-      ? join(pasta, "dist", "makefig-bundle.json")
+      ? join(process.cwd(), "dist", `${nomeProjeto}.json`)
       : /\.json$/i.test(saida)
         ? saida
-        : join(saida, "makefig-bundle.json");
+        : join(saida, `${nomeProjeto}.json`);
   const base = caminhoBundle.replace(/\.json$/i, "");
   const caminhoProva = prova ?? `${base}.txt`;
   const caminhoFig = fig ?? `${base}.fig`;

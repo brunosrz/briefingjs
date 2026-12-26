@@ -5,7 +5,7 @@
 // sem precisar abrir o .fig pra provar o erro.
 //
 // Uso: node tools/validar-prova.mjs [--sem-build]
-//   --sem-build valida os arquivos já gerados em lab/html/dist/.
+//   --sem-build valida os arquivos já gerados em dist/ da raiz.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LAB = join(RAIZ, "lab", "html");
-const DIST = join(LAB, "dist");
+const DIST = join(RAIZ, "dist");
 
 // Seções que a régua exige na página (docs/SITE-DE-REFERENCIA.md).
 export const SECOES_ESPERADAS = [
@@ -123,12 +123,12 @@ async function main() {
         LAB,
         "--sem-navegador",
       ],
-      { stdio: "inherit" },
+      { stdio: "inherit", cwd: RAIZ },
     );
   }
-  const txt = readFileSync(join(DIST, "makefig-bundle.txt"), "utf8");
+  const txt = readFileSync(join(DIST, "html.txt"), "utf8");
   const falhas = validarProva(txt);
-  const fig = await validarFig(join(DIST, "makefig-bundle.fig"));
+  const fig = await validarFig(join(DIST, "html.fig"));
   falhas.push(...fig.falhas);
 
   const vazios = txt.split("\n").filter((l) => l.includes("/* VAZIO */"));
