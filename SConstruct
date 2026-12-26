@@ -389,9 +389,9 @@ def fazer_test(target, source, env):
     if codigo:
         return codigo
     passos = [
-        ["node", "--check", "packages/figma/code.js"],
-        ["node", "packages/figma/test-mock.js"],
-        ["node", "packages/figma/test-bundle.js"],
+        ["node", "--check", "old/figma/code.js"],
+        ["node", "old/figma/test-mock.js"],
+        ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
     ]
     for comando in passos:
@@ -413,7 +413,7 @@ def fazer_build(target, source, env):
     if codigo:
         return codigo
     print("build figma: plugin JS puro, nada a compilar")
-    codigo = rodar(["node", "--check", "packages/figma/code.js"])
+    codigo = rodar(["node", "--check", "old/figma/code.js"])
     if codigo:
         return codigo
     for peca in PECAS_NODE:
