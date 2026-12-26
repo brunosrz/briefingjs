@@ -7196,12 +7196,34 @@ function enquadrarNoGrafo(id, animar = true) {
   animarCameraGrafo(enquadrarNosGrafo(alvos, 92, kMaximo), animar ? 780 : 0);
 }
 
+// Caminho inteiro do nó até a raiz (brunosrz no centro): os nós
+// ancestrais e cada trecho pai→filho da cadeia. O destaque do
+// hover/seleção acende a linha em todo o caminho, não só no
+// primeiro trecho até o vizinho direto.
+function caminhoAteRaizGrafo(id) {
+  const nos = new Set();
+  const trechos = new Set();
+  let atual = id ? grafoPorId[id] : null;
+  while (atual) {
+    nos.add(atual.id);
+    if (atual.pai) trechos.add(`${atual.pai}>${atual.id}`);
+    atual = atual.pai ? grafoPorId[atual.pai] : null;
+  }
+  return { nos, trechos };
+}
+
 function atualizarDestaqueGrafo() {
   if (!grafoLayout) return;
-  const vizinhosSelecionado = grafoLayout.vizinhos.get(noSelecionado) ?? new Set();
-  const vizinhosHover = grafoHoverId
-    ? (grafoLayout.vizinhos.get(grafoHoverId) ?? new Set())
-    : new Set();
+  const caminhoSelecionado = caminhoAteRaizGrafo(noSelecionado);
+  const caminhoHover = caminhoAteRaizGrafo(grafoHoverId);
+  const vizinhosSelecionado = new Set([
+    ...(grafoLayout.vizinhos.get(noSelecionado) ?? []),
+    ...caminhoSelecionado.nos,
+  ]);
+  const vizinhosHover = new Set([
+    ...(grafoHoverId ? (grafoLayout.vizinhos.get(grafoHoverId) ?? []) : []),
+    ...caminhoHover.nos,
+  ]);
   grafoSvg.classList.toggle("tem-hover", Boolean(grafoHoverId));
   for (const [id, el] of grafoElementosNo) {
     el.classList.toggle("selecionado", id === noSelecionado);
@@ -7211,11 +7233,19 @@ function atualizarDestaqueGrafo() {
     el.setAttribute("tabindex", id === noSelecionado ? "0" : "-1");
   }
   for (const { ligacao, el } of grafoElementosAresta) {
+    const trecho = `${ligacao.de.id}>${ligacao.para.id}`;
+    const trechoInvertido = `${ligacao.para.id}>${ligacao.de.id}`;
     const ligadaSelecao =
-      ligacao.de.id === noSelecionado || ligacao.para.id === noSelecionado;
+      ligacao.de.id === noSelecionado ||
+      ligacao.para.id === noSelecionado ||
+      caminhoSelecionado.trechos.has(trecho) ||
+      caminhoSelecionado.trechos.has(trechoInvertido);
     const ligadaHover =
       grafoHoverId &&
-      (ligacao.de.id === grafoHoverId || ligacao.para.id === grafoHoverId);
+      (ligacao.de.id === grafoHoverId ||
+        ligacao.para.id === grafoHoverId ||
+        caminhoHover.trechos.has(trecho) ||
+        caminhoHover.trechos.has(trechoInvertido));
     el.classList.toggle("ligada", Boolean(ligadaSelecao));
     el.classList.toggle("ligada-hover", Boolean(ligadaHover));
   }

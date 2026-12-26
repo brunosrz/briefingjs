@@ -630,15 +630,37 @@ export function Grafo() {
     }
   }
 
+  // Caminho inteiro do nó até a raiz (brunosrz no centro): os nós
+  // ancestrais e cada trecho pai→filho da cadeia. O destaque do
+  // hover/seleção acende a linha em todo o caminho, não só no
+  // primeiro trecho até o vizinho direto.
+  function caminhoAteRaiz(id: string | null) {
+    const nos = new Set<string>();
+    const trechos = new Set<string>();
+    let atual = id ? layoutRef.current?.porId.get(id) : undefined;
+    while (atual) {
+      nos.add(atual.id);
+      if (atual.pai) trechos.add(`${atual.pai}>${atual.id}`);
+      atual = atual.pai ? layoutRef.current?.porId.get(atual.pai) : undefined;
+    }
+    return { nos, trechos };
+  }
+
   function atualizarDestaque() {
     const atual = layoutRef.current;
     if (!atual) return;
     const sel = selecionadoRef.current;
     const hov = hoverRef.current;
-    const vizinhosSelecionado = atual.vizinhos.get(sel ?? "") ?? new Set();
-    const vizinhosHover = hov
-      ? (atual.vizinhos.get(hov) ?? new Set())
-      : new Set();
+    const caminhoSelecionado = caminhoAteRaiz(sel);
+    const caminhoHover = caminhoAteRaiz(hov);
+    const vizinhosSelecionado = new Set([
+      ...(atual.vizinhos.get(sel ?? "") ?? []),
+      ...caminhoSelecionado.nos,
+    ]);
+    const vizinhosHover = new Set([
+      ...(hov ? (atual.vizinhos.get(hov) ?? []) : []),
+      ...caminhoHover.nos,
+    ]);
     svgRef.current?.classList.toggle("tem-hover", Boolean(hov));
     for (const [id, el] of elementosNo.current) {
       el.classList.toggle("selecionado", id === sel);
@@ -648,13 +670,24 @@ export function Grafo() {
       el.setAttribute("tabindex", id === sel ? "0" : "-1");
     }
     for (const { ligacao, el } of elementosAresta.current) {
+      const trecho = `${ligacao.de.id}>${ligacao.para.id}`;
+      const trechoInvertido = `${ligacao.para.id}>${ligacao.de.id}`;
       el.classList.toggle(
         "ligada",
-        ligacao.de.id === sel || ligacao.para.id === sel,
+        ligacao.de.id === sel ||
+          ligacao.para.id === sel ||
+          caminhoSelecionado.trechos.has(trecho) ||
+          caminhoSelecionado.trechos.has(trechoInvertido),
       );
       el.classList.toggle(
         "ligada-hover",
-        Boolean(hov && (ligacao.de.id === hov || ligacao.para.id === hov)),
+        Boolean(
+          hov &&
+            (ligacao.de.id === hov ||
+              ligacao.para.id === hov ||
+              caminhoHover.trechos.has(trecho) ||
+              caminhoHover.trechos.has(trechoInvertido)),
+        ),
       );
     }
   }
