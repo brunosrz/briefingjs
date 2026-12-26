@@ -164,14 +164,16 @@ def _dependencias_faltando():
     return faltando
 
 
-def garantir_dependencias():
+def garantir_dependencias(forcar=False):
     """bun install automático se node_modules falta ou tá velho.
 
     Sem isso, clone limpo quebra no tsc (@types/node sumido) —
     quem chama o scons não tem que lembrar de instalar antes.
+    forcar=True roda o bun install sempre (scons install: deixar
+    o briefingjs inteiro pronto, não só o que o carimbo acha).
     """
     global _dependencias_prontas
-    if _dependencias_prontas:
+    if _dependencias_prontas and not forcar:
         return 0
     carimbo = os.path.join("node_modules", ".briefing-deps")
     impressao = _impressao_dependencias()
@@ -179,13 +181,13 @@ def garantir_dependencias():
     if os.path.isfile(carimbo):
         with open(carimbo, encoding="utf-8") as arquivo:
             atual = arquivo.read().strip()
-    if atual == impressao and not _dependencias_faltando():
+    if not forcar and atual == impressao and not _dependencias_faltando():
         _dependencias_prontas = True
         return 0
     if not shutil.which("bun"):
         print("bun não encontrado no PATH — instale o bun pra continuar")
         return 1
-    print("dependências faltando ou desatualizadas — bun install")
+    print("bun install em todo o briefingjs (peças + labs, workspaces)")
     codigo = rodar(["bun", "install"])
     if codigo:
         return codigo
@@ -390,6 +392,11 @@ def prefixo():
 
 
 def fazer_install(target, source, env):
+    # install deixa tudo pronto: bun install em todo o briefingjs
+    # sempre, sem depender do carimbo.
+    codigo = garantir_dependencias(forcar=True)
+    if codigo:
+        return codigo
     codigo = fazer_build(target, source, env)
     if codigo:
         return codigo
