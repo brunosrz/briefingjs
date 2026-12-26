@@ -37,7 +37,7 @@ jobs:
         run: scons test
       - name: Build de todas as peças
         run: scons build
-      - name: Prova do lab html (.txt + .fig)
+      - name: Prova de todos os labs (.txt + .fig)
         run: scons prova
       - name: Dist (artefatos)
         run: scons dist
