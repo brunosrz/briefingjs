@@ -12,23 +12,33 @@ gera código a partir do mesmo espelho.
 
 Quatro peças, um motor só:
 
-1. **Plugin pro Figma** — importa o bundle gerado a partir do código
-   (variáveis do theme dark/light, conjuntos de componentes com
-   variantes, telas montadas com instâncias) e exporta o design de
-   volta pra código. É o código que já existe neste repo (`code.js`,
+1. **Plugin pro Figma** — os dois sentidos: exporta o design pra
+   código e recebe uma URL pra importar pro Figma. Importa também o
+   bundle gerado a partir do código (variáveis do theme dark/light,
+   conjuntos de componentes com variantes, telas montadas com
+   instâncias). É o código que já existe neste repo (`code.js`,
    `ui.html`, `scan.mjs`), nascido no Vectora.
-2. **Package pro site** — pacote TypeScript que o usuário instala
-   temporariamente no projeto (`bun add -d makefig`), roda um comando
-   de build (`makefig build`, no espírito de `turbo build` /
-   `nitro build`) e recebe de volta algo pronto pra usar no Figma —
-   se possível, um arquivo `.fig` gerado direto, sem plugin e sem
-   localhost manual. No sentido inverso, lê o `.fig`/design e gera o
-   código React + Tailwind.
-3. **Extensão pra navegadores Chromium e Firefox** — captura a página
-   aberta no navegador e manda pro Figma, no espírito do
+2. **Package pro site** — só código → Figma, mas analisando **todos**
+   os componentes e telas do projeto, não só o que aparece numa tela.
+   Pacote TypeScript que o usuário instala temporariamente
+   (`bun add -d makefig`), roda um comando de build (`makefig build`,
+   no espírito de `turbo build` / `nitro build`) e recebe de volta
+   algo pronto pra usar no Figma — se possível, um arquivo `.fig`
+   gerado direto, sem plugin e sem localhost manual.
+3. **Extensão pra navegadores Chromium e Firefox** — só exportar pra
+   Figma (sem importar do Figma pro código): captura a página aberta
+   no navegador, no espírito do
    [Export to Figma](https://www.exporttofigma.com/).
-4. **Extensão pra VS Code** — do editor direto: selecionar um
-   componente, rodar o build ou importar do Figma sem sair do VS Code.
+4. **Extensão pra VS Code** — basicamente o mesmo package rodando pelo
+   editor: código → Figma com análise completa do projeto.
+
+## Arquitetura
+
+Motor de conversão único, compartilhado pelas quatro peças. Como o
+Figma roda no navegador — inclusive em PC fraco — e o mesmo vale pra
+extensão de navegador, o processamento pesado não pode depender da
+máquina do usuário: um **servidor** (Cloudflare, plano free) concentra
+o backend pra todas as peças, em vez de cada uma ter o seu.
 
 ## Por que existe
 
