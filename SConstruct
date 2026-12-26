@@ -399,6 +399,7 @@ def fazer_test(target, source, env):
         ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
         ["bun", "test", "tests/briefingjs.test.mjs"],
+        ["node", "--test", "tests/bin-compilado.test.mjs"],
     ]
     for comando in passos:
         codigo = rodar(comando)

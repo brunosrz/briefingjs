@@ -6,7 +6,7 @@
 // (nó, rota, breakpoint, esperado, obtido, onde corrigir).
 // Tipos estruturais locais: contracts.ts nasce em paralelo.
 
-import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.ts";
+import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.js";
 
 export const FIGMA_REAL_NOT_PROVED = "Figma real: não provado nesta rodada";
 export const GENERIC_COMPONENT_NAMES = [
@@ -533,7 +533,7 @@ export async function compareAll(
   const { findings, expected, obtained } = compareGraphs(gabarito, graph, opts);
   if (figBytes) {
     try {
-      const { inspectFigPaints } = await import("../emit/emit.ts");
+      const { inspectFigPaints } = await import("../emit/emit.js");
       const paints = await inspectFigPaints(figBytes);
       if (paints.error)
         findings.push(finding("fig-decodificado", "fail", null, "fig.decode",

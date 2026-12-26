@@ -13,9 +13,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { scanArtifacts, type AssetInput, type SecurityReport } from "../core/security.ts";
-import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.ts";
-import { FIGMA_REAL_NOT_PROVED } from "../compare/compare.ts";
+import { scanArtifacts, type AssetInput, type SecurityReport } from "../core/security.js";
+import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
+import { FIGMA_REAL_NOT_PROVED } from "../compare/compare.js";
 
 export { FIGMA_REAL_NOT_PROVED };
 

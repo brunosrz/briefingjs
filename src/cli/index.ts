@@ -13,9 +13,9 @@
 // projeto opta por instalar o pacote.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { acharNavegador } from "../../old/builder/src/browser.js";
 import { buildProduction as buildNext } from "../builders/next.js";
 import { buildFigmaArtifacts, buildProduction as buildNitro } from "../builders/nitro.js";
@@ -347,6 +347,7 @@ export async function main(args: string[]): Promise<number> {
     case "validate":
       return comandoValidate(opcoes);
     case "--ajuda":
+    case "--help":
     case "-h":
     case "help":
       console.log(AJUDA);
@@ -358,9 +359,19 @@ export async function main(args: string[]): Promise<number> {
   }
 }
 
-const executadoDireto =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+// O bin global instalado é um symlink (npm/bun/pnpm linkam
+// node_modules/.bin -> dist/src/cli/index.js): comparar argv[1]
+// sem resolver o symlink fazia o bin sair 0 sem executar nada.
+// realpathSync dos dois lados é a comparação certa.
+const executadoDireto = (() => {
+  const entrada = process.argv[1];
+  if (entrada === undefined) return false;
+  try {
+    return realpathSync(resolve(entrada)) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return import.meta.url === pathToFileURL(resolve(entrada)).href;
+  }
+})();
 if (executadoDireto) {
   main(process.argv.slice(2)).then(
     (codigo) => {

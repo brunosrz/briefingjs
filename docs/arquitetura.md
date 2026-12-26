@@ -262,10 +262,9 @@ vermelho é o relatório honesto, não falha escondida.
   explicada, não carimbada).
 - **Plugin `briefingjs()` no `vite.config`** do lab tanstack
   (cópia): disparou no hook `compiled` do Nitro, capturou
-  gabarito/grafo e, ao falhar na emissão (limitação abaixo),
-  isolou a falha no manifesto com o build do site saindo **0** e o
-  `.output` intacto — o comportamento seguro provado no motor
-  real.
+  gabarito/grafo e isolou falha de emissão no manifesto com o
+  build do site saindo **0** e o `.output` intacto — o
+  comportamento seguro provado no motor real.
 - `doctor`/`init`/`validate` exercitados: diagnóstico com exit
   code, descoberta de monorepo (`apps/*`), config inválida com
   todos os problemas listados.
@@ -275,15 +274,16 @@ vermelho é o relatório honesto, não falha escondida.
 ## Limitações honestas
 
 - **Figma real: não provado nesta rodada** (acima).
-- **Emissão em modo compilado (`dist/`) bloqueada**: o loader da
-  base antiga em `src/emit/emit.ts` (metade B) procura
-  `old/builder/src/fig-bundle.ts` e importa `.ts` — sob Node
-  compilado isso falha (`fig.js` não encontrado / base não
-  achada). Via fonte com Bun a emissão completa roda (provas
-  acima); o bin compilado precisa do loader aceitando o `.js`
-  compilado em `dist/old/`. Correção é da metade B; até lá,
-  `node dist/src/cli/index.js build` captura e falha na emissão
-  com erro legível, sem fingir sucesso.
+- **Bin compilado provado**: pacote empacotado (`npm pack`),
+  instalado global em prefixo limpo e executado pelo symlink do
+  bin nos dois labs — vanilla (4 telas, 2396 nós) e
+  TanStack+Nitro (`.output` intacto, 4 telas, 3177 nós) emitindo
+  `.fig`/bundle/prova na mesma rodada do build normal. A causa
+  do bloqueio anterior era a guarda de entrada da CLI comparar
+  `argv[1]` sem resolver o symlink do bin instalado (saía 0 sem
+  executar) somada a imports `.ts` no `src`; corrigido com
+  `realpathSync` e specifiers `.js`, com regressão em
+  `tests/bin-compilado.test.mjs`.
 - Componente ainda é detecção por repetição de subárvore, com
   nome genérico frequente — identidade semântica da fonte é
   trabalho futuro (instrumentação no build). O comparador reprova

@@ -130,9 +130,9 @@ o resultado no manifesto; `failOnSecret: true` bloqueia a emissão.
   abre o `.fig` no Figma; round-trip é o piso, não a prova.
 - Paints ainda não ligados a variáveis (schema sem boundVariables
   no emissor atual) — contado e reportado, não escondido.
-- A base de emissão é `old/builder/src` via import dinâmico
-  (TypeScript direto, ex.: bun). Build compilado do pacote novo
-  precisa empacotar/migrar essa base — fora do escopo desta metade.
+- A base de emissão é `old/builder/src` via import dinâmico,
+  compilada junto em `dist/old/`; o bin instalado emite nos
+  labs vanilla e TanStack+Nitro (prova em `docs/arquitetura.md`).
 - Screenshot/diff visual e CSS exportado do Figma entram quando a
   camada Figma real rodar; comparador de estilo cobre o
   subconjunto que a emissão promete, sem fingir o resto.
