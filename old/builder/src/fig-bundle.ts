@@ -3760,3 +3760,267 @@ export function gerarFig(bundle: Bundle): Uint8Array {
     bundle.projeto.nome,
   );
 }
+
+// --- .fig unido: várias páginas num arquivo só ---------------------
+//
+// Insight do Bruno (2026-12-26): cada lab/projeto gera o seu
+// arquivo, mas dá pra unir todos num .fig só, um por página —
+// o plano gratuito do Figma aceita 3 páginas por arquivo, então
+// dois labs cabem num arquivo publicado em vez de dois rascunhos.
+// A união é na mensagem: cada bundle vira sua página (CANVAS)
+// com GUIDs remapeados pra sessão própria (sem colisão entre
+// páginas), blobs deslocados, imagens unidas e UMA página
+// interna só pras variáveis. Coleção de variáveis: quando os
+// tokens (nome + valores claro/escuro) são os mesmos entre
+// páginas, a coleção é única e os paints de todas apontam pra
+// ela; quando diferem, cada página mantém a sua coleção,
+// renomeada "Theme (página)" pra não conflitar no painel.
+
+export interface PaginaFig {
+  /** Nome da página no Figma (ex.: "lab-html"). */
+  nome: string;
+  bundle: Bundle;
+}
+
+export interface FigUnido {
+  bytes: Uint8Array;
+  paginas: string[];
+  /** Coleções de variáveis no arquivo final. */
+  colecoes: string[];
+  avisos: string[];
+}
+
+const LIMITE_PAGINAS_GRATUITO = 3;
+
+type GuidObj = { sessionID: number; localID: number };
+const ehGuid = (v: unknown): v is GuidObj =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as Obj).sessionID === "number" &&
+  typeof (v as Obj).localID === "number" &&
+  Object.keys(v as Obj).length === 2;
+const chaveGuid = (g: GuidObj) => `${g.sessionID}:${g.localID}`;
+
+/** Assinatura dos tokens de um bundle (nome + par claro/escuro). */
+function assinaturaTheme(bundle: Bundle): string {
+  const nomes = [
+    ...new Set([
+      ...Object.keys(bundle.theme.claro),
+      ...Object.keys(bundle.theme.escuro),
+    ]),
+  ]
+    .filter(
+      (nome) =>
+        !bundle.theme.bibliotecaVars?.includes(nome) &&
+        !/^--(tw|vscode|monaco|radix)-/.test(nome),
+    )
+    .sort();
+  return nomes
+    .map(
+      (nome) =>
+        `${nome}=${bundle.theme.claro[nome] ?? ""}|${bundle.theme.escuro[nome] ?? ""}`,
+    )
+    .join(";");
+}
+
+export function gerarFigUnido(
+  paginas: PaginaFig[],
+  opcoes: { nomeArquivo?: string; limitePaginas?: number } = {},
+): FigUnido {
+  if (!paginas.length)
+    throw new Error("gerarFigUnido: nenhuma página pra unir");
+  const limite = opcoes.limitePaginas ?? LIMITE_PAGINAS_GRATUITO;
+  const avisos: string[] = [];
+  if (paginas.length > limite)
+    avisos.push(
+      `${paginas.length} páginas num arquivo só passa do limite de ${limite} páginas do plano gratuito do Figma: o arquivo é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limite} páginas`,
+    );
+  const nomesVistos = new Set<string>();
+  for (const pagina of paginas) {
+    if (nomesVistos.has(pagina.nome))
+      avisos.push(
+        `página duplicada "${pagina.nome}": nomes iguais confundem no painel de páginas do Figma`,
+      );
+    nomesVistos.add(pagina.nome);
+  }
+
+  // Gera a mensagem de cada página capturando as imagens dela
+  // (ultimoContexto é sobrescrito a cada bundleParaMensagem).
+  const fontes = paginas.map((pagina) => {
+    const mensagem = bundleParaMensagem(pagina.bundle);
+    return {
+      ...pagina,
+      mensagem,
+      imagens: new Map(ultimoContexto?.imagens ?? []),
+      assinatura: assinaturaTheme(pagina.bundle),
+    };
+  });
+
+  const nodes: Obj[] = [];
+  const blobs: { bytes: Uint8Array }[] = [];
+  const imagens = new Map<string, Uint8Array>();
+  const colecoes: string[] = [];
+  // Coleção compartilhada por assinatura: primeira página com
+  // aqueles tokens é a dona; as seguintes reaproveitam.
+  const colecaoPorAssinatura = new Map<
+    string,
+    { setGuid: GuidObj; vars: Map<string, GuidObj>; modos: Map<string, GuidObj> }
+  >();
+  let internaGuid: GuidObj | null = null;
+  let posicaoInterna = 0;
+
+  fontes.forEach((fonte, indice) => {
+    // Sessões próprias por página: nós 10+2i, modos 11+2i.
+    // Documento 0:0 é um só; página vira 0:(1+indice).
+    const sessaoNos = 10 + indice * 2;
+    const sessaoModos = 11 + indice * 2;
+    const mapa = new Map<string, GuidObj>();
+    const remapear = (g: GuidObj): GuidObj => {
+      const chave = chaveGuid(g);
+      const pronto = mapa.get(chave);
+      if (pronto) return pronto;
+      let novo: GuidObj;
+      if (g.sessionID === 0 && g.localID === 0) novo = guid(0, 0) as GuidObj;
+      else if (g.sessionID === 0) novo = guid(0, 1 + indice) as GuidObj;
+      else if (g.sessionID === 2) novo = guid(sessaoModos, g.localID) as GuidObj;
+      else novo = guid(sessaoNos, g.localID) as GuidObj;
+      mapa.set(chave, novo);
+      return novo;
+    };
+
+    const mudancas = (fonte.mensagem.nodeChanges as Obj[]) ?? [];
+    const setNode = mudancas.find((n) => n.type === "VARIABLE_SET");
+    const varNodes = mudancas.filter((n) => n.type === "VARIABLE");
+    const compartilhada =
+      fonte.assinatura && setNode
+        ? colecaoPorAssinatura.get(fonte.assinatura)
+        : undefined;
+    const reaproveita = Boolean(compartilhada && setNode);
+    if (reaproveita && compartilhada && setNode) {
+      // Paints/modos desta página apontam pra coleção dona.
+      mapa.set(chaveGuid(setNode.guid as GuidObj), compartilhada.setGuid);
+      for (const varNode of varNodes) {
+        const dono = compartilhada.vars.get(String(varNode.name));
+        if (dono) mapa.set(chaveGuid(varNode.guid as GuidObj), dono);
+      }
+      const modos = Array.isArray(setNode.variableSetModes)
+        ? (setNode.variableSetModes as Obj[])
+        : [];
+      for (const modo of modos) {
+        const dono = compartilhada.modos.get(String(modo.name));
+        if (dono && ehGuid(modo.id)) mapa.set(chaveGuid(modo.id), dono);
+      }
+    }
+
+    const deslocamentoBlob = blobs.length;
+    for (const blob of (fonte.mensagem.blobs as { bytes: Uint8Array }[]) ??
+      [])
+      blobs.push(blob);
+    for (const [chave, bytes] of fonte.imagens) imagens.set(chave, bytes);
+
+    const clonar = (valor: unknown, chavePai = ""): ValorKiwi => {
+      if (Array.isArray(valor)) return valor.map((v) => clonar(v, chavePai));
+      if (ehGuid(valor)) return { ...remapear(valor) };
+      if (typeof valor === "object" && valor !== null) {
+        const saida: Obj = {};
+        for (const [chave, v] of Object.entries(valor as Obj))
+          saida[chave] =
+            chave === "commandsBlob" && typeof v === "number"
+              ? v + deslocamentoBlob
+              : clonar(v, chave);
+        return saida;
+      }
+      return valor as ValorKiwi;
+    };
+
+    for (const mudanca of mudancas) {
+      if (mudanca.type === "DOCUMENT") {
+        if (indice === 0) nodes.push(clonar(mudanca) as Obj);
+        continue;
+      }
+      if (mudanca.type === "CANVAS" && mudanca.internalOnly) {
+        // Uma página interna só: a primeira fica, as outras somem
+        // e as variáveis delas são reparentadas pra ela.
+        if (!internaGuid) {
+          const interna = clonar(mudanca) as Obj;
+          internaGuid = interna.guid as GuidObj;
+          interna.parentIndex = {
+            guid: guid(0, 0),
+            position: posicao(fontes.length),
+          };
+          nodes.push(interna);
+        } else {
+          mapa.set(chaveGuid(mudanca.guid as GuidObj), internaGuid);
+        }
+        continue;
+      }
+      if (reaproveita && (mudanca.type === "VARIABLE_SET" || mudanca.type === "VARIABLE"))
+        continue;
+      const no = clonar(mudanca) as Obj;
+      if (no.type === "CANVAS") {
+        no.name = fonte.nome;
+        no.parentIndex = { guid: guid(0, 0), position: posicao(indice) };
+      }
+      if (no.type === "VARIABLE_SET") {
+        const nomeColecao =
+          fontes.filter((f) => f.assinatura).length > 1 &&
+          new Set(fontes.map((f) => f.assinatura)).size > 1
+            ? `Theme (${fonte.nome})`
+            : "Theme";
+        no.name = nomeColecao;
+        colecoes.push(nomeColecao);
+        if (internaGuid)
+          no.parentIndex = {
+            guid: { ...internaGuid },
+            position: posicao(posicaoInterna++),
+          };
+        if (fonte.assinatura && !colecaoPorAssinatura.has(fonte.assinatura)) {
+          const vars = new Map<string, GuidObj>();
+          for (const varNode of varNodes)
+            vars.set(
+              String(varNode.name),
+              remapear(varNode.guid as GuidObj),
+            );
+          const modos = new Map<string, GuidObj>();
+          const modosFonte = Array.isArray(setNode?.variableSetModes)
+            ? (setNode.variableSetModes as Obj[])
+            : [];
+          for (const modo of modosFonte)
+            if (ehGuid(modo.id))
+              modos.set(String(modo.name), remapear(modo.id));
+          colecaoPorAssinatura.set(fonte.assinatura, {
+            setGuid: no.guid as GuidObj,
+            vars,
+            modos,
+          });
+        }
+      }
+      if (no.type === "VARIABLE" && internaGuid)
+        no.parentIndex = {
+          guid: { ...internaGuid },
+          position: posicao(posicaoInterna++),
+        };
+      nodes.push(no);
+    }
+  });
+
+  const mensagem: Obj = {
+    type: "NODE_CHANGES",
+    sessionID: 0,
+    nodeChanges: nodes,
+    blobs,
+  };
+  return {
+    bytes: escreverFig(
+      SCHEMA_FIG,
+      "Message",
+      mensagem as never,
+      101,
+      imagens,
+      opcoes.nomeArquivo ?? "briefingjs-unido",
+    ),
+    paginas: paginas.map((p) => p.nome),
+    colecoes,
+    avisos,
+  };
+}
