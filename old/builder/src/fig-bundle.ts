@@ -1456,6 +1456,10 @@ const FONTES_DE_SISTEMA = new Map<string, string>([
   // equivalente disponível.
   ["jetbrains mono", "Roboto Mono"],
   ["helvetica neue", "Inter"],
+  ["helveticaneue-light", "Inter"],
+  ["helvetica neue light", "Inter"],
+  ["ubuntu", "Inter"],
+  ["droid sans", "Inter"],
   ["helvetica", "Inter"],
   ["arial", "Arimo"],
   ["arial narrow", "Arimo"],

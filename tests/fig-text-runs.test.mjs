@@ -94,5 +94,10 @@ describe("text runs", () => {
     expect(resolverFamilia('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
     expect(resolverFamilia('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
     expect(resolverFamilia("Inter, sans-serif")).toBe("Inter");
+    expect(
+      resolverFamilia(
+        '-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", HelveticaNeue-Light, system-ui, Ubuntu, "Droid Sans", sans-serif',
+      ),
+    ).toBe("Inter");
   });
 });

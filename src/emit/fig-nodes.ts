@@ -48,7 +48,11 @@ export interface FigNode {
  * this project (seen on import): the emitter must map them to a
  * family Figma actually has instead of shipping them in the .fig.
  */
-export const MISSING_FONT_FAMILIES = ["JetBrains Mono", "Segoe WPC"] as const;
+export const MISSING_FONT_FAMILIES = [
+  "JetBrains Mono",
+  "Segoe WPC",
+  "HelveticaNeue-Light",
+] as const;
 
 function measurePx(value: unknown, fontSize: number | null): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
