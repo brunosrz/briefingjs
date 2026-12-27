@@ -3131,9 +3131,16 @@ function emitirNo(
       // right edge). A label/button with vertical padding keeps
       // auto-width when the estimated glyphs fit the box width
       // on one line; a paragraph's estimate far exceeds it.
+      // The padded-label allowance requires the element's own
+      // box paint (button/pill/tag): a two-line heading without
+      // paint ("Frentes em paralelo, desde 2020." at 420px,
+      // height exactly 2 line-heights, estimate within 1.3x of
+      // the box) is wrapped text, not a label — auto-width
+      // unwrapped it past the frame's right edge in real Figma.
       tamanho.altura <= lineHeightPx * 1.6 ||
       (tamanho.altura <= lineHeightPx * 2.4 &&
-        estimatedTextWidth <= tamanho.largura * 1.3));
+        estimatedTextWidth <= tamanho.largura * 1.3 &&
+        hasOwnBoxPaint(no)));
   // Sem alargar a caixa: alargar vazava badge/td no comparador e
   // no frame. Quem absorve a métrica é o auto-resize abaixo —
   // WIDTH_AND_HEIGHT deixa o Figma dimensionar pelo glifo real.
@@ -3971,9 +3978,13 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     ctx.nodes.push(frame);
     const margemRaiz = margens(tela.raiz, tela.tamanho.largura);
     const antesRaiz = ctx.nodes.length;
+    // A screen frame and its root never ship hidden: whatever the
+    // capture marked on the root, the base screen is the visible
+    // state (a hidden tablet frame in real Figma is a defect,
+    // not a state). Children keep their own captured visibility.
     emitirNo(
       ctx,
-      tela.raiz,
+      { ...tela.raiz, oculto: false },
       frame.guid as Obj,
       0,
       margemRaiz.esquerda,

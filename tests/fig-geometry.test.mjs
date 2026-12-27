@@ -148,6 +148,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "frame-leak-x-mobile-content",
       "visibility-menu-open-in-base-frame",
       "visibility-hidden-layer",
+      "screen-visibility-hidden-frame",
+      "screen-visibility-hidden-root",
+      "auto-width-multiline-title",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);

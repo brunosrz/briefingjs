@@ -3708,6 +3708,40 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         at(nodes, 4).visible = false;
       },
     ),
+    make(
+      "screen-visibility-hidden-frame",
+      "frame de tela oculto (tablet claro com olho riscado no Figma)",
+      "fig.screenVisibility",
+      (nodes) => {
+        at(nodes, 2).visible = false;
+      },
+    ),
+    make(
+      "screen-visibility-hidden-root",
+      "raiz cobrindo o frame inteiro oculta",
+      "fig.screenVisibility",
+      (nodes) => {
+        at(nodes, 3).visible = false;
+      },
+    ),
+    make(
+      "auto-width-multiline-title",
+      "título de duas linhas com WIDTH_AND_HEIGHT desenrola e corta na borda",
+      "fig.autoWidthMultiline",
+      (nodes, gabarito) => {
+        const title = at(nodes, 4);
+        title.textAutoResize = "WIDTH_AND_HEIGHT";
+        (title.size as Obj).x = 386;
+        (title.size as Obj).y = 96;
+        (title.textData as Obj).characters =
+          "Frentes em paralelo, desde 2020.";
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        ((filhos[0] as Obj).retangulo as Obj).largura = 386;
+        ((filhos[0] as Obj).retangulo as Obj).altura = 96;
+        (filhos[0] as Obj).texto = "Frentes em paralelo, desde 2020.";
+      },
+    ),
   ];
 }
 

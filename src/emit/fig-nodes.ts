@@ -193,11 +193,16 @@ export function estimateTextWidthPx(
   fontSize: number,
   letterSpacingPx = 0,
   fontFamily: string | null = null,
+  fontStyle: string | null = null,
 ): number {
   const mono = /mono/i.test(fontFamily ?? "");
   let width = 0;
   for (const char of text)
     width += charAdvanceEm(char, mono) * fontSize + letterSpacingPx;
+  // Bold glyphs are wider than the regular advance table: the
+  // mobile h2 ("Frentes em paralelo, desde 2020.", Inter Bold)
+  // estimated inside the 420 frame and rendered cut in Figma.
+  if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
   return width;
 }
 
@@ -1381,6 +1386,106 @@ export function buildFigNodeMap(
     );
   }
 
+  // Screen visibility: no screen frame (canvas FRAME) and no
+  // root layer covering the whole frame may ship hidden — the
+  // base screen is the visible state, in every breakpoint,
+  // theme, locale and declared state. The empty-frame check
+  // below skips hidden frames, so a hidden tablet frame passed
+  // green and only the eye in real Figma caught it.
+  for (const node of nodes) {
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (
+      node.type !== "FRAME" ||
+      parent?.type !== "CANVAS" ||
+      !node.width ||
+      !node.height
+    )
+      continue;
+    if (!ownVisible(node))
+      addAggregated(
+        `screenVisibility|${node.name}`,
+        layoutFinding(
+          node,
+          "fig.screenVisibility",
+          `frame de tela visível (${node.name})`,
+          `frame ${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) com visible=false no .fig`,
+          `frame de tela oculto no .fig: ${node.name} não aparece no canvas do Figma`,
+        ),
+        node.name,
+      );
+    for (const child of childrenOf.get(node.guid) ?? []) {
+      if (
+        ownVisible(child) ||
+        !child.width ||
+        !child.height ||
+        child.width < node.width * 0.9 ||
+        child.height < node.height * 0.9
+      )
+        continue;
+      addAggregated(
+        `screenVisibility|${node.name}|${child.name}`,
+        layoutFinding(
+          child,
+          "fig.screenVisibility",
+          `raiz da tela visível dentro de ${node.name}`,
+          `camada ${child.name} (${Math.round(child.width)}×${Math.round(child.height)}px) oculta cobrindo o frame ${node.name}`,
+          `raiz da tela oculta no .fig: ${child.name} esconde ${node.name} inteiro`,
+        ),
+        node.name,
+      );
+    }
+  }
+
+  // Auto-width multiline text: WIDTH_AND_HEIGHT makes Figma
+  // unwrap the text to a single line at glyph width. Captured
+  // height beyond ~1.6 line-heights means the site wrapped it
+  // (mobile h2 "Frentes em paralelo, desde 2020." in 420px);
+  // unwrapping cuts it at the frame's right edge. A label is
+  // one captured line; wrapped text must keep HEIGHT resize.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      node.textAutoResize !== "WIDTH_AND_HEIGHT" ||
+      !effectivelyVisible(node) ||
+      !node.text?.trim().includes(" ") ||
+      !node.height ||
+      /monaco|xterm/.test(node.name) ||
+      ancestorsOf(node).some((ancestor) => /monaco|xterm/.test(ancestor.name))
+    )
+      continue;
+    const lineHeight =
+      node.lineHeightPx ?? (node.fontSize ? node.fontSize * 1.4 : null);
+    if (!lineHeight || node.height <= lineHeight * 1.6) continue;
+    // Padded single-line label (table cell, button): height is
+    // padding, not wrapping, and the glyphs fit the captured
+    // box — unwrapping changes nothing. The defect is glyphs
+    // wider than the box the site wrapped them into.
+    if (
+      node.width &&
+      node.fontSize &&
+      estimateTextWidthPx(
+        node.text.trim(),
+        node.fontSize,
+        node.letterSpacingPx ?? 0,
+        node.fontFamily,
+        node.fontStyle,
+      ) <=
+        node.width * 1.02
+    )
+      continue;
+    addAggregated(
+      `autoWidthMultiline|${node.name}|${node.text.trim()}`,
+      layoutFinding(
+        node,
+        "fig.autoWidthMultiline",
+        "texto quebrado em linhas com textAutoResize HEIGHT, cabendo na caixa capturada",
+        `${node.name} "${node.text.trim().slice(0, 60)}" com WIDTH_AND_HEIGHT e altura capturada de ${Math.round(node.height)}px (${(node.height / lineHeight).toFixed(1)} linhas) em ${frameOf(node)?.name ?? "?"}`,
+        `título multilinha com auto-width no .fig: ${node.name} desenrola numa linha só e corta na borda do frame`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
   // Clip bounds: a visible node spilling substantially beyond an
   // ancestor (carousel track/viewport, frame) that does not clip
   // its content renders spilled in Figma. Decorative bleed
@@ -1767,6 +1872,7 @@ export function buildFigNodeMap(
             node.fontSize,
             node.letterSpacingPx ?? 0,
             node.fontFamily,
+            node.fontStyle,
           ),
       );
     const overRight = right - frame.width;

@@ -90,6 +90,42 @@ describe("text runs", () => {
     expect(button.size.x).toBe(150);
   });
 
+  test("h2 de duas linhas no mobile quebra com HEIGHT, sem auto-width", () => {
+    // Real defect: height exactly 2 line-heights and the glyph
+    // estimate within 1.3x of the box classified the heading as
+    // a padded label; WIDTH_AND_HEIGHT unwrapped it past 420.
+    const raiz = no("body", {
+      oculto: true,
+      retangulo: { x: 0, y: 0, largura: 420, altura: 8227 },
+      filhos: [
+        no("h2", {
+          texto: "Frentes em paralelo, desde 2020.",
+          retangulo: { x: 17, y: 3045, largura: 386, altura: 87 },
+          estilos: {
+            color: "rgb(24, 24, 27)",
+            "font-size": "27.2px",
+            "line-height": "43.52px",
+            "white-space": "normal",
+          },
+        }),
+      ],
+    });
+    const bundle = bundleWith(raiz);
+    bundle.telas[0].tamanho = { nome: "mobile·claro·pt-BR", largura: 420, altura: 840 };
+    const { mensagem } = lerFig(gerarFig(bundle), "Message");
+    const frame = mensagem.nodeChanges.find(
+      (n) => n.type === "FRAME" && n.name.includes("mobile"),
+    );
+    const body = mensagem.nodeChanges.find((n) => n.name === "body");
+    const [title] = mensagem.nodeChanges.filter((n) => n.type === "TEXT");
+    expect(frame.visible).toBe(true);
+    // Root marked hidden in the capture still ships visible:
+    // the base screen never ships hidden.
+    expect(body.visible).toBe(true);
+    expect(title.textAutoResize).toBe("HEIGHT");
+    expect(title.size.x).toBeLessThanOrEqual(386);
+  });
+
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {
     expect(resolverFamilia('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
     expect(resolverFamilia('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
