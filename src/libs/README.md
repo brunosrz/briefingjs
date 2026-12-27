@@ -19,12 +19,12 @@ o registro antes do caminho genérico aproximado.
 | react-markdown + remark-gfm / prévia manual | playground markdown   | `markdown.ts` | blocos tipados com hierarquia              |
 | Embla / trilho scroll-snap                  | carrossel de projetos | `carousel.ts` | slides + índice ativo                      |
 | Canvas 2D (Cobrinha)                        | playground jogo       | `canvas.ts`   | bitmap + placar/fase como texto            |
-| Radix (tabs, dropdown, …)                   | página/playground     | não           | DOM semântico comum, captura genérica fiel |
-| Motion                                      | animações da página   | não           | metadados de animação já capturados        |
-| TanStack Virtual                            | listas                | não           | itens renderizados são DOM comum           |
+| Radix (tabs, dropdown, …)                   | página/playground     | `radix.ts`    | diálogo/trigger com estado declarado       |
+| Motion                                      | animações da página   | `motion.ts`   | metadados de animação capturados           |
+| TanStack Virtual                            | listas                | `tanstack-virtual.ts` | placeholder: dep real, sem prova de captura |
 | Lit                                         | custom elements       | não           | shadow DOM aberto já atravessado           |
-| mathjs                                      | terminal (cálculo)    | não           | sem superfície visual própria              |
-| lucide-react                                | ícones                | não           | SVG inline já capturado                    |
+| mathjs                                      | terminal (cálculo)    | `mathjs.ts`   | placeholder: dep real, sem superfície própria |
+| lucide-react                                | ícones                | `lucide.ts`   | SVG inline vira VECTOR com geometria       |
 
 ## Inventário planejado completo
 

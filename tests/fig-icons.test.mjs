@@ -603,4 +603,25 @@ describe("fig icons", () => {
     expect(code.fontName.family).toContain("Mono");
     expect(code.fontSize).toBe(13);
   });
+
+  test("mono peso 600 não emite Roboto Mono Semi Bold ausente", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("code", {
+          text: "const x = 1;",
+          rect: { x: 17, y: 100, width: 384, height: 32 },
+          styles: {
+            "font-family": "monospace",
+            "font-size": "16px",
+            "font-weight": "600",
+          },
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    for (const node of mensagem.nodeChanges)
+      if (node.fontName?.family === "Roboto Mono")
+        expect(node.fontName.style).not.toBe("Semi Bold");
+  });
 });

@@ -1801,6 +1801,13 @@ interface FontChoice {
   size: number;
 }
 
+// Roboto Mono não tem Semi Bold no Figma: mandar o estilo gera
+// fonte ausente com métrica de fallback (36 itens na importação).
+// Bold mantém o avanço. Toda troca de família passa por aqui.
+function figmaFontStyle(family: string, style: string): string {
+  return family === "Roboto Mono" && style === "Semi Bold" ? "Bold" : style;
+}
+
 function fontOf(node: CaptureNode): FontChoice {
   const family = resolveFamily(node.styles["font-family"]);
   const weight = node.styles["font-weight"] ?? "";
@@ -1812,9 +1819,7 @@ function fontOf(node: CaptureNode): FontChoice {
         : Number(weight) >= 500
           ? "Medium"
           : "Regular";
-  // Roboto Mono não tem Semi Bold no Figma: mandar o estilo gera
-  // fonte ausente com métrica de fallback. Bold mantém o avanço.
-  if (family === "Roboto Mono" && style === "Semi Bold") style = "Bold";
+  style = figmaFontStyle(family, style);
   return { family, style, size: px(node.styles["font-size"]) ?? 16 };
 }
 
@@ -3911,6 +3916,7 @@ function emitTextFields(
       .map((line) => line.slice(0, maxChars))
       .join("\n");
     font.family = "Roboto Mono";
+    font.style = figmaFontStyle(font.family, font.style);
     font.size = 13;
   }
   fields.fontName = { family: font.family, style: font.style, postscript: "" };

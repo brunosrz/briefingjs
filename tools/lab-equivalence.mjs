@@ -7,7 +7,7 @@
 //
 // Uso:
 //   node tools/lab-equivalence.mjs [--skip-build]
-//     [--saida-html pasta] [--saida-tanstack pasta]
+//     [--output-html pasta] [--output-tanstack pasta]
 //     [--report pasta]
 // Sem --skip-build, builda os dois labs (CLI compilada) pros outputs
 // e compara os gabaritos gerados. Com --skip-build, lê os gabaritos
