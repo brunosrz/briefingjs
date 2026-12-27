@@ -4105,7 +4105,13 @@ function emitirNo(
     // that fit the full box wraps in the content box under Figma
     // metrics (CI, real JetBrains Mono loaded). Auto-width lets
     // Figma size by the glyph, same as box-paint buttons.
-    if (singleLineText) campos.textAutoResize = "WIDTH_AND_HEIGHT";
+    if (
+      singleLineText ||
+      contentHeight <= lineHeightPx * 1.6 ||
+      ((verticalCenter || horizontalCenter) &&
+        glyphWidth <= contentWidth * 1.2)
+    )
+      campos.textAutoResize = "WIDTH_AND_HEIGHT";
     campos.strokePaints = [];
     aplicarFilhoFlex(fundoCampos, no, paiFlex);
     ctx.nodes.push(fundoCampos);
