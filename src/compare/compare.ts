@@ -21,6 +21,12 @@ import {
   type FigStructuralFinding,
   figNodesOf,
 } from "../emit/fig-nodes.js";
+import {
+  type FigBlob,
+  isJsonObject,
+  type JsonObject,
+  type JsonValue,
+} from "../vtypes/index.js";
 import { checkProof } from "./proof-check.js";
 
 export type { FigNodeMap } from "../emit/fig-nodes.js";
@@ -209,9 +215,8 @@ export interface CompareOptions {
   figNodeMap?: FigNodeMap | null;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+type Obj = JsonObject;
+const isObj = isJsonObject;
 const s = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
 const n = (v: unknown): number | null =>
@@ -334,10 +339,8 @@ function hiddenOf(
   const payload = payloadOf(v);
   return (
     v.hidden === true ||
-    v.hidden === true ||
     v.isHidden === true ||
     classes.includes("hidden") ||
-    payload.hidden === true ||
     payload.hidden === true ||
     "hidden" in attributes ||
     // aria-hidden pintado continua front visível (decorativo); oculto
@@ -1680,17 +1683,15 @@ export async function compareAll(
     // limitacoes dava pass indevido com 432 limitações nomeadas.
     // telas manda; screens só quando não há telas (sem contar o
     // espelho duas vezes).
-    const hasCaptureScreens =
-      isObj(reference) &&
-      Array.isArray(reference.captureScreens) &&
-      reference.captureScreens.length > 0;
-    const screens = isObj(reference)
-      ? hasCaptureScreens
-        ? (reference.captureScreens as unknown[])
-        : Array.isArray(reference.screens)
-          ? reference.screens
-          : []
-      : [];
+    const captureScreens: JsonValue[] =
+      isObj(reference) && Array.isArray(reference.captureScreens)
+        ? reference.captureScreens
+        : [];
+    const screens: JsonValue[] = captureScreens.length
+      ? captureScreens
+      : isObj(reference) && Array.isArray(reference.screens)
+        ? reference.screens
+        : [];
     let total = 0;
     let truncadas = 0;
     const porTipo = new Map<string, number>();
@@ -3321,7 +3322,7 @@ export interface FigLayoutMutation {
   field: string | null;
   nodeChanges: Obj[];
   /** mensagem.blobs (Blob{bytes}[]) for commandsBlob geometry. */
-  blobs: Obj[];
+  blobs: FigBlob[];
   reference: unknown;
   graph: unknown;
   /** .fig zip image formats by hash hex, when the fixture has paints. */
@@ -3336,7 +3337,7 @@ export interface FigLayoutMutationResult {
 }
 
 /** Encode a path command stream as a Blob{bytes} (f32 LE points). */
-function pathBlob(commands: [number, ...number[]][]): Obj {
+function pathBlob(commands: [number, ...number[]][]): FigBlob {
   const bytes: number[] = [];
   const scratch = new DataView(new ArrayBuffer(4));
   for (const [command, ...coords] of commands) {
@@ -3356,7 +3357,7 @@ function pathBlob(commands: [number, ...number[]][]): Obj {
 
 function figLayoutGolden(): {
   nodeChanges: Obj[];
-  blobs: Obj[];
+  blobs: FigBlob[];
   reference: Obj;
 } {
   const guid = (localID: number) => ({ sessionID: 1, localID });
@@ -3590,7 +3591,9 @@ function figLayoutGolden(): {
     components: [],
   };
   // blobs[0]: the icon glyph (triangle outline inside the 24 box).
-  const blobs: Obj[] = [pathBlob([[1, 4, 20], [2, 12, 4], [2, 20, 20], [0]])];
+  const blobs: FigBlob[] = [
+    pathBlob([[1, 4, 20], [2, 12, 4], [2, 20, 20], [0]]),
+  ];
   return { nodeChanges, blobs, reference };
 }
 
@@ -3599,7 +3602,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     id: string,
     description: string,
     field: string | null,
-    mutate: (nodeChanges: Obj[], reference: Obj, blobs: Obj[]) => void,
+    mutate: (nodeChanges: Obj[], reference: Obj, blobs: FigBlob[]) => void,
     imageFormats?: Map<string, string>,
   ): FigLayoutMutation => {
     const { nodeChanges, blobs, reference } = figLayoutGolden();
@@ -4141,9 +4144,11 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.iconGlyph",
       (nodes) => {
         const glyph = byId(nodes, 24);
-        glyph.strokeGeometry = glyph.fillGeometry;
+        if (glyph.fillGeometry !== undefined)
+          glyph.strokeGeometry = glyph.fillGeometry;
         delete glyph.fillGeometry;
-        glyph.strokePaints = glyph.fillPaints;
+        if (glyph.fillPaints !== undefined)
+          glyph.strokePaints = glyph.fillPaints;
         glyph.fillPaints = [];
       },
     ),

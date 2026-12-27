@@ -24,6 +24,7 @@ import {
   type ResolvedSite,
   type SiteConfig,
 } from "../core/contracts.js";
+import { type DetectRawObject, isJsonObject } from "../vtypes/index.js";
 
 export const CONFIG_FILE = "briefingjs.json";
 export const DEFAULT_OUTPUT = "export";
@@ -891,7 +892,7 @@ const CHAVES_SITE = new Set([
 
 /** Valida sites[].assets[] (declaração de procedência) e afins. */
 function validarAssetsEScreenshot(
-  value: Record<string, unknown>,
+  value: DetectRawObject,
   onde: string,
   problemas: string[],
 ): void {
@@ -1008,9 +1009,7 @@ const ACOES_ESTADO = new Set([
   "wait",
 ]);
 
-function ehObjeto(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
+const ehObjeto = isJsonObject;
 
 function validarMapaStrings(
   value: unknown,
@@ -1442,13 +1441,13 @@ export function validateConfig(
   origin = "briefingjs.json",
 ): BriefingConfig {
   const problemas: string[] = [];
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  if (!isJsonObject(data)) {
     throw new BriefingError(
       "CONFIG_INVALID",
       `${origin}: precisa ser um objeto JSON`,
     );
   }
-  const config = data as Record<string, unknown>;
+  const config = data;
   for (const chave of Object.keys(config)) {
     if (!CHAVES_TOPO.has(chave))
       problemas.push(`${origin}: chave desconhecida "${chave}"`);
@@ -1476,11 +1475,11 @@ export function validateConfig(
   } else {
     config.sites.forEach((siteBruto, i) => {
       const onde = `${origin}: sites[${i}]`;
-      if (!siteBruto || typeof siteBruto !== "object") {
+      if (!isJsonObject(siteBruto)) {
         problemas.push(`${onde} precisa ser objeto`);
         return;
       }
-      const site = siteBruto as Record<string, unknown>;
+      const site = siteBruto;
       for (const chave of Object.keys(site)) {
         if (!CHAVES_SITE.has(chave))
           problemas.push(`${onde}: chave desconhecida "${chave}"`);
@@ -1518,7 +1517,7 @@ export function validateConfig(
       { hint: "corrija o briefingjs.json ou apague pra redescobrir" },
     );
   }
-  return data as BriefingConfig;
+  return data as DetectRawObject & BriefingConfig;
 }
 
 /** Lê e valida o briefingjs.json se existir; null se não existir. */

@@ -12,6 +12,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { findBrowser } from "../capture/browser.js";
 import type { BuilderId, ResolvedSite } from "../core/contracts.js";
 import { readPackageJson } from "../detect/detect.js";
+import {
+  isJsonObject,
+  isJsonValue,
+  type JsonObject,
+  type JsonValue,
+  parseJsonValue,
+} from "../vtypes/index.js";
 
 // ---------------------------------------------------------------------------
 // Eventos da página: requestfailed / resposta HTTP / console /
@@ -162,17 +169,17 @@ const ISO_RE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 /** Valor canônico comparável entre rodadas (chaves ordenadas, volátil fora). */
-export function canonicalizeCaptureValue(value: unknown): unknown {
+export function canonicalizeCaptureValue(value: unknown): JsonValue {
   if (typeof value === "string") {
     if (ISO_RE.test(value)) return "<timestamp>";
     return canonicalizeUrl(value);
   }
   if (Array.isArray(value)) return value.map(canonicalizeCaptureValue);
   if (value && typeof value === "object") {
-    const output: Record<string, unknown> = {};
-    for (const chave of Object.keys(value as Record<string, unknown>).sort()) {
+    const output: JsonObject = {};
+    for (const chave of Object.keys(value).sort()) {
       if (CAMPOS_VOLATEIS.has(chave)) continue;
-      const bruto = (value as Record<string, unknown>)[chave];
+      const bruto: unknown = Reflect.get(value, chave);
       // Bytes de imagem entram pelo hash, não pelo base64 inteiro.
       if (chave === "data" && typeof bruto === "string") {
         output[chave] =
@@ -183,7 +190,7 @@ export function canonicalizeCaptureValue(value: unknown): unknown {
     }
     return output;
   }
-  return value;
+  return isJsonValue(value) ? value : null;
 }
 
 export function captureHash(value: unknown): string {
@@ -543,21 +550,22 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
   }
   if (nitroJson) {
     try {
-      const data = JSON.parse(nitroJson.text) as Record<string, unknown>;
+      const parsed = parseJsonValue(nitroJson.text);
+      const data: JsonObject = isJsonObject(parsed) ? parsed : {};
       for (const chave of Object.keys(data)) nitroOptions.add(chave);
       const handlers = data.scannedHandlers ?? data.handlers;
       if (Array.isArray(handlers))
         for (const h of handlers) {
           if (typeof h === "string") scannedHandlers.add(h);
-          else if (h && typeof h === "object") {
-            const route = (h as Record<string, unknown>).route;
+          else if (isJsonObject(h)) {
+            const route = h.route;
             if (typeof route === "string") scannedHandlers.add(route);
           }
         }
       const rules = data.routeRules;
-      if (rules && typeof rules === "object")
+      if (isJsonObject(rules))
         for (const chave of Object.keys(rules)) routeRules.add(chave);
-      const prerender = data.prerender as { routes?: unknown } | undefined;
+      const prerender = isJsonObject(data.prerender) ? data.prerender : null;
       if (Array.isArray(prerender?.routes))
         for (const r of prerender.routes)
           if (typeof r === "string") prerenderRoutes.add(r);

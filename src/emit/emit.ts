@@ -44,6 +44,12 @@ import {
   scanArtifacts,
 } from "../core/security.js";
 import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
+import {
+  isJsonObject,
+  type JsonObject,
+  type ManifestExtra,
+  type RunMetadata,
+} from "../vtypes/index.js";
 import { collectAssets } from "./assets.js";
 import { generateFig } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
@@ -60,9 +66,15 @@ import { generateReport, generateReportPdf } from "./report.js";
 export type { FigNode, FigNodeMap };
 export { FIGMA_REAL_EVIDENCE, FIGMA_REAL_NOT_PROVED };
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+type Obj = JsonObject;
+const isObj = isJsonObject;
+
+/** Narrow a raw bundle object into CaptureBundle, failing loudly. */
+function assertCaptureBundle(value: Obj): CaptureBundle {
+  if (!Array.isArray(value.screens) || !isJsonObject(value.project))
+    throw new Error("bundle sem screens/project: forma CaptureBundle inválida");
+  return value as Obj & CaptureBundle;
+}
 
 export interface EngineArtifact {
   /** Motor do build normal: "vanilla" | "vite" | "nitro" | ... */
@@ -112,7 +124,7 @@ export interface EmitOptions {
    * no manifesto ANTES da varredura — manifesto reescrito depois
    * da emissão ficaria fora do conjunto varrido.
    */
-  manifestExtra?: Record<string, unknown>;
+  manifestExtra?: ManifestExtra;
 }
 
 /** Emissão bloqueada por segurança: destino não recebeu artefato. */
@@ -188,7 +200,7 @@ export interface EmitManifest {
     artifacts: string[];
   };
   figNodeMap: FigNodeMap["counts"] | null;
-  run?: Record<string, unknown>;
+  run?: RunMetadata;
   compare: {
     ok: boolean;
     failures: number;
@@ -747,9 +759,9 @@ export async function emitAll(
     join(dirname(destination), ".briefingjs-quarantine-"),
   );
   try {
-    const captureBundle = (isOldBundle(bundle)
-      ? bundle
-      : graphToOldBundle(graph ?? bundle)) as unknown as CaptureBundle;
+    const captureBundle = assertCaptureBundle(
+      isOldBundle(bundle) ? bundle : graphToOldBundle(graph ?? bundle),
+    );
     const fonte = opts.fonte ?? "build normal + briefingjs";
     const theme = buildTheme(bundle ?? graph, opts.cssSources);
     const failOnSecret = opts.failOnSecret ?? true;
@@ -856,7 +868,7 @@ export async function emitAll(
     const limitations = [
       ...(opts.limitations ?? []),
       ...(Array.isArray(captureBundle.warnings)
-        ? (captureBundle.warnings as unknown[]).filter(
+        ? captureBundle.warnings.filter(
             (a): a is string => typeof a === "string",
           )
         : []),

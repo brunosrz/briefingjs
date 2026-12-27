@@ -14,10 +14,10 @@ import {
   type ClassifiedAsset,
   classifyAsset,
 } from "../core/security.js";
+import { isJsonObject, type JsonObject } from "../vtypes/index.js";
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+type Obj = JsonObject;
+const isObj = isJsonObject;
 
 export interface CollectAssetsOptions {
   declarations?: AssetDeclaration[];

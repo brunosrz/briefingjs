@@ -8,6 +8,7 @@
 // caminho muda e o id muda junto, declaredmente.
 
 import { createHash } from "node:crypto";
+import { toJsonObject, toJsonValue } from "../vtypes/index.js";
 import { isGenericName, nameComponent } from "./components.js";
 import type {
   BuilderId,
@@ -153,7 +154,7 @@ export function bundleToGraph(
         ...(nameProvenance ? { nameProvenance } : {}),
         ...(derivado ? { nomeOriginalGenerico: component.name } : {}),
         ...(component.variants ? { variants: component.variants } : {}),
-        model: component.model as unknown as Record<string, unknown>,
+        model: toJsonObject(component.model),
       },
     });
   });
@@ -275,7 +276,7 @@ export function bundleToGraph(
           ...(no.id ? { domId: no.id } : {}),
           ...(no.hidden ? { hidden: true } : {}),
           ...(no.attributes ? { attributes: no.attributes } : {}),
-          ...(no.library ? { library: no.library } : {}),
+          ...(no.library ? { library: toJsonValue(no.library) } : {}),
         },
       });
       edges.push({ from: paiId, to: id, kind: "contem" });

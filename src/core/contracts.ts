@@ -17,6 +17,8 @@
 // - Figma real nunca é vendido como provado sem importação real:
 //   `figmaReal: "not-proved"` é o padrão honesto.
 
+import type { JsonObject, JsonValue } from "../vtypes/index.js";
+
 /** Motores de build reconhecidos. `unknown` = descoberta não achou. */
 export type BuilderId =
   | "nitro"
@@ -245,7 +247,7 @@ export interface Entity {
     height?: number;
     hash?: string;
   };
-  payload?: Record<string, unknown>;
+  payload?: JsonObject;
   /** Marcador de componente (mestre ou instância), pro comparador. */
   component?: { name: string; masterId?: string; isMaster: boolean };
 }
@@ -343,6 +345,15 @@ export interface GabaritoScreen {
   title: string;
   theme?: string;
   locale?: string;
+  /** Estado da interface capturado (menu aberto, modal...). */
+  state?: string;
+  /** Campos aditivos da captura (limitações/estabilidade/assinatura). */
+  limitations?: JsonValue;
+  limitationsTotal?: number;
+  limitationsTruncated?: number;
+  stability?: { estavel: boolean; esperouMs: number };
+  signature?: JsonValue;
+  events?: JsonValue;
   root: GabaritoNode;
 }
 
@@ -376,6 +387,13 @@ export interface Reference {
     themeName?: string;
     language?: string;
     state?: string;
+    /** Campos aditivos da captura (limitações/estabilidade/assinatura). */
+    limitations?: JsonValue;
+    limitationsTotal?: number;
+    limitationsTruncated?: number;
+    stability?: { estavel: boolean; esperouMs: number };
+    signature?: JsonValue;
+    events?: JsonValue;
     root: GabaritoNode;
   }[];
   components: { id: string; name: string; model: GabaritoNode }[];

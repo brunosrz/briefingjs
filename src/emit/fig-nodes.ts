@@ -6,9 +6,10 @@
 // (extra no .fig ou expected ausente) é limitação declared, nunca
 // passe disfarçado: o gate só passa com tudo casado e igual.
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+
+type Obj = JsonObject;
+const isObj = isJsonObject;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
 const num = (v: unknown): number | null =>
@@ -492,7 +493,6 @@ function expectedFromTree(
   const hidden =
     inheritedHidden ||
     no.hidden === true ||
-    no.hidden === true ||
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
@@ -500,9 +500,7 @@ function expectedFromTree(
   // its overflow-x:auto wrap ships scaled to fit (table at
   // 420px), so expected geometry scales with it.
   const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
-  const visibleChildren = children.filter(
-    (filho) => filho.hidden !== true && filho.hidden !== true,
-  );
+  const visibleChildren = children.filter((filho) => filho.hidden !== true);
   const childFit = (
     filho: Obj,
   ): { scale: number; originX: number; originY: number } | null => {
@@ -731,7 +729,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         overflow: null,
         // Modelo oculto (dialog fechado, aria fora da tela): quem
         // governa a visibilidade do símbolo é a instância.
-        hidden: model?.hidden === true || model?.hidden === true,
+        hidden: model?.hidden === true,
         componentName: name,
         children: model
           ? (Array.isArray(model.children)
@@ -742,7 +740,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
                 filho,
                 componentNames,
                 `${id}#model/${i}`,
-                model.hidden === true || model.hidden === true,
+                model.hidden === true,
                 str(model.tag) === "svg",
               ),
             )
@@ -770,7 +768,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         overflow: null,
         // Modelo oculto (dialog fechado, aria fora da tela): quem
         // governa a visibilidade do símbolo é a instância.
-        hidden: model?.hidden === true || model?.hidden === true,
+        hidden: model?.hidden === true,
         componentName: str(e.name),
         children: model
           ? (Array.isArray(model.children)
@@ -781,7 +779,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
                 filho,
                 componentNames,
                 `${e.id}#model/${i}`,
-                model.hidden === true || model.hidden === true,
+                model.hidden === true,
                 str(model.tag) === "svg",
               ),
             )

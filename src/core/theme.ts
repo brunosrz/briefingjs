@@ -6,6 +6,12 @@
 // Tipos estruturais locais: contracts.ts nasce em paralelo; aqui
 // aceitamos qualquer objeto compatível (bundle antigo, grafo, gabarito).
 
+import {
+  type DeclaredTheme,
+  type DeclaredThemeModes,
+  isJsonObject,
+} from "../vtypes/index.js";
+
 export type TokenOrigin = "project" | "library" | "untokenized";
 export type ThemeMode = "light" | "dark";
 
@@ -55,9 +61,7 @@ export interface CssSource {
   origin?: "project" | "library";
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isObj = isJsonObject;
 const strMap = (v: unknown): Record<string, string> => {
   const out: Record<string, string> = {};
   if (isObj(v))
@@ -399,15 +403,12 @@ export function buildTheme(
 
 function countTheme(
   tokens: ThemeToken[],
-  declared: {
-    project: { light: object; dark: object };
-    library: { light: object; dark: object };
-  } | null,
+  declared: DeclaredTheme | null,
   libraryVars: string[] = [],
 ): ThemeCounts {
   const of = (o: TokenOrigin) => tokens.filter((t) => t.origin === o).length;
   const real = tokens.filter((t) => t.origin !== "untokenized");
-  const declaredCount = (b: { light: object; dark: object }) =>
+  const declaredCount = (b: DeclaredThemeModes) =>
     new Set([...Object.keys(b.light), ...Object.keys(b.dark)]).size;
   return {
     total: tokens.length,

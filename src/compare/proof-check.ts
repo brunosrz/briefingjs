@@ -5,9 +5,10 @@
 // ou texto, o gate reprova apontando a declaração. Prova ausente
 // ou ilegível é limitação declared, nunca passe.
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+
+type Obj = JsonObject;
+const isObj = isJsonObject;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
 

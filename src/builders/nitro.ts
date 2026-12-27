@@ -87,6 +87,12 @@ import {
 } from "../detect/detect.js";
 import { emitAll } from "../emit/emit.js";
 import {
+  type BrowserContextOptions,
+  type CdpParams,
+  type CdpResult,
+  toJsonValue,
+} from "../vtypes/index.js";
+import {
   buildInteractionGraph,
   type CaptureEvent,
   canonicalizeUrl,
@@ -2649,7 +2655,7 @@ async function abrirPlaywright(): Promise<CaptureDriver> {
   const modulo = (await import(especificador)) as {
     chromium: {
       launch(options: { args: string[]; executablePath?: string }): Promise<{
-        newContext(options: Record<string, unknown>): Promise<{
+        newContext(options: BrowserContextOptions): Promise<{
           newPage(): Promise<{
             setViewportSize(t: {
               width: number;
@@ -2833,17 +2839,14 @@ async function abrirCdp(binario: string): Promise<CaptureDriver> {
   let proximoId = 1;
   const pendentes = new Map<
     number,
-    (m: {
-      result?: Record<string, unknown>;
-      error?: { message: string };
-    }) => void
+    (m: { result?: CdpResult; error?: { message: string } }) => void
   >();
   ws.addEventListener("message", (evento) => {
     const mensagem = JSON.parse(String(evento.data)) as {
       id?: number;
       method?: string;
-      params?: Record<string, unknown>;
-      result?: Record<string, unknown>;
+      params?: CdpParams;
+      result?: CdpResult;
       error?: { message: string };
     };
     // Eventos de captura (CDP): rede/console/pageerror registrados,
@@ -2923,11 +2926,8 @@ async function abrirCdp(binario: string): Promise<CaptureDriver> {
   });
   const enviar = (
     metodo: string,
-    params: Record<string, unknown> = {},
-  ): Promise<{
-    result?: Record<string, unknown>;
-    error?: { message: string };
-  }> =>
+    params: CdpParams = {},
+  ): Promise<{ result?: CdpResult; error?: { message: string } }> =>
     new Promise((resolvePromise) => {
       const id = proximoId++;
       pendentes.set(id, resolvePromise);
@@ -3677,33 +3677,29 @@ export async function captureProduction(
   // aditivos por tela, e a entidade tela do grafo ganha payload —
   // página por combinação identificável nas três camadas.
   screens.forEach((screen, index) => {
-    const referenceScreen = reference.screens[index] as
-      | ((typeof reference.screens)[number] & Record<string, unknown>)
-      | undefined;
+    const referenceScreen = reference.screens[index];
     if (referenceScreen) {
       if (screen.themeName) referenceScreen.theme = screen.themeName;
       if (screen.language) referenceScreen.locale = screen.language;
       if (screen.state) referenceScreen.state = screen.state;
-      referenceScreen.limitations = screen.limitations;
+      referenceScreen.limitations = toJsonValue(screen.limitations);
       referenceScreen.limitationsTotal = screen.limitationsTotal;
       referenceScreen.limitationsTruncated = screen.limitationsTruncated;
       referenceScreen.stability = screen.stability;
-      referenceScreen.signature = screen.signature;
-      referenceScreen.events = screen.events;
+      referenceScreen.signature = toJsonValue(screen.signature);
+      referenceScreen.events = toJsonValue(screen.events);
     }
-    const captureScreen = reference.captureScreens[index] as
-      | ((typeof reference.captureScreens)[number] & Record<string, unknown>)
-      | undefined;
+    const captureScreen = reference.captureScreens[index];
     if (captureScreen) {
       if (screen.themeName) captureScreen.themeName = screen.themeName;
       if (screen.language) captureScreen.language = screen.language;
       if (screen.state) captureScreen.state = screen.state;
-      captureScreen.limitations = screen.limitations;
+      captureScreen.limitations = toJsonValue(screen.limitations);
       captureScreen.limitationsTotal = screen.limitationsTotal;
       captureScreen.limitationsTruncated = screen.limitationsTruncated;
       captureScreen.stability = screen.stability;
-      captureScreen.signature = screen.signature;
-      captureScreen.events = screen.events;
+      captureScreen.signature = toJsonValue(screen.signature);
+      captureScreen.events = toJsonValue(screen.events);
     }
     const entidade = graph.entities.find(
       (e) => e.id === `frame:${screen.route}@${screen.variant}`,
@@ -3714,11 +3710,11 @@ export async function captureProduction(
         ...(screen.themeName ? { themeName: screen.themeName } : {}),
         ...(screen.language ? { language: screen.language } : {}),
         ...(screen.state ? { state: screen.state } : {}),
-        limitations: screen.limitations,
+        limitations: toJsonValue(screen.limitations),
         limitationsTotal: screen.limitationsTotal,
         limitationsTruncated: screen.limitationsTruncated,
-        stability: screen.stability,
-        signature: screen.signature,
+        stability: toJsonValue(screen.stability),
+        signature: toJsonValue(screen.signature),
       };
       const detalhe = [
         screen.themeName ? `themeName ${screen.themeName}` : null,
@@ -4173,7 +4169,7 @@ export async function buildFigmaArtifacts(
         url: servidor.url,
         routes: graph.manifest.routes,
         counts: graph.manifest.counts,
-        capture: captureMode,
+        capture: toJsonValue(captureMode),
       },
     });
   } catch (erro) {

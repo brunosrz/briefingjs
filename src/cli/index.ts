@@ -60,6 +60,7 @@ import {
 import { collectAssets } from "../emit/assets.js";
 import { decodeFigStrings } from "../emit/emit.js";
 import { emitMergedFig } from "../emit/merged.js";
+import { parseJsonValue } from "../vtypes/index.js";
 
 const AJUDA = `briefingjs — extensão dos sistemas de build: builda o site e, junto, o Figma
 
@@ -385,7 +386,7 @@ async function runMerge(options: Opcoes): Promise<number> {
       );
     return {
       name,
-      bundle: JSON.parse(readFileSync(bundlePath, "utf8")) as unknown,
+      bundle: parseJsonValue(readFileSync(bundlePath, "utf8")),
     };
   });
   const outputPath = resolve(options.output ?? "briefingjs-merged.fig");
@@ -443,7 +444,7 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     const graph = JSON.parse(readFileSync(graphPath, "utf8")) as BundleGraph;
     const bundlePath = join(site.outputDir, "bundle.json");
     const bundle = existsSync(bundlePath)
-      ? (JSON.parse(readFileSync(bundlePath, "utf8")) as unknown)
+      ? parseJsonValue(readFileSync(bundlePath, "utf8"))
       : graph;
     const figNome = readdirSync(site.outputDir).find((name) =>
       name.endsWith(".fig"),

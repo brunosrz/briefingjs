@@ -8,13 +8,13 @@
 // coleções de variáveis sem conflito e contraste por mode.
 
 import type { CaptureBundle } from "../core/model.js";
+import { isJsonObject, type JsonObject } from "../vtypes/index.js";
 import { inspectFigPaints, type PaintInspection } from "./emit.js";
 import { mergeFigPages } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+type Obj = JsonObject;
+const isObj = isJsonObject;
 
 export interface MergedPage {
   name: string;

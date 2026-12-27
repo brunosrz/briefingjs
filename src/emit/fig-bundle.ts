@@ -3061,8 +3061,8 @@ function solidPaint(color: Rgba, ref?: VariableRef | null): Obj {
   };
 }
 
-function colorKey(color: Record<string, unknown>): string {
-  const channel = (value: unknown): number =>
+function colorKey(color: Partial<Rgba>): string {
+  const channel = (value: number | undefined): number =>
     Math.round(Math.max(0, Math.min(1, Number(value ?? 0))) * 255);
   return `${channel(color.r)},${channel(color.g)},${channel(color.b)},${channel(color.a ?? 1)}`;
 }
@@ -4345,9 +4345,7 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
 // precisam dos bytes das imagens coletados na conversão.
 let lastContext: EmitContext | null = null;
 
-export function bundleToMessage(
-  rawBundle: CaptureBundle,
-): Record<string, unknown> {
+export function bundleToMessage(rawBundle: CaptureBundle): Obj {
   // Lib-specific frames (Monaco/xterm) before the generic path:
   // registry handlers rewrite collapsed lib nodes into faithful
   // editor/terminal frames with selectable text.

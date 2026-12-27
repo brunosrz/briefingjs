@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { CSS_PROPERTIES } from "../core/css.js";
 import type { CaptureNode } from "../core/model.js";
 import { freePort } from "../core/server.js";
+import type { CdpMessage, CdpParams } from "../vtypes/index.js";
 import type { RouteCapture } from "./capture.js";
 
 // ---------------------------------------------------------------------------
@@ -1339,32 +1340,23 @@ export class PlaywrightCapturer extends TransportCapturer {
 // CDP direto no Chromium/Chrome da máquina
 // ---------------------------------------------------------------------------
 
-interface CdpResponse {
-  id?: number;
-  result?: Record<string, unknown>;
-  error?: { message: string };
-}
-
 // Conexão CDP mínima: requisição/resposta por id sobre WebSocket.
 // Eventos do protocolo (sem id) são ignorados — o pipeline espera
 // por tempo, não por evento.
 class CdpConnection {
   private nextId = 1;
-  private readonly waiting = new Map<number, (response: CdpResponse) => void>();
+  private readonly waiting = new Map<number, (response: CdpMessage) => void>();
 
   constructor(private readonly socket: WebSocket) {
     socket.addEventListener("message", (event) => {
-      const response = JSON.parse(String(event.data)) as CdpResponse;
+      const response = JSON.parse(String(event.data)) as CdpMessage;
       if (response.id === undefined) return;
       this.waiting.get(response.id)?.(response);
       this.waiting.delete(response.id);
     });
   }
 
-  request(
-    method: string,
-    params: Record<string, unknown> = {},
-  ): Promise<CdpResponse> {
+  request(method: string, params: CdpParams = {}): Promise<CdpMessage> {
     const id = this.nextId++;
     return new Promise((resolve) => {
       this.waiting.set(id, resolve);
