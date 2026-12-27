@@ -334,10 +334,13 @@ test("fonte: pilha genérica/de sistema não vai pro .fig", () => {
     resolverFamilia('"Inter", ui-sans-serif, system-ui, sans-serif'),
     "Inter",
   );
+  // JetBrains Mono não existe na biblioteca do Figma: mapeia
+  // pra Roboto Mono, senão o Figma real avisa fonte ausente.
   assert.equal(
     resolverFamilia('"JetBrains Mono", ui-monospace, Menlo, monospace'),
-    "JetBrains Mono",
+    "Roboto Mono",
   );
+  assert.equal(resolverFamilia('"Segoe WPC", "Segoe UI", sans-serif'), "Inter");
   assert.equal(
     resolverFamilia(
       '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji"',

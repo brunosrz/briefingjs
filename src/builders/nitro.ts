@@ -1339,6 +1339,40 @@ const ASSENTAR_PAGINA = `(async () => {
 })()`;
 
 /**
+ * Isolamento da tela base: menu/popover aberto (persistido em
+ * storage, driver CDP sem contexto isolado, foco/hover residual)
+ * não vaza pra captura sem estado — menu de labs aberto sobre o
+ * hero no frame base era esse vazamento. Escape primeiro (handler
+ * do próprio site fecha menu/nav), popover transitório fecha pela
+ * API, gatilho aria-haspopup ainda expandido recebe o clique de
+ * fechar. Dialog/details/accordion abertos são conteúdo da tela
+ * base e ficam. Estado declarado nunca passa por aqui.
+ */
+const RESET_BASE_STATE = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const target of [document.activeElement, document.body, document.documentElement]) {
+    if (!target) continue;
+    for (const type of ["keydown", "keyup"])
+      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
+  }
+  document.documentElement.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  await wait(60);
+  for (const el of document.querySelectorAll("[popover]")) {
+    try { if (el.matches(":popover-open")) el.hidePopover(); } catch {}
+  }
+  for (const trigger of document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')) {
+    try { trigger.click(); } catch {}
+  }
+  await wait(60);
+  try { document.activeElement?.blur?.(); } catch {}
+  window.scrollTo(0, 0);
+  await wait(60);
+  return {
+    stillExpanded: document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').length,
+  };
+})()`;
+
+/**
  * Less no navegador (less.js): espera compilar antes de capturar.
  * Sem Less, resolve na hora. Com link stylesheet/less sem o style
  * gerado (ou pageLoadFinished pendente), espera até o teto e
@@ -1570,12 +1604,40 @@ function scriptExtrator(): string {
     "animation-iteration-count",
     "animation-play-state",
     "transition-delay",
+    // Layout/texto que a lista base não cobre: grade implícita e
+    // alinhamento (stats/footer colapsavam sem), quebra de texto e
+    // recorte de conteúdo (carrossel/tabela).
+    "justify-items",
+    "align-content",
+    "grid-auto-flow",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "overflow-wrap",
+    "word-break",
+    "text-overflow",
+    "object-position",
   ];
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
     const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
+    // Valor com cara de default mas semântico: overflow-x:auto do
+    // trilho/tabela era descartado como "auto" e o Figma vazava o
+    // carrossel; idem white-space/visibility/min-*/z-index/opacity.
+    const keepAlways = new Set([
+      "display", "position", "overflow", "overflow-x", "overflow-y",
+      "white-space", "visibility", "opacity", "z-index",
+      "min-width", "min-height", "max-width", "max-height",
+      "flex-basis", "flex-shrink", "width", "height",
+      "top", "right", "bottom", "left",
+      "grid-template-columns", "grid-template-rows",
+      "grid-auto-columns", "grid-auto-rows",
+      "align-items", "align-self", "align-content",
+      "justify-content", "justify-self", "justify-items", "place-items",
+      "text-transform", "letter-spacing", "line-height", "transform",
+      "overflow-wrap", "word-break", "text-overflow",
+    ]);
     const limitacoes = [];
     const MAX_LIMITACOES = 1000;
     let limitacoesTotal = 0;
@@ -1713,7 +1775,7 @@ function scriptExtrator(): string {
       for (const p of props) {
         const v = cs.getPropertyValue(p).trim();
         if (!v) continue;
-        if (defaults.has(v) && p !== "display" && p !== "position") continue;
+        if (defaults.has(v) && !keepAlways.has(p)) continue;
         estilos[p] = v;
       }
       return estilos;
@@ -1767,27 +1829,73 @@ function scriptExtrator(): string {
       if (texto && texto !== '""') no.texto = texto;
       return no;
     }
-    function converter(el, caminho, deslocX, deslocY) {
+    // context.hidden: ancestral display:none/clone — filho não
+    // volta a ser visível (visibility, ao contrário, pode ser
+    // reaberta pelo filho e vale pelo computed de cada nó).
+    // context.clip: caixa de recorte dos ancestrais com overflow
+    // hidden/clip/auto/scroll, pra marcar quem o navegador recorta.
+    function converter(el, caminho, deslocX, deslocY, context) {
+      const ctx = context ?? { hidden: false, clip: null };
       const tag = el.tagName.toLowerCase();
       if (ignorar.has(tag)) return null;
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      const retangulo = {
-        x: r.x + window.scrollX + deslocX,
-        y: r.y + window.scrollY + deslocY,
-        largura: r.width, altura: r.height,
-      };
+      const displayNone = cs.display === "none";
+      // display:none não tem caixa: retângulo 0,0,0,0 sempre.
+      // Somar o scroll inventava y=scrollY pro menu fechado e a
+      // geometria do oculto mudava conforme o estado capturado.
+      const retangulo = displayNone || (ctx.hidden && r.width === 0 && r.height === 0)
+        ? { x: 0, y: 0, largura: 0, altura: 0 }
+        : {
+            x: r.x + window.scrollX + deslocX,
+            y: r.y + window.scrollY + deslocY,
+            largura: r.width, altura: r.height,
+          };
+      const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
+      const hardHidden = ctx.hidden || displayNone || isClone ||
+        (tag === "dialog" && !el.open);
+      const offDocument = !hardHidden &&
+        (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0);
+      // Caixa de recorte pros filhos: overflow que recorta/rola
+      // limita o eixo; visible não limita (o pai pode limitar).
+      const clipsAxis = (v) => v === "hidden" || v === "clip" || v === "auto" || v === "scroll";
+      let clip = ctx.clip;
+      if (!hardHidden && (clipsAxis(cs.overflowX) || clipsAxis(cs.overflowY))) {
+        clip = {
+          x1: clipsAxis(cs.overflowX)
+            ? Math.max(ctx.clip?.x1 ?? -Infinity, retangulo.x)
+            : (ctx.clip?.x1 ?? -Infinity),
+          x2: clipsAxis(cs.overflowX)
+            ? Math.min(ctx.clip?.x2 ?? Infinity, retangulo.x + retangulo.largura)
+            : (ctx.clip?.x2 ?? Infinity),
+          y1: clipsAxis(cs.overflowY)
+            ? Math.max(ctx.clip?.y1 ?? -Infinity, retangulo.y)
+            : (ctx.clip?.y1 ?? -Infinity),
+          y2: clipsAxis(cs.overflowY)
+            ? Math.min(ctx.clip?.y2 ?? Infinity, retangulo.y + retangulo.altura)
+            : (ctx.clip?.y2 ?? Infinity),
+        };
+      }
+      const childCtx = { hidden: hardHidden, clip };
       const filhos = [];
       const caminhoFilho = () =>
         caminho === "" ? String(filhos.length) : caminho + "." + filhos.length;
       const antes = pseudo(el, "before", retangulo, caminhoFilho());
-      if (antes) filhos.push(antes);
+      if (antes) {
+        if (hardHidden) antes.oculto = true;
+        filhos.push(antes);
+      }
       const temElemento = el.children.length > 0;
-      const converterFilhos = (raiz, dx, dy) => {
+      // Shadow sem <slot>: o light DOM não é renderizado (texto de
+      // reserva do bruno-status sobrepunha o texto do shadow no
+      // rodapé). Com slot, light DOM entra como filho achatado.
+      const shadow = el.shadowRoot ?? null;
+      const shadowHasSlot = shadow ? Boolean(shadow.querySelector("slot")) : false;
+      const converterFilhos = (raiz, dx, dy, textAsSpan) => {
         for (const filho of raiz.childNodes) {
           if (filho.nodeType === 3) {
             const texto = filho.textContent.replace(/\\s+/g, " ").trim();
-            if (texto && temElemento) {
+            if (texto && (temElemento || textAsSpan)) {
               // Range sem o espaço das pontas: "<span>01</span> visão"
               // no HTML e o mesmo texto via JSX têm o espaço em nós
               // diferentes; incluir o espaço inicial no retângulo
@@ -1799,25 +1907,33 @@ function scriptExtrator(): string {
               faixa.setStart(filho, inicio);
               faixa.setEnd(filho, fim);
               const fr = faixa.getBoundingClientRect();
-              filhos.push({
+              const spanTexto = {
                 tag: "span", classes: [],
                 estilos: {
                   color: cs.color, "font-family": cs.fontFamily,
                   "font-size": cs.fontSize, "font-weight": cs.fontWeight,
                   "line-height": cs.lineHeight, "letter-spacing": cs.letterSpacing,
+                  "white-space": cs.whiteSpace, visibility: cs.visibility,
+                  "text-transform": cs.textTransform,
+                  "overflow-wrap": cs.overflowWrap, "word-break": cs.wordBreak,
                   display: "inline",
                 },
-                retangulo: {
-                  x: fr.x + window.scrollX + dx, y: fr.y + window.scrollY + dy,
-                  largura: fr.width, altura: fr.height,
-                },
+                retangulo: hardHidden || (fr.width === 0 && fr.height === 0)
+                  ? { x: 0, y: 0, largura: 0, altura: 0 }
+                  : {
+                      x: fr.x + window.scrollX + dx, y: fr.y + window.scrollY + dy,
+                      largura: fr.width, altura: fr.height,
+                    },
                 texto, filhos: [],
-              });
+              };
+              if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+                spanTexto.oculto = true;
+              filhos.push(spanTexto);
             }
             continue;
           }
           if (filho.nodeType !== 1) continue;
-          const convertido = converter(filho, caminhoFilho(), dx, dy);
+          const convertido = converter(filho, caminhoFilho(), dx, dy, childCtx);
           if (convertido) filhos.push(convertido);
         }
       };
@@ -1853,45 +1969,47 @@ function scriptExtrator(): string {
         if (doc?.body) {
           registrar(caminho, tag, "iframe", "capturado",
             "iframe mesma origem atravessado com deslocamento do retângulo");
-          const antesFilhos = filhos.length;
-          converterFilhos(doc.body, retangulo.x - window.scrollX, retangulo.y - window.scrollY);
-          void antesFilhos;
+          converterFilhos(doc.body, retangulo.x - window.scrollX, retangulo.y - window.scrollY, false);
         } else {
           registrar(caminho, tag, "iframe", "limitacao",
             "iframe cross-origin ou sem documento acessível: só o retângulo foi capturado");
         }
       } else {
-        converterFilhos(el, deslocX, deslocY);
-        if (el.shadowRoot) {
+        if (!shadow || shadowHasSlot)
+          converterFilhos(el, deslocX, deslocY, Boolean(shadow));
+        if (shadow) {
           registrar(caminho, tag, "shadow-dom", "capturado",
             "shadow DOM aberto atravessado; estilos herdados do host");
-          converterFilhos(el.shadowRoot, deslocX, deslocY);
+          converterFilhos(shadow, deslocX, deslocY, false);
         } else if (tag.includes("-") && el.children.length === 0 && !el.textContent?.trim()) {
           registrar(caminho, tag, "shadow-dom", "limitacao",
             "custom element sem filhos visíveis: shadow fechado (ou vazio) não é inspecionável");
         }
       }
       const depois = pseudo(el, "after", retangulo, caminhoFilho());
-      if (depois) filhos.push(depois);
+      if (depois) {
+        if (hardHidden) depois.oculto = true;
+        filhos.push(depois);
+      }
       const textoDireto = [...el.childNodes]
         .filter((n) => n.nodeType === 3)
         .map((n) => n.textContent)
         .join(" ").replace(/\\s+/g, " ").trim();
       const no = { tag, classes: [...el.classList], estilos: estilosDe(cs), retangulo, filhos };
       if (el.id) no.id = el.id;
-      if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) no.oculto = true;
-      if (tag === "dialog" && !el.open) no.oculto = true;
-      // Clone declarado de loop (carrossel triplicado): duplicação de
-      // implementação, não conteúdo novo — oculto contado à parte,
-      // nunca front visível duplicado na equivalência.
-      if (el.hasAttribute?.("data-briefing-clone")) no.oculto = true;
+      // [hidden] com display forçado por CSS está visível no
+      // navegador: quem manda é o computed, não o atributo.
+      if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+        no.oculto = true;
       // Fora do documento (medição de biblioteca, aria-container do
       // monaco em x=-15985, span de medição do recharts em y=-20000):
-      // não é front visível em nenhuma tela.
-      if (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0)
-        no.oculto = true;
+      // não é front visível em nenhuma tela. Não propaga: filho
+      // absoluto pode voltar pra página.
+      if (offDocument) no.oculto = true;
       if (textoColapsado) no.texto = textoColapsado;
-      else if (textoDireto && !temElemento) no.texto = textoDireto;
+      // Host com shadow: texto do light DOM é reserva/slot, nunca
+      // texto direto do host (senão duplica sobre o shadow).
+      else if (textoDireto && !temElemento && !shadow) no.texto = textoDireto;
       const metasAnimacao = metadadosAnimacao(el, caminho, tag);
       if (metasAnimacao) no.animacoes = metasAnimacao;
       if (tag === "img") no.texto = el.alt || el.getAttribute("src") || "";
@@ -1904,6 +2022,25 @@ function scriptExtrator(): string {
         if (a.name.startsWith("data-") || uteis.includes(a.name)) atributos[a.name] = a.value;
       }
       if (reconhecido) atributos["data-briefing-reconhecido"] = reconhecido;
+      // Recortado pelo overflow do ancestral (item do carrossel
+      // fora do trilho, tabela larga no wrap): continua no bundle
+      // como conteúdo rolável, marcado — quem emite recorta pelo
+      // overflow capturado, não vaza nem some com o nó.
+      if (!hardHidden && ctx.clip && retangulo.largura > 0 && retangulo.altura > 0) {
+        // Tolerancia de 1px: scroll fracionario do trilho
+        // marcava partial o item inteiro visivel por 0,4px.
+        const eps = 1;
+        const fora = retangulo.x + retangulo.largura <= ctx.clip.x1 + eps ||
+          retangulo.x >= ctx.clip.x2 - eps ||
+          retangulo.y + retangulo.altura <= ctx.clip.y1 + eps ||
+          retangulo.y >= ctx.clip.y2 - eps;
+        const cruza = retangulo.x < ctx.clip.x1 - eps ||
+          retangulo.x + retangulo.largura > ctx.clip.x2 + eps ||
+          retangulo.y < ctx.clip.y1 - eps ||
+          retangulo.y + retangulo.altura > ctx.clip.y2 + eps;
+        if (fora) atributos["data-briefing-clipped"] = "true";
+        else if (cruza) atributos["data-briefing-clipped"] = "partial";
+      }
       if (Object.keys(atributos).length) no.atributos = atributos;
       if (imagemCanvas) no.imagem = imagemCanvas;
       marcarLimitacoes(el, cs, caminho, tag, no);
@@ -2026,7 +2163,17 @@ function scriptExtrator(): string {
     for (const folha of document.styleSheets) {
       try { contarRegras(folha.cssRules); } catch { /* cross-origin */ }
     }
-    const raiz = converter(document.body, "", 0, 0);
+    const raiz = converter(document.body, "", 0, 0, { hidden: false, clip: null });
+    // Fundo declarado só no <html>: o body transparente herdava
+    // preto/vazio no frame. A cor efetiva da página é a do html.
+    if (raiz) {
+      const fundoBody = raiz.estilos?.["background-color"];
+      if (!fundoBody || fundoBody === "transparent" || fundoBody === "rgba(0, 0, 0, 0)") {
+        const fundoHtml = getComputedStyle(document.documentElement).backgroundColor;
+        if (fundoHtml && fundoHtml !== "transparent" && fundoHtml !== "rgba(0, 0, 0, 0)")
+          raiz.estilos["background-color"] = fundoHtml;
+      }
+    }
     let fontes = [];
     try {
       fontes = [...document.fonts].map((f) => f.family + ":" + f.status).sort();
@@ -2694,6 +2841,11 @@ export async function captureProduction(
           texto: string;
         }>(scriptAssert(setup));
 
+        if (!tela.state) {
+          // Tela base nasce fechada: menu/popover aberto é estado,
+          // e estado só entra onde declarado.
+          await pagina.evaluate(RESET_BASE_STATE);
+        }
         if (tela.state) {
           let resultado: { caminho: string };
           try {
@@ -2840,6 +2992,7 @@ export async function captureProduction(
           await pagina.evaluate(ASSENTAR_PAGINA);
           await pagina.evaluate(scriptAssert(setup));
           if (tela.state) await pagina.evaluate(scriptAcoes(tela.state));
+          else await pagina.evaluate(RESET_BASE_STATE);
           await esperarEstabilidade(pagina, captureEfetiva);
           const repetida =
             await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());

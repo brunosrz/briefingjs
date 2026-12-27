@@ -469,6 +469,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["autoRename", "bool", 14],
       ["stackCounterAlignContent", "StackCounterAlignContent", 343],
       ["stackLayoutVersion", "uint", 525],
+      ["styleID", "uint", 526],
     ]),
     msgDef("Message", [
       ["type", "MessageType", 1],
@@ -1349,6 +1350,78 @@ function ehTexto(no: No): boolean {
   return !TAGS_NAO_TEXTO.has(no.tag);
 }
 
+// Texto inline misto (h1/h2 com span colorido, p com strong/a):
+// um TEXT só com runs. Emitir cada span como TEXT absoluto
+// separado sobrepunha os pedaços no Figma real — o retângulo de
+// span inline multilinha é a união das linhas e a métrica da
+// fonte no Figma quebra diferente da do navegador ('em' atrás
+// de 'software útil'). Um TEXT com characterStyleIDs deixa o
+// Figma quebrar as linhas como um parágrafo só.
+interface TextRun {
+  text: string;
+  node: No;
+}
+
+const INLINE_RUN_TAGS = new Set([
+  "span", "a", "strong", "em", "code", "small", "b", "i", "u",
+  "s", "mark", "sub", "sup", "time", "abbr", "cite", "label",
+]);
+const MERGED_TEXT_TAGS = new Set([
+  "h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "td", "th",
+  "label", "button", "a", "span", "div", "summary", "figcaption",
+  "blockquote", "dt", "dd",
+]);
+
+function hasOwnBoxPaint(node: No): boolean {
+  const bg = node.estilos["background-color"]?.trim().toLowerCase();
+  if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") return true;
+  const borderWidth = Number.parseFloat(node.estilos["border-width"] ?? "0");
+  return borderWidth > 0 && node.estilos["border-style"] !== "none";
+}
+
+function collectTextRuns(node: No): TextRun[] | null {
+  if (!MERGED_TEXT_TAGS.has(node.tag) || node.filhos.length === 0) return null;
+  if (node.componente) return null;
+  // Flex/grid com filhos block é layout, não parágrafo: fundir
+  // apagava o espaçamento (seletor PT/EN) e a caixa do pai.
+  if (/flex|grid/.test(node.estilos.display ?? "")) return null;
+  const runs: TextRun[] = [];
+  if (node.texto?.trim()) runs.push({ text: node.texto, node });
+  const walk = (child: No): boolean => {
+    if (child.oculto) return true;
+    if (!INLINE_RUN_TAGS.has(child.tag) || hasOwnBoxPaint(child)) return false;
+    const display = child.estilos.display;
+    if (display && !/^(inline|inline-block|contents)$/.test(display)) return false;
+    if (child.texto) runs.push({ text: child.texto, node: child });
+    return child.filhos.every(walk);
+  };
+  if (!node.filhos.every(walk)) return null;
+  const visible = runs.filter((run) => run.text.trim().length > 0);
+  return visible.length > 1 ? visible : null;
+}
+
+function joinTextRuns(runs: TextRun[]): { characters: string; runRanges: { start: number; end: number; run: TextRun }[] } {
+  let characters = "";
+  const runRanges: { start: number; end: number; run: TextRun }[] = [];
+  for (const run of runs) {
+    const text = run.text.replaceAll("\0", "");
+    if (!text) continue;
+    if (characters && !/\s$/.test(characters) && !/^[\s.,;:!?%)\]]/.test(text)) {
+      // Espaço só quando a captura mostra separação: runs
+      // adjacentes (logo 'bruno'+'srz') não ganham espaço.
+      const prev = runRanges.at(-1)?.run.node.retangulo;
+      const cur = run.node.retangulo;
+      const separated =
+        !prev || !cur || cur.x > prev.x + prev.largura + 2 || cur.y > prev.y + 2;
+      if (separated) characters += " ";
+    }
+    const start = characters.length;
+    characters += text;
+    runRanges.push({ start, end: characters.length, run });
+  }
+  return { characters, runRanges };
+}
+
 // A pilha do CSS não é a fonte do Figma: o primeiro nome costuma
 // ser genérico/de sistema (-apple-system, ui-monospace, system-ui)
 // e o Figma marca "fonte ausente" — foi o print do labs/tanstack.
@@ -1377,6 +1450,11 @@ const FONTES_DE_SISTEMA = new Map<string, string>([
   ["-apple-system", "Inter"],
   ["blinkmacsystemfont", "Inter"],
   ["segoe ui", "Inter"],
+  ["segoe wpc", "Inter"],
+  // JetBrains Mono não existe na biblioteca do Figma de quem
+  // abre (fonte ausente no Figma real): Roboto Mono é a mono
+  // equivalente disponível.
+  ["jetbrains mono", "Roboto Mono"],
   ["helvetica neue", "Inter"],
   ["helvetica", "Inter"],
   ["arial", "Arimo"],
@@ -1467,6 +1545,7 @@ interface Caixa {
 }
 
 interface OpcoesMedir {
+  rotacaoAncestral?: number;
   preencher?: boolean;
   larguraForcada?: number;
   alturaForcada?: number;
@@ -1869,6 +1948,35 @@ function spanGrid(no: No): number {
   return 1;
 }
 
+// Rotação CSS do nó (computed style vem como matrix(a,b,c,d,tx,ty)).
+// Retângulo capturado de elemento rotacionado é o AABB: emitir
+// filhos com coordenadas AABB dentro de frame rotacionado
+// sobrepunha as linhas do terminal do hero no Figma real.
+function rotationOf(no: No): number {
+  const transform = no.estilos.transform ?? "";
+  const matrix = transform.match(
+    /matrix\((-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),/,
+  );
+  if (matrix) return Math.atan2(Number(matrix[2]), Number(matrix[1]));
+  const rotate = transform.match(/rotate\((-?[\d.]+)deg\)/);
+  return rotate ? (Number(rotate[1]) * Math.PI) / 180 : 0;
+}
+
+function unrotatedSize(
+  largura: number,
+  altura: number,
+  angulo: number,
+): { largura: number; altura: number } {
+  const cos = Math.abs(Math.cos(angulo));
+  const sen = Math.abs(Math.sin(angulo));
+  const det = cos * cos - sen * sen;
+  if (Math.abs(det) < 0.01) return { largura, altura };
+  return {
+    largura: Math.max(0, (largura * cos - altura * sen) / det),
+    altura: Math.max(0, (altura * cos - largura * sen) / det),
+  };
+}
+
 function medir(
   no: No,
   larguraDisp: number,
@@ -1892,6 +2000,10 @@ function medir(
   // Retângulo do navegador manda: posição dos filhos é o retângulo
   // deles menos o do pai (scroll em 0 na captura).
   if (no.retangulo) {
+    const angulo = rotationOf(no) || (opcoes.rotacaoAncestral ?? 0);
+    const tamanhoReal = angulo
+      ? unrotatedSize(no.retangulo.largura, no.retangulo.altura, angulo)
+      : { largura: no.retangulo.largura, altura: no.retangulo.altura };
     const filhos = filhosDe(no).map((filho) => {
       const caixa = medir(
         filho,
@@ -1899,19 +2011,36 @@ function medir(
         viewport,
         {
           preencher: false,
+          ...(angulo ? { rotacaoAncestral: angulo } : {}),
         },
       );
-      const x = filho.retangulo
+      let x = filho.retangulo
         ? filho.retangulo.x - (no.retangulo?.x ?? 0)
         : padL;
-      const y = filho.retangulo
+      let y = filho.retangulo
         ? filho.retangulo.y - (no.retangulo?.y ?? 0)
         : padT;
+      if (angulo && filho.retangulo) {
+        // Centro do filho no AABB do pai -> espaço sem rotação.
+        const paiRect = no.retangulo as NonNullable<No["retangulo"]>;
+        const cxAabb =
+          filho.retangulo.x + filho.retangulo.largura / 2 -
+          (paiRect.x + paiRect.largura / 2);
+        const cyAabb =
+          filho.retangulo.y + filho.retangulo.altura / 2 -
+          (paiRect.y + paiRect.altura / 2);
+        const cos = Math.cos(-angulo);
+        const sen = Math.sin(-angulo);
+        const cx = cxAabb * cos - cyAabb * sen;
+        const cy = cxAabb * sen + cyAabb * cos;
+        x = cx + tamanhoReal.largura / 2 - caixa.largura / 2;
+        y = cy + tamanhoReal.altura / 2 - caixa.altura / 2;
+      }
       return { no: filho, x, y, caixa };
     });
     return {
-      largura: Math.max(0, no.retangulo.largura),
-      altura: Math.max(0, no.retangulo.altura),
+      largura: Math.max(0, tamanhoReal.largura),
+      altura: Math.max(0, tamanhoReal.altura),
       filhos,
     };
   }
@@ -2553,9 +2682,12 @@ interface Contexto {
       nome: string;
       textos: { guid: Obj; caminho: string; caracteres: string }[];
       imagens: { guid: Obj; caminho: string; src: string }[];
+      nos: { guid: Obj; caminho: string; oculto: boolean }[];
     }
   >;
   coletandoTextos?: { guid: Obj; caminho: string; caracteres: string }[];
+  coletandoNos?: { guid: Obj; caminho: string; oculto: boolean }[];
+  caminhoAtual?: string | undefined;
   coletandoImagens?: { guid: Obj; caminho: string; src: string }[];
   filaCaminhosTexto?: string[];
   filaCaminhosImagem?: string[];
@@ -2816,7 +2948,16 @@ function caminhosDe(
   caminho: string,
   textos: Map<string, string>,
   imagens: Map<string, No>,
+  ocultos?: Map<string, boolean>,
 ): void {
+  ocultos?.set(caminho, !!no.oculto);
+  const runs = collectTextRuns(no);
+  if (runs) {
+    // TEXT mesclado consome uma entrada só da fila, igual à emissão.
+    textos.set(caminho, joinTextRuns(runs).characters);
+    if (no.tag === "img" && no.imagem) imagens.set(caminho, no);
+    return;
+  }
   if (ehTexto(no)) textos.set(caminho, no.texto ?? "");
   else if (no.texto && no.tag !== "img")
     textos.set(`${caminho}/#texto`, no.texto);
@@ -2827,6 +2968,7 @@ function caminhosDe(
       `${caminho}/${filho.tag}.${filho.classes[0] ?? ""}[${i}]`,
       textos,
       imagens,
+      ocultos,
     );
   });
 }
@@ -2887,11 +3029,13 @@ function emitirNo(
     // da instância onde diferem do símbolo.
     const textosInstancia = new Map<string, string>();
     const imagensInstancia = new Map<string, No>();
+    const ocultosInstancia = new Map<string, boolean>();
     caminhosDe(
       no,
       `${no.tag}.${no.classes[0] ?? ""}`,
       textosInstancia,
       imagensInstancia,
+      ocultosInstancia,
     );
     const porGuid = new Map<string, Obj>();
     const overrideDe = (guid: Obj): Obj => {
@@ -2926,6 +3070,18 @@ function emitirNo(
         if (paint) overrideDe(imagemSimbolo.guid).fillPaints = [paint];
       }
     }
+    // Visibilidade por instância: símbolo guarda o estado do
+    // modelo (menu fechado, painel inativo oculto); instância em
+    // outro estado/breakpoint liga/desliga via override visible.
+    // Sem isso desocultar o símbolo abria menu/painel em toda tela.
+    for (const noSimbolo of simbolo.nos) {
+      const ocultoInstancia = ocultosInstancia.get(noSimbolo.caminho);
+      if (
+        ocultoInstancia !== undefined &&
+        ocultoInstancia !== noSimbolo.oculto
+      )
+        overrideDe(noSimbolo.guid).visible = !ocultoInstancia;
+    }
     campos.symbolData = {
       symbolID: simbolo.guid,
       symbolOverrides: [...porGuid.values()],
@@ -2933,12 +3089,42 @@ function emitirNo(
     };
     campos.frameMaskDisabled = true;
     aplicarFilhoFlex(campos, no, paiFlex);
+    if (ctx.coletandoNos && ctx.caminhoAtual)
+      ctx.coletandoNos.push({
+        guid: campos.guid as Obj,
+        caminho: ctx.caminhoAtual,
+        oculto: !!no.oculto,
+      });
     ctx.nodes.push(campos);
     return tamanho;
   }
 
   const tamanho = { largura: caixa.largura, altura: caixa.altura };
-  const texto = ehTexto(no);
+  const textRuns = collectTextRuns(no);
+  const texto = ehTexto(no) || textRuns !== null;
+  // Folga de métrica: a caixa capturada é a largura exata do
+  // texto no navegador; no Figma a mesma fonte mede um pouco
+  // mais larga e o texto de uma linha (botão, pílula, tag)
+  // quebrava e cortava. Texto curto de uma linha ganha folga
+  // de largura; título/parágrafo quebra dentro da caixa do pai
+  // com auto-resize de altura, sem folga horizontal.
+  const fontPx = px(no.estilos["font-size"]) ?? 16;
+  const estimatedTextWidth = (no.texto?.trim().length ?? 0) * fontPx * 0.54;
+  const tightBox =
+    tamanho.largura > 0 && tamanho.largura < estimatedTextWidth * 1.18;
+  const singleLineText =
+    texto &&
+    !textRuns &&
+    (no.estilos["white-space"] === "nowrap" ||
+      // Botão/pílula com padding vertical: altura da caixa é
+      // linha + padding, texto continua de uma linha.
+      tamanho.altura <= (px(no.estilos["line-height"]) ?? 24) * 2.4);
+  // Sem alargar a caixa: alargar vazava badge/td no comparador e
+  // no frame. Quem absorve a métrica é o auto-resize abaixo —
+  // WIDTH_AND_HEIGHT deixa o Figma dimensionar pelo glifo real.
+  const autoWidthText =
+    singleLineText &&
+    (tightBox || no.estilos["white-space"] === "nowrap" || hasOwnBoxPaint(no));
   const campos = camposComuns(
     ctx,
     pai,
@@ -2950,6 +3136,12 @@ function emitirNo(
     y,
     !no.oculto,
   );
+  if (ctx.coletandoNos && ctx.caminhoAtual)
+    ctx.coletandoNos.push({
+      guid: campos.guid as Obj,
+      caminho: ctx.caminhoAtual,
+      oculto: !!no.oculto,
+    });
   const opacidade = Number(no.estilos.opacity);
   if (Number.isFinite(opacidade)) campos.opacity = opacidade;
   // Transform CSS (rotate/scale/translate) vira matriz em volta do
@@ -2963,7 +3155,7 @@ function emitirNo(
     );
     const translateY = transformCss.match(/translateY\((-?[\d.]+)(px|%)?\)/);
     const translateX = transformCss.match(/translateX\((-?[\d.]+)(px|%)?\)/);
-    const angulo = rotacao ? (Number(rotacao[1]) * Math.PI) / 180 : 0;
+    const angulo = rotationOf(no);
     const sx = escalaCss ? Number(escalaCss[1]) : 1;
     const sy = escalaCss ? Number(escalaCss[2] ?? escalaCss[1]) : 1;
     const tx = translacao
@@ -2992,13 +3184,21 @@ function emitirNo(
     const m11 = cos * sy;
     const cx = tamanho.largura / 2;
     const cy = tamanho.altura / 2;
+    // x/y são o canto do AABB capturado; centro do AABB é o
+    // centro da caixa sem rotação.
+    const offsetX = no.retangulo
+      ? (no.retangulo.largura - tamanho.largura) / 2
+      : 0;
+    const offsetY = no.retangulo
+      ? (no.retangulo.altura - tamanho.altura) / 2
+      : 0;
     campos.transform = {
       m00,
       m01,
-      m02: finito(x + tx + cx - (m00 * cx + m01 * cy)),
+      m02: finito(x + offsetX + tx + cx - (m00 * cx + m01 * cy)),
       m10,
       m11,
-      m12: finito(y + ty + cy - (m10 * cx + m11 * cy)),
+      m12: finito(y + offsetY + ty + cy - (m10 * cx + m11 * cy)),
     };
   }
 
@@ -3145,7 +3345,10 @@ function emitirNo(
     // posição absoluta capturada em todo nó, igual grid/block.
   } else {
     const f = fonte(no);
-    const caracteres = (no.texto ?? "").replaceAll("\0", "");
+    const joined = textRuns ? joinTextRuns(textRuns) : null;
+    const caracteres = joined
+      ? joined.characters
+      : (no.texto ?? "").replaceAll("\0", "");
     campos.fontName = { family: f.familia, style: f.estilo, postscript: "" };
     campos.fontSize = f.tamanho;
     const lh = px(no.estilos["line-height"], { fonte: f.tamanho });
@@ -3169,7 +3372,10 @@ function emitirNo(
             ? "JUSTIFIED"
             : "LEFT";
     campos.textAlignVertical = "TOP";
-    campos.textAutoResize = "NONE";
+    // NONE cortava: caixa fixa com métrica diferente quebrava
+    // botão/pílula e truncava rodapé. Uma linha cresce pros
+    // lados; multilinha/título cresce pra baixo na largura do pai.
+    campos.textAutoResize = autoWidthText ? "WIDTH_AND_HEIGHT" : "HEIGHT";
     campos.textCase =
       no.estilos["text-transform"] === "uppercase"
         ? "UPPER"
@@ -3200,7 +3406,7 @@ function emitirNo(
         caminho: ctx.filaCaminhosTexto?.shift() ?? "",
         caracteres,
       });
-    campos.textData = {
+    const textData: Obj = {
       characters: caracteres,
       lines: caracteres.split("\n").map(() => ({
         lineType: "PLAIN",
@@ -3211,6 +3417,54 @@ function emitirNo(
         isFirstLineOfList: false,
       })),
     };
+    if (joined && joined.runRanges.length > 1) {
+      // Runs coloridos: characterStyleIDs por unidade UTF-16,
+      // 0 = estilo da camada, N = entrada N da tabela.
+      const ids = new Array<number>(caracteres.length).fill(0);
+      const table: Obj[] = [];
+      const seen = new Map<string, number>();
+      for (const { start, end, run } of joined.runRanges) {
+        const runColor = corDeEstilo(ctx, run.node.estilos.color);
+        const runVar = variavelDoPaint(
+          ctx,
+          run.node.estilos.color,
+          runColor,
+          "texto",
+          run.node.coresConstantes?.includes("color"),
+        );
+        const runFont = fonte(run.node);
+        const sameAsBase =
+          chaveCor(runColor ?? {}) === chaveCor(corAtual ?? {}) &&
+          runFont.familia === f.familia &&
+          runFont.estilo === f.estilo &&
+          runFont.tamanho === f.tamanho;
+        if (sameAsBase) continue;
+        const key = `${chaveCor(runColor ?? {})}|${runFont.familia}|${runFont.estilo}|${runFont.tamanho}`;
+        let styleId = seen.get(key);
+        if (styleId === undefined) {
+          styleId = table.length + 1;
+          seen.set(key, styleId);
+          table.push({
+            styleID: styleId,
+            ...(runColor
+              ? { fillPaints: [paintSolido(runColor, runVar)] }
+              : {}),
+            fontName: {
+              family: runFont.familia,
+              style: runFont.estilo,
+              postscript: "",
+            },
+            fontSize: runFont.tamanho,
+          });
+        }
+        for (let i = start; i < end; i++) ids[i] = styleId;
+      }
+      if (table.length) {
+        textData.characterStyleIDs = ids;
+        textData.styleOverrideTable = table;
+      }
+    }
+    campos.textData = textData;
   }
 
   // Texto com fundo próprio (botão primário branco sobre azul,
@@ -3289,7 +3543,11 @@ function emitirNo(
           ? ("coluna" as const)
           : undefined;
     void display;
+    const caminhoPai = ctx.caminhoAtual;
     caixa.filhos.forEach((filho, i) => {
+      ctx.caminhoAtual = caminhoPai
+        ? `${caminhoPai}/${filho.no.tag}.${filho.no.classes[0] ?? ""}[${i}]`
+        : undefined;
       emitirNo(
         ctx,
         filho.no,
@@ -3302,6 +3560,7 @@ function emitirNo(
         paiFlex,
       );
     });
+    ctx.caminhoAtual = caminhoPai;
     if (escalaAnterior === undefined) delete ctx.escalaSvgAtual;
     else ctx.escalaSvgAtual = escalaAnterior;
   }
@@ -3323,9 +3582,16 @@ function camposRaiz(nome: string, tipo: string): Obj {
   };
 }
 
-function desocultar(no: No): No {
-  const clone: No = { ...no, filhos: no.filhos.map(desocultar) };
-  delete clone.oculto;
+function desocultar(no: No, raiz = true): No {
+  const clone: No = {
+    ...no,
+    filhos: no.filhos.map((filho) => desocultar(filho, false)),
+  };
+  // Só a raiz desoculta (definição do componente). Filho oculto
+  // no modelo (menu fechado, painel inativo, clone do carrossel)
+  // nasce oculto no símbolo; instância liga via override visible.
+  // Desocultar tudo abria menu/painel em toda tela no Figma real.
+  if (raiz) delete clone.oculto;
   // Só o retângulo 0×0 do oculto sai (relayout no símbolo).
   // Largura 0 com altura real é geometria legítima — path
   // vertical do lucide (M12 19V5), divisor em pé: apagar o
@@ -3485,6 +3751,8 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     const antes = ctx.nodes.length;
     ctx.coletandoTextos = [];
     ctx.coletandoImagens = [];
+    ctx.coletandoNos = [];
+    ctx.caminhoAtual = `${componente.modelo.tag}.${componente.modelo.classes[0] ?? ""}`;
     const textosModelo = new Map<string, string>();
     const imagensModelo = new Map<string, No>();
     caminhosDe(
@@ -3527,10 +3795,13 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         nome: componente.nome,
         textos: ctx.coletandoTextos ?? [],
         imagens: ctx.coletandoImagens ?? [],
+        nos: ctx.coletandoNos ?? [],
       });
     }
     delete ctx.coletandoTextos;
     delete ctx.coletandoImagens;
+    delete ctx.coletandoNos;
+    delete ctx.caminhoAtual;
     delete ctx.filaCaminhosTexto;
     delete ctx.filaCaminhosImagem;
     yComponente += tamanho.altura + 80;

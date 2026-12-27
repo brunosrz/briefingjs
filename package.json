@@ -60,7 +60,7 @@
     "format": "scons format",
     "lint": "scons lint",
     "build-check": "scons build-check",
-    "test": "bun test tests/briefingjs.test.mjs tests/captura.test.mjs tests/theme.test.mjs tests/compare-area.test.mjs tests/detect.test.mjs tests/seguranca-gates.test.mjs tests/fig-merged.test.mjs tests/fig-geometry.test.mjs",
+    "test": "bun test tests/briefingjs.test.mjs tests/captura.test.mjs tests/theme.test.mjs tests/compare-area.test.mjs tests/detect.test.mjs tests/seguranca-gates.test.mjs tests/fig-merged.test.mjs tests/fig-geometry.test.mjs tests/capture-geometry.test.mjs tests/fig-text-runs.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "type": "module",

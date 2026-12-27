@@ -28,7 +28,40 @@ export interface FigNode {
   clipsContent: boolean;
   stackMode: string | null;
   text: string | null;
+  /** Primary font family from fontName (TEXT nodes). */
+  fontFamily: string | null;
+  /** Font families used by styled runs (styleOverrideTable). */
+  runFontFamilies: string[];
+  fontSize: number | null;
+  /** lineHeight resolved to px (PERCENT is relative to fontSize). */
+  lineHeightPx: number | null;
+  /** letterSpacing resolved to px per character. */
+  letterSpacingPx: number | null;
+  /** Transform has rotation/skew (m01/m10 nonzero). */
+  rotated?: boolean;
+  textAutoResize?: string | null;
   raw: Obj;
+}
+
+/**
+ * Font families that render as "missing font" in real Figma for
+ * this project (seen on import): the emitter must map them to a
+ * family Figma actually has instead of shipping them in the .fig.
+ */
+export const MISSING_FONT_FAMILIES = ["JetBrains Mono", "Segoe WPC"] as const;
+
+function measurePx(value: unknown, fontSize: number | null): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (!isObj(value)) return null;
+  const amount = num(value.value);
+  if (amount === null) return null;
+  if (value.units === "PERCENT")
+    return fontSize === null ? null : (fontSize * amount) / 100;
+  return amount;
+}
+
+function fontFamilyOf(value: unknown): string | null {
+  return isObj(value) ? str(value.family) : null;
 }
 
 export function guidKey(guid: unknown): string {
@@ -49,6 +82,13 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
     const size = isObj(bruto.size) ? bruto.size : null;
     const textData = isObj(bruto.textData) ? bruto.textData : null;
     const transform = isObj(bruto.transform) ? bruto.transform : null;
+    const fontSize = num(bruto.fontSize);
+    const runFontFamilies = Array.isArray(textData?.styleOverrideTable)
+      ? textData.styleOverrideTable
+          .filter(isObj)
+          .map((entry) => fontFamilyOf(entry.fontName))
+          .filter((family): family is string => family !== null)
+      : [];
     nodes.push({
       guid: guidKey(bruto.guid),
       type: str(bruto.type) ?? "?",
@@ -63,6 +103,15 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
       clipsContent: bruto.frameMaskDisabled === false,
       stackMode: str(bruto.stackMode),
       text: str(textData?.characters),
+      fontFamily: fontFamilyOf(bruto.fontName),
+      runFontFamilies,
+      fontSize,
+      lineHeightPx: measurePx(bruto.lineHeight, fontSize),
+      letterSpacingPx: measurePx(bruto.letterSpacing, fontSize),
+      rotated:
+        Math.abs(num(transform?.m01) ?? 0) > 0.001 ||
+        Math.abs(num(transform?.m10) ?? 0) > 0.001,
+      textAutoResize: str(bruto.textAutoResize),
       raw: bruto,
     });
   }
@@ -91,6 +140,78 @@ export function extractFigStrings(mensagem: unknown): string[] {
   return strings;
 }
 
+// --- rendered-text estimate ----------------------------------------
+// Figma reflows TEXT with its own font metrics: a box that fit in
+// the browser wraps in Figma when the shipped family is wider (or
+// missing, so a fallback renders). Estimate the rendered width
+// from fontSize/letterSpacing/text with conservative per-character
+// advance factors (fractions of an em, calibrated on the real
+// export: Inter-like sans averages ~0.52em, mono is exactly
+// 0.6em) and simulate greedy word wrap against the box width.
+
+function charAdvanceEm(char: string, mono: boolean): number {
+  if (mono) return 0.6;
+  if (char === " ") return 0.26;
+  if ("ilj.,:;!|'`".includes(char)) return 0.28;
+  if ("mwMW".includes(char)) return 0.86;
+  if (char >= "A" && char <= "Z") return 0.68;
+  if (char >= "0" && char <= "9") return 0.56;
+  if ("-–—/()[]{}".includes(char)) return 0.36;
+  return 0.52;
+}
+
+export function estimateTextWidthPx(
+  text: string,
+  fontSize: number,
+  letterSpacingPx = 0,
+  fontFamily: string | null = null,
+): number {
+  const mono = /mono/i.test(fontFamily ?? "");
+  let width = 0;
+  for (const char of text)
+    width += charAdvanceEm(char, mono) * fontSize + letterSpacingPx;
+  return width;
+}
+
+/** Lines the text needs at boxWidth under greedy word wrap. */
+export function estimateWrappedLines(
+  text: string,
+  boxWidth: number,
+  fontSize: number,
+  letterSpacingPx = 0,
+  fontFamily: string | null = null,
+): number {
+  if (boxWidth <= 0) return Number.POSITIVE_INFINITY;
+  const widthOf = (value: string) =>
+    estimateTextWidthPx(value, fontSize, letterSpacingPx, fontFamily);
+  let lines = 0;
+  for (const paragraph of text.split("\n")) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines++;
+      continue;
+    }
+    lines++;
+    let current = 0;
+    for (const word of words) {
+      const wordWidth = widthOf(word);
+      const spaceWidth = current > 0 ? widthOf(" ") : 0;
+      if (current > 0 && current + spaceWidth + wordWidth > boxWidth) {
+        lines++;
+        current = wordWidth;
+      } else {
+        current += spaceWidth + wordWidth;
+      }
+      // A single word wider than the box breaks across lines.
+      while (current > boxWidth) {
+        lines++;
+        current -= boxWidth;
+      }
+    }
+  }
+  return lines;
+}
+
 // --- árvore esperada (gabarito/grafo) -------------------------------
 
 interface ExpectedNode {
@@ -104,6 +225,8 @@ interface ExpectedNode {
   x: number | null;
   y: number | null;
   overflow: string | null;
+  /** Hidden in the capture (oculto/display/visibility), inherited. */
+  hidden: boolean;
   componentName: string | null;
   children: ExpectedNode[];
   /** Instância colapsa a subárvore no .fig (overrides, sem filhos). */
@@ -154,6 +277,7 @@ function expectedFromTree(
   no: Obj,
   componentNames: Map<string, string>,
   idPrefix: string,
+  inheritedHidden = false,
 ): ExpectedNode {
   const filhos = Array.isArray(no.filhos)
     ? no.filhos.filter(isObj)
@@ -169,6 +293,18 @@ function expectedFromTree(
     // gabarito é o id antigo do bundle (componente-2).
     (str(no.id) ? (componentNames.get(`node:${no.id}`) ?? null) : null);
   const rect = rectOf(no);
+  const styles = isObj(no.estilos)
+    ? no.estilos
+    : isObj(no.style)
+      ? no.style
+      : null;
+  const hidden =
+    inheritedHidden ||
+    no.oculto === true ||
+    no.hidden === true ||
+    styles?.display === "none" ||
+    styles?.visibility === "hidden" ||
+    styles?.visibility === "collapse";
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
@@ -184,9 +320,10 @@ function expectedFromTree(
             .filter((v): v is string => typeof v === "string")
             .join(" ")
         : null) || null,
+    hidden,
     componentName,
     children: filhos.map((filho, i) =>
-      expectedFromTree(filho, componentNames, `${idPrefix}/${i}`),
+      expectedFromTree(filho, componentNames, `${idPrefix}/${i}`, hidden),
     ),
     collapses: componentName !== null,
   };
@@ -256,6 +393,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         x: 0,
         y: 0,
         overflow: null,
+        hidden: false,
         componentName: null,
         children: raiz
           ? [
@@ -278,7 +416,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       lista.push(e);
       byParent.set(pai, lista);
     }
-    const montar = (e: Obj): ExpectedNode => {
+    const montar = (e: Obj, inheritedHidden = false): ExpectedNode => {
       const filhos = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
       );
@@ -286,8 +424,12 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         { ...e, filhos: [] },
         componentNames,
         e.id as string,
+        inheritedHidden,
       );
-      return { ...base, children: filhos.map(montar) };
+      return {
+        ...base,
+        children: filhos.map((filho) => montar(filho, base.hidden)),
+      };
     };
     for (const e of entities.filter((x) => x.kind === "tela")) {
       const rota = str(e.route) ?? "/";
@@ -302,10 +444,11 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         x: 0,
         y: 0,
         overflow: null,
+        hidden: false,
         componentName: null,
         children: (byParent.get(e.id as string) ?? [])
           .filter((f) => f.kind === "no")
-          .map(montar),
+          .map((child) => montar(child)),
         collapses: false,
       });
     }
@@ -330,13 +473,21 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         x: modelo ? rectOf(modelo).x : null,
         y: modelo ? rectOf(modelo).y : null,
         overflow: null,
+        // Modelo oculto (dialog fechado, aria fora da tela): quem
+        // governa a visibilidade do símbolo é a instância.
+        hidden: modelo?.oculto === true || modelo?.hidden === true,
         componentName: nome,
         children: modelo
           ? (Array.isArray(modelo.filhos)
               ? modelo.filhos.filter(isObj)
               : []
             ).map((filho, i) =>
-              expectedFromTree(filho, componentNames, `${id}#modelo/${i}`),
+              expectedFromTree(
+                filho,
+                componentNames,
+                `${id}#modelo/${i}`,
+                modelo.oculto === true || modelo.hidden === true,
+              ),
             )
           : [],
         collapses: false,
@@ -356,13 +507,21 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         x: modelo ? rectOf(modelo).x : null,
         y: modelo ? rectOf(modelo).y : null,
         overflow: null,
+        // Modelo oculto (dialog fechado, aria fora da tela): quem
+        // governa a visibilidade do símbolo é a instância.
+        hidden: modelo?.oculto === true || modelo?.hidden === true,
         componentName: str(e.name),
         children: modelo
           ? (Array.isArray(modelo.filhos)
               ? modelo.filhos.filter(isObj)
               : []
             ).map((filho, i) =>
-              expectedFromTree(filho, componentNames, `${e.id}#modelo/${i}`),
+              expectedFromTree(
+                filho,
+                componentNames,
+                `${e.id}#modelo/${i}`,
+                modelo.oculto === true || modelo.hidden === true,
+              ),
             )
           : [],
         collapses: false,
@@ -521,10 +680,25 @@ export function buildFigNodeMap(
         JSON.stringify(fig.text),
         `texto do .fig divergente do gabarito em ${exp.figName}`,
       );
+    // Nó rotacionado (ou dentro de rotacionado): gabarito é AABB,
+    // .fig é caixa sem rotação — tamanho/posição não comparáveis
+    // campo a campo; overlap/clip conferem o resultado.
+    const rotatedChainSize = (node: FigNode): boolean => {
+      let current: FigNode | undefined = node;
+      const seen = new Set<string>();
+      while (current && !seen.has(current.guid)) {
+        if (current.rotated) return true;
+        seen.add(current.guid);
+        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+      }
+      return false;
+    };
+    const sizeComparable = !rotatedChainSize(fig);
     for (const [campo, figValor, expValor] of [
       ["width", fig.width, exp.width],
       ["height", fig.height, exp.height],
     ] as const) {
+      if (!sizeComparable) continue;
       if (figValor === null || expValor === null || expValor === 0) continue;
       const tolerancia = 2;
       if (Math.abs(figValor - expValor) > tolerancia)
@@ -840,6 +1014,19 @@ export function buildFigNodeMap(
       );
     const root = rootExpOf(exp);
     if (!root || exp === root) continue;
+    // Rotacionado: posição absoluta do .fig é canto sem rotação,
+    // gabarito é AABB — não comparável (ver fig.size).
+    {
+      let current: FigNode | undefined = fig;
+      const seen = new Set<string>();
+      let rotated = false;
+      while (current && !seen.has(current.guid)) {
+        if (current.rotated) { rotated = true; break; }
+        seen.add(current.guid);
+        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+      }
+      if (rotated) continue;
+    }
     if (exp.x === null || exp.y === null) continue;
     const abs = figAbs(fig);
     // Gabarito: rect absoluto da página. Raiz da tela nasce em 0,0.
@@ -927,8 +1114,13 @@ export function buildFigNodeMap(
       const area = overlapX * overlapY;
       const menor = Math.min(A.w * A.h, B.w * B.h);
       if (area <= menor * 0.04) continue;
-      // Isenção só pelo delta: sobreposição que já existia no
-      // gabarito, na mesma magnitude, não é erro novo.
+      // Isenção só pelo delta, e só entre não-irmãos: sobreposição
+      // que já existia no gabarito, na mesma magnitude, não é erro
+      // novo — exceto entre TEXTs irmãos, onde rects de span inline
+      // sobrepostos no gabarito são fragmentos de um texto só e a
+      // emissão devia ter fundido em um TEXT com runs (fig.mergedRuns).
+      const siblings =
+        A.fig.parentGuid !== null && A.fig.parentGuid === B.fig.parentGuid;
       const expOverlapX =
         Math.min(
           (A.exp.x ?? 0) + (A.exp.width ?? 0),
@@ -940,7 +1132,25 @@ export function buildFigNodeMap(
           (B.exp.y ?? 0) + (B.exp.height ?? 0),
         ) - Math.max(A.exp.y ?? 0, B.exp.y ?? 0);
       const expArea = Math.max(0, expOverlapX) * Math.max(0, expOverlapY);
-      if (area <= expArea * 1.1 + 4) continue;
+      if (!siblings && area <= expArea * 1.1 + 4) continue;
+      // Rotated ancestor (hero terminal): captured rects are
+      // axis-aligned bounding boxes of rotated lines, so sibling
+      // AABBs overlap in the gabarito without glyphs colliding.
+      const rotatedChain = (node: FigNode): boolean => {
+        let current: FigNode | undefined = node;
+        const seen = new Set<string>();
+        while (current && !seen.has(current.guid)) {
+          if (current.rotated) return true;
+          seen.add(current.guid);
+          current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+        }
+        return false;
+      };
+      if (
+        area <= expArea * 1.1 + 4 &&
+        (rotatedChain(A.fig) || rotatedChain(B.fig))
+      )
+        continue;
       divergencia(
         A.exp,
         A.fig,
@@ -950,6 +1160,462 @@ export function buildFigNodeMap(
         `textos sobrepostos no .fig: ${A.exp.figName} × ${B.exp.figName}`,
       );
     }
+
+  // --- layout checks the eye caught in real Figma -----------------
+  // Run overlap in titles, text wrapping inside button/pill/tag,
+  // carousel spilling past its edge, truncated footer, hidden
+  // layer leaving an empty frame, menu open in the base frame and
+  // missing fonts all passed the structural comparison above
+  // because it only checked matched size/position. These checks
+  // read the decoded .fig itself. Repeated defects across screens
+  // aggregate by signature (count + example) so the report stays
+  // actionable instead of listing the same badge 35 times.
+  interface AggregatedFinding {
+    finding: FigStructuralFinding;
+    count: number;
+    frames: Set<string>;
+  }
+  const aggregated = new Map<string, AggregatedFinding>();
+  const addAggregated = (
+    key: string,
+    finding: FigStructuralFinding,
+    frameName?: string,
+  ): void => {
+    const existing = aggregated.get(key);
+    if (existing) {
+      existing.count++;
+      if (frameName) existing.frames.add(frameName);
+      return;
+    }
+    aggregated.set(key, {
+      finding,
+      count: 1,
+      frames: new Set(frameName ? [frameName] : []),
+    });
+  };
+  const ownVisible = (node: FigNode): boolean => node.visible !== false;
+  const ancestorsOf = (node: FigNode): FigNode[] => {
+    const ancestors: FigNode[] = [];
+    const seen = new Set<string>([node.guid]);
+    let current = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    while (current && !seen.has(current.guid)) {
+      if (current.type === "CANVAS" || current.type === "DOCUMENT") break;
+      ancestors.push(current);
+      seen.add(current.guid);
+      current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+    }
+    return ancestors;
+  };
+  const effectivelyVisible = (node: FigNode): boolean =>
+    ownVisible(node) && ancestorsOf(node).every(ownVisible);
+  const expectedOf = (node: FigNode): ExpectedNode | null => {
+    const graphId = map[node.guid];
+    return graphId ? (expById.get(graphId) ?? null) : null;
+  };
+  const layoutFinding = (
+    node: FigNode,
+    field: string,
+    expected: string,
+    obtained: string,
+    message: string,
+  ): FigStructuralFinding => ({
+    severity: "fail",
+    field,
+    expected,
+    obtained,
+    message,
+    nodeId: map[node.guid] ?? null,
+    nodeName: node.name,
+  });
+
+  // Merged runs: sibling TEXTs whose captured (gabarito) rects
+  // overlap substantially are inline fragments of one text block;
+  // emitting them as separate TEXT boxes makes Figma stack the
+  // runs on top of each other. They must be one TEXT with runs,
+  // regardless of whether the emitted rects still overlap.
+  const textsByParent = new Map<string, typeof textRects>();
+  for (const entry of textRects) {
+    if (!entry.fig.parentGuid || !effectivelyVisible(entry.fig)) continue;
+    const group = textsByParent.get(entry.fig.parentGuid) ?? [];
+    group.push(entry);
+    textsByParent.set(entry.fig.parentGuid, group);
+  }
+  for (const siblings of textsByParent.values())
+    for (let a = 0; a < siblings.length; a++)
+      for (let b = a + 1; b < siblings.length; b++) {
+        const A = siblings[a] as (typeof textRects)[number];
+        const B = siblings[b] as (typeof textRects)[number];
+        if (
+          A.exp.x === null ||
+          A.exp.y === null ||
+          B.exp.x === null ||
+          B.exp.y === null ||
+          !A.exp.width ||
+          !A.exp.height ||
+          !B.exp.width ||
+          !B.exp.height
+        )
+          continue;
+        const overlapX =
+          Math.min(A.exp.x + A.exp.width, B.exp.x + B.exp.width) -
+          Math.max(A.exp.x, B.exp.x);
+        const overlapY =
+          Math.min(A.exp.y + A.exp.height, B.exp.y + B.exp.height) -
+          Math.max(A.exp.y, B.exp.y);
+        if (overlapX <= 2 || overlapY <= 2) continue;
+        const smallerArea = Math.min(
+          A.exp.width * A.exp.height,
+          B.exp.width * B.exp.height,
+        );
+        if (overlapX * overlapY <= smallerArea * 0.04) continue;
+        const rotatedChain = (node: FigNode): boolean => {
+          let current: FigNode | undefined = node;
+          const seen = new Set<string>();
+          while (current && !seen.has(current.guid)) {
+            if (current.rotated) return true;
+            seen.add(current.guid);
+            current = current.parentGuid
+              ? byGuid.get(current.parentGuid)
+              : undefined;
+          }
+          return false;
+        };
+        if (rotatedChain(A.fig) || rotatedChain(B.fig)) continue;
+        const parent = A.fig.parentGuid
+          ? byGuid.get(A.fig.parentGuid)
+          : undefined;
+        addAggregated(
+          `mergedRuns|${parent?.name ?? ""}|${A.fig.text ?? ""}|${B.fig.text ?? ""}`,
+          layoutFinding(
+            A.fig,
+            "fig.mergedRuns",
+            "um único TEXT com runs para fragmentos inline do mesmo bloco",
+            `TEXTs irmãos "${A.fig.text ?? A.fig.name}" e "${B.fig.text ?? B.fig.name}" com rects do gabarito sobrepostos ${Math.round(overlapX)}×${Math.round(overlapY)}px em ${parent?.name ?? "?"}`,
+            `runs de título sobrepostos no .fig: fragmentos inline viraram TEXTs separados em ${parent?.name ?? A.fig.name}`,
+          ),
+          frameOf(A.fig)?.name,
+        );
+      }
+
+  // Visibility: effectively visible in the .fig must match the
+  // capture. Menu open in the base frame (expected hidden, fig
+  // visible) and hidden layer (expected visible, fig invisible)
+  // both fail here; descendants of a reported node are suppressed.
+  const depthOf = new Map(nodes.map((node) => [node.guid, ancestorsOf(node).length]));
+  const byDepth = [...nodes].sort(
+    (a, b) => (depthOf.get(a.guid) ?? 0) - (depthOf.get(b.guid) ?? 0),
+  );
+  const visibilityReported = new Set<string>();
+  const matchedByDepth = [...matchedPairs].sort(
+    (a, b) =>
+      (depthOf.get(a.fig.guid) ?? 0) - (depthOf.get(b.fig.guid) ?? 0),
+  );
+  // Symbol whose modelo is hidden as a whole (closed dialog, aria
+  // container): instance visibility governs the whole subtree, so
+  // visible symbol content is correct modeling, not a menu open.
+  // A visible modelo with hidden children (menu, tab panel) is
+  // the opposite: no visible override exists on instances, so a
+  // visible symbol child renders in every instance.
+  const hiddenComponentNodes = new Set<ExpectedNode>();
+  for (const root of roots.componentes) {
+    if (!root.hidden) continue;
+    const walk = (node: ExpectedNode): void => {
+      hiddenComponentNodes.add(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(root);
+  }
+  const insideHiddenComponent = (exp: ExpectedNode): boolean =>
+    hiddenComponentNodes.has(exp);
+  for (const { fig, exp } of matchedByDepth) {
+    if (insideHiddenComponent(exp)) continue;
+    if (ancestorsOf(fig).some((ancestor) => visibilityReported.has(ancestor.guid)))
+      continue;
+    const figVisible = effectivelyVisible(fig);
+    if (figVisible === !exp.hidden) continue;
+    visibilityReported.add(fig.guid);
+    addAggregated(
+      `visibility|${fig.name}|${exp.hidden ? "open" : "hidden"}`,
+      layoutFinding(
+        fig,
+        "fig.visibility",
+        exp.hidden
+          ? "oculto nesta tela/estado (gabarito)"
+          : "visível nesta tela/estado (gabarito)",
+        figVisible
+          ? `visível no .fig em ${frameOf(fig)?.name ?? "?"}`
+          : `invisível no .fig em ${frameOf(fig)?.name ?? "?"}`,
+        exp.hidden
+          ? `camada oculta aberta no frame base: ${exp.figName} aparece no .fig sem o estado que a mostra`
+          : `camada visível escondida no .fig: ${exp.figName} some da tela`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Clip bounds: a visible node spilling substantially beyond an
+  // ancestor (carousel track/viewport, frame) that does not clip
+  // its content renders spilled in Figma. Decorative bleed
+  // (carousel arrow half over the edge, badge, pseudo-elements)
+  // is design, not spill: substantial means >8px and more than
+  // half the node outside the ancestor on that axis.
+  // Descendants of a reported spill are suppressed.
+  const clipReported = new Set<string>();
+  for (const node of byDepth) {
+    if (
+      (node.type !== "FRAME" && node.type !== "TEXT" && node.type !== "INSTANCE") ||
+      !effectivelyVisible(node) ||
+      !node.width ||
+      !node.height ||
+      !Number.isFinite(node.x) ||
+      !Number.isFinite(node.y) ||
+      node.name === "::before" ||
+      node.name === "::after" ||
+      // Overlay aberto (menu mobile, dropdown, tooltip) vaza do
+      // pai por design; carrossel/tabela é que não podem vazar.
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      ancestorsOf(node).some((ancestor) =>
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+      ) ||
+      ancestorsOf(node).some((ancestor) => clipReported.has(ancestor.guid))
+    )
+      continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (!parent || parent.type === "CANVAS") continue;
+    const abs = figAbs(node);
+    if (!Number.isFinite(abs.x) || !Number.isFinite(abs.y)) continue;
+    for (const ancestor of ancestorsOf(node)) {
+      if (!ancestor.width || !ancestor.height) continue;
+      const ancestorAbs = figAbs(ancestor);
+      const overflow = {
+        left: ancestorAbs.x - abs.x,
+        right: abs.x + node.width - (ancestorAbs.x + ancestor.width),
+        top: ancestorAbs.y - abs.y,
+        bottom: abs.y + node.height - (ancestorAbs.y + ancestor.height),
+      };
+      const maxOverflow = Math.max(...Object.values(overflow));
+      if (maxOverflow <= 2) continue;
+      // Ancestor que recorta (trilho do carrossel) já contém o
+      // vazamento: ancestrais externos não veem o conteúdo.
+      if (ancestor.clipsContent) break;
+      const maxRatio = Math.max(
+        overflow.left / node.width,
+        overflow.right / node.width,
+        overflow.top / node.height,
+        overflow.bottom / node.height,
+      );
+      if (maxOverflow <= 8 || maxRatio <= 0.5) continue;
+      clipReported.add(node.guid);
+      addAggregated(
+        `clipBounds|${node.name}|${ancestor.name}`,
+        layoutFinding(
+          node,
+          "fig.clipBounds",
+          `dentro de ${ancestor.name} ou ancestral com clipsContent recortando`,
+          `${node.name} vaza ${Math.round(maxOverflow)}px de ${ancestor.name} (${Math.round(ancestor.width)}×${Math.round(ancestor.height)}px) sem clip no caminho`,
+          `conteúdo vazando da borda sem clip no .fig: ${node.name} fora de ${ancestor.name} (carrossel/trilho sem recorte)`,
+        ),
+        frameOf(node)?.name,
+      );
+      break;
+    }
+  }
+
+  // Text overflow/wrap: estimated rendered height (wrapped lines
+  // × lineHeight) against the box and the captured line count.
+  // Text inside an already-reported visibility/clip offender
+  // (datalist options, open menu) is secondary: root cause first.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      ancestorsOf(node).some(
+        (ancestor) =>
+          visibilityReported.has(ancestor.guid) ||
+          clipReported.has(ancestor.guid),
+      ) ||
+      // Monaco/xterm are approximated editors (named limitation):
+      // their text is a code buffer, not a wrapped paragraph.
+      // WIDTH_AND_HEIGHT: Figma dimensiona pelo glifo, não quebra.
+      node.textAutoResize === "WIDTH_AND_HEIGHT" ||
+      /monaco|xterm/.test(node.name) ||
+      ancestorsOf(node).some((ancestor) => /monaco|xterm/.test(ancestor.name)) ||
+      !node.text?.trim() ||
+      !node.width ||
+      !node.height ||
+      !node.fontSize ||
+      !Number.isFinite(node.width) ||
+      !Number.isFinite(node.height)
+    )
+      continue;
+    const lineHeight = node.lineHeightPx ?? node.fontSize * 1.4;
+    if (lineHeight <= 0) continue;
+    const capturedLines = Math.max(1, Math.round(node.height / lineHeight));
+    // 2% width slack covers rounding; beyond that Figma wraps.
+    const neededLines = estimateWrappedLines(
+      node.text.trim(),
+      node.width * 1.02,
+      node.fontSize,
+      node.letterSpacingPx ?? 0,
+      node.fontFamily,
+    );
+    const estimatedHeight = neededLines * lineHeight;
+    const heightTolerance = Math.max(2, lineHeight * 0.35);
+    const wrapsBeyondCapture = neededLines > capturedLines;
+    const tallerThanBox = lineHeight > node.height + 2;
+    if (
+      (!wrapsBeyondCapture && !tallerThanBox) ||
+      estimatedHeight <= node.height + heightTolerance
+    )
+      continue;
+    addAggregated(
+      `textOverflow|${node.name}|${node.text}|${Math.round(node.fontSize)}|${Math.round(node.width)}|${Math.round(node.height)}`,
+      layoutFinding(
+        node,
+        "fig.textOverflow",
+        `texto cabendo em ${capturedLines} linha(s) capturada(s) numa caixa de ${Math.round(node.width)}×${Math.round(node.height)}px`,
+        `estimativa de ${neededLines} linha(s) × ${Math.round(lineHeight)}px = ${Math.round(estimatedHeight)}px renderizados (fonte ${node.fontFamily ?? "?"} ${Math.round(node.fontSize)}px, "${node.text.trim().slice(0, 60)}")`,
+        `texto maior que a caixa/quebrando no .fig: ${node.name} renderiza mais linhas que o capturado (botão/pill/tag estoura no Figma)`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Missing fonts: families Figma does not have render with a
+  // fallback metric (and a missing-font dialog) on import.
+  const missingFamilies = new Map(
+    MISSING_FONT_FAMILIES.map((family) => [family.toLowerCase(), family]),
+  );
+  for (const node of nodes) {
+    if (node.type !== "TEXT") continue;
+    const families = new Set(
+      [node.fontFamily, ...(node.runFontFamilies ?? [])].filter(
+        (family): family is string => typeof family === "string",
+      ),
+    );
+    for (const family of families) {
+      const canonical = missingFamilies.get(family.toLowerCase());
+      if (!canonical) continue;
+      addAggregated(
+        `missingFont|${canonical}`,
+        layoutFinding(
+          node,
+          "fig.missingFont",
+          "família de fonte que o Figma tem (mapeada na emissão)",
+          `fontName "${canonical}" em ${node.name} ("${(node.text ?? "").trim().slice(0, 60)}")`,
+          `fonte ausente no Figma real: "${canonical}" shipped no .fig renderiza com fallback e métrica errada`,
+        ),
+        frameOf(node)?.name,
+      );
+    }
+  }
+
+  // Footer/frame-bottom truncation: footer bottom past the frame
+  // bottom is cut on import even when the frame clips (clip is
+  // exactly what truncates it), so clipsContent does not exempt.
+  for (const node of nodes) {
+    const exp = expectedOf(node);
+    const isFooter =
+      /^footer([.#\s]|$)/.test(node.name) || exp?.tag === "footer";
+    if (
+      !isFooter ||
+      !effectivelyVisible(node) ||
+      !node.height ||
+      !Number.isFinite(node.y)
+    )
+      continue;
+    const frame = frameOf(node);
+    if (!frame?.height || frame.guid === node.guid) continue;
+    const abs = figAbs(node);
+    const bottom = abs.y + node.height;
+    if (bottom <= frame.height + 2) continue;
+    addAggregated(
+      `footerTruncation|${node.name}`,
+      layoutFinding(
+        node,
+        "fig.footerTruncation",
+        `rodapé inteiro dentro do frame ${frame.name} (${Math.round(frame.height)}px)`,
+        `rodapé termina em ${Math.round(bottom)}px, ${Math.round(bottom - frame.height)}px abaixo do fundo do frame`,
+        `rodapé truncado pelo fundo do frame no .fig: ${node.name} em ${frame.name}`,
+      ),
+      frame.name,
+    );
+  }
+
+  // Empty frame: a visible screen frame with no visible text,
+  // image or instance content renders as a black/empty frame
+  // (hidden layer in the pure mobile frame). Instances count
+  // through their symbol's content.
+  const symbolsByGuid = new Map(
+    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.guid, node]),
+  );
+  const symbolsByName = new Map(
+    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.name, node]),
+  );
+  const hasImagePaint = (node: FigNode): boolean =>
+    Array.isArray(node.raw?.fillPaints) &&
+    node.raw.fillPaints.some(
+      (paint) =>
+        isObj(paint) && paint.type === "IMAGE" && paint.visible !== false,
+    );
+  const subtreeHasContent = (root: FigNode, seen: Set<string>): boolean => {
+    const stack = [...(childrenOf.get(root.guid) ?? [])];
+    while (stack.length) {
+      const node = stack.pop() as FigNode;
+      if (!ownVisible(node)) continue;
+      if (node.type === "TEXT" && node.text?.trim()) return true;
+      if (hasImagePaint(node)) return true;
+      if (node.type === "INSTANCE") {
+        const symbolData = isObj(node.raw?.symbolData)
+          ? node.raw.symbolData
+          : null;
+        const symbol =
+          (symbolData?.symbolID
+            ? symbolsByGuid.get(guidKey(symbolData.symbolID))
+            : undefined) ?? symbolsByName.get(node.name);
+        if (!symbol) return true;
+        if (!seen.has(symbol.guid)) {
+          seen.add(symbol.guid);
+          if (subtreeHasContent(symbol, seen)) return true;
+        }
+        continue;
+      }
+      stack.push(...(childrenOf.get(node.guid) ?? []));
+    }
+    return false;
+  };
+  for (const node of nodes) {
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (
+      node.type !== "FRAME" ||
+      parent?.type !== "CANVAS" ||
+      !ownVisible(node) ||
+      !node.width ||
+      !node.height
+    )
+      continue;
+    if (subtreeHasContent(node, new Set())) continue;
+    addAggregated(
+      `emptyFrame|${node.name}`,
+      layoutFinding(
+        node,
+        "fig.emptyFrame",
+        "frame de tela com texto/conteúdo visível",
+        `frame ${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) sem nenhum texto/imagem/instância visível`,
+        `frame vazio no .fig: ${node.name} renderiza preto/vazio (camada de conteúdo escondida)`,
+      ),
+      node.name,
+    );
+  }
+
+  for (const { finding, count, frames } of aggregated.values()) {
+    if (count > 1)
+      finding.obtained +=
+        ` (${count} ocorrências` +
+        (frames.size > 1 ? ` em ${frames.size} frames` : "") +
+        ")";
+    findings.push(finding);
+  }
 
   if (unmatchedFig.length || unmatchedExpected.length)
     findings.push({

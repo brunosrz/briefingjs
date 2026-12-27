@@ -15,7 +15,12 @@ import {
   type ScreenshotRegion,
   type ScreenshotRender,
 } from "../core/contracts.js";
-import { buildFigNodeMap, type FigNodeMap } from "../emit/fig-nodes.js";
+import {
+  buildFigNodeMap,
+  figNodesOf,
+  type FigNodeMap,
+  type FigStructuralFinding,
+} from "../emit/fig-nodes.js";
 import { checkProva } from "./prova.js";
 
 export { checkProva, parseProva } from "./prova.js";
@@ -1422,9 +1427,9 @@ export const COMPARE_TOLERANCES: Record<
   },
   "fig-decodificado": {
     tolerance:
-      "nó a nó estrutural (frame/símbolo/filhos/nome/texto/tamanho ±max(8px,10%)); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
+      "nó a nó estrutural (frame/símbolo/filhos/nome/texto/tamanho ±2px, posição ±2px); layout renderizado: texto estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao gabarito, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
     justification:
-      "round-trip com casamento estrutural prova consistência interna, não importação fiel",
+      "round-trip com casamento estrutural prova consistência interna, não importação fiel; os checks de layout pegam o que o olho viu no Figma real (run sobreposto, pill quebrando, carrossel vazando, rodapé cortado, frame vazio, menu aberto, fonte ausente) sem provar a reimportação",
   },
   "prova-txt": {
     tolerance:
@@ -3259,6 +3264,348 @@ export async function runExtraMutations(): Promise<MutationResult[]> {
     results.push({ id: fixture.id, caught, nodeId: fixture.nodeId, failures });
   }
   return results;
+}
+
+// ------------------------------------------------------------------
+// Fig layout mutations: decoded-.fig defects the eye caught in
+// real Figma (run overlap, pill wrap, carousel spill, truncated
+// footer, empty frame, menu open in the base frame, collapsed
+// stats, missing font). Each fixture plants one defect in an
+// otherwise faithful decoded .fig; if it passes, the comparator
+// failed. field=null means the fixture must pass with no failure.
+// ------------------------------------------------------------------
+
+export interface FigLayoutMutation {
+  id: string;
+  description: string;
+  /** Finding field that must fire, or null for a faithful fixture. */
+  field: string | null;
+  nodeChanges: Obj[];
+  gabarito: unknown;
+  graph: unknown;
+}
+
+export interface FigLayoutMutationResult {
+  id: string;
+  caught: boolean;
+  field: string | null;
+  findings: FigStructuralFinding[];
+}
+
+function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
+  const guid = (localID: number) => ({ sessionID: 1, localID });
+  const node = (
+    localID: number,
+    type: string,
+    name: string,
+    parent: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    extra: Obj = {},
+  ): Obj => ({
+    guid: guid(localID),
+    type,
+    name,
+    parentIndex: {
+      guid: guid(parent),
+      position: String(localID).padStart(4, "0"),
+    },
+    transform: { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y },
+    size: { x: width, y: height },
+    visible: true,
+    ...extra,
+  });
+  const text = (
+    characters: string,
+    fontSize: number,
+    lineHeight: number,
+    family = "Inter",
+  ): Obj => ({
+    textData: { characters },
+    fontName: { family, style: "Regular", postscript: "" },
+    fontSize,
+    lineHeight: { value: lineHeight, units: "PIXELS" },
+    letterSpacing: { value: 0, units: "PIXELS" },
+  });
+  const nodeChanges: Obj[] = [
+    node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+    node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+    node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
+      frameMaskDisabled: false,
+    }),
+    node(3, "FRAME", "body", 2, 0, 0, 1000, 800),
+    node(4, "TEXT", "h1", 3, 40, 40, 600, 48, text("Title", 40, 48)),
+    node(5, "TEXT", "p", 3, 40, 110, 600, 24, text("Subtitle text", 16, 24)),
+    node(6, "TEXT", "button.pill", 3, 40, 160, 90, 24, text("Open", 14, 20)),
+    node(7, "FRAME", "div.carousel", 3, 40, 220, 600, 200),
+    node(8, "FRAME", "article.card", 7, 20, 10, 200, 180),
+    node(9, "TEXT", "h3", 8, 20, 20, 160, 24, text("Card", 16, 24)),
+    node(10, "FRAME", "nav.menu", 3, 700, 40, 200, 120, { visible: false }),
+    node(11, "TEXT", "a", 10, 16, 16, 160, 24, {
+      ...text("Menu item", 16, 24),
+      visible: false,
+    }),
+    node(12, "FRAME", "div.stats", 3, 40, 460, 600, 80),
+    node(13, "TEXT", "dd", 12, 16, 16, 120, 24, text("42 items", 16, 24)),
+    node(14, "FRAME", "footer", 3, 40, 700, 920, 60),
+    node(15, "TEXT", "p", 14, 16, 16, 300, 24, text("Footer text", 16, 24)),
+  ];
+  const leaf = (
+    tag: string,
+    classes: string[],
+    texto: string | null,
+    x: number,
+    y: number,
+    largura: number,
+    altura: number,
+    extra: Obj = {},
+  ): Obj => ({
+    id: `no:${tag}.${classes.join(".")}`,
+    tag,
+    classes,
+    ...(texto ? { texto } : {}),
+    retangulo: { x, y, largura, altura },
+    filhos: [],
+    ...extra,
+  });
+  const gabarito: Obj = {
+    telas: [
+      {
+        rota: "/",
+        tamanho: { nome: "wide", largura: 1000, altura: 600 },
+        raiz: {
+          id: "no:body",
+          tag: "body",
+          classes: [],
+          retangulo: { x: 0, y: 0, largura: 1000, altura: 800 },
+          filhos: [
+            leaf("h1", [], "Title", 40, 40, 600, 48),
+            leaf("p", [], "Subtitle text", 40, 110, 600, 24),
+            leaf("button", ["pill"], "Open", 40, 160, 90, 24),
+            leaf("div", ["carousel"], null, 40, 220, 600, 200, {
+              filhos: [
+                leaf("article", ["card"], null, 60, 230, 200, 180, {
+                  filhos: [leaf("h3", [], "Card", 80, 250, 160, 24)],
+                }),
+              ],
+            }),
+            leaf("nav", ["menu"], null, 700, 40, 200, 120, {
+              oculto: true,
+              filhos: [leaf("a", [], "Menu item", 716, 56, 160, 24)],
+            }),
+            leaf("div", ["stats"], null, 40, 460, 600, 80, {
+              filhos: [leaf("dd", [], "42 items", 56, 476, 120, 24)],
+            }),
+            leaf("footer", [], null, 40, 700, 920, 60, {
+              filhos: [leaf("p", [], "Footer text", 56, 716, 300, 24)],
+            }),
+          ],
+        },
+      },
+    ],
+    componentes: [],
+  };
+  return { nodeChanges, gabarito };
+}
+
+export function figLayoutMutations(): FigLayoutMutation[] {
+  const make = (
+    id: string,
+    description: string,
+    field: string | null,
+    mutate: (nodeChanges: Obj[], gabarito: Obj) => void,
+  ): FigLayoutMutation => {
+    const { nodeChanges, gabarito } = figLayoutGolden();
+    mutate(nodeChanges, gabarito);
+    return { id, description, field, nodeChanges, gabarito, graph: null };
+  };
+  const at = (nodes: Obj[], localID: number): Obj => {
+    const found = nodes[localID];
+    if (!found) throw new Error(`fig fixture without node ${localID}`);
+    return found;
+  };
+  return [
+    make("faithful-passes", "decoded .fig fiel ao gabarito", null, () => {}),
+    make(
+      "text-overflow-pill-wrap",
+      "fonte maior que a caixa do pill: texto quebra em 2 linhas",
+      "fig.textOverflow",
+      (nodes) => {
+        at(nodes, 6).fontSize = 48;
+      },
+    ),
+    make(
+      "text-overflow-collapsed-stats",
+      "caixa de stats colapsada abaixo do lineHeight",
+      "fig.textOverflow",
+      (nodes) => {
+        (at(nodes, 13).size as Obj).y = 8;
+      },
+    ),
+    make(
+      "merged-runs-title-overlap",
+      "spans inline do título como TEXTs irmãos sobrepostos no gabarito",
+      "fig.mergedRuns",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const title = at(nodes, 4);
+        title.type = "FRAME";
+        (title.size as Obj).y = 96;
+        delete title.textData;
+        delete title.fontName;
+        const span = (
+          localID: number,
+          y: number,
+          width: number,
+          height: number,
+          characters: string,
+        ): Obj => ({
+          guid: guid(localID),
+          type: "TEXT",
+          name: "span",
+          parentIndex: {
+            guid: guid(4),
+            position: String(localID).padStart(4, "0"),
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: y },
+          size: { x: width, y: height },
+          visible: true,
+          textData: { characters },
+          fontName: { family: "Inter", style: "Regular", postscript: "" },
+          fontSize: 40,
+          lineHeight: { value: 48, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        nodes.push(
+          span(16, 0, 500, 70, "Transformo ideias"),
+          span(17, 40, 420, 48, "software util."),
+        );
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const raiz = tela.raiz as Obj;
+        const filhos = raiz.filhos as Obj[];
+        filhos[0] = {
+          id: "no:h1",
+          tag: "h1",
+          classes: [],
+          retangulo: { x: 40, y: 40, largura: 600, altura: 96 },
+          filhos: [
+            {
+              id: "no:span-a",
+              tag: "span",
+              classes: [],
+              texto: "Transformo ideias",
+              retangulo: { x: 40, y: 40, largura: 500, altura: 70 },
+              filhos: [],
+            },
+            {
+              id: "no:span-b",
+              tag: "span",
+              classes: [],
+              texto: "software util.",
+              retangulo: { x: 40, y: 80, largura: 420, altura: 48 },
+              filhos: [],
+            },
+          ],
+        };
+      },
+    ),
+    make(
+      "clip-bounds-carousel-spill",
+      "card vazando da borda do carrossel sem clipsContent",
+      "fig.clipBounds",
+      (nodes) => {
+        (at(nodes, 8).transform as Obj).m02 = 520;
+      },
+    ),
+    make(
+      "clip-bounds-ancestor-clips-passes",
+      "mesmo vazamento com clipsContent no carrossel recorta",
+      null,
+      (nodes, gabarito) => {
+        (at(nodes, 8).transform as Obj).m02 = 520;
+        at(nodes, 7).frameMaskDisabled = false;
+        // Expected geometry follows the planted position so only
+        // the clip question is under test.
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        const carousel = filhos[3] as Obj;
+        const card = (carousel.filhos as Obj[])[0] as Obj;
+        (card.retangulo as Obj).x = 560;
+        const heading = (card.filhos as Obj[])[0] as Obj;
+        (heading.retangulo as Obj).x = 580;
+      },
+    ),
+    make(
+      "footer-truncation",
+      "rodapé abaixo do fundo do frame",
+      "fig.footerTruncation",
+      (nodes) => {
+        (at(nodes, 14).transform as Obj).m12 = 770;
+      },
+    ),
+    make(
+      "empty-frame-hidden-layer",
+      "camada de conteúdo escondida: frame sem texto visível",
+      "fig.emptyFrame",
+      (nodes) => {
+        at(nodes, 3).visible = false;
+      },
+    ),
+    make(
+      "missing-font-jetbrains-mono",
+      "JetBrains Mono shipped no .fig",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "JetBrains Mono";
+      },
+    ),
+    make(
+      "missing-font-segoe-wpc",
+      "Segoe WPC shipped no .fig",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "Segoe WPC";
+      },
+    ),
+    make(
+      "visibility-menu-open-in-base-frame",
+      "menu aberto no frame base (oculto no gabarito)",
+      "fig.visibility",
+      (nodes) => {
+        at(nodes, 10).visible = true;
+        at(nodes, 11).visible = true;
+      },
+    ),
+    make(
+      "visibility-hidden-layer",
+      "título visível no gabarito escondido no .fig",
+      "fig.visibility",
+      (nodes) => {
+        at(nodes, 4).visible = false;
+      },
+    ),
+  ];
+}
+
+export function runFigLayoutMutations(): FigLayoutMutationResult[] {
+  return figLayoutMutations().map((fixture) => {
+    const { findings } = buildFigNodeMap(
+      figNodesOf({ nodeChanges: fixture.nodeChanges }),
+      fixture.graph,
+      fixture.gabarito,
+    );
+    const failures = findings.filter((finding) => finding.severity === "fail");
+    return {
+      id: fixture.id,
+      caught: fixture.field
+        ? failures.some((finding) => finding.field === fixture.field)
+        : failures.length === 0,
+      field: fixture.field,
+      findings,
+    };
+  });
 }
 
 export interface EquivalenceMutation {

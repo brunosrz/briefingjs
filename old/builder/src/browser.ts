@@ -34,16 +34,36 @@ export function acharNavegador(): string | null {
 // ordem, pseudo-elementos com conteúdo/fundo e theme classificado
 // pelo marcador, igual ao caminho fetch.
 const EXTRATOR = `(() => {
-  const props = ${JSON.stringify(PROPRIEDADES)};
+  const props = ${JSON.stringify([
+    ...PROPRIEDADES,
+    "justify-items", "align-content", "grid-auto-flow",
+    "grid-auto-columns", "grid-auto-rows", "overflow-wrap",
+    "word-break", "text-overflow", "object-position",
+  ])};
   const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
   const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","role","aria-label","title","name"];
   const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
+  // Valor com cara de default mas semântico (overflow-x:auto do
+  // trilho era descartado como "auto"): nunca sai do bundle.
+  const keepAlways = new Set([
+    "display", "position", "overflow", "overflow-x", "overflow-y",
+    "white-space", "visibility", "opacity", "z-index",
+    "min-width", "min-height", "max-width", "max-height",
+    "flex-basis", "flex-shrink", "width", "height",
+    "top", "right", "bottom", "left",
+    "grid-template-columns", "grid-template-rows",
+    "grid-auto-columns", "grid-auto-rows",
+    "align-items", "align-self", "align-content",
+    "justify-content", "justify-self", "justify-items", "place-items",
+    "text-transform", "letter-spacing", "line-height", "transform",
+    "overflow-wrap", "word-break", "text-overflow",
+  ]);
   function estilosDe(cs) {
     const estilos = {};
     for (const p of props) {
       const v = cs.getPropertyValue(p).trim();
       if (!v) continue;
-      if (defaults.has(v) && p !== "display" && p !== "position") continue;
+      if (defaults.has(v) && !keepAlways.has(p)) continue;
       estilos[p] = v;
     }
     return estilos;
@@ -77,30 +97,60 @@ const EXTRATOR = `(() => {
     if (texto && texto !== '""') no.texto = texto;
     return no;
   }
-  function converter(el) {
+  // context.hidden: ancestral display:none/clone propaga oculto;
+  // context.clip: recorte de overflow do ancestral, marcado no nó.
+  function converter(el, context) {
+    const ctx = context ?? { hidden: false, clip: null };
     const tag = el.tagName.toLowerCase();
     if (ignorar.has(tag)) return null;
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    const retangulo = {
-      x: r.x + window.scrollX,
-      y: r.y + window.scrollY,
-      largura: r.width,
-      altura: r.height,
-    };
+    const displayNone = cs.display === "none";
+    // display:none não tem caixa: 0,0,0,0 sempre, sem somar scroll.
+    const retangulo = displayNone || (ctx.hidden && r.width === 0 && r.height === 0)
+      ? { x: 0, y: 0, largura: 0, altura: 0 }
+      : {
+          x: r.x + window.scrollX,
+          y: r.y + window.scrollY,
+          largura: r.width,
+          altura: r.height,
+        };
+    const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
+    const hardHidden = ctx.hidden || displayNone || isClone ||
+      (tag === "dialog" && !el.open);
+    const offDocument = !hardHidden &&
+      (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0);
+    const clipsAxis = (v) => v === "hidden" || v === "clip" || v === "auto" || v === "scroll";
+    let clip = ctx.clip;
+    if (!hardHidden && (clipsAxis(cs.overflowX) || clipsAxis(cs.overflowY))) {
+      clip = {
+        x1: clipsAxis(cs.overflowX) ? Math.max(ctx.clip?.x1 ?? -Infinity, retangulo.x) : (ctx.clip?.x1 ?? -Infinity),
+        x2: clipsAxis(cs.overflowX) ? Math.min(ctx.clip?.x2 ?? Infinity, retangulo.x + retangulo.largura) : (ctx.clip?.x2 ?? Infinity),
+        y1: clipsAxis(cs.overflowY) ? Math.max(ctx.clip?.y1 ?? -Infinity, retangulo.y) : (ctx.clip?.y1 ?? -Infinity),
+        y2: clipsAxis(cs.overflowY) ? Math.min(ctx.clip?.y2 ?? Infinity, retangulo.y + retangulo.altura) : (ctx.clip?.y2 ?? Infinity),
+      };
+    }
+    const childCtx = { hidden: hardHidden, clip };
     const filhos = [];
     const antes = pseudo(el, "before", retangulo);
-    if (antes) filhos.push(antes);
+    if (antes) {
+      if (hardHidden) antes.oculto = true;
+      filhos.push(antes);
+    }
     const temElemento = el.children.length > 0;
-    if (tag !== "canvas") {
-      for (const filho of el.childNodes) {
+    // Shadow sem <slot>: light DOM não renderiza (texto de reserva
+    // sobrepunha o shadow). Com slot, entra como filho achatado.
+    const shadow = el.shadowRoot ?? null;
+    const shadowHasSlot = shadow ? Boolean(shadow.querySelector("slot")) : false;
+    const converterFilhos = (raiz, textAsSpan) => {
+      for (const filho of raiz.childNodes) {
         if (filho.nodeType === 3) {
           const texto = filho.textContent.replace(/\\s+/g, " ").trim();
-          if (texto && temElemento) {
+          if (texto && (temElemento || textAsSpan)) {
             const faixa = document.createRange();
             faixa.selectNodeContents(filho);
             const fr = faixa.getBoundingClientRect();
-            filhos.push({
+            const spanTexto = {
               tag: "span",
               classes: [],
               estilos: {
@@ -110,27 +160,44 @@ const EXTRATOR = `(() => {
                 "font-weight": cs.fontWeight,
                 "line-height": cs.lineHeight,
                 "letter-spacing": cs.letterSpacing,
+                "white-space": cs.whiteSpace,
+                visibility: cs.visibility,
+                "text-transform": cs.textTransform,
+                "overflow-wrap": cs.overflowWrap,
+                "word-break": cs.wordBreak,
                 display: "inline",
               },
-              retangulo: {
-                x: fr.x + window.scrollX,
-                y: fr.y + window.scrollY,
-                largura: fr.width,
-                altura: fr.height,
-              },
+              retangulo: hardHidden || (fr.width === 0 && fr.height === 0)
+                ? { x: 0, y: 0, largura: 0, altura: 0 }
+                : {
+                    x: fr.x + window.scrollX,
+                    y: fr.y + window.scrollY,
+                    largura: fr.width,
+                    altura: fr.height,
+                  },
               texto,
               filhos: [],
-            });
+            };
+            if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+              spanTexto.oculto = true;
+            filhos.push(spanTexto);
           }
           continue;
         }
         if (filho.nodeType !== 1) continue;
-        const convertido = converter(filho);
+        const convertido = converter(filho, childCtx);
         if (convertido) filhos.push(convertido);
       }
+    };
+    if (tag !== "canvas") {
+      if (!shadow || shadowHasSlot) converterFilhos(el, Boolean(shadow));
+      if (shadow) converterFilhos(shadow, false);
     }
     const depois = pseudo(el, "after", retangulo);
-    if (depois) filhos.push(depois);
+    if (depois) {
+      if (hardHidden) depois.oculto = true;
+      filhos.push(depois);
+    }
     const textoDireto = [...el.childNodes]
       .filter((n) => n.nodeType === 3)
       .map((n) => n.textContent)
@@ -143,9 +210,11 @@ const EXTRATOR = `(() => {
       filhos,
     };
     if (el.id) no.id = el.id;
-    if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) no.oculto = true;
-    if (tag === "dialog" && !el.open) no.oculto = true;
-    if (textoDireto && !temElemento) no.texto = textoDireto;
+    // [hidden] com display forçado está visível: manda o computed.
+    if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+      no.oculto = true;
+    if (offDocument) no.oculto = true;
+    if (textoDireto && !temElemento && !shadow) no.texto = textoDireto;
     if (tag === "img") no.texto = el.alt || el.getAttribute("src") || "";
     if (tag === "input" || tag === "textarea") {
       const valor = el.value || el.placeholder;
@@ -154,6 +223,21 @@ const EXTRATOR = `(() => {
     const atributos = {};
     for (const a of el.attributes) {
       if (a.name.startsWith("data-") || uteis.includes(a.name)) atributos[a.name] = a.value;
+    }
+    if (!hardHidden && ctx.clip && retangulo.largura > 0 && retangulo.altura > 0) {
+      // Tolerancia de 1px: scroll fracionario do trilho
+      // marcava partial o item inteiro visivel por 0,4px.
+      const eps = 1;
+      const fora = retangulo.x + retangulo.largura <= ctx.clip.x1 + eps ||
+        retangulo.x >= ctx.clip.x2 - eps ||
+        retangulo.y + retangulo.altura <= ctx.clip.y1 + eps ||
+        retangulo.y >= ctx.clip.y2 - eps;
+      const cruza = retangulo.x < ctx.clip.x1 - eps ||
+        retangulo.x + retangulo.largura > ctx.clip.x2 + eps ||
+        retangulo.y < ctx.clip.y1 - eps ||
+        retangulo.y + retangulo.altura > ctx.clip.y2 + eps;
+      if (fora) atributos["data-briefing-clipped"] = "true";
+      else if (cruza) atributos["data-briefing-clipped"] = "partial";
     }
     if (Object.keys(atributos).length) no.atributos = atributos;
     return no;
@@ -280,9 +364,19 @@ const EXTRATOR = `(() => {
   for (const folha of document.styleSheets) {
     try { contarRegras(folha.cssRules); } catch { /* cross-origin */ }
   }
+  const raiz = converter(document.body, { hidden: false, clip: null });
+  // Fundo só no <html>: body transparente não vira frame preto.
+  if (raiz) {
+    const fundoBody = raiz.estilos?.["background-color"];
+    if (!fundoBody || fundoBody === "transparent" || fundoBody === "rgba(0, 0, 0, 0)") {
+      const fundoHtml = getComputedStyle(document.documentElement).backgroundColor;
+      if (fundoHtml && fundoHtml !== "transparent" && fundoHtml !== "rgba(0, 0, 0, 0)")
+        raiz.estilos["background-color"] = fundoHtml;
+    }
+  }
   return {
     titulo: document.title,
-    raiz: converter(document.body),
+    raiz,
     theme,
     analise: {
       meta,
@@ -312,6 +406,31 @@ const ASSENTAR = `(async () => {
   }
   window.scrollTo(0, 0);
   await new Promise((r) => setTimeout(r, 350));
+})()`;
+
+// Captura da base nasce fechada: menu/popover aberto (persistido
+// ou foco/hover residual) não vaza pro frame sem estado. Escape
+// pelo handler do site, popover pela API, gatilho aria-haspopup
+// ainda expandido recebe o clique de fechar. Dialog/details ficam.
+const RESET_BASE_STATE = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const target of [document.activeElement, document.body, document.documentElement]) {
+    if (!target) continue;
+    for (const type of ["keydown", "keyup"])
+      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
+  }
+  document.documentElement.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  await wait(60);
+  for (const el of document.querySelectorAll("[popover]")) {
+    try { if (el.matches(":popover-open")) el.hidePopover(); } catch {}
+  }
+  for (const trigger of document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')) {
+    try { trigger.click(); } catch {}
+  }
+  await wait(60);
+  try { document.activeElement?.blur?.(); } catch {}
+  window.scrollTo(0, 0);
+  await wait(60);
 })()`;
 
 export interface Capturador {
@@ -399,6 +518,7 @@ export class Playwright implements Capturador {
     });
     await this.pagina.goto(url, { waitUntil: "load", timeout: 30000 });
     await this.pagina.evaluate(ASSENTAR);
+    await this.pagina.evaluate(RESET_BASE_STATE);
     const resultado = (await this.pagina.evaluate(EXTRATOR)) as CapturaRota;
     if (!resultado?.raiz) throw new Error(`captura vazia em ${url}`);
     return resultado as CapturaRota & { raiz: No };
@@ -513,6 +633,7 @@ export class Navegador implements Capturador {
     await this.enviar("Page.navigate", { url });
     await new Promise((r) => setTimeout(r, 1200));
     await this.avaliar(ASSENTAR);
+    await this.avaliar(RESET_BASE_STATE);
     const resultado = await this.avaliar<CapturaRota>(EXTRATOR);
     if (!resultado?.raiz) {
       throw new Error(`captura vazia em ${url}`);

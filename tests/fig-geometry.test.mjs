@@ -2,9 +2,18 @@
 // sobreposto, conteúdo vazando e rodapé cortado com o comparador
 // verde porque posição nunca era conferida. Estas mutações provam
 // que fig.rect/fig.textOverlap/fig.containment/fig.autoLayout
-// reprovam apontando o nó.
+// reprovam apontando o nó. A segunda rodada do olho (runs do
+// título, pill quebrando, carrossel vazando da borda, rodapé
+// truncado, frame mobile vazio, menu aberto no frame base, stats
+// colapsado, fonte ausente) vive em figLayoutMutations().
 import { describe, expect, test } from "bun:test";
-import { buildFigNodeMap, figNodesOf } from "../src/emit/fig-nodes.ts";
+import {
+  buildFigNodeMap,
+  estimateTextWidthPx,
+  estimateWrappedLines,
+  figNodesOf,
+} from "../src/emit/fig-nodes.ts";
+import { runFigLayoutMutations } from "../src/compare/compare.ts";
 
 const guid = (localID) => ({ sessionID: 1, localID });
 const node = (localID, type, name, parent, x, y, w, h, extra = {}) => ({
@@ -108,5 +117,102 @@ describe("fig geometry (decoded .fig vs gabarito)", () => {
       nodes[2].size.y = 768;
     });
     expect(fields(findings)).toContain("fig.size.height");
+  });
+
+  test("mutation: all text hidden leaves an empty frame", () => {
+    const { findings } = fixture((nodes) => {
+      nodes[4].visible = false;
+      nodes[5].visible = false;
+    });
+    expect(fields(findings)).toContain("fig.emptyFrame");
+    expect(fields(findings)).toContain("fig.visibility");
+  });
+});
+
+describe("fig layout mutations (real-Figma defects)", () => {
+  test("every planted defect is caught by its check; faithful passes", () => {
+    const results = runFigLayoutMutations();
+    expect(results.map((r) => r.id)).toEqual([
+      "faithful-passes",
+      "text-overflow-pill-wrap",
+      "text-overflow-collapsed-stats",
+      "merged-runs-title-overlap",
+      "clip-bounds-carousel-spill",
+      "clip-bounds-ancestor-clips-passes",
+      "footer-truncation",
+      "empty-frame-hidden-layer",
+      "missing-font-jetbrains-mono",
+      "missing-font-segoe-wpc",
+      "visibility-menu-open-in-base-frame",
+      "visibility-hidden-layer",
+    ]);
+    for (const result of results) {
+      expect(result.caught).toBe(true);
+      const failures = result.findings.filter((f) => f.severity === "fail");
+      if (result.field) {
+        expect(failures.map((f) => f.field)).toContain(result.field);
+        // Achado acionável: aponta nó e diz esperado × obtido.
+        const finding = failures.find((f) => f.field === result.field);
+        expect(finding.nodeName).toBeTruthy();
+        expect(finding.expected.length).toBeGreaterThan(0);
+        expect(finding.obtained.length).toBeGreaterThan(0);
+      } else {
+        expect(failures).toEqual([]);
+      }
+    }
+  });
+
+  test("text metric estimate: mono advance and greedy wrap", () => {
+    // Mono is exactly 0.6em per character.
+    expect(estimateTextWidthPx("ai-assistant", 11.5, 0, "JetBrains Mono"))
+      .toBeCloseTo(12 * 0.6 * 11.5);
+    // Badge box from the real export: 67px wide, text needs 2 lines.
+    expect(
+      estimateWrappedLines("ai-assistant", 67, 11.5, 0, "JetBrains Mono"),
+    ).toBe(2);
+    expect(estimateWrappedLines("Open", 90, 14, 0, "Inter")).toBe(1);
+    expect(
+      estimateWrappedLines("software util.", 451, 83.3, -6.25, "Inter"),
+    ).toBe(2);
+  });
+
+  test("empty frame: instance content counts, empty symbol does not", () => {
+    const build = (symbolTextVisible) => {
+      const nodes = [
+        node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+        node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+        node(2, "SYMBOL", "Inicio", 1, 0, 0, 420, 800),
+        node(3, "TEXT", "h1", 2, 16, 16, 300, 40, {
+          textData: { characters: "Title" },
+          visible: symbolTextVisible,
+        }),
+        node(4, "FRAME", "/ · mobile", 1, 0, 0, 420, 800, {
+          frameMaskDisabled: false,
+        }),
+        node(5, "FRAME", "body", 4, 0, 0, 420, 800),
+        node(6, "INSTANCE", "Inicio", 5, 0, 0, 420, 800, {
+          symbolData: { symbolID: guid(2), symbolOverrides: [] },
+        }),
+      ];
+      const gabarito = {
+        telas: [
+          {
+            rota: "/",
+            tamanho: { nome: "mobile", largura: 420, altura: 840 },
+            raiz: {
+              id: "no:body",
+              tag: "body",
+              classes: [],
+              retangulo: { x: 0, y: 0, largura: 420, altura: 800 },
+              filhos: [],
+            },
+          },
+        ],
+        componentes: [],
+      };
+      return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, gabarito);
+    };
+    expect(fields(build(true).findings)).not.toContain("fig.emptyFrame");
+    expect(fields(build(false).findings)).toContain("fig.emptyFrame");
   });
 });
