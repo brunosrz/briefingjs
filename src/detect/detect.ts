@@ -26,7 +26,7 @@ import {
 } from "../core/contracts.js";
 
 export const CONFIG_FILE = "briefingjs.json";
-export const DEFAULT_OUTPUT = "briefing";
+export const DEFAULT_OUTPUT = "export";
 
 // ---------------------------------------------------------------------------
 // Captura (issue #4): descoberta de rotas pelo motor, multi-tema,
@@ -1575,8 +1575,8 @@ export function loadOrDiscover(root: string): BriefingConfig {
 /**
  * Resolve a config em sites prontos pra build: herança do topo,
  * builder descoberto quando omitido, caminhos absolutos e pasta
- * de saída por site (output/ direto se um site só, output/<nome>/
- * em monorepo).
+ * de saída por site: export/<nome>/ na raiz, nunca dentro da
+ * pasta de origem do site.
  */
 export function resolveSites(
   root: string,
@@ -1613,7 +1613,7 @@ export function resolveSites(
       // quem lê themes/locales vê o que a captura vai fazer.
       themes: capture.themes.map((t) => t.name),
       locales: capture.locales.map((l) => l.name),
-      outputDir: config.sites.length > 1 ? join(output, name) : output,
+      outputDir: config.output ? output : join(output, name),
       capture,
       // Declaração de assets: site ganha do topo; sem declaração,
       // o gate classifica por evidência da coleta (nunca inventa).

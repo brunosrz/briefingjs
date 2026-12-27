@@ -12,7 +12,7 @@ import { gerarFig } from "../old/builder/src/fig-bundle.ts";
 import { lerFig } from "../old/builder/src/fig.ts";
 
 const no = (tag, extra = {}) => ({ tag, classes: [], estilos: {}, filhos: [], ...extra });
-const tela = (raiz) => [{ rota: "/", titulo: "t", tamanho: { nome: "laptop", largura: 1440, altura: 900 }, raiz }];
+const tela = (raiz) => [{ rota: "/", titulo: "t", tamanho: { nome: "wide", largura: 1366, altura: 768 }, raiz }];
 
 describe("componente semântico", () => {
   test("li repetido sem classe ganha nome da seção ancestral, não Li", () => {
@@ -157,10 +157,10 @@ describe("paints ligados a variável no .fig", () => {
     componentes: [], biblioteca: [],
     telas: [{
       rota: "/", titulo: "Probe", tema: "claro",
-      tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide", largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: { "background-color": "rgb(250, 250, 250)" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           no("div", {
             classes: ["card"], texto: "Ola",
@@ -277,7 +277,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     componentes: [], biblioteca: [],
     telas: [{
       rota: "/", titulo: "Probe", tema,
-      tamanho: { nome: `laptop·${tema}`, largura: 1440, altura: 900 },
+      tamanho: { nome: `wide·${tema}`, largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: {
           "background-color": fundo, color: texto,
@@ -285,7 +285,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
           "border-width": "0px", "border-style": "none",
           "border-color": texto,
         },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           no("section", {
             classes: ["hero"],
@@ -294,7 +294,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
               fill: "rgb(0, 0, 0)", "stroke-width": "1px",
               "border-width": "0px", "border-style": "none",
             },
-            retangulo: { x: 0, y: 0, largura: 1440, altura: 800 },
+            retangulo: { x: 0, y: 0, largura: 1366, altura: 800 },
             filhos: [no("p", { texto: "Ola", estilos: { color: texto } })],
           }),
           no("svg", {
@@ -334,7 +334,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
       expect(hero.strokePaints).toEqual([]);
       // Nenhum nó full-frame com fill literal preto opaco.
       for (const n of nodes) {
-        if ((n.size?.x ?? 0) < 1440) continue;
+        if ((n.size?.x ?? 0) < 1366) continue;
         for (const paint of n.fillPaints ?? []) {
           const pretoLiteral =
             paint.type === "SOLID" && !paint.colorVar &&
@@ -374,7 +374,7 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
   const modeloClaro = no("section", {
     classes: ["hero"],
     estilos: { "background-color": "rgba(0, 0, 0, 0)", color: "rgb(24, 24, 27)" },
-    retangulo: { x: 0, y: 0, largura: 1440, altura: 600 },
+    retangulo: { x: 0, y: 0, largura: 1366, altura: 600 },
     filhos: [
       no("h1", {
         texto: "Transformo ideias complexas",
@@ -411,10 +411,10 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
     componentes: [componente],
     telas: [{
       rota: "/", titulo: "Probe", tema: "claro",
-      tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide·claro", largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [{ ...modeloClaro, componente: "componente-1" }],
       }),
     }],
@@ -481,10 +481,10 @@ describe("texto com fundo proprio (botao primario)", () => {
       componentes: [], biblioteca: [], avisos: [],
       telas: [{
         rota: "/", titulo: "Probe", tema: "claro",
-        tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+        tamanho: { nome: "wide·claro", largura: 1366, altura: 768 },
         raiz: no("body", {
           estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-          retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+          retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
           filhos: [
             no("a", {
               classes: ["btn", "btn-primario"], texto: "Meu GitHub",

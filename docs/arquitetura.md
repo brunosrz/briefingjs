@@ -170,7 +170,7 @@ A fronteira entre metade A (detect/builders/cli) e metade B
 mudança incompatível sobe a versão com migração ou recusa legível):
 
 - `BriefingConfig` / `SiteConfig` / `ResolvedSite`, `BuilderId`,
-  `Breakpoint` (padrões mobile/tablet/laptop/widescreen).
+  `Breakpoint` (padrões mobile/tablet/wide/wide).
 - `BundleGraph`: entidades `tela|no|componente|token|asset` com
   id estável, `name`, `provenance {source, builder, route?}`,
   edges `contem|instancia-de|usa-token|usa-asset`, `theme`,

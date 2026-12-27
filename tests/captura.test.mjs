@@ -40,7 +40,7 @@ import {
   validateConfig,
 } from "../src/detect/detect.ts";
 
-const bp = (name, width = 1440, height = 900) => ({ name, width, height });
+const bp = (name, width = 1366, height = 768) => ({ name, width, height });
 
 function siteFalso(root, extra = {}) {
   return {
@@ -49,7 +49,7 @@ function siteFalso(root, extra = {}) {
     root,
     builder: "html",
     routes: [],
-    breakpoints: [bp("laptop")],
+    breakpoints: [bp("wide")],
     themes: [],
     locales: [],
     outputDir: join(root, "briefing"),
@@ -85,7 +85,7 @@ describe("planScreens (combinatória com teto)", () => {
   test("página por rota×breakpoint×tema×idioma×estado com variante única", () => {
     const telas = planScreens({
       routes: ["/", "/sobre"],
-      breakpoints: [bp("mobile", 390, 844), bp("laptop")],
+      breakpoints: [bp("mobile", 420, 840), bp("wide")],
       themes: [{ name: "claro" }, { name: "escuro" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
       states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "#menu" }] }],
@@ -95,30 +95,30 @@ describe("planScreens (combinatória com teto)", () => {
     expect(telas.length).toBe(24);
     const nomes = new Set(telas.map((t) => `${t.route}@${t.variantName}`));
     expect(nomes.size).toBe(24);
-    expect(telas.some((t) => t.variantName === "laptop·escuro·en·menu")).toBe(true);
+    expect(telas.some((t) => t.variantName === "wide·escuro·en·menu")).toBe(true);
   });
 
   test("variante simples mantém nome do breakpoint (compatível)", () => {
     const telas = planScreens({
       routes: ["/"],
-      breakpoints: [bp("laptop")],
+      breakpoints: [bp("wide")],
       themes: [],
       locales: [],
       states: [],
       maxScreens: 256,
     });
-    expect(telas[0].variantName).toBe("laptop");
+    expect(telas[0].variantName).toBe("wide");
   });
 
   test("estado com filtro de eixos só entra nas combinações declaradas", () => {
     const telas = planScreens({
       routes: ["/"],
-      breakpoints: [bp("mobile", 390, 844), bp("laptop")],
+      breakpoints: [bp("mobile", 420, 840), bp("wide")],
       themes: [{ name: "claro" }, { name: "escuro" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
       states: [{
         name: "playground-grafo",
-        breakpoints: ["mobile", "laptop"],
+        breakpoints: ["mobile", "wide"],
         themes: ["claro"],
         locales: ["pt-BR"],
         actions: [{ type: "click", selector: '[data-aba="grafo"]' }],
@@ -129,7 +129,7 @@ describe("planScreens (combinatória com teto)", () => {
     expect(telas.length).toBe(10);
     const doEstado = telas.filter((t) => t.state?.name === "playground-grafo");
     expect(doEstado.map((t) => t.variantName).sort()).toEqual([
-      "laptop·claro·pt-BR·playground-grafo",
+      "wide·claro·pt-BR·playground-grafo",
       "mobile·claro·pt-BR·playground-grafo",
     ]);
   });
@@ -138,7 +138,7 @@ describe("planScreens (combinatória com teto)", () => {
     expect(() =>
       planScreens({
         routes: ["/"],
-        breakpoints: [bp("laptop")],
+        breakpoints: [bp("wide")],
         themes: [{ name: "claro" }],
         locales: [{ name: "pt-BR" }],
         states: [{
@@ -166,7 +166,7 @@ describe("planScreens (combinatória com teto)", () => {
 
 describe("variantUrl", () => {
   test("idioma fora do padrão leva lang=; padrão não; query declarada ganha", () => {
-    const tela = { route: "/", breakpoint: bp("laptop"), locale: { name: "en" }, variantName: "x" };
+    const tela = { route: "/", breakpoint: bp("wide"), locale: { name: "en" }, variantName: "x" };
     expect(variantUrl("http://x.test", tela, false)).toBe("http://x.test/?lang=en");
     expect(variantUrl("http://x.test", tela, true)).toBe("http://x.test/");
     const declarada = { ...tela, locale: { name: "en", query: { idioma: "en-US" } } };

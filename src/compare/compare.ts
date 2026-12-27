@@ -1786,20 +1786,20 @@ function golden(): { gabarito: Obj; graph: Obj } {
   };
   const nodes = (): Obj[] => [
     {
-      id: "frame:/@laptop",
-      name: "/ · laptop",
+      id: "frame:/@wide",
+      name: "/ · wide",
       kind: "frame",
       route: "/",
-      breakpoint: "laptop",
-      rect: { x: 0, y: 0, width: 1440, height: 1200 },
+      breakpoint: "wide",
+      rect: { x: 0, y: 0, width: 1366, height: 1200 },
     },
     {
       id: "card-master",
       name: "ProductCard",
       kind: "component-master",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 0, y: 0, width: 340, height: 200 },
       component: { name: "ProductCard", isMaster: true },
     },
@@ -1808,8 +1808,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 40, y: 40, width: 320, height: 200 },
       token: "--token-0",
       style: { "background-color": "var(--token-0)", display: "flex" },
@@ -1820,8 +1820,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 400, y: 40, width: 340, height: 200 },
       token: "--token-0",
       style: { display: "flex" },
@@ -1832,8 +1832,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 780, y: 40, width: 360, height: 200 },
       token: "--token-0",
       style: { display: "flex" },
@@ -1844,7 +1844,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "Titulo",
       kind: "text",
       route: "/",
-      breakpoint: "laptop",
+      breakpoint: "wide",
       parentId: "card-1",
       text: "Produto em destaque",
       rect: { x: 56, y: 56, width: 280, height: 28 },
@@ -1855,7 +1855,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "FotoProduto",
       kind: "img",
       route: "/",
-      breakpoint: "laptop",
+      breakpoint: "wide",
       parentId: "card-1",
       rect: { x: 56, y: 100, width: 280, height: 120 },
       image: {
@@ -2344,8 +2344,7 @@ function normalizeBreakpoint(bp: string | null): string {
   if (Number.isFinite(width) && width > 0) {
     if (width <= 480) return "mobile";
     if (width <= 900) return "tablet";
-    if (width <= 1600) return "laptop";
-    return "widescreen";
+    return "wide";
   }
   return bp.toLowerCase();
 }
@@ -3243,8 +3242,8 @@ export function extraMutations(): MutationFixture[] {
     make("sobreposicao-indevida", "card sobrepõe o irmão", "card-2", (g) => {
       (nodeOf(g, "card-2").rect as Obj).x = 100;
     }),
-    make("secao-inflada", "frame com altura inflada", "frame:/@laptop", (g) => {
-      (nodeOf(g, "frame:/@laptop").rect as Obj).height = 2400;
+    make("secao-inflada", "frame com altura inflada", "frame:/@wide", (g) => {
+      (nodeOf(g, "frame:/@wide").rect as Obj).height = 2400;
     }),
   ];
 }
@@ -3301,7 +3300,7 @@ function solidRender(
   paint?.(pixels);
   return {
     route: "/",
-    breakpoint: "laptop",
+    breakpoint: "wide",
     section: "projetos",
     width,
     height,
@@ -3391,7 +3390,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       () => {},
       [
         {
-          label: "projetos@laptop",
+          label: "projetos@wide",
           expected: solidRender(400, 300),
           obtained: solidRender(400, 300, (px) => {
             for (let y = 40; y < 240; y++)
@@ -3412,7 +3411,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       () => {},
       [
         {
-          label: "projetos@laptop",
+          label: "projetos@wide",
           expected: solidRender(400, 300),
           obtained: solidRender(400, 300),
         },

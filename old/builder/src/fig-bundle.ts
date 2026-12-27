@@ -3129,71 +3129,11 @@ function emitirNo(
     if (geometria && bordaCor && bordaLargura) {
       campos.strokeGeometry = campos.fillGeometry;
     }
-    const display = no.estilos.display;
-    // Auto Layout só onde o Figma relayouta igual ao CSS: flex
-    // linha/coluna, sem margem nos filhos (Figma não tem margem) e
-    // sem filho absoluto no fluxo. Grid/block vão com posição
-    // absoluta calculada — stackMode GRID sem as trilhas deformava
-    // a tela inteira no import.
-    const filhosFluxo = caixa.filhos.filter(
-      (f) => !f.no.oculto && !ehAbsoluto(f.no),
-    );
-    const semMargem = filhosFluxo.every((f) => {
-      const m = margens(f.no, tamanho.largura);
-      return (
-        m.topo === 0 && m.baixo === 0 && m.esquerda === 0 && m.direita === 0
-      );
-    });
-    if ((display === "flex" || display === "inline-flex") && semMargem) {
-      const coluna = no.estilos["flex-direction"]?.startsWith("column");
-      campos.stackMode = coluna ? "VERTICAL" : "HORIZONTAL";
-      campos.stackSpacing =
-        px(
-          coluna
-            ? (no.estilos["row-gap"] ?? no.estilos.gap)
-            : (no.estilos["column-gap"] ?? no.estilos.gap),
-          { base: tamanho.largura },
-        ) ?? 0;
-      campos.stackCounterSpacing =
-        px(
-          coluna
-            ? (no.estilos["column-gap"] ?? no.estilos.gap)
-            : (no.estilos["row-gap"] ?? no.estilos.gap),
-          { base: tamanho.largura },
-        ) ?? 0;
-      campos.stackWrap =
-        no.estilos["flex-wrap"] === "wrap" ? "WRAP" : "NO_WRAP";
-      campos.stackHorizontalPadding = padding(no, "left", 3, tamanho.largura);
-      campos.stackVerticalPadding = padding(no, "top", 0, tamanho.largura);
-      campos.stackPaddingRight = padding(no, "right", 1, tamanho.largura);
-      campos.stackPaddingBottom = padding(no, "bottom", 2, tamanho.largura);
-      const justify = no.estilos["justify-content"];
-      campos.stackPrimaryAlignItems =
-        justify === "center"
-          ? "CENTER"
-          : justify === "flex-end" || justify === "end"
-            ? "MAX"
-            : justify === "space-between"
-              ? "SPACE_BETWEEN"
-              : justify === "space-around"
-                ? "SPACE_AROUND"
-                : justify === "space-evenly"
-                  ? "SPACE_EVENLY_CSS"
-                  : "MIN";
-      const align = no.estilos["align-items"];
-      campos.stackCounterAlignItems =
-        align === "center"
-          ? "CENTER"
-          : align === "flex-end" || align === "end"
-            ? "MAX"
-            : align === "baseline"
-              ? "BASELINE"
-              : "MIN";
-      campos.stackPrimarySizing = "FIXED";
-      campos.stackCounterSizing = "FIXED";
-      campos.stackCounterAlignContent = "AUTO";
-      campos.stackLayoutVersion = 1;
-    }
+    // Sem Auto Layout: o Figma relayouta flex no import a partir de
+    // gap/padding/grow e descarta a geometria capturada — foi o que
+    // deformou a tela real (título sobreposto, conteúdo estreito,
+    // cards vazando) com o comparador verde. Fidelidade manda:
+    // posição absoluta capturada em todo nó, igual grid/block.
   } else {
     const f = fonte(no);
     const caracteres = (no.texto ?? "").replaceAll("\0", "");

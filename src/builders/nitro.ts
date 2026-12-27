@@ -1020,7 +1020,7 @@ export function planScreens(entrada: {
     );
   }
   // Variante no nome só quando há mais de uma por rota+breakpoint:
-  // captura simples mantém "laptop" (compatível com grafo/.fig
+  // captura simples mantém "wide" (compatível com grafo/.fig
   // atuais); multi-eixo ganha nome único por combinação, que é o
   // que separa página/frame/nó no gabarito, bundle e grafo.
   const multiplas =
@@ -3234,7 +3234,7 @@ export function collectCssSources(
     ".next",
     "dist",
     "build",
-    "briefing",
+    "export",
     "coverage",
     ".turbo",
   ]);
@@ -3376,7 +3376,7 @@ export async function buildFigmaArtifacts(
     const esperado = lerPng(declaracao.expected);
     const obtido = lerPng(declaracao.obtained);
     const rota = declaracao.route ?? "/";
-    const breakpoint = declaracao.breakpoint ?? "laptop";
+    const breakpoint = declaracao.breakpoint ?? "wide";
     const nodes = graph.entities
       .filter((e) => e.kind === "no" && e.route === rota && e.rect)
       .map((e) => ({
@@ -3415,7 +3415,7 @@ export async function buildFigmaArtifacts(
     ...servidor.limitations,
     ...(saidaDentroDoArtefato
       ? [
-          "saída Figma dentro da pasta do site vanilla (briefing/): artefato servido intacto, Figma em subpasta própria",
+          "saída Figma dentro da pasta do site vanilla: artefato servido intacto, Figma em subpasta própria",
         ]
       : []),
   ];
@@ -3537,7 +3537,7 @@ export interface NitroLike {
 }
 
 export interface BriefingPluginOptions {
-  /** Pasta de saída Figma (relativa à raiz). Padrão: config ou "briefing". */
+  /** Pasta de saída Figma (relativa à raiz). Padrão: config ou "export/<nome>". */
   output?: string;
   /** Override de rotas. Omitido = descoberta do motor + crawl. */
   routes?: string[];
@@ -3615,14 +3615,13 @@ function siteDoPlugin(
     builder: detectBuilder(root),
     routes: options.routes ?? [],
     breakpoints: options.breakpoints ?? [
-      { name: "mobile", width: 390, height: 844 },
+      { name: "mobile", width: 420, height: 840 },
       { name: "tablet", width: 768, height: 1024 },
-      { name: "laptop", width: 1440, height: 900 },
-      { name: "widescreen", width: 1920, height: 1080 },
+      { name: "wide", width: 1366, height: 768 },
     ],
     themes: capture.themes.map((t) => t.name),
     locales: capture.locales.map((l) => l.name),
-    outputDir: resolve(root, options.output ?? "briefing"),
+    outputDir: resolve(root, options.output ?? "export"),
     assets: options.assets ?? [],
     paletteJpg: options.paletteJpg ?? false,
     screenshotRenders: options.screenshotRenders ?? [],
@@ -3795,10 +3794,10 @@ export function briefingjsDevReload(options: {
         root,
         builder: detectBuilder(root),
         routes: [],
-        breakpoints: [{ name: "laptop", width: 1440, height: 900 }],
+        breakpoints: [{ name: "wide", width: 1366, height: 768 }],
         themes: capture.themes.map((tema) => tema.name),
         locales: capture.locales.map((idioma) => idioma.name),
-        outputDir: resolve(root, options.output ?? "briefing"),
+        outputDir: resolve(root, options.output ?? "export"),
         capture,
       } as ResolvedSite;
       const { captura } = await captureProduction(site, options.url, {

@@ -650,7 +650,7 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
       {
         rota: typeof root.route === "string" ? root.route : "/",
         titulo: nome,
-        tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+        tamanho: { nome: "wide", largura: 1366, altura: 768 },
         raiz:
           roots.length === 1 && roots[0]
             ? toNo(roots[0])
@@ -658,7 +658,7 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
                 tag: "body",
                 classes: [],
                 estilos: {},
-                retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+                retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
                 filhos: roots.map(toNo),
               },
       },

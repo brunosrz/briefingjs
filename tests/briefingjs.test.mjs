@@ -49,12 +49,12 @@ const bundleAntigo = (theme) => ({
     {
       rota: "/",
       titulo: "Probe",
-      tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide", largura: 1366, altura: 768 },
       raiz: {
         tag: "body",
         classes: [],
         estilos: { "background-color": "var(--bg)" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           {
             tag: "div",

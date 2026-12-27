@@ -60,12 +60,11 @@ export interface Breakpoint {
   height: number;
 }
 
-/** Mesmos tamanhos da base antiga (old/builder TAMANHOS_PADRAO). */
+/** Padrão de frames do Bruno: mobile 420×840 (18:9), tablet e wide 1366×768. */
 export const DEFAULT_BREAKPOINTS: readonly Breakpoint[] = [
-  { name: "mobile", width: 390, height: 844 },
+  { name: "mobile", width: 420, height: 840 },
   { name: "tablet", width: 768, height: 1024 },
-  { name: "laptop", width: 1440, height: 900 },
-  { name: "widescreen", width: 1920, height: 1080 },
+  { name: "wide", width: 1366, height: 768 },
 ];
 
 /**
