@@ -1912,13 +1912,11 @@ interface OpcoesMedir {
 }
 
 // Scroll region fit: a static Figma frame has no horizontal
-// scroll, so content wider than its overflow-x:auto wrap (the
-// repos table at 420px, Topics column cut; the Playground tabs
-// row, Jogo tab cut) is scaled to fit the wrap with a small
-// inset — geometry, font and padding together, like zooming
-// out. A multi-child row fits only when the scale stays
-// readable (>= 0.4); long tracks (carousel) keep their clip:
-// each item fits, the track scrolls by design.
+// scroll, so a single child wider than its overflow-x:auto wrap
+// (the repos table at 420px, Topics column cut) is scaled to fit
+// the wrap — geometry, font and padding together, like zooming
+// out. Multi-child tracks (carousel) keep their clip: each item
+// fits, the track scrolls by design.
 function scaleBox(box: Caixa, scale: number): Caixa {
   return {
     largura: box.largura * scale,
@@ -2500,53 +2498,19 @@ function medir(
       : { largura: no.retangulo.largura, altura: no.retangulo.altura };
     const filhosBrutos = filhosDe(no);
     const visibleChildren = filhosBrutos.filter((filho) => !filho.oculto);
-    // Scroll fit (see scaleBox): single wide child (table) or a
-    // single row of children (Playground tabs) wider than the
-    // overflow-x:auto wrap scales to the inner width minus a
-    // 3% inset, so the last column/tab does not touch the wrap
-    // border in the static frame. Long tracks scale below 0.4
-    // and keep clipping by design (carousel).
-    const scrollFit = ((): {
-      scale: number;
-      contentLeft: number;
-      inset: number;
-    } | null => {
+    const scrollFitScale = (filho: No): number => {
       const overflowX = `${no.estilos.overflow ?? ""} ${no.estilos["overflow-x"] ?? ""}`;
-      if (!/auto|scroll/.test(overflowX) || !no.retangulo) return null;
-      const rects = visibleChildren
-        .map((filho) => filho.retangulo)
-        .filter((rect) => rect && rect.largura > 0);
-      if (!rects.length || rects.length !== visibleChildren.length)
-        return null;
-      const singleRow =
-        Math.max(...rects.map((rect) => rect?.y ?? 0)) -
-          Math.min(...rects.map((rect) => rect?.y ?? 0)) <=
-        4;
-      if (visibleChildren.length > 1 && !singleRow) return null;
-      const contentLeft =
-        Math.min(...rects.map((rect) => rect?.x ?? 0)) - no.retangulo.x;
-      const contentRight =
-        Math.max(
-          ...rects.map((rect) => (rect?.x ?? 0) + (rect?.largura ?? 0)),
-        ) - no.retangulo.x;
-      const contentWidth = contentRight - contentLeft;
-      const innerWidth = no.retangulo.largura - padL - padR;
-      if (!contentWidth || !innerWidth || contentWidth <= innerWidth + 2)
-        return null;
-      const scale = (innerWidth / contentWidth) * 0.97;
-      // Single wide child (table) fits down to 0.4; a row of
-      // children only when the overflow is modest (tabs 0.88) —
-      // a carousel track at 0.52 on wide clips by design.
-      if (scale < (visibleChildren.length > 1 ? 0.75 : 0.4)) return null;
-      return {
-        scale,
-        contentLeft,
-        inset: (innerWidth - contentWidth * scale) / 2,
-      };
-    })();
+      if (!/auto|scroll/.test(overflowX)) return 1;
+      if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
+        return 1;
+      const childWidth = filho.retangulo?.largura ?? 0;
+      const wrapWidth = no.retangulo?.largura ?? 0;
+      if (!childWidth || !wrapWidth || childWidth <= wrapWidth + 2) return 1;
+      const scale = wrapWidth / childWidth;
+      return scale >= 0.4 ? scale : 1;
+    };
     const filhos = filhosBrutos.map((filhoBruto) => {
-      const scale =
-        scrollFit && !filhoBruto.oculto ? scrollFit.scale : 1;
+      const scale = scrollFitScale(filhoBruto);
       const filho = scale < 1 ? scaleNode(filhoBruto, scale) : filhoBruto;
       const caixaMedida = medir(
         filhoBruto,
@@ -2564,49 +2528,6 @@ function medir(
       let y = filho.retangulo
         ? filho.retangulo.y - (no.retangulo?.y ?? 0)
         : padT;
-      if (scrollFit && scale < 1 && filho.retangulo) {
-        x = padL + scrollFit.inset + (x - scrollFit.contentLeft) * scale;
-        y = padT + (y - padT) * scale;
-      } else if (!angulo && filho.retangulo && !filhoBruto.oculto) {
-        // Frame-edge clamp: an absolutely positioned control
-        // half outside the viewport (carousel arrows at 420px,
-        // translate(-50%) past the section padding) is cut by
-        // the frame clip in Figma. Shift it just inside, with
-        // a 2px inset; mostly-outside decorative bleed and
-        // clipped parents keep their design position.
-        const position = filhoBruto.estilos.position;
-        const parentOverflow = `${no.estilos.overflow ?? ""} ${no.estilos["overflow-x"] ?? ""}`;
-        if (
-          (position === "absolute" || position === "fixed") &&
-          !/hidden|clip|auto|scroll/.test(parentOverflow)
-        ) {
-          const absX = filho.retangulo.x;
-          const absRight = absX + filho.retangulo.largura;
-          if (absX < 0 && absX > -filho.retangulo.largura / 2)
-            x += -absX + 2;
-          else if (
-            absRight > viewport.largura &&
-            absRight - viewport.largura < filho.retangulo.largura / 2
-          )
-            x -= absRight - viewport.largura + 2;
-        }
-        // Edge label inset: a short letter-spaced label flush
-        // with its parent's left edge (contato 01/02/03) reads
-        // glued to the margin and Figma tracking after the last
-        // glyph clips it; give it a 2px inset.
-        const labelText = filhoBruto.texto?.trim() ?? "";
-        const letterSpacing =
-          px(filhoBruto.estilos["letter-spacing"], {
-            fonte: px(filhoBruto.estilos["font-size"]) ?? 16,
-          }) ?? 0;
-        if (
-          labelText &&
-          labelText.length <= 12 &&
-          letterSpacing > 0 &&
-          x <= 0.5
-        )
-          x += 2;
-      }
       if (angulo && filho.retangulo) {
         // Centro do filho no AABB do pai -> espaço sem rotação.
         const paiRect = no.retangulo as NonNullable<No["retangulo"]>;

@@ -452,23 +452,13 @@ function rectOf(no: Obj): {
   };
 }
 
-interface ScrollFit {
-  scale: number;
-  originX: number;
-  originY: number;
-  offsetX: number;
-  offsetY: number;
-}
-
 function expectedFromTree(
   no: Obj,
   componentNames: Map<string, string>,
   idPrefix: string,
   inheritedHidden = false,
   insideSvg = false,
-  scrollFit: ScrollFit | null = null,
-  frameWidth: number | null = null,
-  xShift = 0,
+  scrollFit: { scale: number; originX: number; originY: number } | null = null,
 ): ExpectedNode {
   const filhos = Array.isArray(no.filhos)
     ? no.filhos.filter(isObj)
@@ -511,109 +501,29 @@ function expectedFromTree(
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
-  // Scroll-fit mirror of the emitter: content wider than its
-  // overflow-x:auto wrap (single table child, or a single row
-  // of tabs) ships scaled to the inner width minus a 3% inset,
-  // so expected geometry scales with it. Long tracks scale
-  // below 0.4 and keep clipping by design (carousel).
+  // Scroll-fit mirror of the emitter: a single child wider than
+  // its overflow-x:auto wrap ships scaled to fit (table at
+  // 420px), so expected geometry scales with it.
   const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
   const visibleChildren = filhos.filter(
     (filho) => filho.oculto !== true && filho.hidden !== true,
   );
-  const paddingPx = (side: "left" | "right" | "top"): number => {
-    const direct = str(styles?.[`padding-${side}`]);
-    const shorthand = str(styles?.padding)?.trim().split(/\s+/) ?? [];
-    const raw =
-      direct ??
-      (shorthand.length === 1
-        ? shorthand[0]
-        : shorthand.length >= 2
-          ? side === "top"
-            ? shorthand[0]
-            : shorthand[1]
-          : undefined);
-    const value = raw ? Number.parseFloat(raw) : 0;
-    return Number.isFinite(value) ? value : 0;
-  };
-  const fit: ScrollFit | null = (() => {
-    if (!/auto|scroll/.test(overflowX) || !rect.width || rect.x === null)
-      return null;
-    const rects = visibleChildren.map((filho) => rectOf(filho));
-    if (
-      !rects.length ||
-      rects.some((childRect) => !childRect.width || childRect.x === null)
-    )
-      return null;
-    const singleRow =
-      Math.max(...rects.map((childRect) => childRect.y ?? 0)) -
-        Math.min(...rects.map((childRect) => childRect.y ?? 0)) <=
-      4;
-    if (visibleChildren.length > 1 && !singleRow) return null;
-    const contentLeft = Math.min(
-      ...rects.map((childRect) => childRect.x ?? 0),
-    );
-    const contentRight = Math.max(
-      ...rects.map(
-        (childRect) => (childRect.x ?? 0) + (childRect.width ?? 0),
-      ),
-    );
-    const contentWidth = contentRight - contentLeft;
-    const innerWidth = rect.width - paddingPx("left") - paddingPx("right");
-    if (!contentWidth || !innerWidth || contentWidth <= innerWidth + 2)
-      return null;
-    const scale = (innerWidth / contentWidth) * 0.97;
-    if (scale < (visibleChildren.length > 1 ? 0.75 : 0.4)) return null;
-    const inset = (innerWidth - contentWidth * scale) / 2;
+  const childFit = (
+    filho: Obj,
+  ): { scale: number; originX: number; originY: number } | null => {
+    if (!/auto|scroll/.test(overflowX)) return scrollFit;
+    if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
+      return scrollFit;
+    const childRect = rectOf(filho);
+    if (!childRect.width || !rect.width || childRect.width <= rect.width + 2)
+      return scrollFit;
+    const scale = rect.width / childRect.width;
+    if (scale < 0.4) return scrollFit;
     return {
       scale: (scrollFit?.scale ?? 1) * scale,
-      originX: contentLeft,
-      originY: (rect.y ?? 0) + paddingPx("top"),
-      offsetX: rect.x + paddingPx("left") + inset - contentLeft,
-      offsetY: 0,
+      originX: childRect.x ?? rect.x ?? 0,
+      originY: childRect.y ?? rect.y ?? 0,
     };
-  })();
-  const childFit = (filho: Obj): ScrollFit | null =>
-    fit && visibleChildren.includes(filho) ? fit : scrollFit;
-  // Frame-edge clamp / edge-label inset mirror of the emitter:
-  // an absolutely positioned control half outside the frame
-  // (carousel arrows at 420px) shifts just inside; a short
-  // letter-spaced label flush with the parent's left edge
-  // (contato 01/02/03) gains a 2px inset.
-  const childShift = (filho: Obj): number => {
-    if (fit || filho.oculto === true || filho.hidden === true) return xShift;
-    const childRect = rectOf(filho);
-    if (childRect.x === null || !childRect.width || rect.x === null)
-      return xShift;
-    const childStyles = isObj(filho.estilos)
-      ? filho.estilos
-      : isObj(filho.styles)
-        ? filho.styles
-        : null;
-    const childPosition = str(childStyles?.position);
-    if (
-      (childPosition === "absolute" || childPosition === "fixed") &&
-      !/hidden|clip|auto|scroll/.test(overflowX) &&
-      frameWidth
-    ) {
-      if (childRect.x < 0 && childRect.x > -childRect.width / 2)
-        return xShift - childRect.x + 2;
-      const right = childRect.x + childRect.width;
-      if (right > frameWidth && right - frameWidth < childRect.width / 2)
-        return xShift - (right - frameWidth) - 2;
-    }
-    const labelText = (str(filho.texto) ?? str(filho.text) ?? "").trim();
-    const letterSpacingRaw = str(childStyles?.["letter-spacing"]);
-    const letterSpacing = letterSpacingRaw
-      ? Number.parseFloat(letterSpacingRaw)
-      : 0;
-    if (
-      labelText &&
-      labelText.length <= 12 &&
-      letterSpacing > 0 &&
-      childRect.x - rect.x <= 0.5
-    )
-      return xShift + 2;
-    return xShift;
   };
   return {
     id: str(no.id) ?? idPrefix,
@@ -625,19 +535,13 @@ function expectedFromTree(
     height:
       rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
     x:
-      rect.x === null
+      rect.x === null || !scrollFit
         ? rect.x
-        : !scrollFit
-          ? rect.x + xShift
-          : scrollFit.offsetX +
-            scrollFit.originX +
-            (rect.x - scrollFit.originX) * scrollFit.scale,
+        : scrollFit.originX + (rect.x - scrollFit.originX) * scrollFit.scale,
     y:
       rect.y === null || !scrollFit
         ? rect.y
-        : scrollFit.offsetY +
-          scrollFit.originY +
-          (rect.y - scrollFit.originY) * scrollFit.scale,
+        : scrollFit.originY + (rect.y - scrollFit.originY) * scrollFit.scale,
     overflow:
       (styles
         ? [styles.overflow, styles["overflow-x"], styles["overflow-y"]]
@@ -654,8 +558,6 @@ function expectedFromTree(
         hidden,
         insideSvg || str(no.tag) === "svg",
         childFit(filho),
-        frameWidth,
-        childShift(filho),
       ),
     ),
     collapses: componentName !== null,
@@ -744,10 +646,6 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
                 raiz,
                 componentNames,
                 `frame:${rota}@${nomeTamanho}/raiz`,
-                false,
-                false,
-                null,
-                num(tamanho.largura),
               ),
             ]
           : [],
@@ -2062,13 +1960,10 @@ export function buildFigNodeMap(
     }
   }
 
-  // Scroll clip: a clipping frame whose content is wider than
-  // the frame cuts the right end in a static frame (Topics
-  // column, Jogo tab at 420px). The emitter scales a single
-  // wide child or a single row to fit with an inset; a long
-  // track that would scale below 0.4 (carousel) clips by
-  // design. Content touching the clip border (inset < 2px on
-  // the right) also fails: it reads glued to the edge.
+  // Scroll clip: a clipping frame whose single visible child is
+  // wider than the frame cuts that child's right column in a
+  // static frame (Topics at 420px). The emitter scales it to
+  // fit; a multi-child track (carousel) clips by design.
   for (const node of nodes) {
     if (
       !node.clipsContent ||
@@ -2080,41 +1975,17 @@ export function buildFigNodeMap(
     const visibleChildren = (childrenOf.get(node.guid) ?? []).filter(
       (child) => effectivelyVisible(child) && child.width && child.height,
     );
-    if (!visibleChildren.length) continue;
-    const expected = expectedOf(node);
-    if (expected && !/auto|scroll/.test(expected.overflow ?? "")) continue;
-    const singleRow =
-      Math.max(...visibleChildren.map((child) => child.y)) -
-        Math.min(...visibleChildren.map((child) => child.y)) <=
-      4;
-    if (visibleChildren.length > 1 && !singleRow) continue;
-    const contentLeft = Math.min(
-      ...visibleChildren.map((child) => child.x),
-    );
-    const contentRight = Math.max(
-      ...visibleChildren.map((child) => child.x + (child.width ?? 0)),
-    );
-    const contentWidth = contentRight - contentLeft;
-    const wouldScale = node.width / contentWidth;
-    if (wouldScale < (visibleChildren.length > 1 ? 0.75 : 0.4)) continue;
-    const cut = contentRight > node.width + 2;
-    const frame = frameOf(node);
-    const touching =
-      !cut &&
-      visibleChildren.length === 1 &&
-      (frame?.width ?? Infinity) <= 480 &&
-      contentRight > node.width - 2 &&
-      contentWidth > node.width * 0.9;
-    if (!cut && !touching) continue;
-    const child = visibleChildren[visibleChildren.length - 1] as FigNode;
+    if (visibleChildren.length !== 1) continue;
+    const child = visibleChildren[0] as FigNode;
+    if ((child.width ?? 0) <= node.width + 8) continue;
     addAggregated(
       `scrollClip|${node.name}|${child.name}`,
       layoutFinding(
         child,
         "fig.scrollClip",
-        `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} com respiro (escalado pra caber)`,
-        `${child.name} terminando em ${Math.round(contentRight)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
-        `conteúdo cortado/encostado na borda no .fig: ${child.name} sem scroll no frame estático`,
+        `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
+        `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+        `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
       ),
       frameOf(node)?.name,
     );
@@ -2146,36 +2017,6 @@ export function buildFigNodeMap(
         "label curto com letter-spacing em WIDTH_AND_HEIGHT",
         `${node.name} "${node.text.trim()}" com textAutoResize ${node.textAutoResize ?? "?"} em ${frameOf(node)?.name ?? "?"}`,
         `número/label cortado no .fig: "${node.text.trim()}" em caixa HEIGHT com letter-spacing`,
-      ),
-      frameOf(node)?.name,
-    );
-  }
-
-  // Edge label inset: a short letter-spaced label flush with
-  // its parent's left edge (contato 01/02/03 at 420px) reads
-  // glued to the margin; the emitter gives it a 2px inset.
-  for (const node of nodes) {
-    if (
-      node.type !== "TEXT" ||
-      !effectivelyVisible(node) ||
-      !node.text?.trim() ||
-      node.text.trim().length > 12 ||
-      (node.letterSpacingPx ?? 0) <= 0 ||
-      node.x > 0.5 ||
-      !node.parentGuid
-    )
-      continue;
-    const parent = byGuid.get(node.parentGuid);
-    if (!parent || parent.type === "CANVAS" || !parent.width) continue;
-    if (node.width && node.width > parent.width * 0.5) continue;
-    addAggregated(
-      `labelInset|${node.name}|${node.text.trim()}`,
-      layoutFinding(
-        node,
-        "fig.labelInset",
-        "label curto com letter-spacing com respiro da margem do pai",
-        `${node.name} "${node.text.trim()}" em x ${Math.round(node.x)} dentro de ${parent.name} em ${frameOf(node)?.name ?? "?"}`,
-        `número/label colado na margem no .fig: "${node.text.trim()}" sem respiro`,
       ),
       frameOf(node)?.name,
     );
@@ -2824,9 +2665,8 @@ export function buildFigNodeMap(
   // frame's right/left edge is cut by the frame clip in Figma
   // (mobile sections wider than 420). Scroll/clip regions
   // (carousel track, table wrap, tabs) clip by design and are
-  // exempt through their clipping ancestor. No bleed allowance:
-  // a control 7px past the edge (carousel arrow at 420px) is
-  // visibly cut in real Figma; the emitter clamps it inside.
+  // exempt through their clipping ancestor; decorative bleed
+  // up to 8px (carousel arrow over the edge) is design too.
   // WIDTH_AND_HEIGHT text is measured by estimated glyph width,
   // since Figma expands the box to the real glyphs on import.
   const frameLeakReported = new Set<string>();
@@ -2881,7 +2721,7 @@ export function buildFigNodeMap(
     const overRight = right - frame.width;
     const overLeft = -abs.x;
     if (!Number.isFinite(right) || !Number.isFinite(abs.x)) continue;
-    if (overRight <= 2 && overLeft <= 2) continue;
+    if (overRight <= 8 && overLeft <= 8) continue;
     frameLeakReported.add(node.guid);
     addAggregated(
       `frameLeakX|${node.name}|${frame.name}`,

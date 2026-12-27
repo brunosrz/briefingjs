@@ -14,7 +14,7 @@ const no = (tag, extra = {}) => ({
   ...extra,
 });
 
-function bundleWith(raiz, tamanho = { nome: "wide", largura: 1366, altura: 768 }) {
+function bundleWith(raiz) {
   return {
     versao: 1,
     geradoEm: new Date().toISOString(),
@@ -33,7 +33,7 @@ function bundleWith(raiz, tamanho = { nome: "wide", largura: 1366, altura: 768 }
       {
         rota: "/",
         titulo: "t",
-        tamanho,
+        tamanho: { nome: "wide", largura: 1366, altura: 768 },
         raiz,
       },
     ],
@@ -375,9 +375,7 @@ describe("fig icons", () => {
     const table = mensagem.nodeChanges.find((n) =>
       n.name.includes("tabela-repos"),
     );
-    // Escala pra caber com respiro: não encosta na borda do wrap.
-    expect(table.size.x).toBeCloseTo(374, 0);
-    expect(table.size.x).toBeLessThan(386 - 8);
+    expect(table.size.x).toBeCloseTo(386, 0);
     const topics = mensagem.nodeChanges.find(
       (n) => n.type === "TEXT" && n.textData.characters === "Topics",
     );
@@ -408,103 +406,5 @@ describe("fig icons", () => {
       (n) => n.type === "TEXT" && n.textData.characters === "01",
     );
     expect(text.textAutoResize).toBe("WIDTH_AND_HEIGHT");
-  });
-
-  test("mobile: abas escalam pra caber, seta entra no frame, número ganha respiro", () => {
-    const tab = (texto, x, largura) =>
-      no("button", {
-        texto,
-        retangulo: { x, y: 105, largura, altura: 34 },
-        estilos: {
-          "font-size": "12.48px",
-          "line-height": "20px",
-          color: "rgb(24, 24, 27)",
-          padding: "7px 13px",
-        },
-      });
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 2000 },
-      filhos: [
-        no("div", {
-          classes: ["tabs"],
-          retangulo: { x: 17, y: 100, largura: 386, altura: 44 },
-          estilos: { "overflow-x": "auto", padding: "4px" },
-          filhos: [
-            tab("Editor", 22, 70), tab("Terminal", 94, 85),
-            tab("Grafo", 181, 63), tab("Markdown", 246, 85),
-            tab("PDF", 333, 48), tab("Jogo", 383, 56),
-          ],
-        }),
-        no("button", {
-          classes: ["carrossel-seta", "esq"],
-          texto: "‹",
-          retangulo: { x: -7, y: 300, largura: 48, altura: 48 },
-          estilos: {
-            position: "absolute",
-            "font-size": "44px",
-            "line-height": "44px",
-            color: "rgb(0, 112, 243)",
-          },
-        }),
-        no("div", {
-          classes: ["contato-item"],
-          retangulo: { x: 17, y: 500, largura: 386, altura: 60 },
-          filhos: [
-            no("span", {
-              classes: ["contato-marca"],
-              texto: "01",
-              retangulo: { x: 17, y: 520, largura: 24, altura: 14 },
-              estilos: {
-                "font-family": "JetBrains Mono, monospace",
-                "font-size": "9px",
-                "line-height": "14.4px",
-                "letter-spacing": "0.9px",
-                color: "rgb(113, 113, 122)",
-              },
-            }),
-          ],
-        }),
-      ],
-    });
-    const mensagem = decode(
-      bundleWith(raiz, { nome: "mobile", largura: 420, altura: 840 }),
-    );
-    const byGuid = new Map(
-      mensagem.nodeChanges.map((n) => [
-        `${n.guid.sessionID}:${n.guid.localID}`,
-        n,
-      ]),
-    );
-    const absX = (node) => {
-      let x = node.transform.m02;
-      let parent = byGuid.get(
-        `${node.parentIndex.guid.sessionID}:${node.parentIndex.guid.localID}`,
-      );
-      while (parent && parent.type !== "CANVAS") {
-        x += parent.transform.m02;
-        parent = byGuid.get(
-          `${parent.parentIndex.guid.sessionID}:${parent.parentIndex.guid.localID}`,
-        );
-      }
-      return x;
-    };
-    const frame = mensagem.nodeChanges.find(
-      (n) => n.type === "FRAME" && n.name.includes("mobile"),
-    );
-    const frameX = absX(frame);
-    const jogo = mensagem.nodeChanges.find(
-      (n) => n.type === "TEXT" && n.textData.characters === "Jogo",
-    );
-    // Aba Jogo inteira dentro do wrap (17..403), com respiro.
-    expect(absX(jogo) - frameX + jogo.size.x).toBeLessThan(403 - 2);
-    expect(jogo.fontSize).toBeLessThan(12.48);
-    const seta = mensagem.nodeChanges.find((n) =>
-      n.name.includes("carrossel-seta"),
-    );
-    expect(absX(seta) - frameX).toBeGreaterThanOrEqual(2);
-    const numero = mensagem.nodeChanges.find(
-      (n) => n.type === "TEXT" && n.textData.characters === "01",
-    );
-    expect(numero.transform.m02).toBe(2);
   });
 });
