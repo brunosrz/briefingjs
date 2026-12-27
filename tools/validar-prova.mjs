@@ -191,14 +191,13 @@ export async function validarFig(caminhoFig) {
   // Nome atual do frame de tela: "<rota> · <tamanho>·<tema>·
   // <idioma>[·<estado>]" (ex.: "/ · wide·claro·pt-BR").
   const telas = (mensagem.nodeChanges ?? []).filter((no) =>
-    / · (mobile|tablet|wide|wide)(·|$)/.test(String(no.name)),
+    / · (mobile|tablet|wide)(·|$)/.test(String(no.name)),
   );
   if (telas.length === 0) falhas.push(".fig sem frames de tela");
   const alturasViewport = {
-    mobile: 844,
+    mobile: 840,
     tablet: 1024,
-    wide: 900,
-    wide: 1080,
+    wide: 768,
   };
   for (const tela of telas) {
     const tamanho = String(tela.name).split(" · ")[1]?.split("·")[0];
