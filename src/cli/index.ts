@@ -305,6 +305,13 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
           `[briefingjs] comparador reprovou: ${report.summary.failures} falhas, ` +
             `${report.summary.limitations} limitações — ver compare-report.json`,
         );
+        for (const finding of report.findings
+          .filter((f) => f.severity === "fail")
+          .slice(0, 20)) {
+          console.error(
+            `  [fail] ${finding.comparator}: ${finding.message}`,
+          );
+        }
       } else {
         console.log("[briefingjs] comparador: sem divergência de erro");
       }
