@@ -393,6 +393,8 @@ interface ExpectedNode {
   explicitZ: number | null;
   /** Paint-order key: explicitZ, with auto/non-positioned as 0. */
   paintZ: number;
+  /** Recognizer role (grafico/grafo/monaco/xterm/pdf), if any. */
+  recognized: string | null;
 }
 
 /** SVG shape tags that must become VECTOR nodes in the .fig. */
@@ -456,6 +458,7 @@ function expectedFromTree(
   idPrefix: string,
   inheritedHidden = false,
   insideSvg = false,
+  scrollFit: { scale: number; originX: number; originY: number } | null = null,
 ): ExpectedNode {
   const filhos = Array.isArray(no.filhos)
     ? no.filhos.filter(isObj)
@@ -498,18 +501,50 @@ function expectedFromTree(
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
+  // Scroll-fit mirror of the emitter: a single child wider than
+  // its overflow-x:auto wrap ships scaled to fit (table at
+  // 420px), so expected geometry scales with it.
+  const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
+  const visibleChildren = filhos.filter(
+    (filho) => filho.oculto !== true && filho.hidden !== true,
+  );
+  const childFit = (
+    filho: Obj,
+  ): { scale: number; originX: number; originY: number } | null => {
+    if (!/auto|scroll/.test(overflowX)) return scrollFit;
+    if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
+      return scrollFit;
+    const childRect = rectOf(filho);
+    if (!childRect.width || !rect.width || childRect.width <= rect.width + 2)
+      return scrollFit;
+    const scale = rect.width / childRect.width;
+    if (scale < 0.4) return scrollFit;
+    return {
+      scale: (scrollFit?.scale ?? 1) * scale,
+      originX: childRect.x ?? rect.x ?? 0,
+      originY: childRect.y ?? rect.y ?? 0,
+    };
+  };
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
     tag: str(no.tag),
     text: str(no.texto) ?? str(no.text),
-    width: rect.width,
-    height: rect.height,
-    x: rect.x,
-    y: rect.y,
+    width:
+      rect.width === null ? null : rect.width * (scrollFit?.scale ?? 1),
+    height:
+      rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
+    x:
+      rect.x === null || !scrollFit
+        ? rect.x
+        : scrollFit.originX + (rect.x - scrollFit.originX) * scrollFit.scale,
+    y:
+      rect.y === null || !scrollFit
+        ? rect.y
+        : scrollFit.originY + (rect.y - scrollFit.originY) * scrollFit.scale,
     overflow:
-      (isObj(no.estilos)
-        ? [no.estilos.overflow, no.estilos["overflow-x"], no.estilos["overflow-y"]]
+      (styles
+        ? [styles.overflow, styles["overflow-x"], styles["overflow-y"]]
             .filter((v): v is string => typeof v === "string")
             .join(" ")
         : null) || null,
@@ -522,12 +557,20 @@ function expectedFromTree(
         `${idPrefix}/${i}`,
         hidden,
         insideSvg || str(no.tag) === "svg",
+        childFit(filho),
       ),
     ),
     collapses: componentName !== null,
     insideSvg,
     explicitZ,
     paintZ: explicitZ ?? 0,
+    recognized:
+      (isObj(no.atributos)
+        ? str(no.atributos["data-briefing-reconhecido"])
+        : null) ??
+      (isObj(no.payload) && isObj(no.payload.atributos)
+        ? str(no.payload.atributos["data-briefing-reconhecido"])
+        : null),
   };
 }
 
@@ -610,6 +653,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         insideSvg: false,
         explicitZ: null,
         paintZ: 0,
+        recognized: null,
       });
     }
   } else if (entities.length) {
@@ -665,6 +709,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         insideSvg: false,
         explicitZ: null,
         paintZ: 0,
+        recognized: null,
       });
     }
   }
@@ -710,6 +755,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         insideSvg: false,
         explicitZ: null,
         paintZ: 0,
+        recognized: null,
       });
     }
   } else {
@@ -748,6 +794,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         insideSvg: false,
         explicitZ: null,
         paintZ: 0,
+        recognized: null,
       });
     }
   }
@@ -811,6 +858,8 @@ export function buildFigNodeMap(
   nodes: FigNode[],
   graph: unknown,
   gabarito: unknown,
+  /** .fig zip image entries: hash hex -> byte format (png/svg/...). */
+  imageFormats?: Map<string, string>,
 ): { nodeMap: FigNodeMap; findings: FigStructuralFinding[] } {
   const roots = expectedRoots(graph, gabarito);
   const byGuid = new Map(nodes.map((n) => [n.guid, n]));
@@ -953,6 +1002,27 @@ export function buildFigNodeMap(
       else if (rectangleFallback)
         problems.push("geometria é o retângulo fallback da caixa inteira");
       if (!hasVisiblePaint) problems.push("sem paint visível");
+      // Stroke-only glyph shipped as expanded outline in
+      // strokeGeometry + stroke paint rendered empty in real
+      // Figma (theme button): the outline must be fillGeometry
+      // painted with the stroke color.
+      const hasFillGeometry = fig.fillGeometry.some(
+        (geometry) => geometry.valid && geometry.bounds !== null,
+      );
+      const hasStrokeGeometry = fig.strokeGeometry.some(
+        (geometry) => geometry.valid && geometry.bounds !== null,
+      );
+      const fillPaints = Array.isArray(fig.raw.fillPaints)
+        ? fig.raw.fillPaints.filter(isObj)
+        : [];
+      if (
+        hasStrokeGeometry &&
+        !hasFillGeometry &&
+        !fillPaints.some((paint) => paint.visible !== false)
+      )
+        problems.push(
+          "outline do stroke em strokeGeometry sem fillGeometry (quadrado vazio no Figma)",
+        );
       if (problems.length)
         divergencia(
           exp,
@@ -1059,12 +1129,17 @@ export function buildFigNodeMap(
     }
     // Texto direto de nó que não é TEXT (input/textarea com
     // placeholder/valor, label/botão com texto misto, pseudo): a
-    // emissão sintetiza um span TEXT como primeiro filho
-    // (filhosDe). Ele é o texto do próprio nó esperado — casa com
-    // o mesmo id e o texto é conferido; divergente reprova, não
-    // vira "não casado". Sem o span, o texto sumiu da emissão.
+    // emissão sintetiza um span TEXT filho (filhosDe), depois do
+    // ::before em fluxo quando há um (▶ do botão Rodar). Ele é o
+    // texto do próprio nó esperado — casa com o mesmo id e o texto
+    // é conferido; divergente reprova, não vira "não casado".
+    // Sem o span, o texto sumiu da emissão.
     if (fig.type === "FRAME" && exp.text) {
-      const sintetico = restantes[0];
+      const sinteticoIndex = restantes.findIndex(
+        (child) => child.type === "TEXT" && child.name === "span",
+      );
+      const sintetico =
+        sinteticoIndex >= 0 ? restantes[sinteticoIndex] : undefined;
       if (sintetico?.type === "TEXT" && sintetico.name === "span") {
         map[sintetico.guid] = exp.id;
         casados.add(sintetico.guid);
@@ -1077,7 +1152,7 @@ export function buildFigNodeMap(
             JSON.stringify(sintetico.text),
             `texto do .fig divergente do gabarito em ${exp.figName}`,
           );
-        restantes.shift();
+        restantes.splice(sinteticoIndex, 1);
       } else if (
         exp.children.length > 0 ||
         (exp.tag !== null &&
@@ -1814,6 +1889,219 @@ export function buildFigNodeMap(
       ),
       frameOf(node)?.name,
     );
+  }
+
+  // Pseudo-element placement: an in-flow ::before/::after marker
+  // (small, painted) must not sit on top of sibling text — the
+  // centered-estimate capture put the monogram dot over the
+  // terminal, the window dots over the title, the cursor mid-text
+  // and ▶ over "Rodar". Decorative absolute rings are large and
+  // overlap siblings by design; markers are small.
+  for (const node of nodes) {
+    if (
+      (node.name !== "::before" && node.name !== "::after") ||
+      !effectivelyVisible(node) ||
+      !node.width ||
+      !node.height ||
+      node.width > 80 ||
+      node.height > 80 ||
+      !node.parentGuid
+    )
+      continue;
+    const abs = figAbs(node);
+    const frame = frameOf(node);
+    // Marker entirely outside its screen frame (hidden-panel dots
+    // at -22,-5 leaking into the mobile frame).
+    if (
+      frame?.width &&
+      frame.height &&
+      (abs.x + node.width <= 0 || abs.x >= frame.width)
+    )
+      addAggregated(
+        `pseudoOutside|${node.name}|${frame.name}`,
+        layoutFinding(
+          node,
+          "fig.pseudoOutside",
+          `pseudo-elemento dentro do frame ${frame.name}`,
+          `${node.name} em x ${Math.round(abs.x)}..${Math.round(abs.x + node.width)} fora do frame de ${Math.round(frame.width)}px`,
+          `elemento de terminal fora do frame no .fig: ${node.name} vazando de ${frame.name}`,
+        ),
+        frame.name,
+      );
+    for (const sibling of childrenOf.get(node.parentGuid) ?? []) {
+      if (
+        sibling.guid === node.guid ||
+        sibling.type !== "TEXT" ||
+        !effectivelyVisible(sibling) ||
+        !sibling.width ||
+        !sibling.height
+      )
+        continue;
+      const siblingAbs = figAbs(sibling);
+      const overlapX =
+        Math.min(abs.x + node.width, siblingAbs.x + sibling.width) -
+        Math.max(abs.x, siblingAbs.x);
+      const overlapY =
+        Math.min(abs.y + node.height, siblingAbs.y + sibling.height) -
+        Math.max(abs.y, siblingAbs.y);
+      if (overlapX <= 2 || overlapY <= 2) continue;
+      if (overlapX * overlapY <= node.width * node.height * 0.3) continue;
+      addAggregated(
+        `pseudoOverlap|${node.name}|${sibling.name}|${sibling.text ?? ""}`,
+        layoutFinding(
+          node,
+          "fig.pseudoOverlap",
+          "pseudo-elemento em fluxo ao lado do texto, sem cobrir o irmão",
+          `${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) sobre "${(sibling.text ?? sibling.name).slice(0, 40)}" em ${frameOf(node)?.name ?? "?"}`,
+          `pseudo-elemento cobrindo texto no .fig: ${node.name} sobre "${(sibling.text ?? "").slice(0, 40)}" (posição estimada no centro do pai)`,
+        ),
+        frameOf(node)?.name,
+      );
+    }
+  }
+
+  // Scroll clip: a clipping frame whose single visible child is
+  // wider than the frame cuts that child's right column in a
+  // static frame (Topics at 420px). The emitter scales it to
+  // fit; a multi-child track (carousel) clips by design.
+  for (const node of nodes) {
+    if (
+      !node.clipsContent ||
+      !effectivelyVisible(node) ||
+      !node.width ||
+      !node.height
+    )
+      continue;
+    const visibleChildren = (childrenOf.get(node.guid) ?? []).filter(
+      (child) => effectivelyVisible(child) && child.width && child.height,
+    );
+    if (visibleChildren.length !== 1) continue;
+    const child = visibleChildren[0] as FigNode;
+    if ((child.width ?? 0) <= node.width + 8) continue;
+    addAggregated(
+      `scrollClip|${node.name}|${child.name}`,
+      layoutFinding(
+        child,
+        "fig.scrollClip",
+        `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
+        `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+        `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Letter-spaced short label: HEIGHT resize at the captured
+  // width clipped 01/02/03 in real Figma (tracking after the last
+  // glyph). One-line letter-spaced labels ship WIDTH_AND_HEIGHT.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      !node.text?.trim() ||
+      node.text.trim().length > 12 ||
+      node.text.includes("\n") ||
+      !node.height ||
+      node.textAutoResize === "WIDTH_AND_HEIGHT" ||
+      (node.letterSpacingPx ?? 0) <= 0
+    )
+      continue;
+    const lineHeight =
+      node.lineHeightPx ?? (node.fontSize ? node.fontSize * 1.4 : null);
+    if (!lineHeight || node.height > lineHeight * 1.6) continue;
+    addAggregated(
+      `labelAutoWidth|${node.name}|${node.text.trim()}`,
+      layoutFinding(
+        node,
+        "fig.labelAutoWidth",
+        "label curto com letter-spacing em WIDTH_AND_HEIGHT",
+        `${node.name} "${node.text.trim()}" com textAutoResize ${node.textAutoResize ?? "?"} em ${frameOf(node)?.name ?? "?"}`,
+        `número/label cortado no .fig: "${node.text.trim()}" em caixa HEIGHT com letter-spacing`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Recognized chart/graph geometry: bars and labels must ship
+  // as a bitmap or real shapes, never as the sorted label text
+  // compressed into the empty chart box.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      (exp.recognized !== "grafico" && exp.recognized !== "grafo") ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const paints = Array.isArray(fig.raw.fillPaints)
+      ? fig.raw.fillPaints.filter(isObj)
+      : [];
+    const hasImagePaint = paints.some(
+      (paint) => paint.type === "IMAGE" && paint.visible !== false,
+    );
+    const shapeChildren = (childrenOf.get(fig.guid) ?? []).filter(
+      (child) =>
+        effectivelyVisible(child) &&
+        child.width &&
+        child.height &&
+        child.type !== "TEXT",
+    );
+    if (hasImagePaint || shapeChildren.length >= 3) continue;
+    addAggregated(
+      `chartGeometry|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.chartGeometry",
+        "gráfico reconhecido com bitmap ou geometria das barras/rótulos",
+        `${exp.figName} sem paint IMAGE e com ${shapeChildren.length} forma(s) filha(s) em ${frameOf(fig)?.name ?? "?"}`,
+        `gráfico comprimido no .fig: ${exp.figName} só com o texto dos rótulos na caixa vazia`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Image paint bytes: Figma only renders PNG/JPEG/GIF as IMAGE
+  // paint; raw SVG/WebP bytes ship as an empty square. Formats
+  // come from the .fig zip entries when the caller decoded them.
+  if (imageFormats) {
+    for (const node of nodes) {
+      if (!effectivelyVisible(node)) continue;
+      const paints = Array.isArray(node.raw.fillPaints)
+        ? node.raw.fillPaints.filter(isObj)
+        : [];
+      for (const paint of paints) {
+        if (paint.type !== "IMAGE" || paint.visible === false) continue;
+        const image = isObj(paint.image) ? paint.image : null;
+        const hash = image?.hash;
+        const hashHex =
+          hash instanceof Uint8Array
+            ? [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+            : isObj(hash)
+              ? Object.keys(hash)
+                  .sort((a, b) => Number(a) - Number(b))
+                  .map((key) =>
+                    Number(hash[key]).toString(16).padStart(2, "0"),
+                  )
+                  .join("")
+              : null;
+        if (!hashHex) continue;
+        const format = imageFormats.get(hashHex);
+        if (!format || format === "png" || format === "jpeg" || format === "gif")
+          continue;
+        addAggregated(
+          `imagePaint|${node.name}|${format}`,
+          layoutFinding(
+            node,
+            "fig.imagePaint",
+            "paint IMAGE com bytes PNG/JPEG/GIF (rasterizado na captura)",
+            `${node.name} com bytes ${format} no .fig em ${frameOf(node)?.name ?? "?"}`,
+            `ícone de imagem vazio no .fig: ${node.name} shippa ${format} cru como paint IMAGE`,
+          ),
+          frameOf(node)?.name,
+        );
+      }
+    }
   }
 
   // Clip bounds: a visible node spilling substantially beyond an

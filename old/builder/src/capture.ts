@@ -532,11 +532,24 @@ async function coletarImagens(
   return coletarImagensDeFontes(fontes, urlRota);
 }
 
+/**
+ * Rasterizer for formats Figma rejects as IMAGE paint (SVG, WebP,
+ * AVIF): the capture page draws the image to a canvas and returns
+ * PNG bytes. Without it, ffmpeg is the fallback; with neither,
+ * the image stays src-only and the comparator fails the paint.
+ */
+export type ImageRasterizer = (input: {
+  src: string;
+  bytes: Uint8Array;
+  contentType: string;
+}) => Promise<Uint8Array | null>;
+
 // Mesma coleta pra captura renderizada (Playwright/CDP): os img
 // vêm com src nos atributos, os bytes buscamos aqui.
 export async function aplicarImagensDaArvore(
   raiz: No,
   urlRota: URL,
+  rasterizer?: ImageRasterizer,
 ): Promise<void> {
   const fontes = new Set<string>();
   const andar = (no: No) => {
@@ -544,12 +557,16 @@ export async function aplicarImagensDaArvore(
     for (const filho of no.filhos) andar(filho);
   };
   andar(raiz);
-  aplicarImagens(raiz, await coletarImagensDeFontes(fontes, urlRota));
+  aplicarImagens(
+    raiz,
+    await coletarImagensDeFontes(fontes, urlRota, rasterizer),
+  );
 }
 
 async function coletarImagensDeFontes(
   fontes: Set<string>,
   urlRota: URL,
+  rasterizer?: ImageRasterizer,
 ): Promise<Map<string, NonNullable<No["imagem"]>>> {
   const imagens = new Map<string, NonNullable<No["imagem"]>>();
   for (const src of fontes) {
@@ -589,15 +606,22 @@ async function coletarImagensDeFontes(
                     : /\.svg($|\?)/i.test(src)
                       ? "svg"
                       : null;
-      if (!tipo) {
-        // Formato que o Figma não aceita (webp/avif): tenta virar
-        // PNG; sem conversor na máquina, fica só o alt/src.
+      // Formato que o Figma não aceita como paint IMAGE (svg cru
+      // virava quadrado vazio nos ícones de projeto, webp/avif
+      // sumiam): rasteriza pra PNG na página da captura, ou via
+      // ffmpeg; sem nenhum dos dois, fica só o alt/src e o gate
+      // do comparador reprova o paint.
+      const needsRaster =
+        tipo === "svg" ||
+        (!tipo &&
+          (tipoConteudo.includes("webp") ||
+            tipoConteudo.includes("avif") ||
+            /\.(webp|avif)($|\?)/i.test(src)));
+      if (needsRaster || !tipo) {
         const convertido =
-          tipoConteudo.includes("webp") ||
-          tipoConteudo.includes("avif") ||
-          /\.(webp|avif)($|\?)/i.test(src)
-            ? converterParaPng(bytes)
-            : null;
+          (rasterizer
+            ? await rasterizer({ src, bytes, contentType: tipoConteudo })
+            : null) ?? converterParaPng(bytes);
         if (!convertido) continue;
         imagens.set(src, {
           src,

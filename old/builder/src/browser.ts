@@ -97,6 +97,170 @@ const EXTRATOR = `(() => {
     if (texto && texto !== '""') no.texto = texto;
     return no;
   }
+  // Pseudo-elemento não tem getBoundingClientRect: a posição sai
+  // do layout do pai. Centralizar no pai (estimativa antiga)
+  // punha o ponto do monograma no centro do terminal, o cursor
+  // no meio do texto, as bolinhas da janela sobre o título e o
+  // ▶ sobre "Rodar" no Figma real. Absoluto usa left/right/
+  // top/bottom; em fluxo, ::before é o primeiro item e ::after
+  // o último (flex linha/coluna, bloco, inline), com margem,
+  // gap, padding e alinhamento do pai.
+  function placePseudo(node, which, el, parentStyle, parentRect, siblings) {
+    if (!node) return;
+    let style;
+    try { style = getComputedStyle(el, "::" + which); } catch { return; }
+    const width = node.retangulo.largura;
+    const height = node.retangulo.altura;
+    if (parentRect.largura === 0 && parentRect.altura === 0) {
+      node.retangulo = { x: 0, y: 0, largura: width, altura: height };
+      return;
+    }
+    const pxOf = (value) => {
+      const parsed = parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const margin = {
+      left: pxOf(style.marginLeft), right: pxOf(style.marginRight),
+      top: pxOf(style.marginTop), bottom: pxOf(style.marginBottom),
+    };
+    const pad = {
+      left: pxOf(parentStyle.paddingLeft), right: pxOf(parentStyle.paddingRight),
+      top: pxOf(parentStyle.paddingTop), bottom: pxOf(parentStyle.paddingBottom),
+    };
+    const border = {
+      left: pxOf(parentStyle.borderLeftWidth), right: pxOf(parentStyle.borderRightWidth),
+      top: pxOf(parentStyle.borderTopWidth), bottom: pxOf(parentStyle.borderBottomWidth),
+    };
+    const content = {
+      x: parentRect.x + border.left + pad.left,
+      y: parentRect.y + border.top + pad.top,
+      width: Math.max(0, parentRect.largura - border.left - border.right - pad.left - pad.right),
+      height: Math.max(0, parentRect.altura - border.top - border.bottom - pad.top - pad.bottom),
+    };
+    const display = parentStyle.display;
+    const isFlex = display === "flex" || display === "inline-flex";
+    const isGrid = display === "grid" || display === "inline-grid";
+    const rowDirection = parentStyle.flexDirection !== "column" &&
+      parentStyle.flexDirection !== "column-reverse";
+    const align = parentStyle.alignItems;
+    const justify = parentStyle.justifyContent;
+    const placeItems = parentStyle.placeItems || "";
+    const centeredCross = align === "center" || placeItems.includes("center");
+    const endCross = align === "flex-end" || align === "end";
+    // Texto direto do pai (botão "Rodar" sem elemento filho):
+    // o Range dá o retângulo real do glifo.
+    let textRect = null;
+    for (const child of el.childNodes) {
+      if (child.nodeType !== 3 || !child.textContent.trim()) continue;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        const rect = range.getBoundingClientRect();
+        if (rect.width > 0) {
+          textRect = {
+            x: rect.x + window.scrollX, y: rect.y + window.scrollY,
+            largura: rect.width, altura: rect.height,
+          };
+        }
+      } catch {}
+      break;
+    }
+    const visibleSiblings = siblings.filter((sibling) =>
+      !sibling.oculto && sibling.retangulo &&
+      (sibling.retangulo.largura > 0 || sibling.retangulo.altura > 0));
+    const siblingRects = visibleSiblings.map((sibling) => sibling.retangulo);
+    if (textRect && siblingRects.length === 0) siblingRects.push(textRect);
+    const rightEdge = siblingRects.length
+      ? Math.max(...siblingRects.map((rect) => rect.x + rect.largura)) : null;
+    const bottomEdge = siblingRects.length
+      ? Math.max(...siblingRects.map((rect) => rect.y + rect.altura)) : null;
+    const gapX = pxOf(parentStyle.columnGap);
+    const gapY = pxOf(parentStyle.rowGap);
+    let x = null;
+    let y = null;
+    if (style.position === "absolute" || style.position === "fixed") {
+      const left = parseFloat(style.left);
+      const right = parseFloat(style.right);
+      const top = parseFloat(style.top);
+      const bottom = parseFloat(style.bottom);
+      if (Number.isFinite(left)) x = parentRect.x + border.left + left + margin.left;
+      else if (Number.isFinite(right))
+        x = parentRect.x + parentRect.largura - border.right - right - width - margin.right;
+      if (Number.isFinite(top)) y = parentRect.y + border.top + top + margin.top;
+      else if (Number.isFinite(bottom))
+        y = parentRect.y + parentRect.altura - border.bottom - bottom - height - margin.bottom;
+      // Sem left/right (anel do hero): o grid/flex do pai centra.
+      if (x === null)
+        x = justify === "center" || placeItems.includes("center") || isGrid
+          ? parentRect.x + (parentRect.largura - width) / 2
+          : content.x + margin.left;
+      if (y === null)
+        y = centeredCross || isGrid
+          ? parentRect.y + (parentRect.altura - height) / 2
+          : content.y + margin.top;
+    } else if (isFlex && rowDirection) {
+      if (which === "before") {
+        x = content.x + margin.left;
+        if (justify === "center" && rightEdge !== null) {
+          const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
+          x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
+        } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
+          x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
+        }
+      } else {
+        x = rightEdge !== null
+          ? rightEdge + gapX + margin.left
+          : content.x + margin.left;
+        if (justify === "center" && rightEdge === null)
+          x = content.x + (content.width - width) / 2;
+      }
+      y = centeredCross
+        ? content.y + (content.height - height) / 2
+        : endCross
+          ? content.y + content.height - height - margin.bottom
+          : content.y + margin.top;
+    } else if (isFlex && !rowDirection) {
+      y = which === "before"
+        ? content.y + margin.top
+        : bottomEdge !== null
+          ? bottomEdge + gapY + margin.top
+          : content.y + margin.top;
+      x = centeredCross
+        ? content.x + (content.width - width) / 2
+        : endCross
+          ? content.x + content.width - width - margin.right
+          : content.x + margin.left;
+    } else if (isGrid) {
+      x = placeItems.includes("center") || justify === "center"
+        ? content.x + (content.width - width) / 2
+        : content.x + margin.left;
+      y = centeredCross
+        ? content.y + (content.height - height) / 2
+        : content.y + margin.top;
+    } else if (style.display === "block" || style.display === "list-item") {
+      // Bloco em fluxo (cursor do terminal): depois do conteúdo.
+      x = content.x + margin.left;
+      y = which === "before"
+        ? content.y + margin.top
+        : bottomEdge !== null
+          ? bottomEdge + margin.top
+          : content.y + margin.top;
+    } else {
+      // Inline: ::before antes do texto, ::after depois dele.
+      if (which === "before") {
+        x = content.x + margin.left;
+        y = siblingRects.length
+          ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+          : content.y + margin.top;
+      } else {
+        x = rightEdge !== null ? rightEdge + margin.left : content.x + margin.left;
+        y = siblingRects.length
+          ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+          : content.y + margin.top;
+      }
+    }
+    node.retangulo = { x, y, largura: width, altura: height };
+  }
   // context.hidden: ancestral display:none/clone propaga oculto;
   // context.clip: recorte de overflow do ancestral, marcado no nó.
   function converter(el, context) {
@@ -198,6 +362,9 @@ const EXTRATOR = `(() => {
       if (hardHidden) depois.oculto = true;
       filhos.push(depois);
     }
+    const irmaosReais = filhos.filter((filho) => filho !== antes && filho !== depois);
+    placePseudo(antes, "before", el, cs, retangulo, irmaosReais);
+    placePseudo(depois, "after", el, cs, retangulo, irmaosReais);
     const textoDireto = [...el.childNodes]
       .filter((n) => n.nodeType === 3)
       .map((n) => n.textContent)

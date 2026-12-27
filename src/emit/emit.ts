@@ -222,7 +222,10 @@ export interface EmitResult {
 
 interface OldBuilder {
   gerarFig: (bundle: never) => Uint8Array;
-  lerFig: (dados: Uint8Array, tipoRaiz?: string) => { mensagem: unknown };
+  lerFig: (
+    dados: Uint8Array,
+    tipoRaiz?: string,
+  ) => { mensagem: unknown; entradas?: Map<string, Uint8Array> };
   gerarProva: (bundle: never) => string;
   exportarPaleta: (
     bundle: never,
@@ -547,6 +550,39 @@ export async function decodeFigNodes(figBytes: Uint8Array): Promise<FigNode[]> {
   const { lerFig } = await loadOldBuilder();
   const { mensagem } = lerFig(figBytes, "Message");
   return figNodesOf(mensagem);
+}
+
+/**
+ * Image entry formats from the .fig zip (hash -> png/jpeg/gif/
+ * svg/webp/...): raw SVG/WebP as IMAGE paint renders empty in
+ * Figma, so the comparator gates on the actual bytes.
+ */
+export async function decodeFigImageFormats(
+  figBytes: Uint8Array,
+): Promise<Map<string, string>> {
+  const { lerFig } = await loadOldBuilder();
+  const { entradas } = lerFig(figBytes, "Message");
+  const formats = new Map<string, string>();
+  for (const [name, bytes] of entradas ?? []) {
+    if (!name.startsWith("images/")) continue;
+    const hash = name.slice("images/".length);
+    const head = bytes.subarray(0, 16);
+    const text = new TextDecoder().decode(head).trimStart();
+    const format =
+      head[0] === 0x89 && head[1] === 0x50
+        ? "png"
+        : head[0] === 0xff && head[1] === 0xd8
+          ? "jpeg"
+          : text.startsWith("GIF8")
+            ? "gif"
+            : text.startsWith("<svg") || text.startsWith("<?xml")
+              ? "svg"
+              : text.startsWith("RIFF")
+                ? "webp"
+                : "unknown";
+    formats.set(hash, format);
+  }
+  return formats;
 }
 
 /** Strings do .fig decodificado via lerFig (varredura de segredo). */

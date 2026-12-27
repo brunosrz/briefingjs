@@ -183,6 +183,13 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "icon-glyph-oversized",
       "paint-order-negative-z-on-top",
       "paint-order-positive-z-behind",
+      "icon-glyph-stroke-outline-only",
+      "pseudo-overlap-run-button",
+      "pseudo-outside-frame",
+      "scroll-clip-table-topics",
+      "label-auto-width-contato-numero",
+      "chart-geometry-compressed-labels",
+      "image-paint-raw-svg",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);

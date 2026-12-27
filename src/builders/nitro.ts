@@ -1829,6 +1829,170 @@ function scriptExtrator(): string {
       if (texto && texto !== '""') no.texto = texto;
       return no;
     }
+    // Pseudo-elemento não tem getBoundingClientRect: a posição sai
+    // do layout do pai. Centralizar no pai (estimativa antiga)
+    // punha o ponto do monograma no centro do terminal, o cursor
+    // no meio do texto, as bolinhas da janela sobre o título e o
+    // ▶ sobre "Rodar" no Figma real. Absoluto usa left/right/
+    // top/bottom; em fluxo, ::before é o primeiro item e ::after
+    // o último (flex linha/coluna, bloco, inline), com margem,
+    // gap, padding e alinhamento do pai.
+    function placePseudo(node, which, el, parentStyle, parentRect, siblings) {
+      if (!node) return;
+      let style;
+      try { style = getComputedStyle(el, "::" + which); } catch { return; }
+      const width = node.retangulo.largura;
+      const height = node.retangulo.altura;
+      if (parentRect.largura === 0 && parentRect.altura === 0) {
+        node.retangulo = { x: 0, y: 0, largura: width, altura: height };
+        return;
+      }
+      const pxOf = (value) => {
+        const parsed = parseFloat(value);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const margin = {
+        left: pxOf(style.marginLeft), right: pxOf(style.marginRight),
+        top: pxOf(style.marginTop), bottom: pxOf(style.marginBottom),
+      };
+      const pad = {
+        left: pxOf(parentStyle.paddingLeft), right: pxOf(parentStyle.paddingRight),
+        top: pxOf(parentStyle.paddingTop), bottom: pxOf(parentStyle.paddingBottom),
+      };
+      const border = {
+        left: pxOf(parentStyle.borderLeftWidth), right: pxOf(parentStyle.borderRightWidth),
+        top: pxOf(parentStyle.borderTopWidth), bottom: pxOf(parentStyle.borderBottomWidth),
+      };
+      const content = {
+        x: parentRect.x + border.left + pad.left,
+        y: parentRect.y + border.top + pad.top,
+        width: Math.max(0, parentRect.largura - border.left - border.right - pad.left - pad.right),
+        height: Math.max(0, parentRect.altura - border.top - border.bottom - pad.top - pad.bottom),
+      };
+      const display = parentStyle.display;
+      const isFlex = display === "flex" || display === "inline-flex";
+      const isGrid = display === "grid" || display === "inline-grid";
+      const rowDirection = parentStyle.flexDirection !== "column" &&
+        parentStyle.flexDirection !== "column-reverse";
+      const align = parentStyle.alignItems;
+      const justify = parentStyle.justifyContent;
+      const placeItems = parentStyle.placeItems || "";
+      const centeredCross = align === "center" || placeItems.includes("center");
+      const endCross = align === "flex-end" || align === "end";
+      // Texto direto do pai (botão "Rodar" sem elemento filho):
+      // o Range dá o retângulo real do glifo.
+      let textRect = null;
+      for (const child of el.childNodes) {
+        if (child.nodeType !== 3 || !child.textContent.trim()) continue;
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(child);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0) {
+            textRect = {
+              x: rect.x + window.scrollX, y: rect.y + window.scrollY,
+              largura: rect.width, altura: rect.height,
+            };
+          }
+        } catch {}
+        break;
+      }
+      const visibleSiblings = siblings.filter((sibling) =>
+        !sibling.oculto && sibling.retangulo &&
+        (sibling.retangulo.largura > 0 || sibling.retangulo.altura > 0));
+      const siblingRects = visibleSiblings.map((sibling) => sibling.retangulo);
+      if (textRect && siblingRects.length === 0) siblingRects.push(textRect);
+      const rightEdge = siblingRects.length
+        ? Math.max(...siblingRects.map((rect) => rect.x + rect.largura)) : null;
+      const bottomEdge = siblingRects.length
+        ? Math.max(...siblingRects.map((rect) => rect.y + rect.altura)) : null;
+      const gapX = pxOf(parentStyle.columnGap);
+      const gapY = pxOf(parentStyle.rowGap);
+      let x = null;
+      let y = null;
+      if (style.position === "absolute" || style.position === "fixed") {
+        const left = parseFloat(style.left);
+        const right = parseFloat(style.right);
+        const top = parseFloat(style.top);
+        const bottom = parseFloat(style.bottom);
+        if (Number.isFinite(left)) x = parentRect.x + border.left + left + margin.left;
+        else if (Number.isFinite(right))
+          x = parentRect.x + parentRect.largura - border.right - right - width - margin.right;
+        if (Number.isFinite(top)) y = parentRect.y + border.top + top + margin.top;
+        else if (Number.isFinite(bottom))
+          y = parentRect.y + parentRect.altura - border.bottom - bottom - height - margin.bottom;
+        // Sem left/right (anel do hero): o grid/flex do pai centra.
+        if (x === null)
+          x = justify === "center" || placeItems.includes("center") || isGrid
+            ? parentRect.x + (parentRect.largura - width) / 2
+            : content.x + margin.left;
+        if (y === null)
+          y = centeredCross || isGrid
+            ? parentRect.y + (parentRect.altura - height) / 2
+            : content.y + margin.top;
+      } else if (isFlex && rowDirection) {
+        if (which === "before") {
+          x = content.x + margin.left;
+          if (justify === "center" && rightEdge !== null) {
+            const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
+            x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
+          } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
+            x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
+          }
+        } else {
+          x = rightEdge !== null
+            ? rightEdge + gapX + margin.left
+            : content.x + margin.left;
+          if (justify === "center" && rightEdge === null)
+            x = content.x + (content.width - width) / 2;
+        }
+        y = centeredCross
+          ? content.y + (content.height - height) / 2
+          : endCross
+            ? content.y + content.height - height - margin.bottom
+            : content.y + margin.top;
+      } else if (isFlex && !rowDirection) {
+        y = which === "before"
+          ? content.y + margin.top
+          : bottomEdge !== null
+            ? bottomEdge + gapY + margin.top
+            : content.y + margin.top;
+        x = centeredCross
+          ? content.x + (content.width - width) / 2
+          : endCross
+            ? content.x + content.width - width - margin.right
+            : content.x + margin.left;
+      } else if (isGrid) {
+        x = placeItems.includes("center") || justify === "center"
+          ? content.x + (content.width - width) / 2
+          : content.x + margin.left;
+        y = centeredCross
+          ? content.y + (content.height - height) / 2
+          : content.y + margin.top;
+      } else if (style.display === "block" || style.display === "list-item") {
+        // Bloco em fluxo (cursor do terminal): depois do conteúdo.
+        x = content.x + margin.left;
+        y = which === "before"
+          ? content.y + margin.top
+          : bottomEdge !== null
+            ? bottomEdge + margin.top
+            : content.y + margin.top;
+      } else {
+        // Inline: ::before antes do texto, ::after depois dele.
+        if (which === "before") {
+          x = content.x + margin.left;
+          y = siblingRects.length
+            ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+            : content.y + margin.top;
+        } else {
+          x = rightEdge !== null ? rightEdge + margin.left : content.x + margin.left;
+          y = siblingRects.length
+            ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+            : content.y + margin.top;
+        }
+      }
+      node.retangulo = { x, y, largura: width, altura: height };
+    }
     // context.hidden: ancestral display:none/clone — filho não
     // volta a ser visível (visibility, ao contrário, pode ser
     // reaberta pelo filho e vale pelo computed de cada nó).
@@ -1991,6 +2155,11 @@ function scriptExtrator(): string {
         if (hardHidden) depois.oculto = true;
         filhos.push(depois);
       }
+      // Posição do pseudo pelo layout do pai, agora que os irmãos
+      // reais já têm retângulo (antes era o centro do pai).
+      const irmaosReais = filhos.filter((filho) => filho !== antes && filho !== depois);
+      placePseudo(antes, "before", el, cs, retangulo, irmaosReais);
+      placePseudo(depois, "after", el, cs, retangulo, irmaosReais);
       const textoDireto = [...el.childNodes]
         .filter((n) => n.nodeType === 3)
         .map((n) => n.textContent)
@@ -2219,6 +2388,161 @@ interface PaginaCaptura {
   /** Eventos requestfailed/response/console/pageerror desde a abertura. */
   eventos(): CaptureEvent[];
   close(): Promise<void>;
+}
+
+// Rasterize an image the Figma IMAGE paint rejects (SVG/WebP/
+// AVIF) in the capture page itself: draw to canvas, PNG out.
+// Chromium is already here for the capture, so this does not
+// depend on ffmpeg existing on the machine (CI has none, and the
+// project icons shipped as raw SVG = empty squares in Figma).
+const rasterCache = new Map<string, Uint8Array | null>();
+
+function pageRasterizer(page: PaginaCaptura) {
+  return async (input: {
+    src: string;
+    bytes: Uint8Array;
+    contentType: string;
+  }): Promise<Uint8Array | null> => {
+    const cacheKey = `${input.src}|${input.bytes.length}`;
+    const cached = rasterCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    let result: Uint8Array | null = null;
+    try {
+      const base64 = Buffer.from(input.bytes).toString("base64");
+      const mime = input.contentType.split(";")[0] ||
+        (input.src.endsWith(".svg") ? "image/svg+xml" : "image/webp");
+      const dataUrl = await page.evaluate<string | null>(
+        `(async () => {
+          const image = new Image();
+          image.src = ${JSON.stringify(`data:${mime};base64,${base64}`)};
+          try { await image.decode(); } catch { return null; }
+          const naturalWidth = image.naturalWidth || 256;
+          const naturalHeight = image.naturalHeight || 256;
+          // Small SVG icons upscale so the Figma paint stays crisp;
+          // the long side caps at 256 so the same icon repeated in
+          // every screen does not inflate the bundle.
+          let scale = Math.min(256 / Math.max(naturalWidth, naturalHeight), 4);
+          if (Math.max(naturalWidth, naturalHeight) * scale < 192)
+            scale = 192 / Math.max(naturalWidth, naturalHeight);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+          const context = canvas.getContext("2d");
+          if (!context) return null;
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/png");
+        })()`,
+      );
+      if (dataUrl?.startsWith("data:image/png;base64,"))
+        result = Uint8Array.from(
+          Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
+        );
+    } catch {
+      result = null;
+    }
+    rasterCache.set(cacheKey, result);
+    return result;
+  };
+}
+
+// Recognized chart/graph: collapse kept the sorted label text and
+// dropped the bars — the .fig showed compressed text in an empty
+// box. Rasterize the chart SVG in the page (computed fills
+// inlined, var(--blue) does not resolve in an isolated image) and
+// ship it as the node bitmap; the extracted text stays as the
+// recognizer content for equivalence.
+const CHART_RASTER_SCRIPT = `(async () => {
+  const roots = [...document.querySelectorAll(
+    "[data-briefing-reconhecido='grafico'], [data-briefing-reconhecido='grafo'], .recharts-wrapper",
+  )];
+  const out = [];
+  for (const root of roots) {
+    const role = root.getAttribute("data-briefing-reconhecido") || "grafico";
+    const svg = root.tagName.toLowerCase() === "svg" ? root : root.querySelector("svg");
+    const rect = (svg || root).getBoundingClientRect();
+    if (!svg || rect.width === 0 || rect.height === 0) {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    const clone = svg.cloneNode(true);
+    const originals = [svg, ...svg.querySelectorAll("*")];
+    const copies = [clone, ...clone.querySelectorAll("*")];
+    originals.forEach((original, index) => {
+      const copy = copies[index];
+      if (!copy) return;
+      const computed = getComputedStyle(original);
+      for (const prop of ["fill", "stroke", "stroke-width", "opacity", "visibility", "font-family", "font-size", "font-weight"]) {
+        const value = computed.getPropertyValue(prop);
+        if (value) copy.setAttribute(prop, value);
+      }
+      copy.removeAttribute("class");
+      copy.removeAttribute("style");
+    });
+    const scale = Math.min(2, 760 / Math.max(1, rect.width));
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(Math.round(rect.width * scale)));
+    clone.setAttribute("height", String(Math.round(rect.height * scale)));
+    const markup = new XMLSerializer().serializeToString(clone);
+    const image = new Image();
+    image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+    try { await image.decode(); } catch {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(rect.width * scale));
+    canvas.height = Math.max(1, Math.round(rect.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    out.push({
+      role,
+      dataUrl: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+    });
+  }
+  return out;
+})()`;
+
+interface ChartRaster {
+  role: string;
+  dataUrl: string | null;
+  width: number;
+  height: number;
+}
+
+async function applyChartImages(
+  page: PaginaCaptura,
+  root: CapturaRota["raiz"],
+): Promise<void> {
+  let charts: ChartRaster[] = [];
+  try {
+    charts = await page.evaluate<ChartRaster[]>(CHART_RASTER_SCRIPT);
+  } catch {
+    return;
+  }
+  if (!charts.length) return;
+  let index = 0;
+  const walk = (node: CapturaRota["raiz"]): void => {
+    const role = node.atributos?.["data-briefing-reconhecido"];
+    if (role === "grafico" || role === "grafo") {
+      const chart = charts[index++];
+      if (chart?.dataUrl?.startsWith("data:image/png;base64,"))
+        node.imagem = {
+          src: `chart:${role}:${index}`,
+          tipo: "png",
+          largura: chart.width,
+          altura: chart.height,
+          dados: chart.dataUrl.split(",")[1] ?? "",
+        };
+    }
+    for (const child of node.filhos) walk(child);
+  };
+  walk(root);
 }
 
 interface DriverCaptura {
@@ -2923,7 +3247,8 @@ export async function captureProduction(
             "CAPTURE_FAILED",
             `captura vazia em ${url} (${tela.variantName})`,
           );
-        await aplicarImagensDaArvore(captura.raiz, new URL(url));
+        await aplicarImagensDaArvore(captura.raiz, new URL(url), pageRasterizer(pagina));
+        await applyChartImages(pagina, captura.raiz);
         theme = mesclarTheme(theme, captura.theme);
         analise ??= captura.analise;
 
@@ -2996,7 +3321,8 @@ export async function captureProduction(
           await esperarEstabilidade(pagina, captureEfetiva);
           const repetida =
             await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());
-          await aplicarImagensDaArvore(repetida.raiz, new URL(url));
+          await aplicarImagensDaArvore(repetida.raiz, new URL(url), pageRasterizer(pagina));
+          await applyChartImages(pagina, repetida.raiz);
           const assinaturaRepetida = screenSignature(repetida.raiz);
           if (assinaturaRepetida.hash !== assinatura.hash) {
             const divergencia =

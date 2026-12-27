@@ -1911,6 +1911,59 @@ interface OpcoesMedir {
   alturaForcada?: number;
 }
 
+// Scroll region fit: a static Figma frame has no horizontal
+// scroll, so a single child wider than its overflow-x:auto wrap
+// (the repos table at 420px, Topics column cut) is scaled to fit
+// the wrap — geometry, font and padding together, like zooming
+// out. Multi-child tracks (carousel) keep their clip: each item
+// fits, the track scrolls by design.
+function scaleBox(box: Caixa, scale: number): Caixa {
+  return {
+    largura: box.largura * scale,
+    altura: box.altura * scale,
+    filhos: box.filhos.map((filho) => ({
+      no: scaleNode(filho.no, scale),
+      x: filho.x * scale,
+      y: filho.y * scale,
+      caixa: scaleBox(filho.caixa, scale),
+    })),
+  };
+}
+
+const SCALED_STYLE_PROPS = [
+  "font-size",
+  "line-height",
+  "letter-spacing",
+  "padding",
+  "padding-left",
+  "padding-right",
+  "padding-top",
+  "padding-bottom",
+  "border-radius",
+  "gap",
+  "row-gap",
+  "column-gap",
+  "width",
+  "height",
+];
+
+function scaleNode(node: No, scale: number): No {
+  const estilos = { ...node.estilos };
+  for (const prop of SCALED_STYLE_PROPS) {
+    const value = estilos[prop];
+    if (!value) continue;
+    estilos[prop] = value.replace(
+      /(-?[\d.]+)px/g,
+      (_match, amount: string) => `${Number(amount) * scale}px`,
+    );
+  }
+  return {
+    ...node,
+    estilos,
+    filhos: node.filhos.map((filho) => scaleNode(filho, scale)),
+  };
+}
+
 const TAGS_INLINE = new Set([
   "span",
   "a",
@@ -2068,9 +2121,17 @@ function linhasTexto(no: No, texto: string, largura: number): number {
 
 function filhosDe(no: No): No[] {
   const filhos = [...no.filhos];
+  // Gráfico/grafo reconhecido com bitmap capturado: o texto
+  // extraído é conteúdo do papel (equivalência), não desenho —
+  // como span ele comprimia os rótulos ordenados sobre a caixa
+  // vazia no Figma real. O bitmap já traz barras e rótulos.
+  const recognizedChart =
+    (no.atributos?.["data-briefing-reconhecido"] === "grafico" ||
+      no.atributos?.["data-briefing-reconhecido"] === "grafo") &&
+    Boolean(no.imagem);
   // Texto misto (label "Nome" + input, botão + svg): o texto
   // direto vira filho, senão some no .fig.
-  if (no.texto && no.tag !== "img" && !ehTexto(no)) {
+  if (no.texto && no.tag !== "img" && !ehTexto(no) && !recognizedChart) {
     const herdados: Record<string, string> = {};
     for (const prop of [
       "color",
@@ -2087,10 +2148,70 @@ function filhosDe(no: No): No[] {
       const valor = no.estilos[prop];
       if (valor) herdados[prop] = valor;
     }
-    filhos.unshift({
+    // Retângulo do texto direto: sem ele o span nascia no padding
+    // do pai e o ::before em fluxo (▶ do botão Rodar) pintava por
+    // cima do texto. Pseudo antes desloca pelo tamanho + gap;
+    // flex/grid centrado centra na caixa de conteúdo.
+    const parentRect = no.retangulo;
+    const pseudoBefore = filhos.find(
+      (filho) => filho.tag === "::before" && !filho.oculto && filho.retangulo,
+    );
+    const gapPx =
+      px(no.estilos["column-gap"] ?? dividirEspacos(no.estilos.gap ?? "")[1] ??
+        dividirEspacos(no.estilos.gap ?? "")[0]) ?? 0;
+    const padLeft = padding(no, "left", 3, parentRect?.largura ?? 0);
+    const padRight = padding(no, "right", 1, parentRect?.largura ?? 0);
+    const padTop = padding(no, "top", 0, parentRect?.largura ?? 0);
+    const padBottom = padding(no, "bottom", 2, parentRect?.largura ?? 0);
+    const textWidth = larguraTexto(no, no.texto);
+    const textHeight = alturaLinha(no);
+    const flexRowParent =
+      /^(inline-)?flex$/.test(no.estilos.display ?? "") &&
+      no.estilos["flex-direction"] !== "column" &&
+      no.estilos["flex-direction"] !== "column-reverse";
+    const gridCenterParent =
+      /^(inline-)?grid$/.test(no.estilos.display ?? "") &&
+      (no.estilos["place-items"]?.includes("center") ||
+        (no.estilos["align-items"] === "center" &&
+          (no.estilos["justify-items"] === "center" ||
+            no.estilos["justify-content"] === "center")));
+    const syntheticRect = parentRect
+      ? {
+          x:
+            parentRect.x +
+            padLeft +
+            (pseudoBefore?.retangulo
+              ? pseudoBefore.retangulo.largura + gapPx
+              : gridCenterParent
+                ? Math.max(
+                    0,
+                    (parentRect.largura - padLeft - padRight - textWidth) / 2,
+                  )
+                : 0),
+          y:
+            parentRect.y +
+            ((flexRowParent && no.estilos["align-items"] === "center") ||
+            gridCenterParent
+              ? Math.max(
+                  padTop,
+                  (parentRect.altura - textHeight) / 2,
+                )
+              : padTop),
+          largura: Math.min(
+            textWidth,
+            Math.max(1, parentRect.largura - padLeft - padRight),
+          ),
+          altura: Math.min(
+            textHeight,
+            Math.max(1, parentRect.altura - padTop - padBottom),
+          ),
+        }
+      : undefined;
+    const syntheticSpan: No = {
       tag: "span",
       classes: [],
       estilos: { ...herdados, display: "inline" },
+      ...(syntheticRect ? { retangulo: syntheticRect } : {}),
       // A cor herdada carrega a evidência de constante entre
       // temas: sem isso o span sintético de input/textarea com
       // texto branco constante sobre painel escuro ligava no
@@ -2100,7 +2221,10 @@ function filhosDe(no: No): No[] {
         : {}),
       texto: no.texto,
       filhos: [],
-    });
+    };
+    // ::before é o primeiro item em fluxo: o texto vem depois dele.
+    const pseudoIndex = pseudoBefore ? filhos.indexOf(pseudoBefore) : -1;
+    filhos.splice(pseudoIndex + 1, 0, syntheticSpan);
   }
   return filhos;
 }
@@ -2372,9 +2496,24 @@ function medir(
     const tamanhoReal = angulo
       ? unrotatedSize(no.retangulo.largura, no.retangulo.altura, angulo)
       : { largura: no.retangulo.largura, altura: no.retangulo.altura };
-    const filhos = filhosDe(no).map((filho) => {
-      const caixa = medir(
-        filho,
+    const filhosBrutos = filhosDe(no);
+    const visibleChildren = filhosBrutos.filter((filho) => !filho.oculto);
+    const scrollFitScale = (filho: No): number => {
+      const overflowX = `${no.estilos.overflow ?? ""} ${no.estilos["overflow-x"] ?? ""}`;
+      if (!/auto|scroll/.test(overflowX)) return 1;
+      if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
+        return 1;
+      const childWidth = filho.retangulo?.largura ?? 0;
+      const wrapWidth = no.retangulo?.largura ?? 0;
+      if (!childWidth || !wrapWidth || childWidth <= wrapWidth + 2) return 1;
+      const scale = wrapWidth / childWidth;
+      return scale >= 0.4 ? scale : 1;
+    };
+    const filhos = filhosBrutos.map((filhoBruto) => {
+      const scale = scrollFitScale(filhoBruto);
+      const filho = scale < 1 ? scaleNode(filhoBruto, scale) : filhoBruto;
+      const caixaMedida = medir(
+        filhoBruto,
         no.retangulo?.largura ?? larguraDisp,
         viewport,
         {
@@ -2382,6 +2521,7 @@ function medir(
           ...(angulo ? { rotacaoAncestral: angulo } : {}),
         },
       );
+      const caixa = scale < 1 ? scaleBox(caixaMedida, scale) : caixaMedida;
       let x = filho.retangulo
         ? filho.retangulo.x - (no.retangulo?.x ?? 0)
         : padL;
@@ -3522,6 +3662,13 @@ function emitirNo(
       // box edge in the browser; Figma metrics wrap them.
       glyphWidth > tamanho.largura * 0.92 ||
       no.estilos["white-space"] === "nowrap" ||
+      // Short letter-spaced mono label (01/02/03 do contato):
+      // HEIGHT box at the captured width clipped the glyph in
+      // real Figma even with slack in the estimate — Figma adds
+      // tracking after the last glyph. Auto-width sizes by glyph.
+      ((px(no.estilos["letter-spacing"], { fonte: fontPx }) ?? 0) > 0 &&
+        (no.texto?.trim().length ?? 0) <= 12 &&
+        glyphWidth <= tamanho.largura * 1.3) ||
       hasOwnBoxPaint(no));
   // SVG shape with real geometry is a VECTOR: as a FRAME the
   // stroke paint became the frame border and the glyph vanished
@@ -3707,10 +3854,13 @@ function emitirNo(
       caminho: ctx.filaCaminhosImagem?.shift() ?? "",
       src: no.imagem?.src ?? "",
     });
-  if (texto) {
-    campos.fillPaints = corAtual ? [paintSolido(corAtual, varAtual)] : [];
-  } else if (paintImagem) {
+  // Bitmap capturado (img, gráfico/grafo reconhecido) pinta a
+  // caixa mesmo quando o nó carrega texto extraído do papel —
+  // senão o div do recharts nascia só com a cor do texto.
+  if (paintImagem) {
     campos.fillPaints = [paintImagem];
+  } else if (texto) {
+    campos.fillPaints = corAtual ? [paintSolido(corAtual, varAtual)] : [];
   } else if (gradiente) {
     campos.fillPaints = [
       gradiente,
@@ -3815,7 +3965,39 @@ function emitirNo(
               },
             ]
           : [];
-      if (bordaCor && bordaLargura > 0) {
+      if (bordaCor && bordaLargura > 0 && !fillSvg && !fill) {
+        // Stroke-only icon (lucide sun/moon, logo, chevron): the
+        // expanded outline in strokeGeometry with a stroke paint
+        // rendered as an empty square in real Figma — Figma fills
+        // fillGeometry, it does not stroke the outline blob. Ship
+        // the outline as fillGeometry painted with the stroke
+        // color and no stroke at all.
+        const lineCap =
+          no.estilos["stroke-linecap"] ??
+          no.atributos?.["stroke-linecap"] ??
+          "round";
+        const lineJoin =
+          no.estilos["stroke-linejoin"] ??
+          no.atributos?.["stroke-linejoin"] ??
+          "round";
+        campos.fillGeometry = [
+          {
+            windingRule: "NONZERO",
+            commandsBlob: blob(
+              ctx,
+              blobComandos(
+                strokeOutlineCommands(local, bordaLargura, lineCap, lineJoin),
+                1,
+              ),
+            ),
+            styleID: 0,
+          },
+        ];
+        campos.fillPaints = [paintSolido(bordaCor, varBorda)];
+        campos.strokePaints = [];
+        campos.strokeWeight = 0;
+        delete campos.bordersTakeSpace;
+      } else if (bordaCor && bordaLargura > 0) {
         const lineCap =
           no.estilos["stroke-linecap"] ??
           no.atributos?.["stroke-linecap"] ??
@@ -4004,12 +4186,22 @@ function emitirNo(
     no.estilos["flex-direction"] !== "column-reverse";
   const flexColumn =
     /^(inline-)?flex$/.test(no.estilos.display ?? "") && !flexRow;
+  // Grid place-items:center (carousel arrow button): the glyph
+  // sat at the box top-left over the card edge in real Figma.
+  const gridCenter =
+    /^(inline-)?grid$/.test(no.estilos.display ?? "") &&
+    (no.estilos["place-items"]?.includes("center") ||
+      (no.estilos["align-items"] === "center" &&
+        (no.estilos["justify-items"] === "center" ||
+          no.estilos["justify-content"] === "center")));
   const verticalCenter =
     (flexRow && no.estilos["align-items"] === "center") ||
-    (flexColumn && no.estilos["justify-content"] === "center");
+    (flexColumn && no.estilos["justify-content"] === "center") ||
+    gridCenter;
   const horizontalCenter =
     (flexRow && no.estilos["justify-content"] === "center") ||
-    (flexColumn && no.estilos["align-items"] === "center");
+    (flexColumn && no.estilos["align-items"] === "center") ||
+    gridCenter;
   const textInset =
     texto &&
     !textRuns &&
