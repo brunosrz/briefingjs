@@ -1783,7 +1783,13 @@ function scriptExtrator(): string {
       // Texto declared pelo site (data-briefing-texto) manda: a
       // view-lines do Monaco só tem as linhas renderizadas, com
       // wrap — conteúdo é o modelo, não a janela virtualizada.
-      const declared = el.getAttribute?.("data-briefing-text") || el.closest?.("[data-briefing-text]")?.getAttribute("data-briefing-text");
+      // Atributo do site: data-briefing-text, com o nome legado
+      // data-briefing-texto ainda reconhecido na entrada.
+      const declared =
+        el.getAttribute?.("data-briefing-text") ||
+        el.getAttribute?.("data-briefing-texto") ||
+        el.closest?.("[data-briefing-text]")?.getAttribute("data-briefing-text") ||
+        el.closest?.("[data-briefing-texto]")?.getAttribute("data-briefing-texto");
       if (declared) return declared.slice(0, 20000);
       if (kind === "monaco") {
         try {
