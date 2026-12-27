@@ -1,4 +1,4 @@
-# briefing — canivete suíço do repo (SCons).
+# briefingjs — canivete suíço do repo (SCons).
 #
 # Uso: scons [alvo]
 #
@@ -7,24 +7,24 @@
 #              que inclui typecheck forte)
 #   typecheck  tsc strict em todos os pacotes TS (src + testes)
 #   test       testes unitários + ponta a ponta de tudo que existe
-#              (plugin figma, builder, validador da prova)
-#   prova      builda os labs com Playwright (captura renderizada,
-#              retângulos reais) e valida a prova .txt e o .fig
+#              (pacote briefingjs, base old e validador)
+#   build-check builda os labs com Playwright (captura renderizada,
+#              retângulos reais) e verifica o .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO,
 #              geometria); sem navegador, falha — nada de fetch;
 #              sem rota roda em todos, com rota só naquele:
-#              scons prova --tanstack ou scons prova -- tanstack
-#              (alias: validate)
+#              scons build-check --tanstack ou scons build-check -- tanstack
+#              (aliases temporários: prova, validate)
 #   lint       biome check + prettier --check
 #   format     biome check --write + prettier --write
 #   build      builda todas as peças (figma, builder, navegador,
 #              vscode, server); peça ainda vazia reporta e pula
-#   install    builda e instala o builder na máquina: binário
-#              `briefing` em ~/.local/bin (PREFIX=... pra mudar),
-#              rodável de qualquer lugar — `briefing build <pasta>`
+#   install    builda e instala o pacote único na máquina: binário
+#              `briefingjs` em ~/.local/bin (PREFIX=... pra mudar),
+#              rodável de qualquer lugar — `briefingjs build <pasta>`
 #   uninstall  remove o que o install pôs
 #   dist       empacota artefatos em dist/ (zip do plugin figma, zip
-#              da extensão navegador, vsix do vscode, tarball builder)
+#              da extensão navegador, vsix do vscode, tarball do pacote)
 #   deploy     server no Cloudflare via wrangler (quando existir)
 #   clean      remove dist/ e artefatos de build
 #   dev        serve um lab: scons dev --html, scons dev --tanstack
@@ -60,7 +60,7 @@ if "--" in sys.argv:
         if argumento in BUILD_TARGETS:  # noqa: F821
             BUILD_TARGETS.remove(argumento)  # noqa: F821
 
-# Forma grudada também: `scons dev --tanstack`, `scons prova --html`.
+# Forma grudada também: `scons dev --tanstack`, `scons build-check --html`.
 # Sem registrar, o SCons morre com "no such option: --tanstack" antes
 # de ler o alvo — então cada lab vira uma opção booleana própria.
 LABS = (
@@ -76,7 +76,7 @@ for _lab in LABS:
         dest=f"lab_{_lab.replace('-', '_')}",
         action="store_true",
         default=False,
-        help=f"lab {_lab} (scons dev --{_lab} / scons prova --{_lab})",
+        help=f"lab {_lab} (scons dev --{_lab} / scons build-check --{_lab})",
     )
 LABS_GRUDADOS = [
     lab
@@ -101,14 +101,17 @@ if LABS_GRUDADOS:
         ARGS_DEV = [LABS_GRUDADOS[0], *ARGS_DEV[1:]]
 
 PECAS = [
-    "packages/figma",
-    "packages/builder",
-    "packages/navegador",
-    "packages/vscode",
-    "server",
+    "src/cli",
+    "src/core",
+    "src/builders",
+    "src/detect",
+    "src/emit",
+    "src/compare",
+    "old/builder",
+    "old/figma",
 ]
-# Peças que podem ter package.json com scripts próprios.
-PECAS_NODE = ["packages/builder", "packages/navegador", "packages/vscode", "server"]
+# Pacote único na raiz; old/builder é a base rebaixada.
+PECAS_NODE = [".", "old/builder"]
 
 
 def rodar(comando, cwd="."):
@@ -207,7 +210,7 @@ def garantir_dependencias(forcar=False):
 def garantir_playwright():
     """Chromium do Playwright instalado pra captura renderizada.
 
-    A prova roda com navegador de verdade (retângulos reais); sem
+    A verificação roda com navegador de verdade (retângulos reais); sem
     o browser baixado ela falha em vez de cair pra fetch. Clone
     limpo baixa sozinho, igual às dependências. No CI, --with-deps
     traz as libs do sistema.
@@ -237,7 +240,7 @@ def garantir_playwright():
     comando = [binario, "install", "chromium"]
     if os.environ.get("CI"):
         comando = [binario, "install", "--with-deps", "chromium"]
-    print("Chromium do Playwright faltando — instalando pra prova")
+    print("Chromium do Playwright faltando — instalando pra verificação")
     return rodar(comando)
 
 
@@ -270,17 +273,17 @@ ALVOS = [
         "test",
         (
             "testes unitários + ponta a ponta de tudo que existe\n"
-            "(plugin figma, builder, validador da prova)"
+            "(pacote briefingjs, base old e validador)"
         ),
     ),
     (
-        "prova",
+        "build-check",
         (
-            "builda os labs e valida a prova .txt e o .fig de\n"
+            "builda os labs e verifica o .txt e o .fig de\n"
             "cada um (seções, componentes, theme, VAZIO); sem\n"
             "rota roda em todos, com rota só naquele:\n"
-            "scons prova --tanstack ou scons prova -- tanstack\n"
-            "(alias: validate)"
+            "scons build-check --tanstack ou scons build-check -- tanstack\n"
+            "(aliases temporários: prova, validate)"
         ),
     ),
     ("lint", "biome check + prettier --check"),
@@ -295,9 +298,9 @@ ALVOS = [
     (
         "install",
         (
-            "builda e instala o builder na máquina: binário\n"
-            "`briefing` em ~/.local/bin (PREFIX=... pra mudar),\n"
-            "rodável de qualquer lugar — `briefing build <pasta>`"
+            "builda e instala o pacote único na máquina: binário\n"
+            "`briefingjs` em ~/.local/bin (PREFIX=... pra mudar),\n"
+            "rodável de qualquer lugar — `briefingjs build <pasta>`"
         ),
     ),
     ("uninstall", "remove o que o install pôs"),
@@ -305,7 +308,7 @@ ALVOS = [
         "dist",
         (
             "empacota artefatos em dist/ (zip do plugin figma, zip\n"
-            "da extensão navegador, vsix do vscode, tarball builder)"
+            "da extensão navegador, vsix do vscode, tarball do pacote)"
         ),
     ),
     ("deploy", "server no Cloudflare via wrangler (quando existir)"),
@@ -323,7 +326,7 @@ ALVOS = [
 
 
 def fazer_help(target, source, env):
-    print("briefing — canivete suíço do repo (SCons)\n")
+    print("briefingjs — canivete suíço do repo (SCons)\n")
     print("Uso: scons [alvo]\n")
     for nome, descricao in ALVOS:
         linhas = descricao.split("\n")
@@ -356,10 +359,12 @@ def fazer_check(target, source, env):
 
 def tsconfigs():
     achados = []
-    for base in ["packages", "server"]:
+    for base in [".", "old/builder"]:
         for raiz, pastas, arquivos in os.walk(base):
             pastas[:] = [
-                p for p in pastas if p not in ("node_modules", "dist", "dist-test")
+                p
+                for p in pastas
+                if p not in ("node_modules", "dist", "dist-test", "labs", "lab", ".git")
             ]
             for arquivo in arquivos:
                 if arquivo.startswith("tsconfig") and arquivo.endswith(".json"):
@@ -389,10 +394,12 @@ def fazer_test(target, source, env):
     if codigo:
         return codigo
     passos = [
-        ["node", "--check", "packages/figma/code.js"],
-        ["node", "packages/figma/test-mock.js"],
-        ["node", "packages/figma/test-bundle.js"],
+        ["node", "--check", "old/figma/code.js"],
+        ["node", "old/figma/test-mock.js"],
+        ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
+        ["bun", "test", "tests/briefingjs.test.mjs"],
+        ["node", "--test", "tests/bin-compilado.test.mjs"],
     ]
     for comando in passos:
         codigo = rodar(comando)
@@ -413,7 +420,7 @@ def fazer_build(target, source, env):
     if codigo:
         return codigo
     print("build figma: plugin JS puro, nada a compilar")
-    codigo = rodar(["node", "--check", "packages/figma/code.js"])
+    codigo = rodar(["node", "--check", "old/figma/code.js"])
     if codigo:
         return codigo
     for peca in PECAS_NODE:
@@ -439,26 +446,29 @@ def fazer_install(target, source, env):
     codigo = fazer_build(target, source, env)
     if codigo:
         return codigo
-    destino = os.path.join(prefixo(), "share", "briefing")
-    binario = os.path.join(prefixo(), "bin", "briefing")
+    destino = os.path.join(prefixo(), "share", "briefingjs")
+    binario = os.path.join(prefixo(), "bin", "briefingjs")
     if os.path.isdir(destino):
         shutil.rmtree(destino)
-    shutil.copytree("packages/builder/dist", os.path.join(destino, "dist"))
+    shutil.copytree("dist", os.path.join(destino, "dist"))
+    for extra in ("package.json", "briefingjs.schema.json"):
+        if os.path.isfile(extra):
+            shutil.copy2(extra, os.path.join(destino, extra))
     os.makedirs(os.path.dirname(binario), exist_ok=True)
     with open(binario, "w", encoding="utf-8") as arquivo:
         arquivo.write(
-            f'#!/bin/sh\nexec node "{os.path.join(destino, "dist", "cli.js")}" "$@"\n'
+            f'#!/bin/sh\nexec node "{os.path.join(destino, "dist", "src", "cli", "index.js")}" "$@"\n'
         )
     os.chmod(binario, 0o755)
-    print(f"instalado: {binario} (builder em {destino})")
+    print(f"instalado: {binario} (pacote em {destino})")
     if os.path.dirname(binario) not in os.environ.get("PATH", "").split(":"):
         print(f"aviso: {os.path.dirname(binario)} não está no PATH")
-    return rodar([binario, "--ajuda"])
+    return rodar([binario, "--help"])
 
 
 def fazer_uninstall(target, source, env):
-    destino = os.path.join(prefixo(), "share", "briefing")
-    binario = os.path.join(prefixo(), "bin", "briefing")
+    destino = os.path.join(prefixo(), "share", "briefingjs")
+    binario = os.path.join(prefixo(), "bin", "briefingjs")
     if os.path.isdir(destino):
         shutil.rmtree(destino)
     if os.path.exists(binario):
@@ -469,7 +479,7 @@ def fazer_uninstall(target, source, env):
 
 def lab_tem_site(lab):
     # Script dev sozinho não é site: lab só com manifest
-    # (vue-nuxt) ainda não tem página pra provar.
+    # (vue-nuxt) ainda não tem página pra verificaçãor.
     pasta = os.path.join("labs", lab)
     return any(
         os.path.exists(os.path.join(pasta, caminho))
@@ -477,9 +487,9 @@ def lab_tem_site(lab):
     )
 
 
-def fazer_prova(target, source, env):
+def fazer_build_check(target, source, env):
     # Sem rota: prova em TODOS os labs com site. Com rota
-    # (scons prova --tanstack, -- tanstack ou -- labs/tanstack):
+    # (scons build-check --tanstack, -- tanstack ou -- labs/tanstack):
     # só aquele.
     # Lab ainda sem site pula reportando, igual peça vazia.
     if ARGS_DEV:
@@ -488,7 +498,7 @@ def fazer_prova(target, source, env):
             print(f"lab '{pedido}' não existe — labs: {', '.join(labs())}")
             return 1
         if not lab_tem_site(pedido):
-            print(f"lab '{pedido}' ainda não tem site — nada pra provar")
+            print(f"lab '{pedido}' ainda não tem site — nada pra verificar")
             return 1
         escolhidos = [pedido]
     else:
@@ -497,8 +507,8 @@ def fazer_prova(target, source, env):
             if lab_tem_site(lab):
                 escolhidos.append(lab)
             else:
-                print(f"pula prova: lab {lab} (ainda sem site)")
-    # A prova valida o builder compilado; builda antes pra não
+                print(f"pula build-check: lab {lab} (ainda sem site)")
+    # A verificação valida o builder compilado; builda antes pra não
     # validar binário velho.
     codigo = fazer_build(target, source, env)
     if codigo:
@@ -517,9 +527,9 @@ def fazer_prova(target, source, env):
                 return codigo
         codigo = rodar(["node", "tools/validar-prova.mjs", lab])
         if codigo:
-            print(f"prova do lab {lab} FALHOU")
+            print(f"build-check do lab {lab} FALHOU")
             return codigo
-    print(f"prova válida em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
+    print(f"build-check válido em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
     return 0
 
 
@@ -557,26 +567,33 @@ def fazer_dist(target, source, env):
             [
                 "zip",
                 "-qr",
-                "../../dist/briefing-figma.zip",
+                "../../dist/briefingjs-figma.zip",
                 "manifest.json",
                 "code.js",
                 "ui.html",
             ],
-            "packages/figma",
-            "dist/briefing-figma.zip ok",
+            "old/figma",
+            "dist/briefingjs-figma.zip ok",
         )
     ]
-    if os.path.isfile("packages/navegador/manifest.json"):
+    if os.path.isfile("extensions/browser/manifest.json"):
         passos.append(
             (
-                ["zip", "-qr", "../../dist/briefing-navegador.zip", ".", "-x", "*.md"],
-                "packages/navegador",
-                "dist/briefing-navegador.zip ok",
+                [
+                    "zip",
+                    "-qr",
+                    "../../dist/briefingjs-navegador.zip",
+                    ".",
+                    "-x",
+                    "*.md",
+                ],
+                "extensions/browser",
+                "dist/briefingjs-navegador.zip ok",
             )
         )
     else:
         print("pula dist navegador (ainda vazio)")
-    if os.path.isfile("packages/vscode/package.json"):
+    if os.path.isfile("extensions/vscode/package.json"):
         passos.append(
             (
                 [
@@ -585,24 +602,24 @@ def fazer_dist(target, source, env):
                     "@vscode/vsce",
                     "package",
                     "--out",
-                    "../../dist/briefing-vscode.vsix",
+                    "../../dist/briefingjs-vscode.vsix",
                 ],
-                "packages/vscode",
-                "dist/briefing-vscode.vsix ok",
+                "extensions/vscode",
+                "dist/briefingjs-vscode.vsix ok",
             )
         )
     else:
         print("pula dist vscode (ainda vazio)")
-    if os.path.isfile("packages/builder/package.json"):
+    if os.path.isfile("package.json"):
         passos.append(
             (
-                ["bun", "pm", "pack", "--destination", "../../dist"],
-                "packages/builder",
-                "dist tarball builder ok",
+                ["bun", "pm", "pack", "--destination", "dist"],
+                ".",
+                "dist tarball do pacote ok",
             )
         )
     else:
-        print("pula dist builder (ainda vazio)")
+        print("pula dist pacote (ainda vazio)")
     for comando, cwd, mensagem in passos:
         codigo = rodar(comando, cwd=cwd)
         if codigo:
@@ -626,7 +643,7 @@ def fazer_clean(target, source, env):
             shutil.rmtree(caminho)
         elif os.path.exists(caminho):
             os.remove(caminho)
-    for base in ["packages", "server"]:
+    for base in [".", "old/builder"]:
         for raiz, pastas, _ in os.walk(base):
             # Nunca entrar em node_modules nem em fixtures: dist/ lá
             # dentro é de dependência, não nosso (apagar quebra o
@@ -710,8 +727,10 @@ ajuda = alvo("help", fazer_help)
 check = alvo("check", fazer_check)
 typecheck = alvo("typecheck", fazer_typecheck)
 test = alvo("test", fazer_test)
-prova = alvo("prova", fazer_prova)
-validate = alvo("validate", fazer_prova)
+build_check = alvo("build-check", fazer_build_check)
+# Alias temporário do nome antigo; o nome certo é build-check.
+prova = alvo("prova", fazer_build_check)
+validate = alvo("validate", fazer_build_check)
 lint = alvo("lint", fazer_lint)
 formatar = alvo("format", fazer_format)
 build = alvo("build", fazer_build)

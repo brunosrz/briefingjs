@@ -57,7 +57,7 @@ test("html puro: captura ponta a ponta com theme, telas e componentes", async ()
   assert.equal(botao?.texto, "Reservar");
 
   // Os 3 cards repetidos viram um componente com 3 ocorrências
-  const card = bundle.componentes.find((c) => c.nome === "Card");
+  const card = bundle.componentes.find((c) => c.nome === "ReservarArtigo");
   assert.ok(
     card,
     `componentes: ${bundle.componentes.map((c) => c.nome).join(",")}`,

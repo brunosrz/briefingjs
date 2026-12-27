@@ -36,7 +36,7 @@ export function acharNavegador(): string | null {
 const EXTRATOR = `(() => {
   const props = ${JSON.stringify(PROPRIEDADES)};
   const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-  const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule"];
+  const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","role","aria-label","title","name"];
   const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
   function estilosDe(cs) {
     const estilos = {};
@@ -158,17 +158,26 @@ const EXTRATOR = `(() => {
     if (Object.keys(atributos).length) no.atributos = atributos;
     return no;
   }
-  const base = {}, claro = {}, escuro = {};
-  let temClaro = false, temEscuro = false;
+  // Theme só do projeto (issue #4): variável de biblioteca
+  // (@layer theme/properties do Tailwind, --tw-*, Monaco, Radix)
+  // é separada e contada, nunca varrida como theme — era a
+  // contaminação dos 1670 tokens. Override sem layer do projeto
+  // promove a variável (o --font-sans do labs/tanstack).
+  const declaracoes = new Map();
   const marcadorClaro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:claro|light)["']?\\]|\\.(?:light|claro)\\b/i;
   const marcadorEscuro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:escuro|dark)["']?\\]|\\.(?:dark|escuro)\\b/i;
-  const andarRegras = (regras, esquema) => {
+  const prefixoBiblioteca = /^--(tw|vscode|monaco|radix)-/;
+  const camadaBiblioteca = /^(theme|properties)(\\.|$)/;
+  const andarRegras = (regras, esquema, camada) => {
     for (const regra of regras) {
       // Regra de estilo também tem cssRules (nesting, vazio):
       // só desce em regra de grupo, sem selectorText.
       if (regra.cssRules && !regra.selectorText) {
         const media = /prefers-color-scheme\\s*:\\s*(dark|light)/i.exec(regra.conditionText || "");
-        andarRegras(regra.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : esquema);
+        const nomeCamada = regra.name
+          ? (camada ? camada + "." + regra.name : regra.name)
+          : camada;
+        andarRegras(regra.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : esquema, nomeCamada);
         continue;
       }
       if (!regra.selectorText || !regra.style) continue;
@@ -177,26 +186,63 @@ const EXTRATOR = `(() => {
       if (!Object.keys(vars).length) continue;
       for (const seletor of regra.selectorText.split(",")) {
         const s = seletor.trim();
-        const alvo = esquema === "claro" || marcadorClaro.test(s) ? claro
-          : esquema === "escuro" || marcadorEscuro.test(s) ? escuro
-          : s === ":root" || s === "html" ? base : null;
+        const alvo = esquema === "claro" || marcadorClaro.test(s) ? "claro"
+          : esquema === "escuro" || marcadorEscuro.test(s) ? "escuro"
+          : s === ":root" || s === "html" || s === ":host" ? "base"
+          // @layer properties declara --tw-* em *: conta como
+          // biblioteca separada, fora do theme.
+          : camada && camadaBiblioteca.test(camada) ? "base" : null;
         if (!alvo) continue;
-        if (alvo === claro) temClaro = true;
-        if (alvo === escuro) temEscuro = true;
-        Object.assign(alvo, vars);
+        for (const [nome, valor] of Object.entries(vars)) {
+          const biblioteca = prefixoBiblioteca.test(nome) || (camada && camadaBiblioteca.test(camada));
+          const lista = declaracoes.get(nome) || [];
+          lista.push({
+            alvo, valor,
+            origem: biblioteca ? "biblioteca" : "projeto",
+            evidencia: prefixoBiblioteca.test(nome)
+              ? "namespace de biblioteca"
+              : camada && camadaBiblioteca.test(camada)
+                ? "@layer " + camada + " (gerada por biblioteca no CSS buildado)"
+                : camada ? "@layer " + camada + " do CSS capturado" : ":root sem layer no CSS capturado",
+            camada: camada || null,
+          });
+          declaracoes.set(nome, lista);
+        }
       }
     }
   };
   for (const folha of document.styleSheets) {
     try { andarRegras(folha.cssRules); } catch { /* folha cross-origin */ }
   }
+  const base = {}, claro = {}, escuro = {}, origens = {}, bibliotecaVars = [];
+  let temClaro = false, temEscuro = false;
+  for (const [nome, lista] of declaracoes) {
+    // Cascata: declaração sem layer vence declaração em layer,
+    // independente da ordem das folhas.
+    const ordenadas = [...lista].sort((a, b) => (a.camada ? 0 : 1) - (b.camada ? 0 : 1));
+    const doProjeto = ordenadas.filter((d) => d.origem === "projeto");
+    if (!doProjeto.length) { bibliotecaVars.push(nome); continue; }
+    for (const d of doProjeto) {
+      if (d.alvo === "claro") { claro[nome] = d.valor; temClaro = true; }
+      else if (d.alvo === "escuro") { escuro[nome] = d.valor; temEscuro = true; }
+      else base[nome] = d.valor;
+    }
+    const ultima = doProjeto[doProjeto.length - 1];
+    origens[nome] = lista.some((d) => d.origem === "biblioteca")
+      ? ultima.evidencia + "; sobrescreve default de biblioteca"
+      : ultima.evidencia;
+  }
+  bibliotecaVars.sort();
+  const extrasTheme = {};
+  if (Object.keys(origens).length) extrasTheme.origens = origens;
+  if (bibliotecaVars.length) extrasTheme.bibliotecaVars = bibliotecaVars;
   const theme = temClaro && !temEscuro
-    ? { claro: { ...base, ...claro }, escuro: { ...base }, padrao: "escuro" }
+    ? { claro: { ...base, ...claro }, escuro: { ...base }, padrao: "escuro", ...extrasTheme }
     : temEscuro && !temClaro
-      ? { claro: { ...base }, escuro: { ...base, ...escuro }, padrao: "claro" }
+      ? { claro: { ...base }, escuro: { ...base, ...escuro }, padrao: "claro", ...extrasTheme }
       : temClaro && temEscuro
-        ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro" }
-        : { claro: { ...base }, escuro: {}, padrao: "claro" };
+        ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro", ...extrasTheme }
+        : { claro: { ...base }, escuro: {}, padrao: "claro", ...extrasTheme };
   // Análise crua pro relatório: meta social, peso dos recursos e
   // estatísticas do CSS (hover, reduced-motion, breakpoints).
   const meta = {};

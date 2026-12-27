@@ -217,6 +217,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["BOOLEAN", 0],
       ["FLOAT", 1],
       ["STRING", 2],
+      ["ALIAS", 3],
       ["COLOR", 4],
     ]),
     enumDef("VariableDataType", [
@@ -282,6 +283,22 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["hash", "byte", 1, true],
       ["name", "string", 2],
     ]),
+    // Paint.colorVar (21) e stopsVar (23) são o vínculo real com
+    // variável no formato (conferido no schema extraído de .fig
+    // real, gridaco/grida .ref/figma/fig.kiwi, e no exportador
+    // provado do FigCraft): VariableData com dataType ALIAS,
+    // resolvedDataType COLOR e value.alias.guid = guid do nó
+    // VARIABLE local. Variável LOCAL não leva key nem assetRef:
+    // key/assetRef endereçam asset de biblioteca publicada — com
+    // eles o Figma real importou o arquivo mas o painel disse
+    // "Nenhuma variável foi criada neste arquivo" e os frames
+    // claro renderizaram escuros (2026-12-26). color/stops ficam
+    // como fallback literal do modo da tela.
+    msgDef("ColorStopVar", [
+      ["color", "Color", 1],
+      ["colorVar", "VariableData", 2],
+      ["position", "float", 3],
+    ]),
     msgDef("Paint", [
       ["type", "PaintType", 1],
       ["color", "Color", 2],
@@ -294,6 +311,8 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["imageScaleMode", "ImageScaleMode", 10],
       ["originalImageWidth", "uint", 19],
       ["originalImageHeight", "uint", 20],
+      ["colorVar", "VariableData", 21],
+      ["stopsVar", "ColorStopVar", 23, true],
       ["altText", "string", 33],
     ]),
     msgDef("Path", [
@@ -321,8 +340,18 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["symbolOverrides", "NodeChange", 2, true],
       ["uniformScaleFactor", "float", 3],
     ]),
-    msgDef("VariableID", [["guid", "GUID", 1]]),
-    msgDef("VariableSetID", [["guid", "GUID", 1]]),
+    msgDef("AssetRef", [
+      ["key", "string", 1],
+      ["version", "string", 2],
+    ]),
+    msgDef("VariableID", [
+      ["guid", "GUID", 1],
+      ["assetRef", "AssetRef", 2],
+    ]),
+    msgDef("VariableSetID", [
+      ["guid", "GUID", 1],
+      ["assetRef", "AssetRef", 2],
+    ]),
     msgDef("VariableAnyValue", [
       ["boolValue", "bool", 1],
       ["textValue", "string", 2],
@@ -346,6 +375,16 @@ export const SCHEMA_FIG: SchemaKiwi = {
     ]),
     msgDef("VariableDataValues", [
       ["entries", "VariableDataValuesEntry", 1, true],
+    ]),
+    // Modo explícito da coleção num frame (o "Apply variable
+    // mode" da interface): sem isso todo frame resolve no modo
+    // padrão da coleção e o frame claro renderiza escuro.
+    msgDef("VariableModeBySetMapEntry", [
+      ["variableSetID", "VariableSetID", 1],
+      ["variableModeID", "GUID", 2],
+    ]),
+    msgDef("VariableModeBySetMap", [
+      ["entries", "VariableModeBySetMapEntry", 1, true],
     ]),
     msgDef("NodeChange", [
       ["guid", "GUID", 1],
@@ -418,6 +457,8 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["variableSetID", "VariableSetID", 313],
       ["variableResolvedType", "VariableResolvedDataType", 314],
       ["variableDataValues", "VariableDataValues", 315],
+      ["variableModeBySetMap", "VariableModeBySetMap", 316],
+      ["key", "string", 319],
       ["sortPosition", "string", 320],
       ["stackWrap", "StackWrap", 323],
       ["stackCounterSpacing", "float", 324],
@@ -745,7 +786,7 @@ function px(
 }
 
 // --- Gradiente CSS -> Paint GRADIENT_* (stops + transform) ---
-function paintGradiente(imagem: string): Obj | null {
+function paintGradiente(ctx: Contexto, imagem: string): Obj | null {
   // Primeira camada de gradiente (background pode ter várias).
   const inicio = imagem.search(/(linear|radial)-gradient\(/i);
   if (inicio === -1) return null;
@@ -790,7 +831,7 @@ function paintGradiente(imagem: string): Obj | null {
   }
   const brutos = partes.slice(indiceStops);
   if (brutos.length < 2) return null;
-  const stops: { cor: Obj; posicao: number | null }[] = [];
+  const stops: { cor: Obj; bruto: string; posicao: number | null }[] = [];
   for (const bruto of brutos) {
     const stop = bruto
       .trim()
@@ -798,7 +839,7 @@ function paintGradiente(imagem: string): Obj | null {
         /^([\s\S]+?)(?:\s+(-?[\d.]+)(%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
       );
     if (!stop?.[1]) return null;
-    const c = corCompleta(stop[1].trim());
+    const c = corDeEstilo(ctx, stop[1].trim());
     if (!c) return null;
     // Posição em px/rem é absoluta; sem o tamanho da caixa, aproxima
     // em fração de 100px (padrão de pontinhos do hero etc.).
@@ -808,7 +849,7 @@ function paintGradiente(imagem: string): Obj | null {
         : stop[3] === "%"
           ? Number(stop[2]) / 100
           : Math.min(1, (Number(stop[2]) * (stop[3] === "px" ? 1 : 16)) / 100);
-    stops.push({ cor: c, posicao });
+    stops.push({ cor: c, bruto: stop[1].trim(), posicao });
   }
   // Posições que faltam distribuem entre as vizinhas (regra CSS).
   if (stops[0] && stops[0].posicao === null) stops[0].posicao = 0;
@@ -851,6 +892,15 @@ function paintGradiente(imagem: string): Obj | null {
     visible: true,
     blendMode: "NORMAL",
     stops: stops.map((s) => ({ color: s.cor, position: s.posicao ?? 0 })),
+    // stopsVar espelha stops com o vínculo de cada parada.
+    stopsVar: stops.map((s) => {
+      const refVariavel = variavelDoPaint(ctx, s.bruto, s.cor, "fundo");
+      return {
+        color: s.cor,
+        ...(refVariavel ? { colorVar: vinculoVariavel(refVariavel) } : {}),
+        position: s.posicao ?? 0,
+      };
+    }),
     transform,
   };
 }
@@ -2505,6 +2555,25 @@ interface Contexto {
   viewport: { largura: number; altura: number };
   imagens: Map<string, Uint8Array>;
   escalaSvgAtual?: number;
+  // Variáveis do theme pré-alocadas (nome --x -> guid do nó
+  // VARIABLE) pra paint nascer ligado via colorVar; valores do
+  // modo padrão pra resolver var(--x) e casar cor literal.
+  variaveis: Map<string, RefVariavel>;
+  // Valores por modo e tokens com o par claro/escuro: a captura de
+  // uma tela clara traz rgb do modo claro, e casar só por valor é
+  // ambíguo (#fafafa é --page no claro e --text no escuro; #18181b
+  // é --text no claro e --surface no escuro). O casamento usa tema
+  // da tela/modelo + papel do paint (texto/fundo/borda) + par de
+  // modos — nunca texto ligado em token de fundo. temaAtual é o
+  // tema da tela/símbolo sendo emitido.
+  valoresTema: Record<"claro" | "escuro", Map<string, string>>;
+  tokensTema: {
+    nome: string;
+    ref: RefVariavel;
+    claro: string | null;
+    escuro: string | null;
+  }[];
+  temaAtual: "claro" | "escuro";
 }
 
 function blob(ctx: Contexto, bytes: Uint8Array): number {
@@ -2517,7 +2586,23 @@ function blob(ctx: Contexto, bytes: Uint8Array): number {
   return indice;
 }
 
-function paintSolido(c: Obj): Obj {
+// Referência a um nó VARIABLE local: só o guid. key/assetRef são
+// endereço de asset publicado de biblioteca; variável local com
+// key some do painel de variáveis do arquivo (Figma real,
+// 2026-12-26).
+interface RefVariavel {
+  guid: Obj;
+}
+
+function vinculoVariavel(ref: RefVariavel): Obj {
+  return {
+    value: { alias: { guid: ref.guid } },
+    dataType: "ALIAS",
+    resolvedDataType: "COLOR",
+  };
+}
+
+function paintSolido(c: Obj, refVariavel?: RefVariavel | null): Obj {
   const alfa = typeof c.a === "number" ? c.a : 1;
   return {
     type: "SOLID",
@@ -2525,7 +2610,118 @@ function paintSolido(c: Obj): Obj {
     opacity: alfa,
     visible: true,
     blendMode: "NORMAL",
+    ...(refVariavel ? { colorVar: vinculoVariavel(refVariavel) } : {}),
   };
+}
+
+function chaveCor(c: Obj): string {
+  const canal = (v: unknown) =>
+    Math.round(Math.max(0, Math.min(1, Number(v ?? 0))) * 255);
+  return `${canal(c.r)},${canal(c.g)},${canal(c.b)},${canal(c.a ?? 1)}`;
+}
+
+// Papel do paint e papel do token pelo nome. Valor igual em
+// tokens diferentes é ambíguo: #18181b é --text no claro e
+// --surface no escuro. Sem origem var(--x) na captura (computed
+// style entrega rgb), quem desambigua é papel + par claro/escuro:
+// paint de texto nunca liga em token de fundo/borda, fundo nunca
+// em token de texto/borda. Token neutro (marca, estado) serve a
+// qualquer papel. Nome fora do vocabulário conhecido é neutro —
+// na dúvida, literal é mais honesto que vínculo invertido.
+type PapelPaint = "texto" | "fundo" | "borda" | "svg";
+type PapelToken = "texto" | "fundo" | "borda" | "neutro";
+
+function papelDoToken(nome: string): PapelToken {
+  const n = nome.replace(/^--/, "").toLowerCase();
+  if (/(^|-)(text|foreground|ink|muted|subtle|caption|placeholder|heading|body-text)(-|$)/.test(n))
+    return "texto";
+  if (/(^|-)(line|border|divider|outline|separator|stroke)(-|$)/.test(n))
+    return "borda";
+  if (/(^|-)(page|surface|background|bg|card|panel|overlay|canvas|base|sheet|popover)(-|$)/.test(n))
+    return "fundo";
+  return "neutro";
+}
+
+const PAPEL_COMPATIVEL: Record<PapelPaint, PapelToken[]> = {
+  texto: ["texto", "neutro"],
+  fundo: ["fundo", "neutro"],
+  // Borda/stroke de ícone costuma ser cor de texto; fundo não.
+  borda: ["borda", "texto", "neutro"],
+  svg: ["texto", "fundo", "neutro"],
+};
+
+// Qual variável liga este paint: var(--x) explícito (origem na
+// fonte) manda. Cor literal: candidatos com esse valor no tema da
+// tela/modelo primeiro; se nenhum compatível com o papel, o par
+// do outro modo (modelo capturado num tema, emitido no outro, ou
+// cor que só existe num modo — #ffffff de card claro). Dentro do
+// nível, só liga se o par claro/escuro for único; ambiguidade
+// real fica literal, nunca chute.
+function variavelDoPaint(
+  ctx: Contexto,
+  valorBruto: string | undefined,
+  corResolvida: Obj | null,
+  papel: PapelPaint = "fundo",
+  constante = false,
+): RefVariavel | null {
+  const explicita = valorBruto?.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
+  if (explicita?.[1]) return ctx.variaveis.get(explicita[1]) ?? null;
+  // Cor constante entre temas (evidência do par claro/escuro):
+  // literal nos dois modos, nunca token.
+  if (constante) return null;
+  if (!corResolvida) return null;
+  const chave = chaveCor(corResolvida);
+  const outro = ctx.temaAtual === "claro" ? "escuro" : "claro";
+  for (const modo of [ctx.temaAtual, outro] as const) {
+    const candidatos = ctx.tokensTema.filter(
+      (t) =>
+        t[modo] === chave &&
+        PAPEL_COMPATIVEL[papel].includes(papelDoToken(t.nome)),
+    );
+    if (!candidatos.length) continue;
+    const pares = new Set(candidatos.map((t) => `${t.claro}|${t.escuro}`));
+    return pares.size === 1 ? (candidatos[0]?.ref ?? null) : null;
+  }
+  return null;
+}
+
+// Tema do modelo de componente quando o bundle não traz
+// temaModelo (bundle antigo): qual modo explica mais cores
+// literais da subárvore. Empate/sem evidência = tema padrão.
+function inferirTemaModelo(
+  ctx: Contexto,
+  modelo: No,
+  padrao: "claro" | "escuro",
+): "claro" | "escuro" {
+  const pontos = { claro: 0, escuro: 0 };
+  const visitar = (no: No) => {
+    for (const prop of ["color", "background-color", "border-color", "fill", "stroke"]) {
+      const bruto = no.estilos[prop];
+      if (!bruto || bruto.includes("var(")) continue;
+      const cor = corCompleta(bruto);
+      if (!cor) continue;
+      const chave = chaveCor(cor);
+      for (const modo of ["claro", "escuro"] as const)
+        if (ctx.tokensTema.some((t) => t[modo] === chave)) pontos[modo]++;
+    }
+    for (const filho of no.filhos) visitar(filho);
+  };
+  visitar(modelo);
+  if (pontos.claro === pontos.escuro) return padrao;
+  return pontos.claro > pontos.escuro ? "claro" : "escuro";
+}
+
+// Cor de um estilo já resolvendo var(--x) pelo valor do modo
+// padrão (a captura via navegador entrega rgb literal; via fetch
+// pode entregar var()).
+function corDeEstilo(ctx: Contexto, valorBruto: string | undefined): Obj | null {
+  if (!valorBruto) return null;
+  const explicita = valorBruto.trim().match(/^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]*))?\)$/);
+  if (explicita?.[1]) {
+    const valor = ctx.valoresTema[ctx.temaAtual].get(explicita[1]) ?? explicita[2];
+    return valor ? corCompleta(valor) : null;
+  }
+  return corCompleta(valorBruto);
 }
 
 function camposComuns(
@@ -2791,20 +2987,53 @@ function emitirNo(
     };
   }
 
-  const corAtual = corCompleta(no.estilos.color);
+  // Paints ligados às variáveis do theme (colorVar): var(--x)
+  // explícito ou cor literal inequívoca NO MODO DA TELA. Texto,
+  // fundo, fill de svg e borda/stroke seguem a mesma regra;
+  // currentcolor herda o vínculo do color.
+  //
+  // Flagra do Bruno no Figma real (2026-12-26): fundo preto fixo
+  // cobrindo o frame claro. Causa: a captura entrega o computed
+  // style inteiro, e fill/stroke existem em TODO elemento HTML
+  // (fill: rgb(0,0,0) e stroke-width: 1px são o padrão) — o fill
+  // padrão sobrescrevia o background-color de body/section/div e
+  // o stroke-width padrão inventava borda onde border-width era
+  // 0. fill/stroke só valem em elemento SVG; fundo transparente
+  // (alfa 0) não vira paint preto; borda só com estilo e largura
+  // reais.
+  // Só FORMA svg pinta: o <svg> raiz e <g> são contêineres, e o
+  // fill padrão preto neles virava retângulo cobrindo o gráfico.
+  const ehSvg = [
+    "path", "circle", "ellipse", "rect", "line",
+    "polyline", "polygon", "use",
+  ].includes(no.tag);
+  const visivel = (c: Obj | null): Obj | null =>
+    c && typeof c.a === "number" && c.a <= 0 ? null : c;
+  const corAtual = corDeEstilo(ctx, no.estilos.color);
+  const varAtual = variavelDoPaint(ctx, no.estilos.color, corAtual, "texto", no.coresConstantes?.includes("color"));
+  const ehCurrent = (v: string | undefined) =>
+    v?.trim().toLowerCase() === "currentcolor";
   const fillBruto = no.estilos["background-color"];
-  const fill =
-    fillBruto?.trim().toLowerCase() === "currentcolor"
-      ? corAtual
-      : corCompleta(fillBruto);
-  const fillSvg =
-    no.estilos.fill?.trim().toLowerCase() === "none"
-      ? null
-      : no.estilos.fill?.trim().toLowerCase() === "currentcolor"
-        ? corAtual
-        : corCompleta(no.estilos.fill);
+  const fill = visivel(
+    ehCurrent(fillBruto) ? corAtual : corDeEstilo(ctx, fillBruto),
+  );
+  const varFill = ehCurrent(fillBruto)
+    ? varAtual
+    : variavelDoPaint(ctx, fillBruto, fill, "fundo", no.coresConstantes?.includes("background-color"));
+  const fillSvg = !ehSvg
+    ? null
+    : visivel(
+        no.estilos.fill?.trim().toLowerCase() === "none"
+          ? null
+          : ehCurrent(no.estilos.fill)
+            ? corAtual
+            : corDeEstilo(ctx, no.estilos.fill),
+      );
+  const varFillSvg = ehCurrent(no.estilos.fill)
+    ? varAtual
+    : variavelDoPaint(ctx, no.estilos.fill, fillSvg, "svg", no.coresConstantes?.includes("fill"));
   const gradiente = no.estilos["background-image"]
-    ? paintGradiente(no.estilos["background-image"])
+    ? paintGradiente(ctx, no.estilos["background-image"])
     : null;
   const paintImagem = no.imagem ? paintDeImagem(ctx, no) : null;
   if (paintImagem && ctx.coletandoImagens)
@@ -2814,25 +3043,46 @@ function emitirNo(
       src: no.imagem?.src ?? "",
     });
   if (texto) {
-    campos.fillPaints = corAtual ? [paintSolido(corAtual)] : [];
+    campos.fillPaints = corAtual ? [paintSolido(corAtual, varAtual)] : [];
   } else if (paintImagem) {
     campos.fillPaints = [paintImagem];
   } else if (gradiente) {
-    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill)] : [])];
+    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill, varFill)] : [])];
   } else {
     const paint = fillSvg ?? fill;
-    campos.fillPaints = paint ? [paintSolido(paint)] : [];
+    campos.fillPaints = paint
+      ? [paintSolido(paint, fillSvg ? varFillSvg : varFill)]
+      : [];
   }
 
-  const bordaCor =
-    corCompleta(no.estilos["border-color"]) ??
-    (no.estilos.stroke?.trim().toLowerCase() === "currentcolor"
-      ? corAtual
-      : corCompleta(no.estilos.stroke));
-  const bordaLargura =
-    px(no.estilos["border-width"]) ?? px(no.estilos["stroke-width"]);
-  if (bordaCor && bordaLargura) {
-    campos.strokePaints = [paintSolido(bordaCor)];
+  // Borda HTML: estilo diferente de none/hidden E largura > 0
+  // (border-color computado sem borda é só currentColor repetido).
+  // Stroke SVG: stroke diferente de none E stroke-width > 0.
+  const estiloBorda = no.estilos["border-style"]?.trim().toLowerCase();
+  const larguraBorda = px(no.estilos["border-width"]) ?? 0;
+  const temBorda =
+    !ehSvg && larguraBorda > 0 && estiloBorda !== "none" &&
+    estiloBorda !== "hidden" && estiloBorda !== undefined;
+  const strokeBruto = no.estilos.stroke;
+  const larguraStroke = px(no.estilos["stroke-width"]) ?? 0;
+  const temStroke =
+    ehSvg && larguraStroke > 0 &&
+    strokeBruto?.trim().toLowerCase() !== "none" &&
+    strokeBruto !== undefined;
+  const bordaBruta = temBorda
+    ? no.estilos["border-color"]
+    : temStroke
+      ? strokeBruto
+      : undefined;
+  const bordaCor = visivel(
+    ehCurrent(bordaBruta) ? corAtual : corDeEstilo(ctx, bordaBruta),
+  );
+  const varBorda = ehCurrent(bordaBruta)
+    ? varAtual
+    : variavelDoPaint(ctx, bordaBruta, bordaCor, "borda", no.coresConstantes?.includes("border-color") || no.coresConstantes?.includes("stroke"));
+  const bordaLargura = temBorda ? larguraBorda : larguraStroke;
+  if (bordaCor && bordaLargura > 0) {
+    campos.strokePaints = [paintSolido(bordaCor, varBorda)];
     campos.strokeWeight = bordaLargura;
     campos.bordersTakeSpace = true;
   } else {
@@ -3008,6 +3258,66 @@ function emitirNo(
     };
   }
 
+  // Texto com fundo próprio (botão primário branco sobre azul,
+  // aba selecionada, botão UA preto sobre cinza): o nó TEXT só
+  // carrega a cor do texto e o fundo sumia — branco sobre branco
+  // no Figma real. Vira FRAME com o fundo/borda/raio do elemento
+  // e o TEXT como filho inset pelo padding.
+  if (texto && (fill || gradiente)) {
+    const fundoCampos: Obj = {
+      ...campos,
+      guid: guid(1, ctx.proximoLocal++),
+      type: "FRAME",
+      fillPaints: gradiente
+        ? [gradiente, ...(fill ? [paintSolido(fill, varFill)] : [])]
+        : fill
+          ? [paintSolido(fill, varFill)]
+          : [],
+      frameMaskDisabled: true,
+      fillGeometry: [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: blob(
+            ctx,
+            blobRetangulo(tamanho.largura, tamanho.altura, raio),
+          ),
+          styleID: 0,
+        },
+      ],
+    };
+    for (const campoTexto of [
+      "fontName", "fontSize", "lineHeight", "letterSpacing",
+      "textAlignHorizontal", "textAlignVertical", "textAutoResize",
+      "textCase", "textDecoration", "autoRename",
+      "fontVariantCommonLigatures", "fontVariantContextualLigatures",
+      "fontVersion", "textUserLayoutVersion", "textExplicitLayoutVersion",
+      "textBidiVersion", "textTracking", "emojiImageSet",
+      "paragraphSpacing", "paragraphIndent", "textData",
+    ])
+      delete fundoCampos[campoTexto];
+    const padEsq = padding(no, "left", 3, tamanho.largura);
+    const padTopo = padding(no, "top", 0, tamanho.largura);
+    const padDir = padding(no, "right", 1, tamanho.largura);
+    const padBaixo = padding(no, "bottom", 2, tamanho.largura);
+    campos.parentIndex = {
+      guid: fundoCampos.guid as Obj,
+      position: posicao(0),
+    };
+    campos.transform = {
+      m00: 1, m01: 0, m02: padEsq,
+      m10: 0, m11: 1, m12: padTopo,
+    };
+    campos.size = {
+      x: finito(Math.max(1, tamanho.largura - padEsq - padDir), 1),
+      y: finito(Math.max(1, tamanho.altura - padTopo - padBaixo), 1),
+    };
+    campos.strokePaints = [];
+    aplicarFilhoFlex(fundoCampos, no, paiFlex);
+    ctx.nodes.push(fundoCampos);
+    ctx.nodes.push(campos);
+    return tamanho;
+  }
+
   aplicarFilhoFlex(campos, no, paiFlex);
   ctx.nodes.push(campos);
   const meuGuid = campos.guid as Obj;
@@ -3074,8 +3384,60 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     simbolos: new Map(),
     viewport: { largura: 1440, altura: 900 },
     imagens: new Map(),
+    variaveis: new Map(),
+    valoresTema: { claro: new Map(), escuro: new Map() },
+    tokensTema: [],
+    temaAtual: bundle.theme.padrao === "claro" ? "claro" : "escuro",
   };
   ultimoContexto = ctx;
+
+  // Variáveis do theme pré-alocadas antes de qualquer paint:
+  // paint nasce ligado (colorVar -> guid do VARIABLE), e o nó
+  // VARIABLE é emitido no fim com o mesmo guid. Só variável de
+  // projeto vira variável do .fig — biblioteca separada na
+  // captura (bibliotecaVars) e namespace de biblioteca ficam fora.
+  const nomesVars = [
+    ...new Set([
+      ...Object.keys(bundle.theme.claro),
+      ...Object.keys(bundle.theme.escuro),
+    ]),
+  ]
+    .filter(
+      (nome) =>
+        !bundle.theme.bibliotecaVars?.includes(nome) &&
+        !/^--(tw|vscode|monaco|radix)-/.test(nome),
+    )
+    .sort();
+  const colecaoLocal = nomesVars.length ? ctx.proximoLocal++ : 0;
+  for (const nome of nomesVars)
+    ctx.variaveis.set(nome, { guid: guid(1, ctx.proximoLocal++) });
+  for (const tema of ["claro", "escuro"] as const) {
+    const valores = bundle.theme[tema];
+    const valoresOutro = bundle.theme[tema === "claro" ? "escuro" : "claro"];
+    for (const nome of nomesVars) {
+      const valor = valores[nome] ?? valoresOutro[nome];
+      if (valor) ctx.valoresTema[tema].set(nome, valor);
+    }
+  }
+  // Par claro/escuro de cada token pro casamento por papel: valor
+  // ausente num modo herda o outro (token de modo único).
+  for (const nome of nomesVars) {
+    const ref = ctx.variaveis.get(nome);
+    if (!ref) continue;
+    const chaveModo = (tema: "claro" | "escuro") => {
+      const valor =
+        bundle.theme[tema][nome] ??
+        bundle.theme[tema === "claro" ? "escuro" : "claro"][nome];
+      const c = valor ? corCompleta(valor) : null;
+      return c ? chaveCor(c) : null;
+    };
+    ctx.tokensTema.push({
+      nome,
+      ref,
+      claro: chaveModo("claro"),
+      escuro: chaveModo("escuro"),
+    });
+  }
 
   const documento = camposRaiz("Document", "DOCUMENT");
   documento.documentColorProfile = "SRGB";
@@ -3144,6 +3506,18 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
   let yComponente = 0;
   let larguraMaxSimbolo = 0;
   for (const componente of bundle.componentes) {
+    // Símbolo nasce dos paints do modelo, capturado numa tela de
+    // um tema só: emitir assumindo o padrão casava o título claro
+    // (#18181b) com --surface escuro e deixava card branco literal
+    // — invertido nos dois modos no Figma real. Tema do modelo
+    // manda; bundle antigo sem proveniência infere pelas cores.
+    ctx.temaAtual =
+      componente.temaModelo ??
+      inferirTemaModelo(
+        ctx,
+        componente.modelo,
+        bundle.theme.padrao === "claro" ? "claro" : "escuro",
+      );
     const antes = ctx.nodes.length;
     ctx.coletandoTextos = [];
     ctx.coletandoImagens = [];
@@ -3212,6 +3586,22 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     // Frame com a altura da página inteira, não do viewport: o
     // conteúdo não transborda pra baixo do frame.
     const alturaFrame = Math.max(tela.tamanho.altura, caixaRaiz.altura);
+    // Tema da tela manda no modo explícito do frame e no fundo
+    // literal de fallback: frame claro nasce claro, não escuro
+    // esperando o modo padrão da coleção.
+    const temaTela =
+      tela.tema === "claro" || tela.tema === "escuro"
+        ? tela.tema
+        : tela.tamanho.nome.includes("claro")
+          ? "claro"
+          : tela.tamanho.nome.includes("escuro")
+            ? "escuro"
+            : null;
+    ctx.temaAtual =
+      temaTela ?? (bundle.theme.padrao === "claro" ? "claro" : "escuro");
+    const fundoTela =
+      (temaTela ? cor(bundle.theme[temaTela]["--page"]) : null) ??
+      fundoPagina;
     const frame: Obj = {
       ...camposComuns(
         ctx,
@@ -3224,9 +3614,21 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         0,
         true,
       ),
-      fillPaints: [paintSolido(fundoPagina)],
+      fillPaints: [paintSolido(fundoTela, ctx.variaveis.get("--page"))],
       strokePaints: [],
       frameMaskDisabled: false,
+      ...(nomesVars.length && temaTela
+        ? {
+            variableModeBySetMap: {
+              entries: [
+                {
+                  variableSetID: { guid: guid(1, colecaoLocal) },
+                  variableModeID: guid(2, temaTela === "claro" ? 1 : 2),
+                },
+              ],
+            },
+          }
+        : {}),
       fillGeometry: [
         {
           windingRule: "NONZERO",
@@ -3253,26 +3655,23 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     xTela += tela.tamanho.largura + 120;
   });
 
-  // Theme: coleção com modos Claro/Escuro na página interna.
-  const nomesVars = [
-    ...new Set([
-      ...Object.keys(bundle.theme.claro),
-      ...Object.keys(bundle.theme.escuro),
-    ]),
-  ].sort();
+  // Theme: coleção com modos Claro/Escuro na página interna,
+  // com os guids pré-alocados que os paints já referenciam.
   if (nomesVars.length) {
+    // Página interna como no exportador provado (FigCraft): guid
+    // da sessão de camadas (1), filha do documento logo depois
+    // das páginas reais, invisível e internalOnly.
+    const internaGuid = guid(1, ctx.proximoLocal++);
     const interna: Obj = {
       ...camposRaiz("Internal Only Canvas", "CANVAS"),
-      guid: guid(0, 2),
-      parentIndex: { guid: guid(0, 0), position: "~" },
+      guid: internaGuid,
+      parentIndex: { guid: guid(0, 0), position: posicao(1) },
       visible: false,
       internalOnly: true,
     };
     ctx.nodes.push(interna);
-    const internaGuid = guid(0, 2);
     const modoClaro = guid(2, 1);
     const modoEscuro = guid(2, 2);
-    const colecaoLocal = ctx.proximoLocal++;
     ctx.nodes.push({
       guid: guid(1, colecaoLocal),
       phase: "CREATED",
@@ -3280,11 +3679,9 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       type: "VARIABLE_SET",
       name: "Theme",
       sortPosition: posicao(0),
-      visible: false,
-      locked: true,
       variableSetModes: [
-        { id: modoClaro, name: "Claro", sortPosition: "!" },
-        { id: modoEscuro, name: "Escuro", sortPosition: '"' },
+        { id: modoClaro, name: "Claro", sortPosition: posicao(0) },
+        { id: modoEscuro, name: "Escuro", sortPosition: posicao(1) },
       ],
     });
     nomesVars.forEach((nome, i) => {
@@ -3306,14 +3703,12 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
               resolvedDataType: "STRING",
             };
       ctx.nodes.push({
-        guid: guid(1, ctx.proximoLocal++),
+        guid: ctx.variaveis.get(nome)?.guid ?? guid(1, ctx.proximoLocal++),
         phase: "CREATED",
         parentIndex: { guid: internaGuid, position: posicao(i + 1) },
         type: "VARIABLE",
         name: nome.replace(/^--/, ""),
         sortPosition: posicao(i + 1),
-        visible: false,
-        locked: true,
         variableSetID: { guid: guid(1, colecaoLocal) },
         variableResolvedType: ehCor ? "COLOR" : "STRING",
         variableDataValues: {

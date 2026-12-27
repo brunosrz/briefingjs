@@ -33,7 +33,7 @@ jobs:
           pre-commit run --all-files
           scons test
           scons build
-          scons prova
+          scons build-check
 
       - name: Empacotar artefatos (dist/)
         run: scons dist
@@ -46,8 +46,8 @@ jobs:
           fail_on_unmatched_files: false
 
       - name: Publicar builder no npm
-        if: env.NPM_TOKEN != '' && hashFiles('packages/builder/package.json') != ''
-        working-directory: packages/builder
+        if: env.NPM_TOKEN != '' && hashFiles('package.json') != ''
+        working-directory: .
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |

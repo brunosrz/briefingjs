@@ -43,62 +43,50 @@ aproveitar o processo inteiro e emitir Figma como artefato do build.
 
 ## As peças
 
-Quatro peças, um modelo só — mais um servidor pra quando ele for
-necessário. O motor de build é o do projeto do usuário; o briefingjs
-encaixa nele:
+Um pacote só, global, fora do projeto brifado — igual
+Vercel/Wrangler/Fly.io: instala uma vez na máquina, roda em
+qualquer projeto, não entra no `package.json` dele nem polui o
+`node_modules`. Ele executa código do projeto sim: roda o builder
+dele, analisa o que está lá e gera arquivos ali dentro — a
+exportação Figma e um `briefingjs.json` de config na raiz (na
+primeira rodada descobre sozinho e grava; depois lê a config e
+respeita override manual).
 
-| Peça                                                 | Papel                          | Sentido        |
-| ---------------------------------------------------- | ------------------------------ | -------------- |
-| [`packages/figma`](packages/figma/README.md)         | Plugin do Figma                | ⇄ os dois      |
-| [`packages/builder`](packages/builder/README.md)     | Extensão dos sistemas de build | código → Figma |
-| [`packages/navegador`](packages/navegador/README.md) | Extensão Chromium/Firefox      | página → Figma |
-| [`packages/vscode`](packages/vscode/README.md)       | Extensão do editor             | código → Figma |
-| [`server`](server/README.md)                         | Backend único no Cloudflare    | — (futuro)     |
+```text
+briefingjs/                     pacote npm único, instalação global
+  src/
+    cli/        init / doctor / build / validate (bin briefingjs)
+    core/       contratos, bundle-grafo, theme, segurança
+    builders/   encaixe por motor (nitro/vite/next...)
+    detect/     descobre o motor e o briefingjs.json
+    emit/       saída Figma: .fig, bundle, prova, paleta, relatório
+    compare/    gabarito + comparador + mutação + equivalência
+  labs/         régua multi-stack (html e tanstack com site)
+  old/          base antiga aproveitável (captura, codec, plugin)
+  docs/         arquitetura, auditoria, compatibilidade, checklist
+```
 
-### Plugin pro Figma — `packages/figma`
+Extensões de navegador, VS Code e Figma são pra depois, fora do
+pacote npm; quando chegarem, consomem o mesmo bundle. O plugin do
+Figma antigo vive em `old/figma/` como base — importação completa
+no Figma real ainda não foi provada. Server/backend não é
+necessário por hora: sem servidor, tudo roda na máquina do
+usuário, offline e sem custo.
 
-Os dois sentidos: exporta o design pra código e recebe uma URL pra
-importar pro Figma. Importa também o bundle gerado pelo builder —
-variáveis do theme dark/light, conjuntos de componentes com
-variantes, telas montadas com instâncias. É o código que já existe
-neste repo, nascido no Vectora. JS/TS obrigatório: é o que o sandbox
-do Figma permite.
+Uso:
 
-### Builder — `packages/builder`
+```bash
+briefingjs build [pasta]     # build normal intacto + Figma junto
+briefingjs init [pasta]      # descobre e grava briefingjs.json
+briefingjs doctor [pasta]    # diagnóstico legível, exit code honesto
+briefingjs validate [pasta]  # comparador sobre artefatos existentes
+```
 
-Onde o briefing tem trabalho de verdade e onde ninguém tá olhando.
-Só código → Figma, mas analisando **todos** os componentes e telas do
-projeto, não só o que aparece numa tela — porque quem descobre rota,
-resolve o grafo e sabe o que entra no artefato é o sistema de build
-do próprio projeto, e o briefingjs se encaixa nele em vez de adivinhar
-por fora. O usuário instala temporariamente (`bun add -d briefingjs`),
-roda `briefingjs build` — no espírito de `turbo build` / `nitro build`,
-porque é literalmente uma extensão desses motores — e recebe de
-volta algo pronto pra usar no Figma: um arquivo `.fig` gerado
-direto, sem plugin e sem localhost manual. Foco atual do projeto.
-
-### Extensão de navegador — `packages/navegador`
-
-Chromium e Firefox. Só exportar pra Figma, sem importar do Figma pro
-código: captura a página aberta no navegador — inclusive atrás de
-login, do jeito que o usuário tá vendo — e manda pro Figma, no
-espírito do [Export to Figma](https://www.exporttofigma.com/).
-
-### Extensão VS Code — `packages/vscode`
-
-Basicamente o mesmo builder rodando pelo editor: código → Figma com
-análise completa do projeto, sem sair do VS Code e sem decorar
-comando.
-
-### Server — `server`
-
-Backend único pras quatro peças, no Cloudflare (plano free). Como o
-Figma roda no navegador — inclusive em PC fraco — e o mesmo vale pra
-extensão de navegador, o processamento pesado não pode depender da
-máquina do usuário. **Por hora não precisamos dele**: o foco é o
-builder, que roda local. O servidor entra quando alguma peça
-precisar de processamento que o cliente não aguenta, conta/licença
-ou sincronização — decisão de produto, não pré-requisito técnico.
+Também dá pra encaixar no motor como plugin Vite
+(`import { briefingjs } from "briefingjs"`), disparando no hook
+`compiled` do Nitro com o `.output` pronto; falha do briefingjs é
+isolada e declarada no manifesto, sem derrubar o build do site,
+salvo `failOnError` explícito.
 
 ## Arquitetura
 
@@ -151,52 +139,63 @@ Padrão dos repos do Bruno, sem brincadeira:
   `scons check|typecheck|test|prova|lint|format|build|install|uninstall|dist|deploy|clean|dev`
   — `scons dev --html`, `scons dev --tanstack` ou
   `scons dev -- html|tanstack|...` serve o lab (html via uv
-  em :8000, outros pelo dev server da stack); `scons prova`
-  builda todos os labs com site (`scons prova --tanstack` ou
-  `scons prova -- tanstack` só naquele) e valida a prova `.txt` e
+  em :8000, outros pelo dev server da stack); `scons build-check`
+  builda todos os labs com site (`scons build-check --tanstack` ou
+  `scons build-check -- tanstack` só naquele) e valida a prova `.txt` e
   o `.fig` (seções, componentes, theme, VAZIO); peça ainda vazia
   reporta e pula, o resto falha com exit != 0. Clone limpo
   funciona direto: alvo que precisa de dependência roda
   `bun install` sozinho antes, se o `node_modules` faltar ou
   estiver desatualizado.
-- **Usar o builder**: `scons install` builda e instala o binário
-  `briefing` em `~/.local/bin` (`PREFIX=...` pra outro lugar;
-  `scons uninstall` remove). Depois, de qualquer pasta:
-  `briefing build <pasta-do-projeto>` gera bundle JSON, prova `.txt`
-  e `.fig` em `dist/` na raiz de onde o comando roda, nomeados pelo
-  projeto (ex.: `dist/html.fig`; `--saida` troca a pasta). Flags: `--rotas`, `--tamanhos`, `--saida`,
-  `--sem-navegador`, `--exigir-navegador`, `--sem-cores`,
-  `--sem-relatorio`, `--ajuda`. Além do bundle/prova/.fig, cada
-  build gera `dist/<projeto>-relatorio.md`/`.pdf` (análise do
-  produto) e `dist/<projeto>-cores/` (paleta em
-  figma-colors.json, .aco, .sketchpalette, palette.svg/pdf/jpg).
-- **GHA é o CI/CD**: `ci.yml` roda qualidade, testes, build de tudo
-  e dist em push/PR; `release.yml` por tag `v*` builda tudo e faz
-  toda a distribuição — GitHub Release com os artefatos (zip do
-  plugin, zip da extensão, vsix, tarball do builder), npm do builder
-  e deploy do server no Cloudflare quando os secrets existirem.
+- **Usar o briefingjs**: pacote único com bin global `briefingjs`
+  (`init|doctor|build|validate`, acima); bin compilado instalado
+  pelo symlink foi provado nos dois labs (PR #8). A saída Figma
+  vai pra pasta configurada (`briefing/` por padrão) ao lado do
+  artefato intacto do build normal: `.fig`, bundle-grafo, gabarito,
+  prova `.txt`, paleta, relatório `.md`/`.pdf` e manifesto.
+- **GHA é o CI/CD**: checks do PR rodam qualidade/testes/build;
+  distribuição (npm, releases, extensões) é decisão posterior,
+  sem promessa nesta rodada.
 
 ## Estado atual
 
-Honesto, sem promessa disfarçada de entrega:
+Honesto, sem promessa disfarçada de entrega. Checklist completo
+da issue #4, item a item com evidência:
+[`docs/issue-4-checklist.md`](docs/issue-4-checklist.md).
+Arquitetura em [`docs/arquitetura.md`](docs/arquitetura.md),
+auditoria/comparador em [`docs/auditoria.md`](docs/auditoria.md),
+matriz de compatibilidade com evidência em
+[`docs/COMPATIBILIDADE.md`](docs/COMPATIBILIDADE.md).
 
-- **Plugin**: scanner + importação validados em partes (componentes
-  `ui/*` com variantes e Layout automático, registro único com
-  instâncias); importação completa ainda não rodada de ponta a
-  ponta no Figma real.
-- **Builder**: primeira entrega funcionando — CLI `briefing build`
-  detecta o projeto, sobe o dev server, captura rotas × tamanhos e
-  gera o bundle (theme, componentes, telas, biblioteca reconhecida:
-  shadcn/Radix/Lucide), a prova `.txt` e o `.fig`. Honesto: hoje ele
-  ainda roda **por fora** do sistema de build (dev server + captura),
-  não encaixado no motor. Plugar de verdade nos motores — Nitro
-  primeiro, pelo estudo do processo dele — é o norte definido, não
-  um recurso entregue. O plugin já importa esse bundle (testado com
-  mock, não no Figma real).
-- **Navegador e VS Code**: a construir.
-- **Server**: pasta reservada, sem código; não é necessário por hora.
-- **`.fig` direto**: codec kiwi + contêiner corrigidos contra um
-  `.fig` real e contra o exportador do FigCraft
-  ([docs/FIG.md](docs/FIG.md)) — leitura do arquivo real inteira e
-  reescrita equivalente provadas; falta a prova final de abrir um
-  gerado no Figma real.
+- **Figma real: não provado nesta rodada.** Nenhuma importação no
+  Figma real foi registrada; o `.fig` é conferido por round-trip
+  com o nosso codec e pelo comparador com gabarito, o que prova
+  consistência, não importação fiel. Todo manifesto e relatório
+  diz isso explicitamente (`figmaReal: "not-proved"`).
+- **Build junto provado** nos labs vanilla (`labs/html`) e
+  Vite+TanStack+Nitro (`labs/tanstack`), via CLI e via bin
+  compilado instalado: build normal intacto, artefato de produção
+  servido, gabarito separado, `.fig`/bundle/prova/paleta/relatório
+  emitidos na mesma rodada (PR #8, sem merge; decisão e merge são
+  do Bruno).
+- **Comparador com gabarito** reprova o que tem que reprovar:
+  nomes genéricos de componente nos dois labs e theme contaminado
+  no tanstack (1670 tokens) são achados apontando o nó, não
+  carimbo. Mutações obrigatórias da issue e extras são pegas;
+  equivalência semântica html×tanstack e diff de screenshot por
+  seção/breakpoint existem como comparadores, mas a equivalência
+  dos labs reais ainda não zerou e a captura automática dos
+  renders no pipeline ainda não alimenta o diff.
+- **Paints ainda não ligados a variáveis** na base atual
+  (contado no manifesto, limitação no relatório): paleta
+  catalogada não é theme ligado.
+- **Segurança**: varredura de segredo nos artefatos gerados e
+  licença de asset bloqueando redistribuição sem origem
+  conhecida; matriz de compatibilidade gerada de fixture com
+  evidência, rebaixando célula sem prova recente.
+- **Demais stacks** (Next/Nuxt/Astro/SvelteKit/Angular e o resto
+  da lista): detectadas, runner genérico, sem encaixe provado;
+  labs além de html/tanstack ainda não têm site.
+- **Abertos**: Figma real, identidade semântica de componente da
+  fonte, rotas/tema/idioma/estado completos, animações, Monaco/
+  xterm/PDF renderizados, caminho Figma → código, extensões.

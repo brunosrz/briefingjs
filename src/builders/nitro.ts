@@ -1,0 +1,2611 @@
+// Encaixe Nitro/Vite + runner de produção + pipeline Figma.
+//
+// Requisito central: buildar o código JUNTO do Figma. O motor
+// continua funcionando como sempre — o build normal do site
+// acontece de fato e o artefato normal (.output/dist/pasta)
+// sai intacto; o briefingjs roda junto, na mesma rodada, e o
+// Figma é saída adicional. Nada aqui substitui, desvia ou
+// escreve dentro do artefato do site (só o manifesto
+// briefingjs.json ao lado dele, no modo plugin).
+//
+// Dois jeitos de rodar junto:
+// 1. CLI global (primário): `briefingjs build` roda o build real
+//    do projeto, sobe o artefato de produção, captura o gabarito
+//    com navegador e emite Figma na pasta de saída.
+// 2. Plugin `briefingjs()` no vite.config (opt-in, exige o pacote
+//    resolvível no projeto): é plugin Vite e carrega um module
+//    Nitro em `.nitro` — o Nitro descobre modules de plugins Vite
+//    com `.nitro` e instala no setup (nitro src/build/vite/
+//    plugin.ts: flattenPlugins(...).filter(p => p.nitro)). O hook
+//    `compiled` roda depois do prerender e do bundle do servidor
+//    (src/build/vite/prod.ts), com o .output pronto; é ali que o
+//    Figma builda junto, sem tocar no que o Nitro emitiu. Erro do
+//    briefingjs é isolado e declarado no manifesto — nunca
+//    derruba o build de produção, salvo failOnError explícito.
+
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { basename, dirname, extname, join, normalize, resolve } from "node:path";
+import { anotarBiblioteca, reconhecerBiblioteca } from "../../old/builder/src/biblioteca.js";
+import { acharNavegador } from "../../old/builder/src/browser.js";
+import { aplicarImagensDaArvore, type CapturaRota } from "../../old/builder/src/capture.js";
+import { aplicarComponentes, detectarComponentes } from "../../old/builder/src/components.js";
+import { PROPRIEDADES } from "../../old/builder/src/css.js";
+import { detectarProjeto } from "../../old/builder/src/detect.js";
+import { portaLivre } from "../../old/builder/src/server.js";
+import type { Bundle as BundleAntigo, Tela, Theme } from "../../old/builder/src/types.js";
+import { compareAll } from "../compare/compare.js";
+import {
+  type Breakpoint,
+  BriefingError,
+  type BuilderId,
+  type BuildProductionOptions,
+  type BundleGraph,
+  describeError,
+  type EmitResult,
+  type Gabarito,
+  type ProductionServer,
+  type ResolvedSite,
+} from "../core/contracts.js";
+import { bundleToGraph, gabaritoFromBundle } from "../core/graph.js";
+import { descobrirRotas } from "../../old/builder/src/routes.js";
+import {
+  captureDoSite,
+  type CaptureConfigInput,
+  type CaptureState,
+  detectBuilder,
+  detectPackageManager,
+  type LocaleAxis,
+  loadConfig,
+  normalizeLocaleAxis,
+  readPackageJson,
+  type ResolvedCapture,
+  resolveCapture,
+  resolveSites,
+  type ThemeAxis,
+} from "../detect/detect.js";
+import { emitAll } from "../emit/emit.js";
+
+// ---------------------------------------------------------------------------
+// Utilidades de processo/servidor (compartilhadas com vite.ts e next.ts)
+// ---------------------------------------------------------------------------
+
+export async function freePort(): Promise<number> {
+  return new Promise((resolvePromise, reject) => {
+    const servidor = createServer();
+    servidor.once("error", reject);
+    servidor.listen(0, "127.0.0.1", () => {
+      const endereco = servidor.address();
+      const porta = typeof endereco === "object" && endereco ? endereco.port : 0;
+      servidor.close(() => resolvePromise(porta));
+    });
+  });
+}
+
+export async function waitForServer(
+  url: string,
+  timeoutMs: number,
+  processo?: ChildProcess,
+  saida?: () => string,
+): Promise<void> {
+  const fim = Date.now() + timeoutMs;
+  let ultimoErro: unknown = null;
+  while (Date.now() < fim) {
+    if (processo && processo.exitCode !== null) {
+      throw new BriefingError(
+        "SERVE_FAILED",
+        `servidor do artefato saiu com código ${processo.exitCode} antes de responder em ${url}` +
+          (saida ? `\n${saida().slice(-2000)}` : ""),
+      );
+    }
+    try {
+      const resposta = await fetch(url, { signal: AbortSignal.timeout(3000) });
+      if (resposta.status < 500) return;
+      ultimoErro = new Error(`HTTP ${resposta.status}`);
+    } catch (erro) {
+      ultimoErro = erro;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new BriefingError(
+    "SERVE_TIMEOUT",
+    `artefato de produção não respondeu em ${url} em ${timeoutMs}ms: ${describeError(ultimoErro)}` +
+      (saida ? `\n${saida().slice(-2000)}` : ""),
+  );
+}
+
+const TIPOS: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+  ".xml": "application/xml",
+  ".pdf": "application/pdf",
+};
+
+/** Serve uma pasta estática (artefato ou site vanilla) sem tocar nela. */
+export async function serveStaticDir(
+  pasta: string,
+  options: { port?: number; spaFallback?: boolean } = {},
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const raiz = resolve(pasta);
+  const porta = options.port ?? (await freePort());
+  const url = `http://127.0.0.1:${porta}`;
+  const servidor: Server = createServer((req, res) => {
+    let caminho: string;
+    try {
+      caminho = normalize(decodeURIComponent(new URL(req.url ?? "/", url).pathname));
+    } catch {
+      res.writeHead(400).end("url inválida");
+      return;
+    }
+    let arquivo = join(raiz, caminho === "/" ? "index.html" : caminho);
+    if (!arquivo.startsWith(raiz)) {
+      res.writeHead(403).end("fora da pasta servida");
+      return;
+    }
+    if (existsSync(arquivo) && statSync(arquivo).isDirectory()) {
+      arquivo = join(arquivo, "index.html");
+    }
+    if (!existsSync(arquivo)) {
+      // Rota limpa (/sobre -> sobre.html ou sobre/index.html) e,
+      // pra SPA, fallback pro index — igual host estático comum.
+      const limpa = [`${arquivo}.html`, join(arquivo, "index.html")].find((c) =>
+        existsSync(c),
+      );
+      if (limpa) arquivo = limpa;
+      else if (options.spaFallback && existsSync(join(raiz, "index.html"))) {
+        arquivo = join(raiz, "index.html");
+      } else {
+        res.writeHead(404).end("não encontrado");
+        return;
+      }
+    }
+    res.writeHead(200, {
+      "content-type": TIPOS[extname(arquivo).toLowerCase()] ?? "application/octet-stream",
+    });
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    createReadStream(arquivo).pipe(res);
+  });
+  await new Promise<void>((resolvePromise, reject) => {
+    servidor.once("error", reject);
+    servidor.listen(porta, "127.0.0.1", resolvePromise);
+  });
+  return {
+    url,
+    close: () =>
+      new Promise((resolvePromise) => {
+        servidor.closeAllConnections?.();
+        servidor.close(() => resolvePromise());
+      }),
+  };
+}
+
+function matar(processo: ChildProcess): void {
+  if (!processo.pid) return;
+  try {
+    process.kill(-processo.pid, "SIGTERM");
+  } catch {
+    processo.kill("SIGTERM");
+  }
+}
+
+/** Sobe um comando servidor (entry do Nitro, next start, override). */
+export async function spawnServer(
+  comando: string,
+  args: string[],
+  options: {
+    cwd: string;
+    port: number;
+    timeoutMs: number;
+    shell?: boolean;
+    onOutput?: (linha: string) => void;
+  },
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const url = `http://127.0.0.1:${options.port}`;
+  const processo = spawn(comando, args, {
+    cwd: options.cwd,
+    env: {
+      ...process.env,
+      PORT: String(options.port),
+      HOST: "127.0.0.1",
+      NITRO_PORT: String(options.port),
+      NITRO_HOST: "127.0.0.1",
+      NODE_ENV: "production",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+    ...(options.shell ? { shell: true } : {}),
+  });
+  let saida = "";
+  const coletar = (dados: Buffer): void => {
+    const texto = dados.toString();
+    saida += texto;
+    options.onOutput?.(texto);
+  };
+  processo.stdout?.on("data", coletar);
+  processo.stderr?.on("data", coletar);
+  try {
+    await waitForServer(url, options.timeoutMs, processo, () => saida);
+  } catch (erro) {
+    matar(processo);
+    throw erro;
+  }
+  return {
+    url,
+    close: async () => {
+      matar(processo);
+      await new Promise((r) => setTimeout(r, 200));
+    },
+  };
+}
+
+let bunDisponivel: boolean | null = null;
+function temBun(): boolean {
+  if (bunDisponivel === null) {
+    bunDisponivel = spawnSync("bun", ["--version"], { stdio: "ignore" }).status === 0;
+  }
+  return bunDisponivel;
+}
+
+/** Comando de build do site: override da config ou `<pm> run build`. */
+export function buildCommandFor(site: ResolvedSite): string | null {
+  if (site.buildCommand) return site.buildCommand;
+  const pkg = readPackageJson(site.root);
+  if (!pkg?.scripts?.build) return null;
+  const pm =
+    detectPackageManager(site.root) ??
+    detectPackageManager(site.projectRoot) ??
+    (temBun() ? "bun" : "npm");
+  return `${pm} run build`;
+}
+
+/** Roda o build real do projeto, herdando a saída. Falha = BUILD_FAILED. */
+export async function runBuild(
+  site: ResolvedSite,
+  comando: string,
+  onOutput?: (linha: string) => void,
+): Promise<void> {
+  const codigo = await new Promise<number | null>((resolvePromise, reject) => {
+    const processo = spawn(comando, {
+      cwd: site.root,
+      env: { ...process.env, NODE_ENV: "production" },
+      shell: true,
+      stdio: onOutput ? ["ignore", "pipe", "pipe"] : "inherit",
+    });
+    if (onOutput) {
+      processo.stdout?.on("data", (d: Buffer) => onOutput(d.toString()));
+      processo.stderr?.on("data", (d: Buffer) => onOutput(d.toString()));
+    }
+    processo.once("error", reject);
+    processo.once("close", resolvePromise);
+  }).catch((erro: unknown) => {
+    throw new BriefingError("BUILD_FAILED", `não consegui rodar "${comando}": ${describeError(erro)}`);
+  });
+  if (codigo !== 0) {
+    throw new BriefingError(
+      "BUILD_FAILED",
+      `build do site falhou: "${comando}" saiu com código ${codigo} em ${site.root}`,
+      { hint: "o build normal é do motor; corrija o site e rode de novo" },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Servir o artefato de produção (o que o build normal emitiu, intacto)
+// ---------------------------------------------------------------------------
+
+function primeiroExistente(caminhos: string[]): string | null {
+  return caminhos.find((c) => existsSync(c)) ?? null;
+}
+
+/**
+ * Sobe o artefato de produção já buildado, conforme o builder:
+ * nitro -> node .output/server/index.mjs (ou .output/public
+ * estático); vite -> dist/ estático com fallback SPA; next ->
+ * next start (ou out/ estático); html -> a própria pasta;
+ * nuxt/astro/sveltekit/angular -> .output/dist quando existirem,
+ * senão limitação declarada em erro legível. Override manual
+ * (startCommand/outputDir na config) sempre ganha.
+ */
+export async function serveProduction(
+  site: ResolvedSite,
+  options: BuildProductionOptions = {},
+): Promise<ProductionServer> {
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const porta = options.port ?? (await freePort());
+  const limitations: string[] = [];
+
+  if (site.startCommand) {
+    const servidor = await spawnServer(site.startCommand, [], {
+      cwd: site.root,
+      port: porta,
+      timeoutMs,
+      shell: true,
+      ...(options.onOutput ? { onOutput: options.onOutput } : {}),
+    });
+    return {
+      ...servidor,
+      builder: site.builder,
+      artifact: `startCommand: ${site.startCommand}`,
+      limitations,
+    };
+  }
+
+  const artifactRoot = site.artifactDir
+    ? resolve(site.root, site.artifactDir)
+    : site.root;
+  const entryServidor = primeiroExistente([
+    join(artifactRoot, "server", "index.mjs"),
+    join(site.root, ".output", "server", "index.mjs"),
+  ]);
+  const pastaEstatica = primeiroExistente([
+    ...(site.artifactDir ? [artifactRoot] : []),
+    join(site.root, ".output", "public"),
+    join(site.root, "dist"),
+    join(site.root, "out"),
+    join(site.root, "build"),
+  ]);
+
+  const servirEstatico = async (
+    pasta: string,
+    spaFallback: boolean,
+  ): Promise<ProductionServer> => {
+    const servidor = await serveStaticDir(pasta, { port: porta, spaFallback });
+    return { ...servidor, builder: site.builder, artifact: pasta, limitations };
+  };
+
+  switch (site.builder) {
+    case "html":
+      return servirEstatico(site.root, false);
+    case "nitro":
+    case "nuxt": {
+      if (entryServidor) {
+        const servidor = await spawnServer("node", [entryServidor], {
+          cwd: site.root,
+          port: porta,
+          timeoutMs,
+          ...(options.onOutput ? { onOutput: options.onOutput } : {}),
+        });
+        return {
+          ...servidor,
+          builder: site.builder,
+          artifact: entryServidor,
+          limitations,
+        };
+      }
+      if (pastaEstatica) {
+        limitations.push(
+          "sem .output/server/index.mjs: servindo a parte estática do output",
+        );
+        return servirEstatico(pastaEstatica, true);
+      }
+      break;
+    }
+    case "next": {
+      const out = join(site.root, "out");
+      if (existsSync(join(out, "index.html"))) return servirEstatico(out, false);
+      const binNext = join(site.root, "node_modules", ".bin", "next");
+      if (existsSync(join(site.root, ".next")) && existsSync(binNext)) {
+        const servidor = await spawnServer(
+          binNext,
+          ["start", "-p", String(porta), "-H", "127.0.0.1"],
+          {
+            cwd: site.root,
+            port: porta,
+            timeoutMs,
+            ...(options.onOutput ? { onOutput: options.onOutput } : {}),
+          },
+        );
+        return {
+          ...servidor,
+          builder: site.builder,
+          artifact: join(site.root, ".next"),
+          limitations,
+        };
+      }
+      break;
+    }
+    case "vite":
+    case "astro":
+    case "sveltekit":
+    case "angular": {
+      if (pastaEstatica) return servirEstatico(pastaEstatica, site.builder === "vite");
+      break;
+    }
+    default:
+      break;
+  }
+  throw new BriefingError(
+    "ARTIFACT_MISSING",
+    `artefato de produção não encontrado pra builder "${site.builder}" em ${site.root} ` +
+      "(procurei .output/server/index.mjs, .output/public, dist/, out/, build/)",
+    {
+      hint: "rode o build do projeto antes, ou declare outputDir/startCommand no briefingjs.json",
+    },
+  );
+}
+
+/**
+ * A rodada junto: build normal do site (intacto) + servidor do
+ * artefato de produção respondendo. Quem chama captura o gabarito
+ * e emite o Figma a partir daí, na mesma rodada.
+ */
+export async function buildProduction(
+  site: ResolvedSite,
+  options: BuildProductionOptions = {},
+): Promise<ProductionServer> {
+  const limitations: string[] = [];
+  let comando: string | undefined;
+  if (site.builder === "html") {
+    limitations.push(
+      "HTML/CSS/JS vanilla: não há build; a pasta é o artefato e é servida como está",
+    );
+  } else if (options.skipBuild) {
+    limitations.push("build pulado a pedido (--sem-build): servindo artefato existente");
+  } else {
+    comando = buildCommandFor(site) ?? undefined;
+    if (!comando) {
+      limitations.push(
+        'sem script "build" no package.json e sem buildCommand na config: servindo artefato existente, se houver',
+      );
+    } else {
+      await runBuild(site, comando, options.onOutput);
+    }
+  }
+  const servidor = await serveProduction(site, options);
+  return {
+    ...servidor,
+    ...(comando ? { buildCommand: comando } : {}),
+    limitations: [...limitations, ...servidor.limitations],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Captura do gabarito sobre o artefato de produção + emissão Figma
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Descoberta de rotas pelo motor (issue #4): --rotas/config é
+// override; sem override, a rota vem do motor e do servido —
+// prerender/manifesto do Nitro (.output/public), routeTree do
+// TanStack, varredura de fonte da base antiga e crawl de links
+// internos do HTML servido (vanilla e SPA inclusos). Cada rota
+// carrega a fonte; corte por teto é limitação declarada.
+// ---------------------------------------------------------------------------
+
+export interface DiscoveredRoutes {
+  routes: string[];
+  /** rota -> fontes que a declararam ("nitro-prerender", "tanstack", "crawl"...). */
+  sources: Record<string, string[]>;
+  limitations: string[];
+  /** Idiomas declarados no HTML servido (hreflang), quando houver 2+. */
+  localesFromHtml: string[];
+}
+
+const EXTENSOES_NAO_ROTA =
+  /\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|js|mjs|cjs|json|xml|txt|pdf|zip|gz|woff2?|ttf|otf|mp4|webm|mp3|wav|ogg|map)$/i;
+
+/** Normaliza href/rota pra forma canônica comparável, ou null se não é rota interna. */
+export function normalizeRoute(
+  bruto: string,
+  base: string,
+): string | null {
+  let url: URL;
+  try {
+    url = new URL(bruto, base);
+  } catch {
+    return null;
+  }
+  const origem = new URL(base);
+  if (url.origin !== origem.origin) return null;
+  if (!/^https?:$/.test(url.protocol)) return null;
+  let caminho: string;
+  try {
+    caminho = decodeURIComponent(url.pathname);
+  } catch {
+    caminho = url.pathname;
+  }
+  caminho = caminho.replace(/\/{2,}/g, "/");
+  if (caminho.endsWith("/index.html")) caminho = caminho.slice(0, -"index.html".length);
+  if (caminho.length > 1 && caminho.endsWith("/")) caminho = caminho.slice(0, -1);
+  if (caminho === "") caminho = "/";
+  if (EXTENSOES_NAO_ROTA.test(caminho)) return null;
+  if (caminho.startsWith("/api/") || caminho === "/api") return null;
+  return caminho;
+}
+
+function globParaRegExp(glob: string): RegExp {
+  const escapado = glob
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".");
+  return new RegExp(`^${escapado}$`);
+}
+
+/** Links internos + hreflang de um HTML servido (crawl vanilla/SPA/SSR). */
+export function extractLinksFromHtml(
+  html: string,
+  base: string,
+): { routes: string[]; hreflangs: string[] } {
+  const routes = new Set<string>();
+  for (const m of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']/gi)) {
+    const href = m[1] ?? "";
+    if (/^(?:mailto:|tel:|javascript:|data:|#)/i.test(href)) continue;
+    const rota = normalizeRoute(href, base);
+    if (rota) routes.add(rota);
+  }
+  const hreflangs = new Set<string>();
+  for (const m of html.matchAll(
+    /<link\b[^>]*\bhreflang\s*=\s*["']([a-z]{2}(?:-[A-Za-z]{2,4})?)["'][^>]*>/gi,
+  )) {
+    if (m[1]) hreflangs.add(m[1]);
+  }
+  return { routes: [...routes], hreflangs: [...hreflangs] };
+}
+
+/** Rotas do artefato do motor no disco: prerender Nitro e routeTree TanStack. */
+export function routesFromEngineOutput(site: ResolvedSite): {
+  routes: Map<string, string>;
+  limitations: string[];
+} {
+  const routes = new Map<string, string>();
+  const limitations: string[] = [];
+  const adicionar = (rota: string | null, fonte: string): void => {
+    if (rota && !routes.has(rota)) routes.set(rota, fonte);
+  };
+
+  // Nitro: .output/public com HTML prerenderizado = rota do motor.
+  const publicDir = site.artifactDir
+    ? join(resolve(site.root, site.artifactDir), "public")
+    : join(site.root, ".output", "public");
+  if (existsSync(publicDir)) {
+    const andar = (pasta: string, profundidade: number): void => {
+      if (profundidade > 6 || routes.size >= 500) return;
+      let entradas: string[];
+      try {
+        entradas = readdirSync(pasta).sort();
+      } catch {
+        return;
+      }
+      for (const entrada of entradas) {
+        const caminho = join(pasta, entrada);
+        let info;
+        try {
+          info = statSync(caminho);
+        } catch {
+          continue;
+        }
+        if (info.isDirectory()) andar(caminho, profundidade + 1);
+        else if (entrada.endsWith(".html")) {
+          const rel = caminho.slice(publicDir.length).replace(/\\/g, "/");
+          if (/\/(?:404|200|500)\.html$/.test(rel)) continue;
+          adicionar(
+            normalizeRoute(rel, "http://briefingjs.local"),
+            "nitro-prerender (.output/public)",
+          );
+        }
+      }
+    };
+    andar(publicDir, 0);
+  }
+
+  // TanStack Router: routeTree.gen.ts declara fullPath de cada rota.
+  for (const candidato of [
+    join(site.root, "src", "routeTree.gen.ts"),
+    join(site.root, "src", "routeTree.gen.js"),
+    join(site.root, "routeTree.gen.ts"),
+  ]) {
+    if (!existsSync(candidato)) continue;
+    const fonte = readFileSync(candidato, "utf8");
+    let dinamicas = 0;
+    for (const m of fonte.matchAll(/fullPath:\s*['"]([^'"]+)['"]/g)) {
+      const rota = m[1] ?? "";
+      if (rota.includes("$") || rota.includes("*")) {
+        dinamicas++;
+        continue;
+      }
+      adicionar(normalizeRoute(rota, "http://briefingjs.local"), "tanstack routeTree.gen");
+    }
+    if (dinamicas > 0)
+      limitations.push(
+        `${dinamicas} rota(s) dinâmica(s) do TanStack ($param/splat) fora da descoberta: declare instâncias em routes/--rotas`,
+      );
+    break;
+  }
+
+  // TanStack file-based sem routeTree gerado: src/routes/*.tsx.
+  const pastaRotas = join(site.root, "src", "routes");
+  if (routes.size === 0 && existsSync(pastaRotas)) {
+    const andar = (pasta: string, prefixo: string): void => {
+      let entradas: string[];
+      try {
+        entradas = readdirSync(pasta).sort();
+      } catch {
+        return;
+      }
+      for (const entrada of entradas) {
+        const caminho = join(pasta, entrada);
+        if (statSync(caminho).isDirectory()) {
+          if (!entrada.startsWith("_") && !entrada.includes("$"))
+            andar(caminho, `${prefixo}/${entrada}`);
+          continue;
+        }
+        if (!/\.(?:tsx|jsx|ts|js)$/.test(entrada)) continue;
+        const nome = entrada.replace(/\.(?:tsx|jsx|ts|js)$/, "");
+        if (nome.startsWith("__") || nome.startsWith("_") || nome.includes("$"))
+          continue;
+        const rota =
+          nome === "index" ? prefixo || "/" : `${prefixo}/${nome.replace(/\./g, "/")}`;
+        adicionar(
+          normalizeRoute(rota, "http://briefingjs.local"),
+          "tanstack src/routes",
+        );
+      }
+    };
+    andar(pastaRotas, "");
+  }
+  return { routes, limitations };
+}
+
+/**
+ * Descobre as rotas a capturar. Override (config/--rotas/plugin)
+ * ganha e desliga a descoberta. Sem override: motor no disco +
+ * fonte + crawl BFS dos links internos do HTML servido, com
+ * tetos declarados (maxRoutes/maxDepth/exclude).
+ */
+export async function discoverRoutes(
+  site: ResolvedSite,
+  baseUrl: string,
+  capture: ResolvedCapture = captureDoSite(site),
+  rotasDoMotor: string[] = [],
+): Promise<DiscoveredRoutes> {
+  const sources = new Map<string, Set<string>>();
+  const limitations: string[] = [];
+  const registrar = (rota: string, fonte: string): void => {
+    const conjunto = sources.get(rota) ?? new Set<string>();
+    conjunto.add(fonte);
+    sources.set(rota, conjunto);
+  };
+
+  if (site.routes.length > 0) {
+    for (const rota of site.routes) registrar(rota, "override (config/--rotas)");
+    return {
+      routes: [...site.routes],
+      sources: Object.fromEntries(
+        [...sources].map(([r, f]) => [r, [...f]]),
+      ),
+      limitations,
+      localesFromHtml: [],
+    };
+  }
+
+  for (const rota of rotasDoMotor) {
+    const normalizada = normalizeRoute(rota, baseUrl);
+    if (normalizada) registrar(normalizada, "nitro prerender:routes (hook do motor)");
+  }
+  const doDisco = routesFromEngineOutput(site);
+  for (const [rota, fonte] of doDisco.routes) registrar(rota, fonte);
+  limitations.push(...doDisco.limitations);
+
+  const avisosFonte: string[] = [];
+  try {
+    for (const rota of descobrirRotas(detectarProjeto(site.root), avisosFonte)) {
+      const normalizada = normalizeRoute(rota, baseUrl);
+      if (normalizada) registrar(normalizada, "fonte do projeto");
+    }
+  } catch {
+    // Varredura de fonte é uma fonte entre várias; crawl decide.
+  }
+  registrar("/", "raiz");
+
+  const excluidas = capture.excludeRoutes.map(globParaRegExp);
+  const fora = (rota: string): boolean => excluidas.some((re) => re.test(rota));
+
+  // Crawl do servido: BFS a partir das sementes, só mesmo origem,
+  // só HTML 200. É o que cobre vanilla (links entre .html) e o
+  // que o motor linka mas não prerenderiza.
+  const hreflangs = new Set<string>();
+  if (capture.discoverRoutes) {
+    const visitadas = new Set<string>();
+    let fila = [...sources.keys()].filter((r) => !fora(r));
+    let profundidade = 0;
+    let cortadas = 0;
+    while (fila.length > 0 && profundidade <= capture.maxDepth) {
+      const proximas: string[] = [];
+      for (const rota of fila) {
+        if (visitadas.has(rota)) continue;
+        if (visitadas.size >= capture.maxRoutes) {
+          cortadas++;
+          continue;
+        }
+        visitadas.add(rota);
+        let html: string;
+        try {
+          const resposta = await fetch(new URL(rota, baseUrl), {
+            signal: AbortSignal.timeout(10_000),
+            headers: { accept: "text/html" },
+          });
+          if (resposta.status >= 400) {
+            if (rota !== "/")
+              limitations.push(
+                `rota descoberta ${rota} respondeu HTTP ${resposta.status} no servido: fora da captura`,
+              );
+            sources.delete(rota);
+            continue;
+          }
+          const tipo = resposta.headers.get("content-type") ?? "";
+          if (!tipo.includes("text/html")) continue;
+          html = await resposta.text();
+        } catch (erro) {
+          limitations.push(
+            `crawl não leu ${rota}: ${describeError(erro)} (rota mantida se veio do motor)`,
+          );
+          continue;
+        }
+        const links = extractLinksFromHtml(html, new URL(rota, baseUrl).href);
+        for (const hreflang of links.hreflangs) hreflangs.add(hreflang);
+        for (const destino of links.routes) {
+          if (fora(destino)) continue;
+          const nova = !sources.has(destino);
+          registrar(destino, `crawl de links internos (de ${rota})`);
+          if (nova && !visitadas.has(destino)) proximas.push(destino);
+        }
+      }
+      fila = proximas;
+      profundidade++;
+    }
+    if (cortadas > 0)
+      limitations.push(
+        `crawl cortado no teto capture.routes.maxRoutes=${capture.maxRoutes}: ${cortadas} rota(s) não visitada(s)`,
+      );
+  } else {
+    limitations.push(
+      "descoberta de rotas desligada (capture.routes.discover=false): só motor/fonte",
+    );
+  }
+
+  let routes = [...sources.keys()].filter((r) => !fora(r));
+  routes.sort((a, b) => (a === "/" ? -1 : b === "/" ? 1 : a.localeCompare(b)));
+  if (routes.length > capture.maxRoutes) {
+    limitations.push(
+      `rotas descobertas cortadas no teto capture.routes.maxRoutes=${capture.maxRoutes}: ` +
+        `${routes.length - capture.maxRoutes} fora (${routes.slice(capture.maxRoutes).join(", ")})`,
+    );
+    routes = routes.slice(0, capture.maxRoutes);
+  }
+  if (routes.length === 0) routes = ["/"];
+  return {
+    routes,
+    sources: Object.fromEntries(
+      routes.map((r) => [r, [...(sources.get(r) ?? [])]]),
+    ),
+    limitations,
+    localesFromHtml: hreflangs.size > 1 ? [...hreflangs] : [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Planejamento da combinatória: rota × breakpoint × tema × idioma ×
+// estado, com teto. Passar do teto falha alto com a conta — a
+// página por combinação existe, explosão sem controle não.
+// ---------------------------------------------------------------------------
+
+export interface PlannedScreen {
+  route: string;
+  breakpoint: Breakpoint;
+  theme?: ThemeAxis;
+  locale?: LocaleAxis;
+  state?: CaptureState;
+  /** Nome da variante: breakpoint puro quando há uma variante só. */
+  variantName: string;
+}
+
+export function planScreens(entrada: {
+  routes: string[];
+  breakpoints: Breakpoint[];
+  themes: ThemeAxis[];
+  locales: LocaleAxis[];
+  states: CaptureState[];
+  maxScreens: number;
+}): PlannedScreen[] {
+  const temas: (ThemeAxis | undefined)[] =
+    entrada.themes.length > 0 ? entrada.themes : [undefined];
+  const idiomas: (LocaleAxis | undefined)[] =
+    entrada.locales.length > 0 ? entrada.locales : [undefined];
+  const telas: PlannedScreen[] = [];
+  for (const route of entrada.routes) {
+    const estados: (CaptureState | undefined)[] = [
+      undefined,
+      ...entrada.states.filter(
+        (e) => !e.routes || e.routes.includes(route),
+      ),
+    ];
+    for (const breakpoint of entrada.breakpoints)
+      for (const theme of temas)
+        for (const locale of idiomas)
+          for (const state of estados)
+            telas.push({
+              route,
+              breakpoint,
+              ...(theme ? { theme } : {}),
+              ...(locale ? { locale } : {}),
+              ...(state ? { state } : {}),
+              variantName: "",
+            });
+  }
+  if (telas.length > entrada.maxScreens) {
+    const estadosPorRota = entrada.routes.map(
+      (r) =>
+        1 +
+        entrada.states.filter((e) => !e.routes || e.routes.includes(r)).length,
+    );
+    throw new BriefingError(
+      "CONFIG_INVALID",
+      `combinatória de captura estoura o teto: ${telas.length} telas > capture.maxScreens=${entrada.maxScreens} ` +
+        `(${entrada.routes.length} rotas × ${entrada.breakpoints.length} breakpoints × ` +
+        `${temas.length} tema(s) × ${idiomas.length} idioma(s) × estados por rota [${estadosPorRota.join(", ")}])`,
+      {
+        hint: "reduza breakpoints/temas/idiomas/estados, declare routes nos estados, ou suba capture.maxScreens de propósito",
+      },
+    );
+  }
+  // Variante no nome só quando há mais de uma por rota+breakpoint:
+  // captura simples mantém "laptop" (compatível com grafo/.fig
+  // atuais); multi-eixo ganha nome único por combinação, que é o
+  // que separa página/frame/nó no gabarito, bundle e grafo.
+  const multiplas =
+    temas.length * idiomas.length *
+      Math.max(
+        1,
+        ...entrada.routes.map(
+          (r) =>
+            1 +
+            entrada.states.filter((e) => !e.routes || e.routes.includes(r))
+              .length,
+        ),
+      ) >
+    1;
+  for (const tela of telas) {
+    tela.variantName = multiplas
+      ? [
+          tela.breakpoint.name,
+          tela.theme?.name,
+          tela.locale?.name,
+          tela.state?.name,
+        ]
+          .filter(Boolean)
+          .join("·")
+      : tela.breakpoint.name;
+  }
+  return telas;
+}
+
+// ---------------------------------------------------------------------------
+// Mapa de limitação por nó e tela capturada com variante.
+// ---------------------------------------------------------------------------
+
+export type LimitationStatus = "capturado" | "aproximado" | "limitacao";
+
+export interface NodeLimitation {
+  /** Caminho DOM (índices desde a raiz), mesmo do id estável do grafo. */
+  caminho: string;
+  tag: string;
+  feature:
+    | "pseudo"
+    | "shadow-dom"
+    | "iframe"
+    | "canvas"
+    | "clip-path"
+    | "mask"
+    | "filter"
+    | "blend";
+  status: LimitationStatus;
+  detail: string;
+}
+
+/** Tela do bundle + variante/limitações (campos aditivos no JSON). */
+export type TelaCapturada = Tela & {
+  tema?: string;
+  idioma?: string;
+  estado?: string;
+  variante: string;
+  limitacoes: NodeLimitation[];
+  estabilidade: { estavel: boolean; esperouMs: number };
+};
+
+export interface CaptureSummary {
+  routes: string[];
+  routeSources: Record<string, string[]>;
+  screens: number;
+  themes: string[];
+  locales: string[];
+  states: string[];
+  axesSource: string[];
+  determinism: ResolvedCapture["determinism"];
+  animation: ResolvedCapture["animation"];
+  stability: ResolvedCapture["stability"];
+  limitationCounts: Record<string, number>;
+  limitations: string[];
+}
+
+export interface CaptureResult {
+  bundle: BundleAntigo;
+  gabarito: Gabarito;
+  graph: BundleGraph;
+  captura: CaptureSummary;
+}
+
+// ---------------------------------------------------------------------------
+// Scripts na página: determinismo + eixos antes do JS do site,
+// ações de estado com seletor exato, estabilidade de layout e
+// extrator com mapa de limitação por nó. Um só código pra
+// Playwright e CDP — o driver só muda o transporte.
+// ---------------------------------------------------------------------------
+
+interface VariantSetup {
+  theme?: ThemeAxis;
+  locale?: LocaleAxis;
+  localeIsDefault: boolean;
+  determinism: ResolvedCapture["determinism"];
+  animation: ResolvedCapture["animation"];
+  animationSampleMs: number;
+}
+
+/** URL da tela com query de tema/idioma declarada (ou lang= padrão). */
+export function variantUrl(
+  baseUrl: string,
+  tela: PlannedScreen,
+  localeIsDefault: boolean,
+): string {
+  const url = new URL(tela.route, baseUrl);
+  const query: Record<string, string> = {
+    ...(tela.theme?.query ?? {}),
+    ...(tela.locale?.query ??
+      (tela.locale && !localeIsDefault
+        ? { lang: tela.locale.name.split("-")[0] ?? tela.locale.name }
+        : {})),
+  };
+  for (const [chave, valor] of Object.entries(query))
+    url.searchParams.set(chave, valor);
+  return url.href;
+}
+
+function scriptInicial(setup: VariantSetup): string {
+  return `(() => {
+    const setup = ${JSON.stringify(setup)};
+    const det = setup.determinism;
+    // Determinismo: relógio fixo, semente fixa. performance.now
+    // continua real (é relógio de animação/estabilidade, não de
+    // conteúdo); crypto não é semeado (ids de sessão não são design).
+    if (det.now) {
+      const fixo = Date.parse(det.now);
+      const RealDate = Date;
+      class DataFixa extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [fixo])); }
+        static now() { return fixo; }
+      }
+      window.Date = DataFixa;
+    }
+    if (det.seed !== null && det.seed !== undefined) {
+      let s = det.seed >>> 0;
+      Math.random = () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    // Eixos semeados antes do JS do site: storage e marcador no
+    // <html> assim que ele existir (o assert pós-load reafirma,
+    // porque framework pode sobrescrever no mount).
+    const semear = () => {
+      try {
+        for (const mapa of [setup.theme?.storage, setup.locale?.storage]) {
+          if (!mapa) continue;
+          for (const [k, v] of Object.entries(mapa)) localStorage.setItem(k, v);
+        }
+      } catch {}
+      const raiz = document.documentElement;
+      if (!raiz) return;
+      if (setup.theme?.attributes)
+        for (const [k, v] of Object.entries(setup.theme.attributes)) raiz.setAttribute(k, v);
+      if (setup.theme?.classes) {
+        for (const c of setup.theme.classes.add ?? []) raiz.classList.add(c);
+        for (const c of setup.theme.classes.remove ?? []) raiz.classList.remove(c);
+      }
+      if (setup.locale?.attributes)
+        for (const [k, v] of Object.entries(setup.locale.attributes)) raiz.setAttribute(k, v);
+    };
+    semear();
+    document.addEventListener("DOMContentLoaded", semear, { once: true });
+    // Animação congelada/amostrada: CSS pausa transition/animation;
+    // o seek fino (sample) roda no assert, com getAnimations().
+    if (setup.animation !== "live") {
+      const aplicar = () => {
+        const estilo = document.createElement("style");
+        estilo.setAttribute("data-briefingjs", "animacao");
+        estilo.textContent =
+          "*,*::before,*::after{animation-play-state:paused !important;transition:none !important;scroll-behavior:auto !important}";
+        (document.head ?? document.documentElement)?.appendChild(estilo);
+      };
+      if (document.head) aplicar();
+      else document.addEventListener("DOMContentLoaded", aplicar, { once: true });
+    }
+  })()`;
+}
+
+/** Reafirma tema/idioma pós-load e amostra animação; devolve o que a página declara. */
+function scriptAssert(setup: VariantSetup): string {
+  return `(() => {
+    const setup = ${JSON.stringify(setup)};
+    const raiz = document.documentElement;
+    if (setup.theme?.attributes)
+      for (const [k, v] of Object.entries(setup.theme.attributes)) raiz.setAttribute(k, v);
+    if (setup.theme?.classes) {
+      for (const c of setup.theme.classes.add ?? []) raiz.classList.add(c);
+      for (const c of setup.theme.classes.remove ?? []) raiz.classList.remove(c);
+    }
+    if (setup.locale?.attributes)
+      for (const [k, v] of Object.entries(setup.locale.attributes)) raiz.setAttribute(k, v);
+    if (setup.animation === "sample") {
+      for (const animacao of document.getAnimations()) {
+        try { animacao.currentTime = setup.animationSampleMs; animacao.pause(); } catch {}
+      }
+    } else if (setup.animation === "freeze") {
+      for (const animacao of document.getAnimations()) {
+        try { animacao.currentTime = 0; animacao.pause(); } catch {}
+      }
+    }
+    const cs = getComputedStyle(document.body ?? raiz);
+    return {
+      lang: raiz.lang || null,
+      tema: raiz.getAttribute("data-tema") ?? raiz.getAttribute("data-theme") ??
+        raiz.getAttribute("data-mode") ?? raiz.getAttribute("data-color-scheme"),
+      classeDark: raiz.classList.contains("dark"),
+      fundo: cs.backgroundColor,
+      cor: cs.color,
+      texto: (document.body?.innerText ?? "").slice(0, 4000),
+    };
+  })()`;
+}
+
+const ASSENTAR_PAGINA = `(async () => {
+  try { await document.fonts.ready; } catch {}
+  const altura = document.documentElement.scrollHeight;
+  const passo = Math.max(300, window.innerHeight * 0.8);
+  for (let y = 0; y < altura; y += passo) {
+    window.scrollTo(0, y);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 200));
+})()`;
+
+/** Assinatura de layout+texto pra estabilidade (retângulos arredondados à tolerância). */
+function scriptAssinatura(tolerancePx: number): string {
+  return `(() => {
+    const tol = ${JSON.stringify(tolerancePx)};
+    const arredondar = (v) => Math.round(v / Math.max(tol, 0.01));
+    let hash = 2166136261;
+    const misturar = (n) => { hash ^= n | 0; hash = Math.imul(hash, 16777619); };
+    let contagem = 0;
+    const elementos = document.body ? document.body.querySelectorAll("*") : [];
+    for (const el of elementos) {
+      if (contagem >= 4000) break;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      contagem++;
+      misturar(arredondar(r.x + window.scrollX));
+      misturar(arredondar(r.y + window.scrollY));
+      misturar(arredondar(r.width));
+      misturar(arredondar(r.height));
+    }
+    const texto = document.body?.innerText ?? "";
+    misturar(texto.length);
+    for (let i = 0; i < texto.length; i += 97) misturar(texto.charCodeAt(i));
+    misturar(document.documentElement.scrollHeight);
+    return contagem + ":" + (hash >>> 0).toString(36) + ":" + texto.length;
+  })()`;
+}
+
+/**
+ * Ações de estado na página. Seletor mira exatamente um elemento
+ * ou a ação falha com a contagem — quem chama transforma em
+ * CAPTURE_FAILED nomeando estado/ação/seletor.
+ */
+function scriptAcoes(estado: CaptureState): string {
+  return `(async () => {
+    const estado = ${JSON.stringify(estado)};
+    const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+    const unico = (acao, indice) => {
+      let achados;
+      try { achados = document.querySelectorAll(acao.selector); }
+      catch (erro) {
+        throw new Error("seletor inválido em actions[" + indice + "] (" + acao.type + " " + acao.selector + "): " + erro.message);
+      }
+      if (achados.length !== 1)
+        throw new Error(
+          "estado \\"" + estado.name + "\\" actions[" + indice + "] " + acao.type +
+          " seletor " + JSON.stringify(acao.selector) + " mirou " + achados.length +
+          " elemento(s); esperado exatamente 1 (seletor estável: data-*, id, aria-label)"
+        );
+      return achados[0];
+    };
+    for (let i = 0; i < estado.actions.length; i++) {
+      const acao = estado.actions[i];
+      if (acao.type === "wait") { await esperar(acao.ms ?? 250); continue; }
+      if (acao.type === "press") {
+        const alvo = acao.selector ? unico(acao, i) : document.activeElement ?? document.body;
+        alvo.focus?.();
+        for (const tipo of ["keydown", "keyup"])
+          alvo.dispatchEvent(new KeyboardEvent(tipo, { key: acao.value, bubbles: true }));
+        continue;
+      }
+      if (acao.type === "scroll" && !acao.selector) {
+        const y = acao.value === "fim" ? document.documentElement.scrollHeight
+          : acao.value === "topo" || !acao.value ? 0 : Number(acao.value) || 0;
+        window.scrollTo(0, y);
+        await esperar(120);
+        continue;
+      }
+      if (acao.type === "waitFor") {
+        const fim = Date.now() + 10000;
+        for (;;) {
+          const achados = document.querySelectorAll(acao.selector);
+          if (achados.length === 1) break;
+          if (achados.length > 1) unico(acao, i); // falha alto com a contagem
+          if (Date.now() > fim) unico(acao, i); // zero: falha alto
+          await esperar(100);
+        }
+        continue;
+      }
+      const el = unico(acao, i);
+      el.scrollIntoView({ block: "center" });
+      await esperar(60);
+      if (acao.type === "click") el.click();
+      else if (acao.type === "hover") {
+        for (const tipo of ["pointerover", "mouseover", "pointerenter", "mouseenter"])
+          el.dispatchEvent(new MouseEvent(tipo, { bubbles: true }));
+      } else if (acao.type === "focus") el.focus();
+      else if (acao.type === "fill") {
+        el.focus();
+        const proto = el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, acao.value ?? "");
+        else el.value = acao.value ?? "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (acao.type === "select") {
+        el.value = acao.value ?? "";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (acao.type === "scroll") {
+        el.scrollIntoView({ block: "start" });
+      }
+      await esperar(120);
+    }
+    return { caminho: location.pathname };
+  })()`;
+}
+
+// Extrator: árvore com retângulo/computed style (base antiga) +
+// shadow DOM aberto, iframe mesma origem, canvas bitmap e mapa
+// de limitação por nó (pseudo/shadow/iframe/canvas/clip-path/
+// mask/filter/blend: capturado/aproximado/limitação).
+function scriptExtrator(): string {
+  const props = [
+    ...PROPRIEDADES,
+    "clip-path", "mask-image", "-webkit-mask-image", "filter",
+    "backdrop-filter", "mix-blend-mode", "background-blend-mode",
+  ];
+  return `(() => {
+    const props = ${JSON.stringify(props)};
+    const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
+    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule"];
+    const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
+    const limitacoes = [];
+    const MAX_LIMITACOES = 1000;
+    function registrar(caminho, tag, feature, status, detail) {
+      if (limitacoes.length < MAX_LIMITACOES)
+        limitacoes.push({ caminho, tag, feature, status, detail });
+    }
+    function estilosDe(cs) {
+      const estilos = {};
+      for (const p of props) {
+        const v = cs.getPropertyValue(p).trim();
+        if (!v) continue;
+        if (defaults.has(v) && p !== "display" && p !== "position") continue;
+        estilos[p] = v;
+      }
+      return estilos;
+    }
+    function marcarLimitacoes(el, cs, caminho, tag, no) {
+      const marcas = [];
+      const checar = (valor, feature, rotulo) => {
+        if (valor && valor !== "none" && valor !== "normal") {
+          registrar(caminho, tag, feature, "aproximado",
+            rotulo + " (" + valor.slice(0, 80) + ") vai como estilo do nó; o Figma não tem equivalente fiel");
+          marcas.push(feature + ":aproximado");
+        }
+      };
+      checar(cs.clipPath, "clip-path", "clip-path");
+      checar(cs.maskImage || cs.webkitMaskImage, "mask", "mask");
+      checar(cs.filter, "filter", "filter");
+      checar(cs.backdropFilter, "filter", "backdrop-filter");
+      checar(cs.mixBlendMode, "blend", "mix-blend-mode");
+      checar(cs.backgroundBlendMode, "blend", "background-blend-mode");
+      if (marcas.length) {
+        no.atributos = { ...(no.atributos ?? {}), "data-briefing-limitacao": marcas.join(",") };
+      }
+    }
+    function pseudo(el, qual, retPai, caminho) {
+      let cs;
+      try { cs = getComputedStyle(el, "::" + qual); } catch { return null; }
+      const conteudo = cs.content;
+      const temConteudo = conteudo && conteudo !== "none" && conteudo !== "normal";
+      const temFundo = cs.backgroundImage !== "none" || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent");
+      const largura = parseFloat(cs.width) || 0;
+      const altura = parseFloat(cs.height) || 0;
+      if ((!temConteudo && !temFundo) || (largura === 0 && altura === 0)) return null;
+      if (cs.display === "none") return null;
+      registrar(caminho, "::" + qual, "pseudo", "capturado",
+        "pseudo-elemento ::" + qual + " capturado como nó (retângulo estimado do computed style)");
+      const texto = temConteudo ? conteudo.replace(/^["']|["']$/g, "") : "";
+      const esquerda = parseFloat(cs.left);
+      const topo = parseFloat(cs.top);
+      const no = {
+        tag: "::" + qual,
+        classes: [],
+        estilos: estilosDe(cs),
+        retangulo: {
+          x: retPai.x + (Number.isFinite(esquerda) ? esquerda : (retPai.largura - largura) / 2),
+          y: retPai.y + (Number.isFinite(topo) ? topo : (retPai.altura - altura) / 2),
+          largura, altura,
+        },
+        filhos: [],
+        atributos: { "data-pseudo": qual },
+      };
+      if (texto && texto !== '""') no.texto = texto;
+      return no;
+    }
+    function converter(el, caminho, deslocX, deslocY) {
+      const tag = el.tagName.toLowerCase();
+      if (ignorar.has(tag)) return null;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const retangulo = {
+        x: r.x + window.scrollX + deslocX,
+        y: r.y + window.scrollY + deslocY,
+        largura: r.width, altura: r.height,
+      };
+      const filhos = [];
+      const caminhoFilho = () =>
+        caminho === "" ? String(filhos.length) : caminho + "." + filhos.length;
+      const antes = pseudo(el, "before", retangulo, caminhoFilho());
+      if (antes) filhos.push(antes);
+      const temElemento = el.children.length > 0;
+      const converterFilhos = (raiz, dx, dy) => {
+        for (const filho of raiz.childNodes) {
+          if (filho.nodeType === 3) {
+            const texto = filho.textContent.replace(/\\s+/g, " ").trim();
+            if (texto && temElemento) {
+              const faixa = document.createRange();
+              faixa.selectNodeContents(filho);
+              const fr = faixa.getBoundingClientRect();
+              filhos.push({
+                tag: "span", classes: [],
+                estilos: {
+                  color: cs.color, "font-family": cs.fontFamily,
+                  "font-size": cs.fontSize, "font-weight": cs.fontWeight,
+                  "line-height": cs.lineHeight, "letter-spacing": cs.letterSpacing,
+                  display: "inline",
+                },
+                retangulo: {
+                  x: fr.x + window.scrollX + dx, y: fr.y + window.scrollY + dy,
+                  largura: fr.width, altura: fr.height,
+                },
+                texto, filhos: [],
+              });
+            }
+            continue;
+          }
+          if (filho.nodeType !== 1) continue;
+          const convertido = converter(filho, caminhoFilho(), dx, dy);
+          if (convertido) filhos.push(convertido);
+        }
+      };
+      let imagemCanvas = null;
+      if (tag === "canvas") {
+        try {
+          const dados = el.toDataURL("image/png");
+          imagemCanvas = {
+            src: "canvas:" + caminho, tipo: "png",
+            largura: el.width, altura: el.height,
+            dados: dados.split(",")[1] ?? "",
+          };
+          registrar(caminho, tag, "canvas", "aproximado",
+            "canvas capturado como bitmap PNG do instante congelado; desenho vetorial/interativo não vira nó");
+        } catch {
+          registrar(caminho, tag, "canvas", "limitacao",
+            "canvas contaminado (cross-origin): só o retângulo foi capturado");
+        }
+      } else if (tag === "iframe") {
+        let doc = null;
+        try { doc = el.contentDocument; } catch { doc = null; }
+        if (doc?.body) {
+          registrar(caminho, tag, "iframe", "capturado",
+            "iframe mesma origem atravessado com deslocamento do retângulo");
+          const antesFilhos = filhos.length;
+          converterFilhos(doc.body, retangulo.x - window.scrollX, retangulo.y - window.scrollY);
+          void antesFilhos;
+        } else {
+          registrar(caminho, tag, "iframe", "limitacao",
+            "iframe cross-origin ou sem documento acessível: só o retângulo foi capturado");
+        }
+      } else {
+        converterFilhos(el, deslocX, deslocY);
+        if (el.shadowRoot) {
+          registrar(caminho, tag, "shadow-dom", "capturado",
+            "shadow DOM aberto atravessado; estilos herdados do host");
+          converterFilhos(el.shadowRoot, deslocX, deslocY);
+        } else if (tag.includes("-") && el.children.length === 0 && !el.textContent?.trim()) {
+          registrar(caminho, tag, "shadow-dom", "limitacao",
+            "custom element sem filhos visíveis: shadow fechado (ou vazio) não é inspecionável");
+        }
+      }
+      const depois = pseudo(el, "after", retangulo, caminhoFilho());
+      if (depois) filhos.push(depois);
+      const textoDireto = [...el.childNodes]
+        .filter((n) => n.nodeType === 3)
+        .map((n) => n.textContent)
+        .join(" ").replace(/\\s+/g, " ").trim();
+      const no = { tag, classes: [...el.classList], estilos: estilosDe(cs), retangulo, filhos };
+      if (el.id) no.id = el.id;
+      if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) no.oculto = true;
+      if (tag === "dialog" && !el.open) no.oculto = true;
+      if (textoDireto && !temElemento) no.texto = textoDireto;
+      if (tag === "img") no.texto = el.alt || el.getAttribute("src") || "";
+      if (tag === "input" || tag === "textarea") {
+        const valor = el.value || el.placeholder;
+        if (valor) no.texto = valor;
+      }
+      const atributos = {};
+      for (const a of el.attributes) {
+        if (a.name.startsWith("data-") || uteis.includes(a.name)) atributos[a.name] = a.value;
+      }
+      if (Object.keys(atributos).length) no.atributos = atributos;
+      if (imagemCanvas) no.imagem = imagemCanvas;
+      marcarLimitacoes(el, cs, caminho, tag, no);
+      return no;
+    }
+    // Theme só do projeto (issue #4): variável de biblioteca
+    // (@layer theme/properties do Tailwind, --tw-*, Monaco, Radix)
+    // é separada e contada, nunca varrida como theme — era a
+    // contaminação dos 1670 tokens. Override sem layer do projeto
+    // promove a variável (o --font-sans do labs/tanstack).
+    const declaracoes = new Map();
+    const marcadorClaro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:claro|light)["']?\\]|\\.(?:light|claro)\\b/i;
+    const marcadorEscuro = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:escuro|dark)["']?\\]|\\.(?:dark|escuro)\\b/i;
+    const prefixoBiblioteca = /^--(tw|vscode|monaco|radix)-/;
+    const camadaBiblioteca = /^(theme|properties)(\\.|$)/;
+    const andarRegras = (regras, esquema, camada) => {
+      for (const regra of regras) {
+        // Regra de estilo também tem cssRules (nesting, vazio):
+        // só desce em regra de grupo, sem selectorText.
+        if (regra.cssRules && !regra.selectorText) {
+          const media = /prefers-color-scheme\\s*:\\s*(dark|light)/i.exec(regra.conditionText || "");
+          const nomeCamada = regra.name
+            ? (camada ? camada + "." + regra.name : regra.name)
+            : camada;
+          andarRegras(regra.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : esquema, nomeCamada);
+          continue;
+        }
+        if (!regra.selectorText || !regra.style) continue;
+        const vars = {};
+        for (const nome of regra.style) if (nome.startsWith("--")) vars[nome] = regra.style.getPropertyValue(nome).trim();
+        if (!Object.keys(vars).length) continue;
+        for (const seletor of regra.selectorText.split(",")) {
+          const s = seletor.trim();
+          const alvo = esquema === "claro" || marcadorClaro.test(s) ? "claro"
+            : esquema === "escuro" || marcadorEscuro.test(s) ? "escuro"
+            : s === ":root" || s === "html" || s === ":host" ? "base"
+            // @layer properties declara --tw-* em *: conta como
+            // biblioteca separada, fora do theme.
+            : camada && camadaBiblioteca.test(camada) ? "base" : null;
+          if (!alvo) continue;
+          for (const [nome, valor] of Object.entries(vars)) {
+            const biblioteca = prefixoBiblioteca.test(nome) || (camada && camadaBiblioteca.test(camada));
+            const lista = declaracoes.get(nome) || [];
+            lista.push({
+              alvo, valor,
+              origem: biblioteca ? "biblioteca" : "projeto",
+              evidencia: prefixoBiblioteca.test(nome)
+                ? "namespace de biblioteca"
+                : camada && camadaBiblioteca.test(camada)
+                  ? "@layer " + camada + " (gerada por biblioteca no CSS buildado)"
+                  : camada ? "@layer " + camada + " do CSS capturado" : ":root sem layer no CSS capturado",
+              camada: camada || null,
+            });
+            declaracoes.set(nome, lista);
+          }
+        }
+      }
+    };
+    for (const folha of document.styleSheets) {
+      try { andarRegras(folha.cssRules); } catch { /* folha cross-origin */ }
+    }
+    const base = {}, claro = {}, escuro = {}, origens = {}, bibliotecaVars = [];
+    let temClaro = false, temEscuro = false;
+    for (const [nome, lista] of declaracoes) {
+      // Cascata: declaração sem layer vence declaração em layer,
+      // independente da ordem das folhas.
+      const ordenadas = [...lista].sort((a, b) => (a.camada ? 0 : 1) - (b.camada ? 0 : 1));
+      const doProjeto = ordenadas.filter((d) => d.origem === "projeto");
+      if (!doProjeto.length) { bibliotecaVars.push(nome); continue; }
+      for (const d of doProjeto) {
+        if (d.alvo === "claro") { claro[nome] = d.valor; temClaro = true; }
+        else if (d.alvo === "escuro") { escuro[nome] = d.valor; temEscuro = true; }
+        else base[nome] = d.valor;
+      }
+      const ultima = doProjeto[doProjeto.length - 1];
+      origens[nome] = lista.some((d) => d.origem === "biblioteca")
+        ? ultima.evidencia + "; sobrescreve default de biblioteca"
+        : ultima.evidencia;
+    }
+    bibliotecaVars.sort();
+    const extrasTheme = {};
+    if (Object.keys(origens).length) extrasTheme.origens = origens;
+    if (bibliotecaVars.length) extrasTheme.bibliotecaVars = bibliotecaVars;
+    const theme = temClaro && !temEscuro
+      ? { claro: { ...base, ...claro }, escuro: { ...base }, padrao: "escuro", ...extrasTheme }
+      : temEscuro && !temClaro
+        ? { claro: { ...base }, escuro: { ...base, ...escuro }, padrao: "claro", ...extrasTheme }
+        : temClaro && temEscuro
+          ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro", ...extrasTheme }
+          : { claro: { ...base }, escuro: {}, padrao: "claro", ...extrasTheme };
+    const meta = {};
+    for (const el of document.querySelectorAll("meta")) {
+      const chave = el.getAttribute("property") || el.getAttribute("name");
+      const conteudo = el.getAttribute("content");
+      if (chave && conteudo) meta[chave] = conteudo;
+    }
+    const recursos = performance.getEntriesByType("resource").map((entrada) => ({
+      nome: entrada.name,
+      tipo: entrada.initiatorType || "outro",
+      bytes: entrada.transferSize || entrada.encodedBodySize || 0,
+    }));
+    let totalRegras = 0, regrasHover = 0, reduzMovimento = false;
+    const breakpoints = new Set();
+    const animacoes = new Set();
+    const contarRegras = (regras) => {
+      for (const regra of regras) {
+        if (regra.cssRules && !regra.selectorText) {
+          const condicao = regra.conditionText || "";
+          if (condicao.includes("prefers-reduced-motion")) reduzMovimento = true;
+          for (const m of condicao.matchAll(/(?:min|max)-width:\\s*([\\d.]+)px/g))
+            breakpoints.add(Number(m[1]));
+          if (regra.name && regra.type === 7) animacoes.add(regra.name);
+          contarRegras(regra.cssRules);
+          continue;
+        }
+        totalRegras += 1;
+        if (regra.selectorText && regra.selectorText.includes(":hover")) regrasHover += 1;
+      }
+    };
+    for (const folha of document.styleSheets) {
+      try { contarRegras(folha.cssRules); } catch { /* cross-origin */ }
+    }
+    const raiz = converter(document.body, "", 0, 0);
+    return {
+      titulo: document.title,
+      raiz,
+      theme,
+      limitacoes,
+      analise: {
+        meta, recursos,
+        css: {
+          folhas: document.styleSheets.length,
+          regras: totalRegras, regrasHover, reduzMovimento,
+          breakpoints: [...breakpoints].sort((a, b) => a - b),
+          animacoes: [...animacoes],
+        },
+      },
+    };
+  })()`;
+}
+
+type CapturaComLimitacoes = CapturaRota & { limitacoes?: NodeLimitation[] };
+
+interface PaginaCaptura {
+  goto(url: string): Promise<void>;
+  evaluate<T>(script: string): Promise<T>;
+  setViewport(width: number, height: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface DriverCaptura {
+  tipo: "playwright" | "cdp";
+  /** Página isolada por variante (storage/contexto próprios). */
+  novaPagina(setup: VariantSetup): Promise<PaginaCaptura>;
+  fechar(): Promise<void>;
+}
+
+// Playwright: contexto por (tema, idioma) com colorScheme, locale,
+// fuso e reduced-motion do motor — determinismo de verdade, não
+// só script. Página reusada dentro do contexto entre breakpoints.
+async function abrirPlaywright(): Promise<DriverCaptura> {
+  const especificador = "playwright";
+  const modulo = (await import(especificador)) as {
+    chromium: {
+      launch(opcoes: {
+        args: string[];
+        executablePath?: string;
+      }): Promise<{
+        newContext(opcoes: Record<string, unknown>): Promise<{
+          newPage(): Promise<{
+            setViewportSize(t: { width: number; height: number }): Promise<void>;
+            goto(url: string, opcoes: { waitUntil: string; timeout: number }): Promise<unknown>;
+            evaluate(script: string): Promise<unknown>;
+            addInitScript(script: string): Promise<void>;
+            close(): Promise<void>;
+          }>;
+          addInitScript(script: string): Promise<void>;
+          close(): Promise<void>;
+        }>;
+        close(): Promise<void>;
+      }>;
+    };
+  };
+  const executavel = process.env.BRIEFING_CHROME ?? process.env.CHROME_PATH;
+  const navegador = await modulo.chromium.launch({
+    args: ["--no-sandbox", "--disable-gpu"],
+    ...(executavel && existsSync(executavel)
+      ? { executablePath: executavel }
+      : {}),
+  });
+  const contextos = new Map<string, Awaited<ReturnType<typeof navegador.newContext>>>();
+  return {
+    tipo: "playwright",
+    async novaPagina(setup) {
+      const chave = JSON.stringify([
+        setup.theme?.name, setup.locale?.name, setup.determinism,
+        setup.animation, setup.animationSampleMs,
+      ]);
+      let contexto = contextos.get(chave);
+      if (!contexto) {
+        const det = setup.determinism;
+        contexto = await navegador.newContext({
+          ...(setup.theme?.colorScheme
+            ? { colorScheme: setup.theme.colorScheme }
+            : {}),
+          ...(setup.locale?.name || det.locale
+            ? { locale: setup.locale?.name ?? det.locale }
+            : {}),
+          ...(det.timezone ? { timezoneId: det.timezone } : {}),
+          reducedMotion: det.reducedMotion ? "reduce" : "no-preference",
+          ...(setup.locale
+            ? {
+                extraHTTPHeaders: {
+                  "Accept-Language": `${setup.locale.name},${setup.locale.name.split("-")[0]};q=0.9`,
+                },
+              }
+            : {}),
+        });
+        await contexto.addInitScript(scriptInicial(setup));
+        contextos.set(chave, contexto);
+      }
+      const pagina = await contexto.newPage();
+      return {
+        goto: async (url) => {
+          await pagina.goto(url, { waitUntil: "load", timeout: 30_000 });
+        },
+        evaluate: async <T>(script: string) =>
+          (await pagina.evaluate(script)) as T,
+        setViewport: async (width, height) => {
+          await pagina.setViewportSize({ width, height });
+        },
+        close: async () => {
+          await pagina.close().catch(() => undefined);
+        },
+      };
+    },
+    fechar: async () => {
+      for (const contexto of contextos.values())
+        await contexto.close().catch(() => undefined);
+      await navegador.close().catch(() => undefined);
+    },
+  };
+}
+
+// CDP direto: emulação de mídia/fuso/locale e script inicial por
+// tela (removido depois). Storage não é isolado entre variantes —
+// limitação declarada quando esse driver é o usado.
+async function abrirCdp(binario: string): Promise<DriverCaptura> {
+  const porta = await portaLivre();
+  const processo = spawn(
+    binario,
+    [
+      "--headless=new", "--no-sandbox", "--disable-gpu",
+      `--remote-debugging-port=${porta}`, "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  const fim = Date.now() + 15_000;
+  let wsUrl: string | null = null;
+  while (Date.now() < fim && !wsUrl) {
+    try {
+      const lista = (await (
+        await fetch(`http://127.0.0.1:${porta}/json/list`)
+      ).json()) as { webSocketDebuggerUrl?: string }[];
+      wsUrl = lista[0]?.webSocketDebuggerUrl ?? null;
+    } catch {
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  if (!wsUrl) {
+    processo.kill();
+    throw new Error("navegador não abriu a porta de depuração");
+  }
+  const ws = new WebSocket(wsUrl);
+  await new Promise<void>((resolvePromise, reject) => {
+    ws.addEventListener("open", () => resolvePromise(), { once: true });
+    ws.addEventListener("error", () => reject(new Error("CDP não conectou")), {
+      once: true,
+    });
+  });
+  let proximoId = 1;
+  const pendentes = new Map<
+    number,
+    (m: { result?: Record<string, unknown>; error?: { message: string } }) => void
+  >();
+  ws.addEventListener("message", (evento) => {
+    const mensagem = JSON.parse(String(evento.data)) as {
+      id?: number;
+      result?: Record<string, unknown>;
+      error?: { message: string };
+    };
+    if (mensagem.id && pendentes.has(mensagem.id)) {
+      pendentes.get(mensagem.id)?.(mensagem);
+      pendentes.delete(mensagem.id);
+    }
+  });
+  const enviar = (
+    metodo: string,
+    params: Record<string, unknown> = {},
+  ): Promise<{ result?: Record<string, unknown>; error?: { message: string } }> =>
+    new Promise((resolvePromise) => {
+      const id = proximoId++;
+      pendentes.set(id, resolvePromise);
+      ws.send(JSON.stringify({ id, method: metodo, params }));
+    });
+  await enviar("Page.enable");
+  await enviar("Network.enable");
+  return {
+    tipo: "cdp",
+    async novaPagina(setup) {
+      const det = setup.determinism;
+      const midias: { name: string; value: string }[] = [];
+      if (setup.theme?.colorScheme)
+        midias.push({ name: "prefers-color-scheme", value: setup.theme.colorScheme });
+      if (det.reducedMotion)
+        midias.push({ name: "prefers-reduced-motion", value: "reduce" });
+      await enviar("Emulation.setEmulatedMedia", { features: midias });
+      if (det.timezone)
+        await enviar("Emulation.setTimezoneOverride", { timezoneId: det.timezone });
+      const locale = setup.locale?.name ?? det.locale;
+      if (locale)
+        await enviar("Emulation.setLocaleOverride", { locale }).catch(() => undefined);
+      if (setup.locale)
+        await enviar("Network.setExtraHTTPHeaders", {
+          headers: { "Accept-Language": setup.locale.name },
+        });
+      const registrado = await enviar("Page.addScriptToEvaluateOnNewDocument", {
+        source: scriptInicial(setup),
+      });
+      const scriptId = registrado.result?.identifier as string | undefined;
+      return {
+        goto: async (url) => {
+          await enviar("Page.navigate", { url });
+          await new Promise((r) => setTimeout(r, 1200));
+        },
+        evaluate: async <T>(script: string): Promise<T> => {
+          const resposta = await enviar("Runtime.evaluate", {
+            expression: script,
+            returnByValue: true,
+            awaitPromise: true,
+          });
+          const resultado = resposta.result?.result as
+            | { value?: T }
+            | undefined;
+          const excecao = resposta.result?.exceptionDetails as
+            | { exception?: { description?: string }; text?: string }
+            | undefined;
+          if (excecao)
+            throw new Error(
+              excecao.exception?.description ?? excecao.text ?? "erro na página",
+            );
+          return resultado?.value as T;
+        },
+        setViewport: async (width, height) => {
+          await enviar("Emulation.setDeviceMetricsOverride", {
+            width, height, deviceScaleFactor: 1, mobile: width < 600,
+          });
+        },
+        close: async () => {
+          if (scriptId)
+            await enviar("Page.removeScriptToEvaluateOnNewDocument", {
+              identifier: scriptId,
+            }).catch(() => undefined);
+        },
+      };
+    },
+    fechar: async () => {
+      ws.close();
+      processo.kill();
+    },
+  };
+}
+
+async function abrirDriver(avisos: string[]): Promise<DriverCaptura> {
+  const erros: string[] = [];
+  try {
+    return await abrirPlaywright();
+  } catch (erroPlaywright) {
+    erros.push(describeError(erroPlaywright));
+  }
+  const binario = acharNavegador();
+  if (binario) {
+    try {
+      const driver = await abrirCdp(binario);
+      avisos.push(
+        "captura via CDP (Playwright indisponível): storage não isolado entre variantes tema/idioma",
+      );
+      return driver;
+    } catch (erroCdp) {
+      erros.push(describeError(erroCdp));
+    }
+  }
+  throw new BriefingError(
+    "BROWSER_MISSING",
+    `captura renderizada exigida e nenhum navegador abriu: ${erros.join("; ")}`,
+    {
+      hint: "instale o Chromium do Playwright (playwright install chromium) ou aponte BRIEFING_CHROME",
+    },
+  );
+}
+
+/** Espera retângulos/texto parados pela janela declarada. */
+async function esperarEstabilidade(
+  pagina: PaginaCaptura,
+  capture: ResolvedCapture,
+): Promise<{ estavel: boolean; esperouMs: number }> {
+  const { windowMs, timeoutMs, tolerancePx } = capture.stability;
+  const inicio = Date.now();
+  let anterior = await pagina.evaluate<string>(scriptAssinatura(tolerancePx));
+  let paradoDesde = Date.now();
+  while (Date.now() - inicio < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 100));
+    const atual = await pagina.evaluate<string>(scriptAssinatura(tolerancePx));
+    if (atual !== anterior) {
+      anterior = atual;
+      paradoDesde = Date.now();
+    } else if (Date.now() - paradoDesde >= windowMs) {
+      return { estavel: true, esperouMs: Date.now() - inicio };
+    }
+  }
+  return { estavel: false, esperouMs: Date.now() - inicio };
+}
+
+/**
+ * Captura renderizada (navegador exigido) do artefato servido:
+ * rotas descobertas pelo motor/crawl (override ganha), página por
+ * rota×breakpoint×tema×idioma×estado dentro do teto, estabilidade
+ * de layout, animação congelada/amostrada, determinismo e mapa
+ * de limitação por nó. Sem navegador, falha alto: nada de fetch
+ * fingindo fidelidade.
+ */
+export async function captureProduction(
+  site: ResolvedSite,
+  baseUrl: string,
+  options: { rotasDoMotor?: string[] } = {},
+): Promise<CaptureResult> {
+  const capture = captureDoSite(site);
+  const avisos: string[] = [...capture.axesSource];
+  const projeto = detectarProjeto(site.root);
+
+  const descobertas = await discoverRoutes(
+    site,
+    baseUrl,
+    capture,
+    options.rotasDoMotor ?? [],
+  );
+  avisos.push(...descobertas.limitations);
+  const rotas = descobertas.routes;
+  avisos.push(
+    `rotas (${rotas.length}): ${rotas
+      .map((r) => `${r} [${(descobertas.sources[r] ?? []).join("; ") || "descoberta"}]`)
+      .join(", ")}`,
+  );
+
+  // Idioma declarado só no HTML servido (hreflang) e não no disco:
+  // entra como eixo, declarado. Config/atalho já resolvido ganha.
+  let locales = capture.locales;
+  if (locales.length === 0 && descobertas.localesFromHtml.length > 1) {
+    locales = descobertas.localesFromHtml.map(normalizeLocaleAxis);
+    avisos.push(
+      `idiomas detectados do HTML servido (hreflang): ${locales.map((l) => l.name).join(", ")}`,
+    );
+  }
+  const captureEfetiva: ResolvedCapture = { ...capture, locales };
+
+  const plano = planScreens({
+    routes: rotas,
+    breakpoints: site.breakpoints,
+    themes: captureEfetiva.themes,
+    locales,
+    states: captureEfetiva.states,
+    maxScreens: captureEfetiva.maxScreens,
+  });
+
+  const driver = await abrirDriver(avisos);
+  const telas: TelaCapturada[] = [];
+  let theme: Theme = { claro: {}, escuro: {} };
+  let analise: BundleAntigo["analise"];
+  // Referências pra verificar eixo com efeito: tema muda fundo/cor
+  // da raiz; idioma muda o texto. Sem efeito = limitação declarada,
+  // nunca página duplicada fingindo variante.
+  const referenciaTema = new Map<string, { fundo: string; cor: string; tema: string | null }>();
+  const referenciaIdioma = new Map<string, string>();
+  const eixosSemEfeito = new Set<string>();
+  try {
+    for (const tela of plano) {
+      const localeIsDefault =
+        !tela.locale || tela.locale.name === locales[0]?.name;
+      const setup: VariantSetup = {
+        ...(tela.theme ? { theme: tela.theme } : {}),
+        ...(tela.locale ? { locale: tela.locale } : {}),
+        localeIsDefault,
+        determinism: captureEfetiva.determinism,
+        animation: captureEfetiva.animation,
+        animationSampleMs: captureEfetiva.animationSampleMs,
+      };
+      const url = variantUrl(baseUrl, tela, localeIsDefault);
+      const pagina = await driver.novaPagina(setup);
+      try {
+        await pagina.setViewport(tela.breakpoint.width, tela.breakpoint.height);
+        await pagina.goto(url);
+        await pagina.evaluate(ASSENTAR_PAGINA);
+        const declaracao = await pagina.evaluate<{
+          lang: string | null;
+          tema: string | null;
+          classeDark: boolean;
+          fundo: string;
+          cor: string;
+          texto: string;
+        }>(scriptAssert(setup));
+
+        if (tela.state) {
+          let resultado: { caminho: string };
+          try {
+            resultado = await pagina.evaluate<{ caminho: string }>(
+              scriptAcoes(tela.state),
+            );
+          } catch (erro) {
+            throw new BriefingError(
+              "CAPTURE_FAILED",
+              `estado "${tela.state.name}" falhou em ${url} (${tela.variantName}): ${describeError(erro)}`,
+              {
+                hint: "seletor de estado precisa ser estável e mirar exatamente um elemento",
+                cause: erro,
+              },
+            );
+          }
+          if (resultado.caminho !== tela.route) {
+            throw new BriefingError(
+              "CAPTURE_FAILED",
+              `estado "${tela.state.name}" navegou de ${tela.route} pra ${resultado.caminho} em ${url}: ` +
+                "ação de estado não pode trocar de rota (capture a rota destino como rota/estado próprio)",
+            );
+          }
+          // Estado pode remontar tema: reafirma antes de assentar.
+          await pagina.evaluate(scriptAssert(setup));
+        }
+
+        const estabilidade = await esperarEstabilidade(pagina, captureEfetiva);
+        if (!estabilidade.estavel) {
+          const mensagem =
+            `layout não assentou em ${tela.route} (${tela.variantName}) em ` +
+            `${captureEfetiva.stability.timeoutMs}ms (janela ${captureEfetiva.stability.windowMs}ms, ` +
+            `tolerância ${captureEfetiva.stability.tolerancePx}px): capturado o último estado`;
+          if (captureEfetiva.stability.strict)
+            throw new BriefingError("CAPTURE_FAILED", mensagem, {
+              hint: "capture.stability.strict=true; suba timeoutMs ou desligue strict pra limitação declarada",
+            });
+          avisos.push(mensagem);
+        }
+
+        const captura = await pagina.evaluate<CapturaComLimitacoes>(
+          scriptExtrator(),
+        );
+        if (!captura?.raiz)
+          throw new BriefingError(
+            "CAPTURE_FAILED",
+            `captura vazia em ${url} (${tela.variantName})`,
+          );
+        await aplicarImagensDaArvore(captura.raiz, new URL(url));
+        theme = mesclarTheme(theme, captura.theme);
+        analise ??= captura.analise;
+
+        // Verificação de efeito dos eixos (uma vez por eixo/rota).
+        if (tela.theme && captureEfetiva.themes.length > 1) {
+          const chave = `${tela.route}|${tela.breakpoint.name}|${tela.locale?.name ?? ""}|${tela.state?.name ?? ""}`;
+          const referencia = referenciaTema.get(chave);
+          if (!referencia) {
+            referenciaTema.set(chave, {
+              fundo: declaracao.fundo,
+              cor: declaracao.cor,
+              tema: declaracao.tema,
+            });
+          } else if (
+            referencia.fundo === declaracao.fundo &&
+            referencia.cor === declaracao.cor &&
+            !eixosSemEfeito.has(`tema:${tela.theme.name}`)
+          ) {
+            eixosSemEfeito.add(`tema:${tela.theme.name}`);
+            avisos.push(
+              `tema "${tela.theme.name}" sem efeito visível na raiz de ${tela.route} ` +
+                `(fundo/cor iguais ao outro tema; marcador na página: ${declaracao.tema ?? "nenhum"}): ` +
+                "declare capture.themes[].attributes/storage/query com o mecanismo do site",
+            );
+          }
+        }
+        if (tela.locale && locales.length > 1) {
+          const chave = `${tela.route}|${tela.breakpoint.name}|${tela.theme?.name ?? ""}|${tela.state?.name ?? ""}`;
+          const referencia = referenciaIdioma.get(chave);
+          if (referencia === undefined) {
+            referenciaIdioma.set(chave, declaracao.texto);
+          } else if (
+            referencia === declaracao.texto &&
+            !eixosSemEfeito.has(`idioma:${tela.locale.name}`)
+          ) {
+            eixosSemEfeito.add(`idioma:${tela.locale.name}`);
+            avisos.push(
+              `idioma "${tela.locale.name}" sem efeito visível no texto de ${tela.route} ` +
+                `(lang da página: ${declaracao.lang ?? "nenhum"}): ` +
+                "declare capture.locales[].query/storage com o mecanismo do site",
+            );
+          }
+        }
+
+        telas.push({
+          rota: tela.route,
+          titulo: captura.titulo,
+          tamanho: {
+            nome: tela.variantName,
+            largura: tela.breakpoint.width,
+            altura: tela.breakpoint.height,
+          },
+          raiz: captura.raiz,
+          ...(tela.theme ? { tema: tela.theme.name } : {}),
+          ...(tela.locale ? { idioma: tela.locale.name } : {}),
+          ...(tela.state ? { estado: tela.state.name } : {}),
+          variante: tela.variantName,
+          limitacoes: captura.limitacoes ?? [],
+          estabilidade,
+        });
+      } catch (erro) {
+        if (erro instanceof BriefingError) throw erro;
+        throw new BriefingError(
+          "CAPTURE_FAILED",
+          `captura falhou em ${url} (${tela.variantName}): ${describeError(erro)}`,
+          { cause: erro },
+        );
+      } finally {
+        await pagina.close();
+      }
+    }
+  } finally {
+    await driver.fechar();
+  }
+
+  // Componentes: maior breakpoint de cada variante (rota×tema×
+  // idioma×estado), não só da rota — variante não some no dedupe.
+  const chaveVariante = (t: TelaCapturada): string =>
+    `${t.rota}|${t.tema ?? ""}|${t.idioma ?? ""}|${t.estado ?? ""}`;
+  const unicas = [...new Set(telas.map(chaveVariante))].flatMap((chave) => {
+    const daVariante = telas.filter((t) => chaveVariante(t) === chave);
+    const maior = daVariante.reduce((a, b) =>
+      b.tamanho.largura > a.tamanho.largura ? b : a,
+    );
+    return maior ? [maior] : [];
+  });
+  const biblioteca = reconhecerBiblioteca(site.root);
+  anotarBiblioteca(telas, biblioteca);
+  const componentes = detectarComponentes(telas);
+  aplicarComponentes(telas, componentes);
+
+  const limitationCounts: Record<string, number> = {};
+  for (const tela of telas)
+    for (const limitacao of tela.limitacoes) {
+      const chave = `${limitacao.feature}:${limitacao.status}`;
+      limitationCounts[chave] = (limitationCounts[chave] ?? 0) + 1;
+    }
+  const resumoLimitacoes = Object.entries(limitationCounts)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([chave, total]) => `${chave} ×${total}`)
+    .join(", ");
+  if (resumoLimitacoes)
+    avisos.push(
+      `mapa de limitação por nó: ${resumoLimitacoes} (detalhe por tela em limitacoes[] e data-briefing-limitacao no nó)`,
+    );
+  avisos.push(
+    `determinismo: relógio=${captureEfetiva.determinism.now ?? "real"}, ` +
+      `locale=${captureEfetiva.determinism.locale ?? "do site"}, ` +
+      `fuso=${captureEfetiva.determinism.timezone ?? "da máquina"}, ` +
+      `semente=${captureEfetiva.determinism.seed ?? "livre"}, ` +
+      `reduced-motion=${captureEfetiva.determinism.reducedMotion ? "reduce" : "no-preference"}; ` +
+      `animação=${captureEfetiva.animation}` +
+      (captureEfetiva.animation === "sample"
+        ? ` em ${captureEfetiva.animationSampleMs}ms`
+        : ""),
+  );
+
+  const bundle: BundleAntigo = {
+    versao: 1,
+    geradoEm: new Date().toISOString(),
+    projeto,
+    captura: "navegador",
+    navegador: driver.tipo,
+    theme,
+    componentes,
+    biblioteca,
+    telas,
+    ...(analise ? { analise } : {}),
+    avisos,
+  };
+  const graph = bundleToGraph(bundle, { builder: site.builder, site: site.name });
+  const gabarito = gabaritoFromBundle(bundle, {
+    builder: site.builder,
+    site: site.name,
+    baseUrl,
+  });
+  // Variante no gabarito/grafo: screens já têm theme/locale no
+  // contrato; estado/limitações/estabilidade entram como campos
+  // aditivos por tela, e a entidade tela do grafo ganha payload —
+  // página por combinação identificável nas três camadas.
+  telas.forEach((tela, indice) => {
+    const screen = gabarito.screens[indice] as
+      | (typeof gabarito.screens)[number] & Record<string, unknown>
+      | undefined;
+    if (screen) {
+      if (tela.tema) screen.theme = tela.tema;
+      if (tela.idioma) screen.locale = tela.idioma;
+      if (tela.estado) screen.state = tela.estado;
+      screen.limitations = tela.limitacoes;
+      screen.stability = tela.estabilidade;
+    }
+    const telaGabarito = gabarito.telas[indice] as
+      | (typeof gabarito.telas)[number] & Record<string, unknown>
+      | undefined;
+    if (telaGabarito) {
+      if (tela.tema) telaGabarito.tema = tela.tema;
+      if (tela.idioma) telaGabarito.idioma = tela.idioma;
+      if (tela.estado) telaGabarito.estado = tela.estado;
+      telaGabarito.limitacoes = tela.limitacoes;
+      telaGabarito.estabilidade = tela.estabilidade;
+    }
+    const entidade = graph.entities.find(
+      (e) => e.id === `frame:${tela.rota}@${tela.variante}`,
+    );
+    if (entidade) {
+      entidade.payload = {
+        ...entidade.payload,
+        ...(tela.tema ? { tema: tela.tema } : {}),
+        ...(tela.idioma ? { idioma: tela.idioma } : {}),
+        ...(tela.estado ? { estado: tela.estado } : {}),
+        limitacoes: tela.limitacoes,
+        estabilidade: tela.estabilidade,
+      };
+      const detalhe = [
+        tela.tema ? `tema ${tela.tema}` : null,
+        tela.idioma ? `idioma ${tela.idioma}` : null,
+        tela.estado ? `estado ${tela.estado}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      entidade.provenance = {
+        ...entidade.provenance,
+        ...(detalhe ? { detail: detalhe } : {}),
+      };
+    }
+  });
+
+  const captura: CaptureSummary = {
+    routes: rotas,
+    routeSources: descobertas.sources,
+    screens: telas.length,
+    themes: captureEfetiva.themes.map((t) => t.name),
+    locales: locales.map((l) => l.name),
+    states: captureEfetiva.states.map((e) => e.name),
+    axesSource: capture.axesSource,
+    determinism: captureEfetiva.determinism,
+    animation: captureEfetiva.animation,
+    stability: captureEfetiva.stability,
+    limitationCounts,
+    limitations: avisos,
+  };
+  return { bundle, gabarito, graph, captura };
+}
+
+function mesclarTheme(atual: Theme, novo: Theme): Theme {
+  const padrao = atual.padrao ?? novo.padrao;
+  return {
+    claro: { ...novo.claro, ...atual.claro },
+    escuro: { ...novo.escuro, ...atual.escuro },
+    ...(padrao ? { padrao } : {}),
+    ...((atual.origens || novo.origens) ? { origens: { ...novo.origens, ...atual.origens } } : {}),
+    ...((atual.bibliotecaVars || novo.bibliotecaVars) ? { bibliotecaVars: [...new Set([...(atual.bibliotecaVars ?? []), ...(novo.bibliotecaVars ?? [])])].sort() } : {}),
+  };
+}
+
+/** CSS fonte do projeto (origem/uso de token), sem node_modules/output. */
+export function collectCssSources(
+  site: ResolvedSite,
+): { path: string; css: string; origin: "project" }[] {
+  const fontes: { path: string; css: string; origin: "project" }[] = [];
+  const ignorar = new Set([
+    "node_modules", ".git", ".output", ".next", "dist", "build",
+    "briefing", "coverage", ".turbo",
+  ]);
+  const varrer = (pasta: string, profundidade: number): void => {
+    if (profundidade > 6 || fontes.length >= 200) return;
+    let entradas: string[];
+    try {
+      entradas = readdirSync(pasta);
+    } catch {
+      return;
+    }
+    for (const entrada of entradas) {
+      if (ignorar.has(entrada) || entrada.startsWith(".")) continue;
+      const caminho = join(pasta, entrada);
+      let info;
+      try {
+        info = statSync(caminho);
+      } catch {
+        continue;
+      }
+      if (info.isDirectory()) varrer(caminho, profundidade + 1);
+      else if (entrada.endsWith(".css") && info.size <= 2_000_000) {
+        fontes.push({
+          path: caminho,
+          css: readFileSync(caminho, "utf8"),
+          origin: "project",
+        });
+      }
+    }
+  };
+  varrer(site.root, 0);
+  return fontes;
+}
+
+/**
+ * Classifica os tokens do grafo com origem e uso reais do CSS
+ * fonte: declarado no projeto = project; uso = var(--x) no CSS.
+ * Sem isso o theme é só contagem sem origem — o 1269/1269.
+ */
+export function enrichThemeFromCss(
+  graph: BundleGraph,
+  fontes: { path: string; css: string }[],
+): void {
+  if (fontes.length === 0) return;
+  const css = fontes.map((f) => f.css).join("\n");
+  const tokens = graph.entities
+    .filter((e) => e.kind === "token")
+    .map((entity) => {
+      const nome = entity.name;
+      const declarado = new RegExp(
+        `${nome.replace(/[-]/g, "\\-")}\\s*:`,
+      ).test(css);
+      const uses = css.split(`var(${nome}`).length - 1 +
+        (css.split(`var( ${nome}`).length - 1);
+      const preset = {
+        name: nome,
+        valueLight: graph.theme.claro[nome] ?? null,
+        valueDark: graph.theme.escuro[nome] ?? null,
+        origin: declarado ? ("project" as const) : ("library" as const),
+        uses,
+        originKnown: declarado,
+        originEvidence: declarado
+          ? "declarado no CSS fonte do projeto"
+          : "ausente do CSS fonte do projeto (origem não comprovada)",
+      };
+      entity.payload = {
+        ...entity.payload,
+        origin: preset.origin,
+        uses,
+        originKnown: declarado,
+      };
+      return preset;
+    });
+  graph.theme.tokens = tokens;
+}
+
+
+/** Pasta do artefato do motor (arquivo entry -> pasta do output). */
+export function engineOutputDir(artifact: string): string {
+  if (existsSync(artifact) && statSync(artifact).isDirectory()) return artifact;
+  const pasta = dirname(artifact);
+  return basename(pasta) === "server" ? dirname(pasta) : pasta;
+}
+
+export interface FigmaArtifactsResult {
+  outDir: string;
+  files: string[];
+  graph: BundleGraph;
+  gabarito: Gabarito;
+  report: Awaited<ReturnType<typeof compareAll>>;
+  manifestPath: string;
+  limitations: string[];
+  /** Resumo da captura: rotas/fontes, eixos, determinismo, limitações por nó. */
+  captura: CaptureSummary;
+}
+
+/**
+ * A metade Figma da rodada, sobre o artefato já servido: gabarito
+ * separado primeiro, grafo, emissão (emitAll) e comparador
+ * (compareAll) — tudo na pasta de saída, fora do artefato do site.
+ */
+export async function buildFigmaArtifacts(
+  site: ResolvedSite,
+  servidor: ProductionServer,
+  options: { outDir?: string; rotasDoMotor?: string[] } = {},
+): Promise<FigmaArtifactsResult> {
+  const outDir = options.outDir ?? site.outputDir;
+  mkdirSync(outDir, { recursive: true });
+  const { bundle, gabarito, graph, captura } = await captureProduction(
+    site,
+    servidor.url,
+    { rotasDoMotor: options.rotasDoMotor ?? [] },
+  );
+  const cssSources = collectCssSources(site);
+  enrichThemeFromCss(graph, cssSources);
+
+  const files: string[] = [];
+  const gravar = (nome: string, conteudo: string): string => {
+    const caminho = join(outDir, nome);
+    writeFileSync(caminho, conteudo);
+    files.push(caminho);
+    return caminho;
+  };
+  gravar("gabarito.json", `${JSON.stringify(gabarito, null, 2)}\n`);
+  gravar("bundle-graph.json", `${JSON.stringify(graph, null, 2)}\n`);
+  gravar("bundle.json", `${JSON.stringify(bundle, null, 2)}\n`);
+
+  const saidaDentroDoArtefato =
+    outDir === servidor.artifact || outDir.startsWith(`${servidor.artifact}/`);
+  let emitido: EmitResult;
+  try {
+    // Vanilla: o artefato é a própria pasta e a saída Figma
+    // (briefing/) mora dentro dela — declarar outputDir faria o
+    // emit recusar. Nesse caso o manifesto registra o builder sem
+    // outputDir, e a limitação fica declarada na rodada.
+    emitido = await emitAll(bundle, graph, gabarito, outDir, {
+      engine: {
+        builder: site.builder,
+        ...(saidaDentroDoArtefato
+          ? {}
+          : { outputDir: engineOutputDir(servidor.artifact) }),
+        ...(servidor.buildCommand ? { command: servidor.buildCommand } : {}),
+      },
+      fonte: servidor.url,
+      cssSources,
+    });
+  } catch (erro) {
+    throw new BriefingError("EMIT_FAILED", `emissão Figma falhou: ${describeError(erro)}`, {
+      cause: erro,
+    });
+  }
+  files.push(...emitido.files.map((nome) => join(outDir, nome)));
+
+  const figPath = join(outDir, "briefing.fig");
+  const figBytes = existsSync(figPath) ? readFileSync(figPath) : undefined;
+  let report: FigmaArtifactsResult["report"];
+  try {
+    report = await compareAll(gabarito, graph, figBytes);
+  } catch (erro) {
+    throw new BriefingError(
+      "COMPARE_FAILED",
+      `comparador falhou: ${describeError(erro)}`,
+      { cause: erro },
+    );
+  }
+  gravar("compare-report.json", `${JSON.stringify(report, null, 2)}\n`);
+
+  const limitations = [
+    ...servidor.limitations,
+    ...graph.manifest.limitations,
+    ...(saidaDentroDoArtefato
+      ? [
+          "saída Figma dentro da pasta do site vanilla (briefing/): artefato servido intacto, Figma em subpasta própria",
+        ]
+      : []),
+  ];
+  // O manifesto da emissão já registra engine preservado, segurança
+  // e theme; a rodada soma o seu registro sem apagar o dela.
+  const manifestPath = join(outDir, "briefingjs-manifest.json");
+  const manifestoEmit = existsSync(manifestPath)
+    ? (JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>)
+    : {};
+  writeFileSync(
+    manifestPath,
+    `${JSON.stringify(
+      {
+        ...manifestoEmit,
+        run: {
+          site: site.name,
+          builder: site.builder,
+          generatedAt: new Date().toISOString(),
+          buildCommand: servidor.buildCommand ?? null,
+          artifact: servidor.artifact,
+          url: servidor.url,
+          routes: graph.manifest.routes,
+          counts: graph.manifest.counts,
+          compareOk: report.ok,
+          limitations,
+          capture: captura,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  if (!files.includes(manifestPath)) files.push(manifestPath);
+  return {
+    outDir, files, graph, gabarito, report, manifestPath, limitations, captura,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Plugin Vite briefingjs() com module Nitro em .nitro
+// ---------------------------------------------------------------------------
+
+/** Superfície mínima do Nitro que o module usa (sem depender dos tipos dele). */
+export interface NitroLike {
+  options: {
+    rootDir?: string;
+    dev?: boolean;
+    output?: { dir?: string; publicDir?: string; serverDir?: string };
+  };
+  hooks: {
+    hook: (nome: string, fn: (...args: never[]) => unknown) => void;
+  };
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
+}
+
+export interface BriefingPluginOptions {
+  /** Pasta de saída Figma (relativa à raiz). Padrão: config ou "briefing". */
+  output?: string;
+  /** Override de rotas. Omitido = descoberta do motor + crawl. */
+  routes?: string[];
+  breakpoints?: Breakpoint[];
+  /** Temas a capturar (atalho; mecanismo fino em capture.themes). */
+  themes?: (string | ThemeAxis)[];
+  /** Idiomas a capturar (atalho; mecanismo fino em capture.locales). */
+  locales?: (string | LocaleAxis)[];
+  /** Bloco capture completo (estados, tetos, estabilidade, determinismo). */
+  capture?: CaptureConfigInput;
+  /** true = erro do briefingjs derruba o build. Padrão: isola e declara. */
+  failOnError?: boolean;
+  enabled?: boolean;
+}
+
+/** Plugin Vite mínimo (estrutural; não exige vite instalado aqui). */
+export interface BriefingVitePlugin {
+  name: string;
+  apply: "build";
+  sharedDuringBuild: true;
+  nitro: { name: string; setup: (nitro: NitroLike) => void };
+  configResolved: (config: { root: string; command: string }) => void;
+  buildApp: {
+    order: "post";
+    handler: (builder: unknown) => Promise<void>;
+  };
+}
+
+function siteDoPlugin(root: string, options: BriefingPluginOptions): ResolvedSite {
+  const captureEntrada: CaptureConfigInput = {
+    ...options.capture,
+    ...(options.themes ? { themes: options.themes } : {}),
+    ...(options.locales ? { locales: options.locales } : {}),
+  };
+  const temCapturePlugin = Object.keys(captureEntrada).length > 0;
+  const config = loadConfig(root);
+  if (config) {
+    const sites = resolveSites(root, config);
+    const site = sites.find((s) => s.root === resolve(root)) ?? sites[0];
+    if (site) {
+      const capture = temCapturePlugin
+        ? resolveCapture(site.root, { capture: captureEntrada })
+        : site.capture;
+      return {
+        ...site,
+        ...(options.routes ? { routes: options.routes } : {}),
+        ...(options.breakpoints ? { breakpoints: options.breakpoints } : {}),
+        ...(options.output ? { outputDir: resolve(root, options.output) } : {}),
+        themes: capture.themes.map((t) => t.name),
+        locales: capture.locales.map((l) => l.name),
+        capture,
+      } as ResolvedSite;
+    }
+  }
+  const capture = resolveCapture(resolve(root), { capture: captureEntrada });
+  return {
+    name: "site",
+    projectRoot: resolve(root),
+    root: resolve(root),
+    builder: detectBuilder(root),
+    routes: options.routes ?? [],
+    breakpoints: options.breakpoints ?? [
+      { name: "mobile", width: 390, height: 844 },
+      { name: "tablet", width: 768, height: 1024 },
+      { name: "laptop", width: 1440, height: 900 },
+      { name: "widescreen", width: 1920, height: 1080 },
+    ],
+    themes: capture.themes.map((t) => t.name),
+    locales: capture.locales.map((l) => l.name),
+    outputDir: resolve(root, options.output ?? "briefing"),
+    capture,
+  } as ResolvedSite;
+}
+
+/**
+ * O escapamento: `plugins: [nitro(), tanstackStart(), briefingjs()]`.
+ * Com Nitro, quem dispara é o hook `compiled` (artefato pronto);
+ * sem Nitro (Vite puro), o `buildApp` post do Vite. Nos dois casos
+ * o build normal já aconteceu intacto e o Figma sai ao lado.
+ */
+export function briefingjs(options: BriefingPluginOptions = {}): BriefingVitePlugin {
+  let root = process.cwd();
+  let nitroVisto = false;
+  let rotasPrerender = new Set<string>();
+  let rodada: Promise<void> | null = null;
+
+  const rodar = async (artifactDir?: string): Promise<void> => {
+    if (options.enabled === false) return;
+    rodada ??= (async () => {
+      const site = siteDoPlugin(root, options);
+      if (artifactDir) site.artifactDir = artifactDir;
+      // Build normal já foi (compiled/buildApp post): só servir o
+      // artefato intacto e buildar o Figma junto, na mesma rodada.
+      // Rotas do prerender entram como fonte da descoberta (não
+      // override): crawl/manifesto completam, config/--rotas ganha.
+      const servidor = await serveProduction(site);
+      try {
+        const resultado = await buildFigmaArtifacts(site, servidor, {
+          rotasDoMotor: [...rotasPrerender].filter((r) => r.startsWith("/")),
+        });
+        // Manifesto ao lado do artefato do site, análogo ao nitro.json:
+        // arquivo adicional, sem tocar em nada que o motor emitiu.
+        const pastaArtefato = artifactDir ?? join(site.root, ".output");
+        if (existsSync(pastaArtefato)) {
+          writeFileSync(
+            join(pastaArtefato, "briefingjs.json"),
+            `${JSON.stringify(
+              {
+                version: 1,
+                kind: "briefingjs/manifest",
+                site: site.name,
+                builder: site.builder,
+                figmaReal: "not-proved",
+                output: resultado.outDir,
+                manifest: resultado.manifestPath,
+                compareOk: resultado.report?.ok ?? null,
+              },
+              null,
+              2,
+            )}\n`,
+          );
+        }
+        console.log(
+          `[briefingjs] Figma buildado junto: ${resultado.files.length} arquivos em ${resultado.outDir} ` +
+            `(Figma real: não provado nesta rodada)`,
+        );
+      } finally {
+        await servidor.close();
+      }
+    })().catch((erro: unknown) => {
+      // Padrão seguro (issue §11): falha isolada e declarada, build
+      // de produção intacto. Só derruba se foi pedido explicitamente.
+      const site = siteDoPlugin(root, options);
+      try {
+        mkdirSync(site.outputDir, { recursive: true });
+        writeFileSync(
+          join(site.outputDir, "briefingjs-manifest.json"),
+          `${JSON.stringify(
+            {
+              version: 1,
+              kind: "briefingjs/manifest",
+              site: site.name,
+              builder: site.builder,
+              figmaReal: "not-proved",
+              status: "failed",
+              error: describeError(erro),
+            },
+            null,
+            2,
+          )}\n`,
+        );
+      } catch {
+        // Nem o manifesto deu pra gravar: o erro original é o que importa.
+      }
+      console.error(`[briefingjs] Figma não buildou (build do site intacto): ${describeError(erro)}`);
+      if (options.failOnError) throw erro;
+    });
+    return rodada;
+  };
+
+  return {
+    name: "briefingjs",
+    apply: "build",
+    sharedDuringBuild: true,
+    nitro: {
+      name: "briefingjs",
+      setup(nitro: NitroLike) {
+        nitroVisto = true;
+        if (nitro.options.rootDir) root = nitro.options.rootDir;
+        nitro.hooks.hook("build:before", () => {
+          nitro.logger?.info?.("[briefingjs] junto do build: Figma sai no compiled");
+        });
+        nitro.hooks.hook("prerender:routes", (rotas: Set<string>) => {
+          // Só lê: rota do motor não se mexe. Serve de gabarito de
+          // rotas quando a config não declara as suas.
+          rotasPrerender = new Set(rotas);
+        });
+        nitro.hooks.hook("compiled", async () => {
+          if (nitro.options.dev) return;
+          await rodar(nitro.options.output?.dir);
+        });
+      },
+    },
+    configResolved(config) {
+      root = config.root;
+    },
+    buildApp: {
+      order: "post",
+      async handler() {
+        // Com Nitro, o compiled já disparou (ou vai disparar dentro
+        // do buildEnvironments dele): não duplicar. Sem Nitro é
+        // Vite puro: environments buildados, dist pronto, roda aqui.
+        if (nitroVisto) return;
+        await rodar();
+      },
+    },
+  };
+}
+
+export const nitroBuilder = {
+  id: "nitro" as const satisfies BuilderId,
+  buildProduction,
+  serveProduction,
+  briefingjs,
+};

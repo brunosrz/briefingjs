@@ -124,22 +124,60 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
 
 ## Provas
 
+**Figma real: PROVADO em 2026-12-26** — arquivo importado nos Rascunhos: https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html (histórico das rodadas reprovadas abaixo, sem apagar).
+Duas rodadas em 2026-12-26 nos Rascunhos do Figma real (sessão do
+Bruno). Na primeira o importador recusou com "Internal error
+during import": vínculo paint→variável com
+`dataType`/`resolvedDataType` trocados. Na segunda, com tipos
+corrigidos e `key`/`assetRef.key` de publicação adicionados, o
+arquivo importou (16 frames, 5 componentes), mas o painel
+Variáveis disse "Nenhuma variável foi criada neste arquivo" e os
+frames claro renderizaram escuros: `key`/`assetRef` endereçam
+asset de biblioteca publicada, não variável local — variável
+local é só `guid`, como escreve o exportador provado do FigCraft
+(coleção/variáveis sem `key`, alias e `variableSetID` só por
+`guid`, página interna na sessão de camadas). Corrigido assim,
+mais modo explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
+`tests/theme.test.mjs`; a reimportação conferindo painel de
+variáveis e frame claro era a prova que faltava.
+Terceira rodada: coleção Theme local com 13 variáveis e modos
+Claro/Escuro apareceu e o frame claro tinha modo Claro e fill
+`#FAFAFA`, mas o Bruno viu na tela o fundo preto — gráfico
+colorido, sem cor de fundo. Causa: a captura entrega o computed
+style inteiro e `fill: rgb(0,0,0)`/`stroke-width: 1px` são o
+padrão de TODO elemento HTML; o emissor aplicava fill/stroke em
+qualquer tag, então o fill padrão sobrescrevia o
+`background-color` de body/section/div (298 fills pretos literais
+opacos) e o stroke-width padrão inventava borda onde
+`border-width` era 0. Correção: fill/stroke só em forma SVG
+(`<svg>` raiz e `<g>` são contêineres, não pintam), fundo
+transparente não vira paint, borda só com estilo e largura
+reais, e casamento cor→token pelo modo da tela (no claro,
+`#fafafa` é `--page`, não o `--text` do escuro). Relendo o .fig
+regenerado: body claro `#fafafa` ligado em `page` sem stroke,
+body escuro `#111113` ligado em `page`, `svg#grafico-svg` sem
+fill. Regressão em `tests/theme.test.mjs`; reimportação
+conferindo fundo claro/escuro na tela é a prova que falta.
+As provas abaixo são
+leitura/reescrita/round-trip com o nosso codec — consistência
+interna, não importação fiel no Figma.
+
 - **Leitura do real inteiro**: nosso leitor decodifica o arquivo do
   Bruno completo — 680 definições, 2.683 nós, 1.251 blobs,
   mensagem consumida até o último byte.
 - **Reescrita equivalente**: decodificar o real e regravar com o
   schema dele produz arquivo que relê com os mesmos 2.683 nós,
   1.251 blobs e nomes/tipos idênticos.
-- **Lab HTML**: `scons prova` gera `dist/html.fig` com 1.495 nós
+- **Lab HTML**: `scons build-check` gera `dist/html.fig` com 1.495 nós
   planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
   gradientes e imagens embutidas, round-trip válido. A captura
   que alimenta o bundle foi conferida contra o lab servido:
   Less do playground, @media por tamanho e seletores completos
   entram; a prova .txt lista o que muda entre tamanhos.
-- **Falta a prova final**: abrir o `dist/html.fig` gerado no Figma
-  real (só o Bruno consegue, logado). A estrutura agora segue a
-  receita do exportador que o Figma já importa, mas promessa não é
-  entrega: se der erro de novo, o print decide o próximo passo.
+- **Prova final feita**: o `.fig` do lab html importou no Figma
+  real em 2026-12-26 (https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html), com tema legível nos dois
+  modos e troca de modo recolorindo fundo, textos e cards —
+  detalhe na quinta rodada abaixo.
 
 ## Limitações honestas
 
@@ -161,3 +199,38 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   suportado; o `.fig` direto é atalho, não fundação. A fundação é o
   encaixe nos sistemas de build — o `.fig` é só o formato do
   artefato que essa extensão emite.
+
+Quarta rodada: fundo claro/escuro e coleção Theme apareceram,
+mas o tema renderizava invertido — título branco sobre fundo
+claro e preto sobre escuro, cards brancos nos dois modos, trocar
+o modo só recoloria o fundo. Causa: o modelo do componente foi
+capturado na tela clara e o símbolo era emitido assumindo o tema
+padrão escuro; casamento só por valor ligava `#18181b` do título
+em `surface` (valor escuro) e deixava card `#ffffff`, muted e
+line literais. Correção em três frentes: proveniência
+`temaModelo` na detecção de componentes (bundle antigo infere
+pelas cores do modelo), casamento cor→token por papel do paint
+(texto/fundo/borda) + par claro/escuro — texto nunca liga em
+token de fundo — e cor constante entre temas anotada do par de
+capturas (fundo branco UA de textarea/input fica literal nos
+dois modos). Texto com fundo próprio (botão primário) vira
+FRAME de fundo + TEXT filho, senão o fundo sumia. Comparador
+ganhou contraste texto×fundo do pai resolvido por modo no .fig
+decodificado: texto invisível (contraste < 1,5) é divergência
+de erro. Relendo o .fig regenerado do lab html: título ligado
+em `text`, cards em `surface`, 549 paints ligados, contraste
+sem falha, comparador sem divergência de erro. No lab tanstack
+resta 1 falha fiel à captura: aba `briefing.ts` do editor com
+texto `--text` sobre painel escuro constante já nasce invisível
+no claro do site. Reimportação conferindo título legível nos
+dois modos e troca de modo recolorindo conteúdo é a prova que
+falta.
+
+Quinta rodada, **aprovada**: reimportação no Figma real passou em
+2026-12-26 — arquivo https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html nos Rascunhos da sessão do Bruno.
+Conferido na tela real: título legível escuro no modo claro e
+claro no escuro, cards acompanhando o modo, troca de modo do
+frame recolorindo fundo + textos + cards, gráfico visível nos
+dois modos e coleção Theme com modos Claro/Escuro. **Figma real
+provado nesta rodada** para o lab html; o lab tanstack não foi
+reimportado nesta rodada.

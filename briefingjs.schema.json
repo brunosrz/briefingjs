@@ -1,0 +1,413 @@
+{
+  "$defs": {
+    "breakpoints": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "height": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "width": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "required": ["name", "width", "height"],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "builder": {
+      "description": "Motor de build do site. Omitido = descoberta automática.",
+      "enum": [
+        "nitro",
+        "vite",
+        "next",
+        "nuxt",
+        "astro",
+        "sveltekit",
+        "angular",
+        "html",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "capture": {
+      "additionalProperties": false,
+      "description": "Captura: descoberta de rotas pelo motor, multi-tema/idioma, estados declarados, estabilidade de layout, animação e determinismo. Padrões seguros; combinatória acima de maxScreens falha com a conta, sem cortar tela em silêncio.",
+      "properties": {
+        "animation": {
+          "default": "freeze",
+          "description": "freeze pausa animações em 0; sample pausa em animationSampleMs; live captura como está.",
+          "enum": ["freeze", "sample", "live"],
+          "type": "string"
+        },
+        "animationSampleMs": {
+          "default": 0,
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "determinism": {
+          "anyOf": [
+            {
+              "const": false
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "locale": {
+                  "type": ["string", "null"]
+                },
+                "now": {
+                  "description": "Instante ISO fixo. Padrão 2026-01-01T12:00:00.000Z.",
+                  "type": ["string", "null"]
+                },
+                "reducedMotion": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "seed": {
+                  "description": "Semente do Math.random. Padrão 42.",
+                  "type": ["number", "null"]
+                },
+                "timezone": {
+                  "description": "Fuso IANA. Padrão America/Sao_Paulo.",
+                  "type": ["string", "null"]
+                }
+              },
+              "type": "object"
+            }
+          ],
+          "description": "Relógio/locale/fuso/semente fixos na captura. false desliga tudo; campo null desliga só ele."
+        },
+        "locales": {
+          "items": {
+            "$ref": "#/$defs/localeAxis"
+          },
+          "type": "array"
+        },
+        "maxScreens": {
+          "default": 256,
+          "description": "Teto rota×breakpoint×tema×idioma×estado.",
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        "routes": {
+          "additionalProperties": false,
+          "description": "Descoberta de rotas: manifesto/prerender do motor + crawl de links internos do HTML servido. routes/--rotas continua override e desliga a descoberta.",
+          "properties": {
+            "discover": {
+              "default": true,
+              "type": "boolean"
+            },
+            "exclude": {
+              "description": "Padrões glob fora da descoberta, ex. /api/*.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxDepth": {
+              "default": 3,
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "maxRoutes": {
+              "default": 50,
+              "description": "Teto de rotas descobertas; corte é declarado nas limitações.",
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "stability": {
+          "additionalProperties": false,
+          "description": "Espera por estabilidade: retângulos e texto parados dentro da janela.",
+          "properties": {
+            "strict": {
+              "default": false,
+              "description": "true = não assentar falha; false = limitação declarada.",
+              "type": "boolean"
+            },
+            "timeoutMs": {
+              "default": 10000,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "tolerancePx": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "windowMs": {
+              "default": 400,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "states": {
+          "items": {
+            "$ref": "#/$defs/captureState"
+          },
+          "type": "array"
+        },
+        "themes": {
+          "items": {
+            "$ref": "#/$defs/themeAxis"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "captureState": {
+      "additionalProperties": false,
+      "description": "Estado declarado a capturar além do padrão (menu aberto, modal, aba ativa).",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/stateAction"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "routes": {
+          "$ref": "#/$defs/routes",
+          "description": "Rotas onde o estado vale. Omitido = todas as rotas capturadas."
+        }
+      },
+      "required": ["name", "actions"],
+      "type": "object"
+    },
+    "localeAxis": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attributes": {
+              "$ref": "#/$defs/mapaStrings"
+            },
+            "name": {
+              "type": "string"
+            },
+            "query": {
+              "$ref": "#/$defs/mapaStrings",
+              "description": "Query params, ex. {\"lang\":\"en\"}. Omitido = lang=<código curto> fora do primeiro idioma."
+            },
+            "storage": {
+              "$ref": "#/$defs/mapaStrings"
+            }
+          },
+          "required": ["name"],
+          "type": "object"
+        }
+      ],
+      "description": "Idioma a capturar: código BCP 47 (pt-BR, en) ou objeto com o mecanismo. Omitido = detectado (inlang, messages/*.json, hreflang) quando o site declara mais de um."
+    },
+    "mapaStrings": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "routes": {
+      "description": "Rotas a capturar (override). Omitido = descobrir do motor (prerender/manifesto/TanStack) e do crawl de links internos do HTML servido.",
+      "items": {
+        "pattern": "^/",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "site": {
+      "additionalProperties": false,
+      "properties": {
+        "breakpoints": {
+          "$ref": "#/$defs/breakpoints"
+        },
+        "buildCommand": {
+          "description": "Override do comando de build normal (ex.: \"bun run build\").",
+          "type": "string"
+        },
+        "builder": {
+          "$ref": "#/$defs/builder"
+        },
+        "capture": {
+          "$ref": "#/$defs/capture"
+        },
+        "locales": {
+          "$ref": "#/$defs/strings"
+        },
+        "name": {
+          "description": "Nome curto, usado na pasta de saída em monorepo.",
+          "type": "string"
+        },
+        "outputDir": {
+          "description": "Override da pasta do artefato de produção, relativa à raiz do site.",
+          "type": "string"
+        },
+        "root": {
+          "description": "Raiz do site, relativa à raiz do projeto (\".\" pra raiz).",
+          "type": "string"
+        },
+        "routes": {
+          "$ref": "#/$defs/routes"
+        },
+        "startCommand": {
+          "description": "Override do comando que sobe o artefato de produção (PORT/HOST no ambiente).",
+          "type": "string"
+        },
+        "themes": {
+          "$ref": "#/$defs/strings"
+        }
+      },
+      "required": ["root"],
+      "type": "object"
+    },
+    "stateAction": {
+      "additionalProperties": false,
+      "description": "Ação declarativa de estado. selector precisa mirar exatamente um elemento: zero ou vários falha a captura nomeando estado e seletor.",
+      "properties": {
+        "ms": {
+          "description": "wait: milissegundos.",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "selector": {
+          "description": "Seletor CSS estável (data-*, id, aria-label).",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "click",
+            "hover",
+            "focus",
+            "fill",
+            "select",
+            "press",
+            "scroll",
+            "waitFor",
+            "wait"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "description": "fill/select: valor; press: tecla; scroll: topo|fim|pixels.",
+          "type": "string"
+        }
+      },
+      "required": ["type"],
+      "type": "object"
+    },
+    "strings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "themeAxis": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "attributes": {
+              "$ref": "#/$defs/mapaStrings",
+              "description": "Atributos no <html>, ex. {\"data-tema\":\"claro\"}. Omitido = marcador detectado do site."
+            },
+            "classes": {
+              "additionalProperties": false,
+              "properties": {
+                "add": {
+                  "$ref": "#/$defs/strings"
+                },
+                "remove": {
+                  "$ref": "#/$defs/strings"
+                }
+              },
+              "type": "object"
+            },
+            "colorScheme": {
+              "description": "prefers-color-scheme emulado. Inferido do nome.",
+              "enum": ["light", "dark"],
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "query": {
+              "$ref": "#/$defs/mapaStrings"
+            },
+            "storage": {
+              "$ref": "#/$defs/mapaStrings",
+              "description": "localStorage semeado antes do JS da página."
+            }
+          },
+          "required": ["name"],
+          "type": "object"
+        }
+      ],
+      "description": "Tema a capturar: nome (claro/escuro/light/dark) ou objeto com o mecanismo de aplicação. Omitido = detectado do CSS/HTML quando os dois lados estão declarados."
+    }
+  },
+  "$id": "briefingjs.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Config do briefingjs na raiz do projeto brifado. Descoberta automática na primeira rodada, override manual respeitado depois.",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "breakpoints": {
+      "$ref": "#/$defs/breakpoints"
+    },
+    "builder": {
+      "$ref": "#/$defs/builder"
+    },
+    "capture": {
+      "$ref": "#/$defs/capture"
+    },
+    "locales": {
+      "$ref": "#/$defs/strings"
+    },
+    "output": {
+      "default": "briefing",
+      "description": "Pasta de saída dos artefatos Figma, relativa à raiz do projeto.",
+      "type": "string"
+    },
+    "routes": {
+      "$ref": "#/$defs/routes"
+    },
+    "sites": {
+      "items": {
+        "$ref": "#/$defs/site"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "themes": {
+      "$ref": "#/$defs/strings"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": ["sites"],
+  "title": "briefingjs.json",
+  "type": "object"
+}
