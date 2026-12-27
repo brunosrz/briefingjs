@@ -51,5 +51,22 @@
     "parser": {
       "tailwindDirectives": true
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "labs/html/css/geral.css",
+        "labs/html/css/playground.css",
+        "labs/tanstack/src/geral.css",
+        "labs/tanstack/src/playground.css"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    }
+  ]
 }
