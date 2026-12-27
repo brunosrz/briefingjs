@@ -39,28 +39,19 @@ de um `.fig` não prova esta emissão. O estado do produto e os limites
 conhecidos estão documentados em [`briefingjs.md`](briefingjs.md) e
 [`auditoria.md`](auditoria.md).
 
-## Capturas de referência
+## Capturas de referência — tema escuro
 
-Estas imagens foram geradas pelo pipeline Playwright e mostram o site de
-origem em dois viewports. São entradas de referência da captura; não são
-renders do `.fig`.
+Estas imagens foram geradas pelo pipeline Playwright em tema escuro e
+mostram o site de origem em dois viewports. São entradas de referência
+da captura; não são renders do `.fig`.
 
-**Desktop — site TanStack capturado pelo Playwright:**
+**Desktop — site TanStack capturado em tema escuro:**
 
-![Captura Playwright do site TanStack em viewport desktop](assets/pitch/tanstack-capture-wide.png)
+![Captura Playwright em tema escuro do site TanStack em viewport desktop](assets/pitch/tanstack-capture-wide-dark.png)
 
-**Mobile — o mesmo site em viewport mobile:**
+**Mobile — o mesmo site em tema escuro:**
 
-![Captura Playwright do site TanStack em viewport mobile](assets/pitch/tanstack-capture-mobile.png)
-
-## Artefato gerado
-
-Esta paleta foi gerada pelo briefingjs no lab TanStack e copiada para
-`docs/assets/pitch/` para o preview do Markdown. As entradas `NaN`
-visíveis são um defeito da saída atual; a imagem documenta trabalho em
-aberto, não um resultado fiel.
-
-![Paleta gerada pelo briefingjs no lab TanStack](assets/pitch/palette-tanstack.jpg)
+![Captura Playwright em tema escuro do site TanStack em viewport mobile](assets/pitch/tanstack-capture-mobile-dark.png)
 
 ## Critério e próximos passos
 
