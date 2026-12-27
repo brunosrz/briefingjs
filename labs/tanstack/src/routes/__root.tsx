@@ -1,8 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
-// @ts-expect-error paraglide gera JS sem tipos
+import {
+  createRootRoute,
+  HeadContent,
+  Outlet,
+  Scripts,
+} from "@tanstack/react-router";
+import { type ReactNode, useEffect, useState } from "react";
+// Tipos do paraglide gerado: ver src/paraglide.d.ts.
 import { m } from "../paraglide/messages.js";
+import { useLab } from "../store";
 import "../styles.css";
 import geralCss from "../geral.css?url";
 import playgroundCss from "../playground.css?url";
@@ -22,7 +28,10 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap",
+      },
       { rel: "stylesheet", href: geralCss },
       { rel: "stylesheet", href: playgroundCss },
     ],
@@ -32,14 +41,24 @@ export const Route = createRootRoute({
 
 function Root() {
   const [queryClient] = useState(() => new QueryClient());
+  // Estado salvo/?lang= só pós-hidratação: primeiro render do
+  // cliente = SSR, sem mismatch de texto (React #418).
+  useEffect(() => {
+    void useLab.persist.rehydrate();
+  }, []);
   return (
     <html lang="pt-BR" data-tema="escuro">
-      <head><HeadContent /></head>
+      <head>
+        <HeadContent />
+      </head>
       <body>
-        <QueryClientProvider client={queryClient}><Outlet /></QueryClientProvider>
+        <QueryClientProvider client={queryClient}>
+          <Outlet />
+        </QueryClientProvider>
         <Scripts />
       </body>
     </html>
   );
 }
+
 export type { ReactNode };

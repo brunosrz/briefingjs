@@ -7,20 +7,23 @@
 // truncado, frame mobile vazio, menu aberto no frame base, stats
 // colapsado, fonte ausente) vive em figLayoutMutations().
 import { describe, expect, test } from "bun:test";
+import { runFigLayoutMutations } from "../src/compare/compare.ts";
 import {
   buildFigNodeMap,
   estimateTextWidthPx,
   estimateWrappedLines,
   figNodesOf,
 } from "../src/emit/fig-nodes.ts";
-import { runFigLayoutMutations } from "../src/compare/compare.ts";
 
 const guid = (localID) => ({ sessionID: 1, localID });
 const node = (localID, type, name, parent, x, y, w, h, extra = {}) => ({
   guid: guid(localID),
   type,
   name,
-  parentIndex: { guid: guid(parent), position: String(localID).padStart(4, "0") },
+  parentIndex: {
+    guid: guid(parent),
+    position: String(localID).padStart(4, "0"),
+  },
   transform: { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y },
   size: { x: w, y: h },
   visible: true,
@@ -31,7 +34,7 @@ function fixture(mutate) {
   const nodes = [
     node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
-    node(2, "FRAME", "/ · wide·escuro·en", 1, 0, 0, 1366, 1200, {
+    node(2, "FRAME", "/ · wide·dark·en", 1, 0, 0, 1366, 1200, {
       frameMaskDisabled: false,
       fillPaints: [
         {
@@ -59,25 +62,25 @@ function fixture(mutate) {
     node(6, "FRAME", "footer", 3, 103, 1100, 1160, 80),
   ];
   mutate?.(nodes);
-  const leaf = (tag, texto, x, y, largura, altura) => ({
+  const leaf = (tag, text, x, y, width, height) => ({
     id: `no:${tag}`,
     tag,
     classes: [],
-    texto,
-    retangulo: { x, y, largura, altura },
-    filhos: [],
+    text,
+    rect: { x, y, width, height },
+    children: [],
   });
-  const gabarito = {
-    telas: [
+  const reference = {
+    screens: [
       {
-        rota: "/",
-        tamanho: { nome: "wide·escuro·en", largura: 1366, altura: 768 },
-        raiz: {
+        route: "/",
+        size: { name: "wide·dark·en", width: 1366, height: 768 },
+        root: {
           id: "no:body",
           tag: "body",
           classes: [],
-          retangulo: { x: 0, y: 0, largura: 1366, altura: 1200 },
-          filhos: [
+          rect: { x: 0, y: 0, width: 1366, height: 1200 },
+          children: [
             leaf("h1", "Title", 103, 100, 600, 200),
             leaf("p", "Subtitle", 103, 320, 600, 60),
             leaf("footer", null, 103, 1100, 1160, 80),
@@ -85,15 +88,15 @@ function fixture(mutate) {
         },
       },
     ],
-    componentes: [],
+    components: [],
   };
-  return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, gabarito);
+  return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, reference);
 }
 
 const fields = (findings) =>
   findings.filter((f) => f.severity === "fail").map((f) => f.field);
 
-describe("fig geometry (decoded .fig vs gabarito)", () => {
+describe("fig geometry (decoded .fig vs reference)", () => {
   test("faithful geometry passes", () => {
     expect(fields(fixture().findings)).toEqual([]);
   });
@@ -144,6 +147,141 @@ describe("fig geometry (decoded .fig vs gabarito)", () => {
   });
 });
 
+describe("fig geometry mobile adjustments mirror", () => {
+  test("scroll-fit row, edge clamp and label inset expected geometry matches emission", () => {
+    // Abas: extensão 464 num wrap de 386 escala pra 97% centrada.
+    const scale = (386 * 0.97) / 464;
+    const targetLeft = (386 - 464 * scale) / 2;
+    const tabNode = (index) =>
+      node(
+        5 + index,
+        "FRAME",
+        "button.pg-aba",
+        4,
+        targetLeft + index * 118 * scale,
+        4,
+        110 * scale,
+        40 * scale,
+      );
+    const nodes = [
+      node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+      node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+      node(2, "FRAME", "/ · mobile", 1, 0, 0, 420, 840, {
+        frameMaskDisabled: false,
+      }),
+      node(3, "FRAME", "body", 2, 0, 0, 420, 840),
+      node(4, "FRAME", "div.pg-abas", 3, 17, 100, 386, 48, {
+        frameMaskDisabled: false,
+      }),
+      tabNode(0),
+      tabNode(1),
+      tabNode(2),
+      tabNode(3),
+      node(9, "FRAME", "div.carrossel", 3, 0, 280, 420, 120),
+      // Seta capturada em x -20, emitida clampada em x 2.
+      node(10, "FRAME", "button.carrossel-seta", 9, 2, 20, 48, 48),
+      node(11, "FRAME", "div.contato-item", 3, 17, 460, 300, 60),
+      // Rótulo capturado colado no pai, emitido com respiro de 2px.
+      node(12, "TEXT", "span.contato-marca", 11, 2, 0, 24, 14, {
+        textData: { characters: "01" },
+        fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+        fontSize: 9,
+        lineHeight: { value: 14, units: "PIXELS" },
+        letterSpacing: { value: 0.9, units: "PIXELS" },
+        textAutoResize: "WIDTH_AND_HEIGHT",
+      }),
+    ];
+    const reference = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "mobile", width: 420, height: 840 },
+          root: {
+            id: "no:body",
+            tag: "body",
+            classes: [],
+            rect: { x: 0, y: 0, width: 420, height: 840 },
+            children: [
+              {
+                id: "no:div.pg-abas",
+                tag: "div",
+                classes: ["pg-abas"],
+                styles: { "overflow-x": "auto" },
+                rect: { x: 17, y: 100, width: 386, height: 48 },
+                children: [0, 1, 2, 3].map((index) => ({
+                  id: `no:button.pg-aba-${index}`,
+                  tag: "button",
+                  classes: ["pg-aba"],
+                  rect: {
+                    x: 17 + index * 118,
+                    y: 104,
+                    width: 110,
+                    height: 40,
+                  },
+                  children: [],
+                })),
+              },
+              {
+                id: "no:div.carrossel",
+                tag: "div",
+                classes: ["carrossel"],
+                rect: { x: 0, y: 280, width: 420, height: 120 },
+                children: [
+                  {
+                    id: "no:button.carrossel-seta",
+                    tag: "button",
+                    classes: ["carrossel-seta"],
+                    styles: { position: "absolute" },
+                    rect: { x: -20, y: 300, width: 48, height: 48 },
+                    children: [],
+                  },
+                ],
+              },
+              {
+                id: "no:div.contato-item",
+                tag: "div",
+                classes: ["contato-item"],
+                rect: { x: 17, y: 460, width: 300, height: 60 },
+                children: [
+                  {
+                    id: "no:span.contato-marca",
+                    tag: "span",
+                    classes: ["contato-marca"],
+                    text: "01",
+                    styles: {
+                      "font-size": "9px",
+                      "letter-spacing": "0.9px",
+                    },
+                    rect: { x: 17, y: 460, width: 24, height: 14 },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      components: [],
+    };
+    const { findings } = buildFigNodeMap(
+      figNodesOf({ nodeChanges: nodes }),
+      null,
+      reference,
+    );
+    const failures = fields(findings);
+    for (const field of [
+      "fig.rect.x",
+      "fig.rect.y",
+      "fig.size.width",
+      "fig.size.height",
+      "fig.scrollClip",
+      "fig.frameLeakX",
+      "fig.labelInset",
+    ])
+      expect(failures).not.toContain(field);
+  });
+});
+
 describe("fig layout mutations (real-Figma defects)", () => {
   test("every planted defect is caught by its check; faithful passes", () => {
     const results = runFigLayoutMutations();
@@ -188,15 +326,27 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "pseudo-outside-frame",
       "scroll-clip-table-topics",
       "label-auto-width-contato-numero",
+      "scroll-clip-tabs-row",
+      "frame-leak-carousel-arrow",
+      "label-inset-contato-numero",
       "chart-geometry-compressed-labels",
       "image-paint-raw-svg",
+      "sticky-header-floating",
+      "range-without-track",
+      "monaco-model-overflow",
+      "monaco-long-line-unicode",
+      "canvas-blank-bitmap",
+      "pill-low-contrast",
+      "clone-card-visible",
+      "carousel-arrow-half-out",
+      "badge-text-growth-overflow",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);
       const failures = result.findings.filter((f) => f.severity === "fail");
       if (result.field) {
         expect(failures.map((f) => f.field)).toContain(result.field);
-        // Achado acionável: aponta nó e diz esperado × obtido.
+        // Achado acionável: aponta nó e diz expected × obtido.
         const finding = failures.find((f) => f.field === result.field);
         expect(finding.nodeName).toBeTruthy();
         expect(finding.expected.length).toBeGreaterThan(0);
@@ -217,7 +367,7 @@ describe("fig layout mutations (real-Figma defects)", () => {
     // and the path paired as VECTOR — nothing expected unmatched.
     expect(faithful.findings.map((f) => f.field)).toEqual(["fig.nodeMap"]);
     expect(faithful.findings[0].obtained).toContain(
-      "0 nó(s) esperado(s) ausente(s)",
+      "0 nó(s) expected(s) ausente(s)",
     );
     expect(faithful.findings[0].message).not.toContain("div.decor");
     expect(faithful.findings[0].message).not.toContain('"path"');
@@ -253,7 +403,12 @@ describe("fig layout mutations (real-Figma defects)", () => {
       blobs: [
         encode([[1, 0, 0], [2, 1, 1], [0]]),
         // Stroke expanded to an outline: bounds span the glyph.
-        encode([[1, 2, 12], [4, 2, 6, 6, 2, 12, 2], [4, 18, 2, 22, 6, 22, 12], [0]]),
+        encode([
+          [1, 2, 12],
+          [4, 2, 6, 6, 2, 12, 2],
+          [4, 18, 2, 22, 6, 22, 12],
+          [0],
+        ]),
       ],
     });
     const [circle, dangling] = nodes;
@@ -273,8 +428,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
 
   test("text metric estimate: mono advance and greedy wrap", () => {
     // Mono is exactly 0.6em per character.
-    expect(estimateTextWidthPx("ai-assistant", 11.5, 0, "JetBrains Mono"))
-      .toBeCloseTo(12 * 0.6 * 11.5);
+    expect(
+      estimateTextWidthPx("ai-assistant", 11.5, 0, "JetBrains Mono"),
+    ).toBeCloseTo(12 * 0.6 * 11.5);
     // Badge box from the real export: 67px wide, text needs 2 lines.
     expect(
       estimateWrappedLines("ai-assistant", 67, 11.5, 0, "JetBrains Mono"),
@@ -303,23 +459,27 @@ describe("fig layout mutations (real-Figma defects)", () => {
           symbolData: { symbolID: guid(2), symbolOverrides: [] },
         }),
       ];
-      const gabarito = {
-        telas: [
+      const reference = {
+        screens: [
           {
-            rota: "/",
-            tamanho: { nome: "mobile", largura: 420, altura: 840 },
-            raiz: {
+            route: "/",
+            size: { name: "mobile", width: 420, height: 840 },
+            root: {
               id: "no:body",
               tag: "body",
               classes: [],
-              retangulo: { x: 0, y: 0, largura: 420, altura: 800 },
-              filhos: [],
+              rect: { x: 0, y: 0, width: 420, height: 800 },
+              children: [],
             },
           },
         ],
-        componentes: [],
+        components: [],
       };
-      return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, gabarito);
+      return buildFigNodeMap(
+        figNodesOf({ nodeChanges: nodes }),
+        null,
+        reference,
+      );
     };
     expect(fields(build(true).findings)).not.toContain("fig.emptyFrame");
     expect(fields(build(false).findings)).toContain("fig.emptyFrame");

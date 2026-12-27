@@ -2,7 +2,13 @@
 // disco), monorepo, config inválida legível e override respeitado.
 // bun test tests/detect.test.mjs
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,11 +25,11 @@ import {
 
 function fixture(arquivos) {
   const root = mkdtempSync(join(tmpdir(), "briefing-detect-"));
-  for (const [nome, conteudo] of Object.entries(arquivos)) {
-    const caminho = join(root, nome);
-    mkdirSync(join(caminho, ".."), { recursive: true });
+  for (const [name, conteudo] of Object.entries(arquivos)) {
+    const path = join(root, name);
+    mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(
-      caminho,
+      path,
       typeof conteudo === "string" ? conteudo : JSON.stringify(conteudo),
     );
   }
@@ -34,19 +40,50 @@ const pkg = (deps) => ({ name: "fixture", dependencies: deps });
 describe("fixture por builder", () => {
   const casos = [
     ["html", { "index.html": "<html></html>" }],
-    ["vite", { "vite.config.ts": "export default {}", "package.json": pkg({ vite: "^6" }) }],
+    [
+      "vite",
+      {
+        "vite.config.ts": "export default {}",
+        "package.json": pkg({ vite: "^6" }),
+      },
+    ],
     ["vite", { "package.json": pkg({ vite: "^6" }) }],
     [
       "nitro",
       {
-        "vite.config.ts": 'import { nitro } from "nitro/vite"; export default { plugins: [nitro()] }',
+        "vite.config.ts":
+          'import { nitro } from "nitro/vite"; export default { plugins: [nitro()] }',
         "package.json": pkg({ vite: "^6", nitro: "^3" }),
       },
     ],
-    ["nitro", { "nitro.config.ts": "export default {}", "package.json": pkg({ nitro: "^3" }) }],
-    ["next", { "next.config.mjs": "export default {}", "package.json": pkg({ next: "^15" }) }],
-    ["nuxt", { "nuxt.config.ts": "export default {}", "package.json": pkg({ nuxt: "^4" }) }],
-    ["astro", { "astro.config.mjs": "export default {}", "package.json": pkg({ astro: "^5" }) }],
+    [
+      "nitro",
+      {
+        "nitro.config.ts": "export default {}",
+        "package.json": pkg({ nitro: "^3" }),
+      },
+    ],
+    [
+      "next",
+      {
+        "next.config.mjs": "export default {}",
+        "package.json": pkg({ next: "^15" }),
+      },
+    ],
+    [
+      "nuxt",
+      {
+        "nuxt.config.ts": "export default {}",
+        "package.json": pkg({ nuxt: "^4" }),
+      },
+    ],
+    [
+      "astro",
+      {
+        "astro.config.mjs": "export default {}",
+        "package.json": pkg({ astro: "^5" }),
+      },
+    ],
     [
       "sveltekit",
       {
@@ -54,28 +91,55 @@ describe("fixture por builder", () => {
         "package.json": pkg({ "@sveltejs/kit": "^2", svelte: "^5" }),
       },
     ],
-    ["angular", { "angular.json": "{}", "package.json": pkg({ "@angular/core": "^19" }) }],
-    ["remix", { "remix.config.js": "export default {}", "package.json": pkg({ "@remix-run/node": "^2" }) }],
+    [
+      "angular",
+      { "angular.json": "{}", "package.json": pkg({ "@angular/core": "^19" }) },
+    ],
     [
       "remix",
       {
-        "vite.config.ts": 'import { vitePlugin as remix } from "@remix-run/dev"; export default { plugins: [remix()] }',
+        "remix.config.js": "export default {}",
+        "package.json": pkg({ "@remix-run/node": "^2" }),
+      },
+    ],
+    [
+      "remix",
+      {
+        "vite.config.ts":
+          'import { vitePlugin as remix } from "@remix-run/dev"; export default { plugins: [remix()] }',
         "package.json": pkg({ vite: "^6", "@remix-run/react": "^2" }),
       },
     ],
-    ["solid", { "package.json": pkg({ "@solidjs/start": "^1", "solid-js": "^1" }) }],
+    [
+      "solid",
+      { "package.json": pkg({ "@solidjs/start": "^1", "solid-js": "^1" }) },
+    ],
     [
       "solid",
       {
-        "vite.config.ts": 'import solid from "vite-plugin-solid"; export default { plugins: [solid()] }',
-        "package.json": pkg({ "solid-js": "^1", "vite-plugin-solid": "^2", vite: "^6" }),
+        "vite.config.ts":
+          'import solid from "vite-plugin-solid"; export default { plugins: [solid()] }',
+        "package.json": pkg({
+          "solid-js": "^1",
+          "vite-plugin-solid": "^2",
+          vite: "^6",
+        }),
       },
     ],
-    ["qwik", { "package.json": pkg({ "@builder.io/qwik": "^1", "@builder.io/qwik-city": "^1" }) }],
     [
       "qwik",
       {
-        "vite.config.ts": 'import { qwikVite } from "@builder.io/qwik/optimizer"; export default { plugins: [qwikVite()] }',
+        "package.json": pkg({
+          "@builder.io/qwik": "^1",
+          "@builder.io/qwik-city": "^1",
+        }),
+      },
+    ],
+    [
+      "qwik",
+      {
+        "vite.config.ts":
+          'import { qwikVite } from "@builder.io/qwik/optimizer"; export default { plugins: [qwikVite()] }',
         "package.json": pkg({ vite: "^6" }),
       },
     ],
@@ -83,19 +147,21 @@ describe("fixture por builder", () => {
     [
       "vinext",
       {
-        "vite.config.ts": 'import vinext from "vinext"; export default { plugins: [vinext()] }',
+        "vite.config.ts":
+          'import vinext from "vinext"; export default { plugins: [vinext()] }',
         "package.json": pkg({ vite: "^6" }),
       },
     ],
     ["unknown", { "README.md": "nada aqui" }],
   ];
-  for (const [esperado, arquivos] of casos) {
-    test(`detecta ${esperado} (${Object.keys(arquivos).join(", ")})`, () => {
+  for (const [expected, arquivos] of casos) {
+    test(`detecta ${expected} (${Object.keys(arquivos).join(", ")})`, () => {
       const root = fixture(arquivos);
       const deteccao = detectSite(root);
-      expect(deteccao.builder).toBe(esperado);
-      expect(detectBuilder(root)).toBe(esperado);
-      if (esperado !== "unknown") expect(deteccao.evidence.length).toBeGreaterThan(0);
+      expect(deteccao.builder).toBe(expected);
+      expect(detectBuilder(root)).toBe(expected);
+      if (expected !== "unknown")
+        expect(deteccao.evidence.length).toBeGreaterThan(0);
     });
   }
 
@@ -124,7 +190,7 @@ describe("fixture por builder", () => {
 });
 
 describe("discoverSites / config", () => {
-  test("monorepo: filhos sites descobertos, nome duplicado desambiguado", () => {
+  test("monorepo: children sites descobertos, name duplicado desambiguado", () => {
     const root = fixture({
       "apps/web/package.json": { name: "web", dependencies: { next: "^15" } },
       "apps/web/next.config.mjs": "export default {}",
@@ -142,7 +208,9 @@ describe("discoverSites / config", () => {
     const primeira = loadOrDiscoverInfo(root);
     expect(primeira.created).toBe(true);
     expect(existsSync(join(root, "briefingjs.json"))).toBe(true);
-    const gravado = JSON.parse(readFileSync(join(root, "briefingjs.json"), "utf8"));
+    const gravado = JSON.parse(
+      readFileSync(join(root, "briefingjs.json"), "utf8"),
+    );
     gravado.sites[0].builder = "vite";
     gravado.sites[0].routes = ["/so-esta"];
     writeFileSync(join(root, "briefingjs.json"), JSON.stringify(gravado));
@@ -194,9 +262,13 @@ describe("discoverSites / config", () => {
 
   test("detectPackageManager pelos lockfiles", () => {
     expect(detectPackageManager(fixture({ "bun.lock": "" }))).toBe("bun");
-    expect(detectPackageManager(fixture({ "pnpm-lock.yaml": "" }))).toBe("pnpm");
+    expect(detectPackageManager(fixture({ "pnpm-lock.yaml": "" }))).toBe(
+      "pnpm",
+    );
     expect(detectPackageManager(fixture({ "yarn.lock": "" }))).toBe("yarn");
-    expect(detectPackageManager(fixture({ "package-lock.json": "{}" }))).toBe("npm");
+    expect(detectPackageManager(fixture({ "package-lock.json": "{}" }))).toBe(
+      "npm",
+    );
     expect(detectPackageManager(fixture({}))).toBeNull();
   });
 });
@@ -204,16 +276,16 @@ describe("discoverSites / config", () => {
 describe("capture config nova (end/resources/repeat/opt-ins)", () => {
   test("valida e resolve padrões seguros", () => {
     const root = fixture({ "index.html": "<html></html>" });
-    const padrao = resolveCapture(root, {});
-    expect(padrao.animation).toBe("freeze");
-    expect(padrao.resourcesStrict).toBe(true);
-    expect(padrao.inventory).toBe(true);
-    expect(padrao.outputFigma).toBe(false);
-    expect(padrao.devReload).toBe(false);
-    expect(padrao.interactionGraph).toBe(true);
-    expect(padrao.sitemapRoutes).toBe(true);
-    expect(padrao.renderedCrawl).toBe(false);
-    expect(padrao.determinism.repeat).toBe(false);
+    const defaultMode = resolveCapture(root, {});
+    expect(defaultMode.animation).toBe("freeze");
+    expect(defaultMode.resourcesStrict).toBe(true);
+    expect(defaultMode.inventory).toBe(true);
+    expect(defaultMode.outputFigma).toBe(false);
+    expect(defaultMode.devReload).toBe(false);
+    expect(defaultMode.interactionGraph).toBe(true);
+    expect(defaultMode.sitemapRoutes).toBe(true);
+    expect(defaultMode.renderedCrawl).toBe(false);
+    expect(defaultMode.determinism.repeat).toBe(false);
 
     const optIn = resolveCapture(root, {
       capture: {

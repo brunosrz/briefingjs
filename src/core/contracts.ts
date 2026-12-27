@@ -17,6 +17,8 @@
 // - Figma real nunca é vendido como provado sem importação real:
 //   `figmaReal: "not-proved"` é o padrão honesto.
 
+import type { JsonObject, JsonValue } from "../vtypes/index.js";
+
 /** Motores de build reconhecidos. `unknown` = descoberta não achou. */
 export type BuilderId =
   | "nitro"
@@ -49,8 +51,8 @@ export const BUILDER_IDS: readonly BuilderId[] = [
   "unknown",
 ];
 
-export function isBuilderId(valor: unknown): valor is BuilderId {
-  return typeof valor === "string" && BUILDER_IDS.includes(valor as BuilderId);
+export function isBuilderId(value: unknown): value is BuilderId {
+  return typeof value === "string" && BUILDER_IDS.includes(value as BuilderId);
 }
 
 /** Tamanho de tela capturado (breakpoint). */
@@ -84,7 +86,7 @@ export interface AssetDeclaration {
   origin?: string;
   license?: string;
   source?: string;
-  /** false = licença proíbe redistribuir: bloqueia mesmo declarado. */
+  /** false = licença proíbe redistribuir: bloqueia mesmo declared. */
   redistributable?: boolean;
 }
 
@@ -95,7 +97,7 @@ export interface AssetDeclaration {
  * (rotulado como determinismo, não como fidelidade ao export).
  */
 export interface ScreenshotRenderDeclaration {
-  /** PNG esperado (site/render de referência). */
+  /** PNG expected (site/render de referência). */
   expected: string;
   /** PNG obtido (export/render comparado). */
   obtained: string;
@@ -152,7 +154,7 @@ export interface BriefingConfig {
   $schema?: string;
   version?: 1;
   sites: SiteConfig[];
-  /** Pasta de saída dos artefatos Figma, relativa à raiz do projeto. */
+  /** Pasta de saída dos artifacts Figma, relativa à raiz do projeto. */
   output?: string;
   /** Builder padrão para sites que não declaram o seu. */
   builder?: BuilderId;
@@ -178,7 +180,7 @@ export interface ResolvedSite {
   breakpoints: Breakpoint[];
   themes: string[];
   locales: string[];
-  /** Pasta absoluta de saída dos artefatos Figma deste site. */
+  /** Pasta absoluta de saída dos artifacts Figma deste site. */
   outputDir: string;
   buildCommand?: string;
   startCommand?: string;
@@ -202,7 +204,7 @@ export interface Provenance {
   detail?: string;
 }
 
-export type EntityKind = "tela" | "no" | "componente" | "token" | "asset";
+export type EntityKind = "screen" | "no" | "component" | "token" | "asset";
 
 export interface Rect {
   x: number;
@@ -238,19 +240,19 @@ export interface Entity {
   /** Id do pai no grafo (tela ou nó), espelho da edge "contem". */
   parentId?: string;
   /** Imagem do nó, com hash dos bytes capturados quando há. */
-  imagem?: {
+  image?: {
     src: string;
-    tipo: "png" | "jpeg" | "gif" | "svg";
-    largura?: number;
-    altura?: number;
+    kind: "png" | "jpeg" | "gif" | "svg";
+    width?: number;
+    height?: number;
     hash?: string;
   };
-  payload?: Record<string, unknown>;
+  payload?: JsonObject;
   /** Marcador de componente (mestre ou instância), pro comparador. */
   component?: { name: string; masterId?: string; isMaster: boolean };
 }
 
-export type EdgeKind = "contem" | "instancia-de" | "usa-token" | "usa-asset";
+export type EdgeKind = "contem" | "instance-de" | "usa-token" | "usa-asset";
 
 export interface Edge {
   from: string;
@@ -258,7 +260,7 @@ export interface Edge {
   kind: EdgeKind;
 }
 
-/** Theme como entidade do projeto: valores por modo, com origem nos tokens. */
+/** Theme como entidade do projeto: valores por mode, com origem nos tokens. */
 export interface ThemeTokenPreset {
   name: string;
   valueLight: string | null;
@@ -270,13 +272,13 @@ export interface ThemeTokenPreset {
 }
 
 export interface ThemeModel {
-  claro: Record<string, string>;
-  escuro: Record<string, string>;
-  padrao?: "claro" | "escuro";
+  light: Record<string, string>;
+  dark: Record<string, string>;
+  defaultMode?: "light" | "dark";
   /** Tokens classificados com origem e uso, quando a fonte foi lida. */
   tokens?: ThemeTokenPreset[];
-  origens?: Record<string, string>;
-  bibliotecaVars?: string[];
+  origins?: Record<string, string>;
+  libraryVars?: string[];
 }
 
 export interface BundleManifest {
@@ -286,14 +288,14 @@ export interface BundleManifest {
   figmaReal: "not-proved" | "proved";
   generatedAt: string;
   routes: string[];
-  capture: "navegador" | "fetch";
+  capture: "browser" | "fetch";
   counts: Record<EntityKind, number>;
-  /** Limitações declaradas desta rodada — nunca silêncio. */
+  /** Limitações declareds desta rodada — nunca silêncio. */
   limitations: string[];
 }
 
 /**
- * O bundle-grafo versionado: o que o motor entendeu do site,
+ * O bundle-graph versionado: o que o motor entendeu do site,
  * com identidade estável e proveniência. É a entrada do emit e
  * uma das camadas do comparador — nunca gabarito de si mesmo.
  */
@@ -313,28 +315,28 @@ export type Bundle = BundleGraph;
 
 /**
  * Nó da captura renderizada, no formato da captura antiga
- * (old/builder No): tag, classes, texto, computed styles e
+ * (CaptureNode): tag, classes, texto, computed styles e
  * retângulo real quando há navegador.
  */
 export interface GabaritoNode {
   tag: string;
   id?: string;
   classes: string[];
-  oculto?: boolean;
-  texto?: string;
-  estilos: Record<string, string>;
-  retangulo?: { x: number; y: number; largura: number; altura: number };
-  componente?: string;
-  atributos?: Record<string, string>;
-  imagem?: {
+  hidden?: boolean;
+  text?: string;
+  styles: Record<string, string>;
+  rect?: { x: number; y: number; width: number; height: number };
+  component?: string;
+  attributes?: Record<string, string>;
+  image?: {
     src: string;
-    tipo: "png" | "jpeg" | "gif" | "svg";
-    largura?: number;
-    altura?: number;
-    dados: string;
+    kind: "png" | "jpeg" | "gif" | "svg";
+    width?: number;
+    height?: number;
+    data: string;
   };
-  biblioteca?: { nome: string; origem: "shadcn" | "radix" | "lucide" };
-  filhos: GabaritoNode[];
+  library?: { name: string; origin: "shadcn" | "radix" | "lucide" };
+  children: GabaritoNode[];
 }
 
 export interface GabaritoScreen {
@@ -343,6 +345,15 @@ export interface GabaritoScreen {
   title: string;
   theme?: string;
   locale?: string;
+  /** Estado da interface capturado (menu aberto, modal...). */
+  state?: string;
+  /** Campos aditivos da captura (limitações/estabilidade/assinatura). */
+  limitations?: JsonValue;
+  limitationsTotal?: number;
+  limitationsTruncated?: number;
+  stability?: { estavel: boolean; esperouMs: number };
+  signature?: JsonValue;
+  events?: JsonValue;
   root: GabaritoNode;
 }
 
@@ -351,9 +362,9 @@ export interface GabaritoScreen {
  * do artefato de produção antes da emissão. O comparador confere
  * bundle/prova/.fig contra ele — bundle não é gabarito de si mesmo.
  */
-export interface Gabarito {
+export interface Reference {
   version: 1;
-  kind: "briefingjs/gabarito";
+  kind: "briefingjs/reference";
   /** Proveniência legível: precisa dizer que veio do build de produção. */
   provenance: string;
   capturedAt: string;
@@ -361,31 +372,38 @@ export interface Gabarito {
   site: string;
   /** URL do artefato de produção servido durante a captura. */
   baseUrl: string;
-  capture: "navegador" | "fetch";
+  capture: "browser" | "fetch";
   browser?: "playwright" | "cdp";
   screens: GabaritoScreen[];
   /**
    * Mesmas telas no formato da captura antiga, com id estável do
    * grafo em cada nó — é o que o comparador casa nó a nó.
    */
-  telas: {
-    rota: string;
-    titulo: string;
-    tamanho: { nome: string; largura: number; altura: number };
-    /** Variante capturada (tema/idioma/estado declarados). */
-    tema?: string;
-    idioma?: string;
-    estado?: string;
-    raiz: GabaritoNode;
+  captureScreens: {
+    route: string;
+    title: string;
+    size: { name: string; width: number; height: number };
+    /** Variante capturada (tema/idioma/estado declareds). */
+    themeName?: string;
+    language?: string;
+    state?: string;
+    /** Campos aditivos da captura (limitações/estabilidade/assinatura). */
+    limitations?: JsonValue;
+    limitationsTotal?: number;
+    limitationsTruncated?: number;
+    stability?: { estavel: boolean; esperouMs: number };
+    signature?: JsonValue;
+    events?: JsonValue;
+    root: GabaritoNode;
   }[];
-  componentes: { id: string; nome: string; modelo: GabaritoNode }[];
+  components: { id: string; name: string; model: GabaritoNode }[];
   theme: ThemeModel;
   limitations: string[];
 }
 
 export type DivergenceSeverity = "fail" | "limitation" | "warning";
 
-/** Uma divergência acionável: nó, campo, esperado, obtido, onde corrigir. */
+/** Uma divergência acionável: nó, campo, expected, obtido, onde corrigir. */
 export interface Divergence {
   comparator: string;
   severity: DivergenceSeverity;
@@ -410,7 +428,7 @@ export interface CompareGate {
   comparator: string;
   status: "pass" | "fail" | "limitation";
   findings: number;
-  /** Tolerância declarada do gate — nunca número mágico escondido. */
+  /** Tolerância declared do gate — nunca número mágico escondido. */
   tolerance: string;
   /** Por que essa tolerância, e o que ela não prova. */
   justification?: string;
@@ -450,7 +468,7 @@ export interface CompareReport {
 
 /**
  * Resultado de emitAll (src/emit/emit.ts, metade B). Os bytes do
- * .fig ficam no arquivo briefing.fig em outDir; quem compara lê
+ * .fig ficam no arquivo briefingjs.fig em outDir; quem compara lê
  * de lá pra passar ao compareAll.
  */
 export interface EmitResult {
@@ -459,11 +477,11 @@ export interface EmitResult {
   manifest: unknown;
   /** Arquivos emitidos, relativos a outDir. */
   files: string[];
-  /** Comparador rodado dentro da emissão (com gabarito). */
+  /** Comparador rodado dentro da emissão (com reference). */
   report?: CompareReport | null;
   figNodeMap?: unknown;
   limitations?: string[];
-  avisos?: string[];
+  warnings?: string[];
 }
 
 /** Servidor do artefato de produção já respondendo. */
@@ -491,7 +509,7 @@ export interface BuildProductionOptions {
 // ---------------------------------------------------------------------------
 // Taxonomia de erro: código estável + mensagem legível + dica acionável.
 // Erro do briefingjs nunca derruba o build normal do site sem ser pedido
-// explicitamente (failOnError); ele é declarado no manifesto/relatório.
+// explicitamente (failOnError); ele é declared no manifesto/relatório.
 // ---------------------------------------------------------------------------
 
 export type BriefingErrorCode =
@@ -587,11 +605,11 @@ export interface ScreenshotRegion {
 
 // ---------------------------------------------------------------------------
 // Matriz de compatibilidade gerada de fixture, com evidência (issue #4
-// §8): compatibilidade declarada precisa de evidência atual, não de
+// §8): compatibilidade declared precisa de evidência atual, não de
 // memória. Célula sem prova recente desce de nível sozinha — "proved"
 // sem evidência dentro da janela vira "declared", e sem evidência
 // nenhuma vira "unproved". Quem gera a matriz é esta função, a partir
-// de fixtures declaradas; docs/COMPATIBILIDADE.md é o retrato gerado,
+// de fixtures declareds; docs/COMPATIBILIDADE.md é o retrato gerado,
 // não uma lista editada na mão fingindo suporte.
 // ---------------------------------------------------------------------------
 
@@ -631,7 +649,7 @@ export interface CompatibilityRow {
 
 export interface CompatibilityMatrix {
   generatedAt: string;
-  /** Janela de validade da evidência, em dias, declarada. */
+  /** Janela de validade da evidência, em dias, declared. */
   maxEvidenceAgeDays: number;
   rows: CompatibilityRow[];
 }
@@ -672,10 +690,10 @@ export function generateCompatibilityMatrix(
         "evidência sem data não sustenta 'proved': datar a prova ou rebaixar a reivindicação";
     } else if (level === "proved" && ageDays !== null && ageDays > maxAge) {
       level = "declared";
-      downgradeReason = `evidência mais recente tem ${ageDays} dias (janela declarada: ${maxAge}): rodar a fixture de novo`;
+      downgradeReason = `evidência mais recente tem ${ageDays} dias (janela declared: ${maxAge}): rodar a fixture de novo`;
     } else if (level === "declared" && evidence.length === 0) {
       level = "unproved";
-      downgradeReason = "declarado sem evidência nenhuma";
+      downgradeReason = "declared sem evidência nenhuma";
     }
     if (LEVEL_RANK[level] > LEVEL_RANK[fixture.claimed])
       level = fixture.claimed;
@@ -703,7 +721,7 @@ export function renderCompatibilityMarkdown(
 ): string {
   const label: Record<CompatibilityLevel, string> = {
     proved: "provado",
-    declared: "declarado (sem prova recente)",
+    declared: "declared (sem prova recente)",
     unproved: "não provado",
   };
   const lines = [

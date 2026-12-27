@@ -6,7 +6,7 @@
 //   briefingjs doctor [pasta]    diagnóstico: node, bun, navegador, builder, config
 //   briefingjs build [pasta]     build normal do site (intacto) + Figma junto,
 //                                na mesma rodada, sobre o artefato de produção
-//   briefingjs validate [pasta]  comparador sobre os artefatos já gerados
+//   briefingjs validate [pasta]  comparador sobre os artifacts já gerados
 //   briefingjs merge name=folder…  um .fig só, uma página por pasta/bundle
 //
 // A CLI é inicialização, diagnóstico e auditoria; o encaixe no
@@ -18,13 +18,12 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  writeFileSync,
   realpathSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { acharNavegador } from "../../old/builder/src/browser.js";
 import { buildProduction as buildNext } from "../builders/next.js";
 import {
   buildFigmaArtifacts,
@@ -32,180 +31,189 @@ import {
   captureDoctor,
 } from "../builders/nitro.js";
 import { buildProduction as buildVite } from "../builders/vite.js";
+import { findBrowser } from "../capture/browser.js";
 import { compareAll, type FigNodeMap } from "../compare/compare.js";
-import { decodePng } from "../core/png.js";
-import {
-  assertScannedPaths,
-  scanArtifacts,
-  type ArtifactInput,
-} from "../core/security.js";
-import { collectAssets } from "../emit/assets.js";
-import { decodeFigStrings } from "../emit/emit.js";
-import { emitMergedFig } from "../emit/merged.js";
 import {
   BriefingError,
   type BundleGraph,
   describeError,
-  type Gabarito,
   type ProductionServer,
+  type Reference,
   type ResolvedSite,
   type ScreenshotPair,
 } from "../core/contracts.js";
+import { decodePng } from "../core/png.js";
 import {
-  captureDoSite,
+  type ArtifactInput,
+  assertScannedPaths,
+  scanArtifacts,
+} from "../core/security.js";
+import {
   CONFIG_FILE,
+  captureDoSite,
   detectSite,
   loadConfig,
   loadOrDiscoverInfo,
   resolveCapture,
   resolveSites,
 } from "../detect/detect.js";
+import { detectRegistries } from "../detect/registries.js";
+import { collectAssets } from "../emit/assets.js";
+import { decodeFigStrings } from "../emit/emit.js";
+import { emitMergedFig } from "../emit/merged.js";
+import { parseJsonValue } from "../vtypes/index.js";
 
 const AJUDA = `briefingjs — extensão dos sistemas de build: builda o site e, junto, o Figma
 
 Uso:
-  briefingjs init [pasta]       descobre builder/sites e grava ${CONFIG_FILE}
-  briefingjs doctor [pasta]     diagnóstico legível (exit != 0 se algo essencial falta)
-  briefingjs build [pasta]      build normal intacto + artefatos Figma na mesma rodada
-  briefingjs validate [pasta]   comparador com gabarito sobre artefatos existentes
-  briefingjs merge name=folder…   um .fig só com uma página por lab/rota/stack
-                                (bundle.json da pasta ou export/<nome>/);
+  briefingjs init [folder]       descobre builder/sites e grava ${CONFIG_FILE}
+  briefingjs doctor [folder]     diagnóstico legível (exit != 0 se algo essencial falta)
+  briefingjs build [folder]      build normal intacto + artifacts Figma na mesma rodada
+  briefingjs validate [folder]   comparador com reference sobre artifacts existentes
+  briefingjs merge name=folder…   um .fig só com uma página por lab/route/stack
+                                (bundle.json da folder ou export/<name>/);
                                 --output file.fig (padrão briefingjs-merged.fig);
                                 avisa ao passar de 3 páginas (plano gratuito)
 
 Opções de build:
-  --site nome        só esse site (monorepo)
-  --sem-build        pula o build normal e captura do artefato existente
-  --rotas /,/sobre   rotas a capturar (override; sem isso descobre do
+  --site name        só esse site (monorepo)
+  --sem-build        pula o build normal e captureMode do artefato existing
+  --routes /,/sobre   routes a capturar (override; sem isso descobre do
                      motor — prerender/manifesto/TanStack — e do crawl
                      de links internos do HTML servido)
-  --temas claro,escuro   temas a capturar (override da detecção/config)
-  --idiomas pt-BR,en     idiomas a capturar (override da detecção/config)
-  --estados menu,modal   só esses estados declarados no briefingjs.json
-  --max-telas N      teto rota×breakpoint×tema×idioma×estado
-  --output pasta     pasta de saída Figma (override da config)
-  --paleta-jpg       também rasteriza palette.jpg (opt-in fora do
+  --themes light,dark   themes a capturar (override da detecção/config)
+  --languages pt-BR,en     languages a capturar (override da detecção/config)
+  --states menu,modal   só esses states declareds no briefingjs.json
+  --max-screens N      teto route×breakpoint×themeName×language×state
+  --output folder     folder de saída Figma (override da config)
+  --palette-jpg       também rasteriza palette.jpg (opt-in fora do
                      núcleo; padrão é não gerar)
 
 Segurança: segredo ou asset sem procedência (sites[].assets[])
-bloqueia a emissão em quarentena e o build sai 1; validate varre
-o conjunto completo de artefatos e sai 1 com achado bloqueante.
+bloqueia a emissão em quarantine e o build sai 1; validate varre
+o conjunto completo de artifacts e sai 1 com achado bloqueante.
 
 O build normal do site nunca é substituído nem desviado: o artefato
-do motor (.output/dist/pasta) sai intacto e o Figma é saída adicional.
+do motor (.output/dist/folder) sai intacto e o Figma é saída adicional.
 Figma real: provado no lab html em 2026-12-26; esta emissão não
 é reimportada automaticamente (gate figma-real em limitação).`;
 
 interface Opcoes {
-  pasta: string;
+  folder: string;
   site?: string;
   semBuild: boolean;
-  rotas?: string[];
-  temas?: string[];
-  idiomas?: string[];
-  estados?: string[];
+  routes?: string[];
+  themes?: string[];
+  languages?: string[];
+  states?: string[];
   maxTelas?: number;
   output?: string;
-  paletaJpg?: boolean;
+  paletteJpg?: boolean;
   pages?: { name: string; folder: string }[];
 }
 
-function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
+function parseArgs(args: string[]): { comando: string; options: Opcoes } {
   const [comando = "--ajuda", ...resto] = args;
-  const opcoes: Opcoes = { pasta: ".", semBuild: false };
+  const options: Opcoes = { folder: ".", semBuild: false };
   for (let i = 0; i < resto.length; i++) {
     const arg = resto[i] ?? "";
-    const valor = (): string => {
+    const value = (): string => {
       const v = resto[++i];
       if (v === undefined)
-        throw new BriefingError("USAGE", `opção ${arg} sem valor`);
+        throw new BriefingError("USAGE", `opção ${arg} sem value`);
       return v;
     };
-    if (arg === "--site") opcoes.site = valor();
-    else if (arg === "--sem-build") opcoes.semBuild = true;
-    else if (arg === "--rotas")
-      opcoes.rotas = valor()
+    if (arg === "--site") options.site = value();
+    else if (arg === "--sem-build") options.semBuild = true;
+    else if (arg === "--routes")
+      options.routes = value()
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean);
-    else if (arg === "--temas")
-      opcoes.temas = valor()
+    else if (arg === "--themes")
+      options.themes = value()
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean);
-    else if (arg === "--idiomas")
-      opcoes.idiomas = valor()
+    else if (arg === "--languages")
+      options.languages = value()
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean);
-    else if (arg === "--estados")
-      opcoes.estados = valor()
+    else if (arg === "--states")
+      options.states = value()
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean);
-    else if (arg === "--max-telas") {
-      const numero = Number(valor());
+    else if (arg === "--max-screens") {
+      const numero = Number(value());
       if (!Number.isInteger(numero) || numero <= 0)
         throw new BriefingError(
           "USAGE",
-          "--max-telas precisa ser inteiro positivo",
+          "--max-screens precisa ser inteiro positivo",
         );
-      opcoes.maxTelas = numero;
-    } else if (arg === "--output") opcoes.output = valor();
-    else if (arg === "--paleta-jpg") opcoes.paletaJpg = true;
+      options.maxTelas = numero;
+    } else if (arg === "--output") options.output = value();
+    else if (arg === "--palette-jpg") options.paletteJpg = true;
     else if (!arg.startsWith("-") && arg.includes("=")) {
       const [name, ...folderParts] = arg.split("=");
-      (opcoes.pages ??= []).push({
+      options.pages ??= [];
+      options.pages.push({
         name: name ?? "",
         folder: folderParts.join("="),
       });
-    } else if (!arg.startsWith("-")) opcoes.pasta = arg;
+    } else if (!arg.startsWith("-")) options.folder = arg;
     else
       throw new BriefingError("USAGE", `opção desconhecida: ${arg}`, {
         hint: AJUDA,
       });
   }
-  return { comando, opcoes };
+  return { comando, options };
 }
 
 function sitesDaPasta(
-  pasta: string,
-  opcoes: Opcoes,
+  folder: string,
+  options: Opcoes,
   descobrir: boolean,
 ): ResolvedSite[] {
-  const raiz = resolve(pasta);
-  if (!existsSync(raiz)) {
-    throw new BriefingError("IO_ERROR", `pasta não existe: ${raiz}`);
+  const root = resolve(folder);
+  if (!existsSync(root)) {
+    throw new BriefingError("IO_ERROR", `folder não existe: ${root}`);
   }
-  const config = descobrir ? loadOrDiscoverInfo(raiz).config : loadConfig(raiz);
+  const config = descobrir ? loadOrDiscoverInfo(root).config : loadConfig(root);
   if (!config) {
-    throw new BriefingError("CONFIG_INVALID", `sem ${CONFIG_FILE} em ${raiz}`, {
+    throw new BriefingError("CONFIG_INVALID", `sem ${CONFIG_FILE} em ${root}`, {
       hint: "rode briefingjs init (ou build, que descobre e grava na primeira rodada)",
     });
   }
-  let sites = resolveSites(raiz, config);
-  if (opcoes.site) {
-    sites = sites.filter((s) => s.name === opcoes.site);
+  let sites = resolveSites(root, config);
+  if (options.site) {
+    sites = sites.filter((s) => s.name === options.site);
     if (sites.length === 0)
       throw new BriefingError(
         "USAGE",
-        `site "${opcoes.site}" não está no ${CONFIG_FILE}`,
+        `site "${options.site}" não está no ${CONFIG_FILE}`,
       );
   }
   for (const site of sites) {
-    if (opcoes.rotas) site.routes = opcoes.rotas;
-    if (opcoes.output) site.outputDir = resolve(raiz, opcoes.output);
-    if (opcoes.paletaJpg) site.paletteJpg = true;
-    if (opcoes.temas || opcoes.idiomas || opcoes.estados || opcoes.maxTelas) {
+    if (options.routes) site.routes = options.routes;
+    if (options.output) site.outputDir = resolve(root, options.output);
+    if (options.paletteJpg) site.paletteJpg = true;
+    if (
+      options.themes ||
+      options.languages ||
+      options.states ||
+      options.maxTelas
+    ) {
       const atual = captureDoSite(site);
       const capture = resolveCapture(site.root, {
         capture: {
-          themes: opcoes.temas ?? atual.themes,
-          locales: opcoes.idiomas ?? atual.locales,
-          states: opcoes.estados
-            ? atual.states.filter((e) => opcoes.estados?.includes(e.name))
+          themes: options.themes ?? atual.themes,
+          locales: options.languages ?? atual.locales,
+          states: options.states
+            ? atual.states.filter((e) => options.states?.includes(e.name))
             : atual.states,
-          ...(opcoes.maxTelas ? { maxScreens: opcoes.maxTelas } : {}),
+          ...(options.maxTelas ? { maxScreens: options.maxTelas } : {}),
           routes: {
             discover: atual.discoverRoutes,
             maxRoutes: atual.maxRoutes,
@@ -225,14 +233,14 @@ function sitesDaPasta(
           determinism: atual.determinism,
         },
       });
-      if (opcoes.estados) {
-        const faltando = opcoes.estados.filter(
-          (nome) => !atual.states.some((e) => e.name === nome),
+      if (options.states) {
+        const faltando = options.states.filter(
+          (name) => !atual.states.some((e) => e.name === name),
         );
         if (faltando.length > 0)
           throw new BriefingError(
             "USAGE",
-            `estado(s) não declarado(s) no ${CONFIG_FILE} do site ${site.name}: ${faltando.join(", ")}`,
+            `state(s) não declared(s) no ${CONFIG_FILE} do site ${site.name}: ${faltando.join(", ")}`,
             { hint: "declare capture.states[] com ações e seletor estável" },
           );
       }
@@ -248,20 +256,20 @@ async function buildDoSite(
   site: ResolvedSite,
   semBuild: boolean,
 ): Promise<ProductionServer> {
-  const opcoes = { skipBuild: semBuild };
+  const options = { skipBuild: semBuild };
   switch (site.builder) {
     case "nitro":
     case "nuxt":
-      return buildNitro(site, opcoes);
+      return buildNitro(site, options);
     case "vite":
     case "html":
-      return buildVite(site, opcoes);
+      return buildVite(site, options);
     case "next":
-      return buildNext(site, opcoes);
+      return buildNext(site, options);
     case "astro":
     case "sveltekit":
     case "angular": {
-      const servidor = await buildNitro(site, opcoes);
+      const servidor = await buildNitro(site, options);
       servidor.limitations.push(
         `${site.builder}: runner genérico (build + artefato servido); encaixe próprio ainda não provado`,
       );
@@ -278,37 +286,39 @@ async function buildDoSite(
   }
 }
 
-async function comandoBuild(opcoes: Opcoes): Promise<number> {
-  const sites = sitesDaPasta(opcoes.pasta, opcoes, true);
+async function comandoBuild(options: Opcoes): Promise<number> {
+  const sites = sitesDaPasta(options.folder, options, true);
   let falhou = false;
   for (const site of sites) {
     console.log(
       `[briefingjs] ${site.name} (${site.builder}): build normal + Figma junto`,
     );
-    const servidor = await buildDoSite(site, opcoes.semBuild);
+    const servidor = await buildDoSite(site, options.semBuild);
     try {
       console.log(
         `[briefingjs] artefato do motor servido intacto: ${servidor.artifact} em ${servidor.url}` +
-          " (servidor temporário de captura: sobe, captura tela a tela e desce sozinho no fim)",
+          " (servidor temporário de captureMode: sobe, captureMode screen a screen e desce sozinho no fim)",
       );
       const resultado = await buildFigmaArtifacts(site, servidor, {
         onProgress: (message) => console.log(`[briefingjs] ${message}`),
       });
-      const captura = resultado.captura;
+      const captureMode = resultado.captureMode;
       console.log(
-        `[briefingjs] captura: ${captura.screens} telas — rotas ${captura.routes.join(", ")}` +
-          (captura.themes.length ? `; temas ${captura.themes.join("/")}` : "") +
-          (captura.locales.length
-            ? `; idiomas ${captura.locales.join("/")}`
+        `[briefingjs] captureMode: ${captureMode.screens} screens — routes ${captureMode.routes.join(", ")}` +
+          (captureMode.themes.length
+            ? `; themes ${captureMode.themes.join("/")}`
             : "") +
-          (captura.states.length
-            ? `; estados ${captura.states.join(", ")}`
+          (captureMode.locales.length
+            ? `; languages ${captureMode.locales.join("/")}`
+            : "") +
+          (captureMode.states.length
+            ? `; states ${captureMode.states.join(", ")}`
             : ""),
       );
       const contagens = resultado.graph.manifest.counts;
       console.log(
         `[briefingjs] Figma em ${resultado.outDir}: ` +
-          `${contagens.tela} telas, ${contagens.no} nós, ${contagens.componente} componentes, ` +
+          `${contagens.screen} screens, ${contagens.no} nós, ${contagens.component} components, ` +
           `${contagens.token} tokens, ${contagens.asset} assets; ` +
           `${resultado.files.length} arquivos`,
       );
@@ -325,9 +335,7 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
         for (const finding of report.findings
           .filter((f) => f.severity === "fail")
           .slice(0, 20)) {
-          console.error(
-            `  [fail] ${finding.comparator}: ${finding.message}`,
-          );
+          console.error(`  [fail] ${finding.comparator}: ${finding.message}`);
         }
       } else {
         console.log("[briefingjs] comparador: sem divergência de erro");
@@ -358,7 +366,14 @@ async function runMerge(options: Opcoes): Promise<number> {
     const candidates = [
       join(folder, "bundle.json"),
       join(folder, "export", name, "bundle.json"),
-      join(folder, "..", "..", "export", name.replace(/^lab-/, ""), "bundle.json"),
+      join(
+        folder,
+        "..",
+        "..",
+        "export",
+        name.replace(/^lab-/, ""),
+        "bundle.json",
+      ),
       folder,
     ];
     const bundlePath = candidates.find(
@@ -368,11 +383,11 @@ async function runMerge(options: Opcoes): Promise<number> {
       throw new BriefingError(
         "ARTIFACT_MISSING",
         `bundle.json não encontrado pra página "${name}" em ${folder}`,
-        { hint: "rode briefingjs build na pasta antes do merge" },
+        { hint: "rode briefingjs build na folder antes do merge" },
       );
     return {
       name,
-      bundle: JSON.parse(readFileSync(bundlePath, "utf8")) as unknown,
+      bundle: parseJsonValue(readFileSync(bundlePath, "utf8")),
     };
   });
   const outputPath = resolve(options.output ?? "briefingjs-merged.fig");
@@ -388,7 +403,7 @@ async function runMerge(options: Opcoes): Promise<number> {
     console.error(`[briefingjs] aviso: ${warning}`);
   console.log(
     `[briefingjs] .fig unido em ${outputPath}: ${report.pages.length} páginas ` +
-      `(${report.pages.map((p) => `${p.name}: ${p.frames} frames, ${p.components} componentes`).join("; ")}); ` +
+      `(${report.pages.map((p) => `${p.name}: ${p.frames} frames, ${p.components} components`).join("; ")}); ` +
       `coleções ${report.collections.map((c) => `${c.name} (${c.variables} variáveis, ${c.modes.join("/")})`).join(", ") || "nenhuma"}`,
   );
   if (report.failures.length) {
@@ -402,59 +417,61 @@ async function runMerge(options: Opcoes): Promise<number> {
     "[briefingjs] conferência página a página: sem divergência de erro",
   );
   console.log(
-    "[briefingjs] Figma real: arquivo unido ainda não importado nesta rodada",
+    "[briefingjs] Figma real: file unido ainda não importado nesta rodada",
   );
   return 0;
 }
 
-async function comandoValidate(opcoes: Opcoes): Promise<number> {
-  const sites = sitesDaPasta(opcoes.pasta, opcoes, false);
+async function comandoValidate(options: Opcoes): Promise<number> {
+  const sites = sitesDaPasta(options.folder, options, false);
   let falhou = false;
   for (const site of sites) {
-    const gabaritoPath = join(site.outputDir, "gabarito.json");
+    const gabaritoPath = join(site.outputDir, "reference.json");
     const graphPath = existsSync(join(site.outputDir, "bundle-graph.json"))
       ? join(site.outputDir, "bundle-graph.json")
-      : join(site.outputDir, "bundle-grafo.json");
-    for (const caminho of [gabaritoPath, graphPath]) {
-      if (!existsSync(caminho)) {
+      : join(site.outputDir, "bundle-graph.json");
+    for (const path of [gabaritoPath, graphPath]) {
+      if (!existsSync(path)) {
         throw new BriefingError(
           "ARTIFACT_MISSING",
-          `artefato não encontrado: ${caminho}`,
+          `artefato não encontrado: ${path}`,
           { hint: "rode briefingjs build antes de validate" },
         );
       }
     }
-    const gabarito = JSON.parse(readFileSync(gabaritoPath, "utf8")) as Gabarito;
+    const reference = JSON.parse(
+      readFileSync(gabaritoPath, "utf8"),
+    ) as Reference;
     const graph = JSON.parse(readFileSync(graphPath, "utf8")) as BundleGraph;
     const bundlePath = join(site.outputDir, "bundle.json");
     const bundle = existsSync(bundlePath)
-      ? (JSON.parse(readFileSync(bundlePath, "utf8")) as unknown)
+      ? parseJsonValue(readFileSync(bundlePath, "utf8"))
       : graph;
-    const figNome = readdirSync(site.outputDir).find((nome) =>
-      nome.endsWith(".fig"),
+    const figNome = readdirSync(site.outputDir).find((name) =>
+      name.endsWith(".fig"),
     );
     const figBytes = figNome
       ? readFileSync(join(site.outputDir, figNome))
       : undefined;
     if (!figBytes) {
       console.log(
-        `[briefingjs] ${site.name}: sem .fig em ${site.outputDir} — camada .fig não comparada`,
+        `[briefingjs] ${site.name}: sem .fig em ${site.outputDir} — layer .fig não comparada`,
       );
     }
     // Prova e mapa lidos do artefato emitido — nunca regenerados.
-    const provaPath = join(site.outputDir, "prova.txt");
-    const provaTxt = existsSync(provaPath)
-      ? readFileSync(provaPath, "utf8")
+    const proofPath = join(site.outputDir, "proof.txt");
+    const provaTxt = existsSync(proofPath)
+      ? readFileSync(proofPath, "utf8")
       : null;
     const mapaPath = join(site.outputDir, "fig-node-map.json");
     const figNodeMap = existsSync(mapaPath)
       ? (JSON.parse(readFileSync(mapaPath, "utf8")) as FigNodeMap)
       : null;
-    // Renders externos declarados (screenshotRenders) pro diff.
+    // Renders externos declareds (screenshotRenders) pro diff.
     const externos: ScreenshotPair[] = [];
     for (const declaracao of site.screenshotRenders ?? []) {
-      const lerPng = (caminho: string) => {
-        const absoluto = resolve(site.projectRoot, caminho);
+      const lerPng = (path: string) => {
+        const absoluto = resolve(site.projectRoot, path);
         if (!existsSync(absoluto))
           throw new BriefingError(
             "ARTIFACT_MISSING",
@@ -464,31 +481,31 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
         const decodificado = decodePng(png);
         return { png, width: decodificado.width, height: decodificado.height };
       };
-      const esperado = lerPng(declaracao.expected);
+      const expected = lerPng(declaracao.expected);
       const obtido = lerPng(declaracao.obtained);
-      const rota = declaracao.route ?? "/";
+      const route = declaracao.route ?? "/";
       const breakpoint = declaracao.breakpoint ?? "wide";
       const nodes = graph.entities
-        .filter((e) => e.kind === "no" && e.route === rota && e.rect)
+        .filter((e) => e.kind === "no" && e.route === route && e.rect)
         .map((e) => ({
           id: e.id,
           name: e.name,
           rect: e.rect as NonNullable<typeof e.rect>,
         }));
       externos.push({
-        label: declaracao.label ?? "render externo declarado (site × export)",
+        label: declaracao.label ?? "render externo declared (site × export)",
         expected: {
-          route: rota,
+          route: route,
           breakpoint,
           ...(declaracao.section ? { section: declaracao.section } : {}),
-          width: esperado.width,
-          height: esperado.height,
-          png: esperado.png,
+          width: expected.width,
+          height: expected.height,
+          png: expected.png,
           origin: "external",
           nodes,
         },
         obtained: {
-          route: rota,
+          route: route,
           breakpoint,
           ...(declaracao.section ? { section: declaracao.section } : {}),
           width: obtido.width,
@@ -499,7 +516,7 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
         },
       });
     }
-    const report = await compareAll(gabarito, graph, figBytes, {
+    const report = await compareAll(reference, graph, figBytes, {
       provaTxt,
       figNodeMap,
       ...(externos.length ? { screenshots: externos } : {}),
@@ -507,7 +524,7 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
     console.log(
       `[briefingjs] ${site.name}: comparador ${report.ok ? "ok" : "REPROVOU"} — ` +
         `${report.summary.failures} falhas, ${report.summary.limitations} limitações ` +
-        `(${report.summary.nodesExpected} nós esperados, ${report.summary.nodesObtained} obtidos)`,
+        `(${report.summary.nodesExpected} nós expecteds, ${report.summary.nodesObtained} obtidos)`,
     );
     for (const achado of report.findings.slice(0, 20)) {
       console.log(
@@ -518,43 +535,45 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
     // Varredura do conjunto completo já emitido (manifesto, bundle,
     // gabarito, compare-report, paleta, screenshots, .fig
     // decodificado): achado bloqueante sai 1 mesmo com comparador ok.
-    const artefatos: ArtifactInput[] = [];
-    const andar = (pasta: string): void => {
-      for (const entrada of readdirSync(pasta, { withFileTypes: true })) {
-        const caminho = join(pasta, entrada.name);
-        if (entrada.isDirectory()) andar(caminho);
-        else if (entrada.isFile() && statSync(caminho).isFile()) {
-          const rel = relative(site.outputDir, caminho).replace(/\\/g, "/");
-          artefatos.push({ path: rel, content: readFileSync(caminho) });
+    const artifacts: ArtifactInput[] = [];
+    const walk = (folder: string): void => {
+      for (const input of readdirSync(folder, { withFileTypes: true })) {
+        const path = join(folder, input.name);
+        if (input.isDirectory()) walk(path);
+        else if (input.isFile() && statSync(path).isFile()) {
+          const rel = relative(site.outputDir, path).replace(/\\/g, "/");
+          artifacts.push({ path: rel, content: readFileSync(path) });
         }
       }
     };
-    andar(site.outputDir);
+    walk(site.outputDir);
     if (figBytes && figNome) {
-      const entradaFig = artefatos.find((a) => a.path === figNome);
+      const entradaFig = artifacts.find((a) => a.path === figNome);
       if (entradaFig)
         entradaFig.decodedTexts = await decodeFigStrings(figBytes).catch(
           () => [] as string[],
         );
     }
-    const svgPaleta = artefatos.find((a) => a.path === "paleta/palette.svg");
-    const jpgPaleta = artefatos.find((a) => a.path === "paleta/palette.jpg");
-    if (jpgPaleta && svgPaleta)
-      jpgPaleta.sourceText = new TextDecoder().decode(
-        svgPaleta.content as Uint8Array,
+    const paletteSvg = artifacts.find((a) => a.path === "palette/palette.svg");
+    const paletteJpgFile = artifacts.find(
+      (a) => a.path === "palette/palette.jpg",
+    );
+    if (paletteJpgFile && paletteSvg)
+      paletteJpgFile.sourceText = new TextDecoder().decode(
+        paletteSvg.content as Uint8Array,
       );
     const assets = collectAssets(bundle, graph, {
       declarations: site.assets ?? [],
       siteRoot: site.root,
     });
-    const security = scanArtifacts(artefatos, assets);
+    const security = scanArtifacts(artifacts, assets);
     assertScannedPaths(
       security,
-      artefatos.map((a) => a.path),
+      artifacts.map((a) => a.path),
     );
     console.log(
       `[briefingjs] ${site.name}: segurança ${security.ok ? "ok" : "BLOQUEANTE"} — ` +
-        `${security.scannedPaths.length} artefatos varridos, ` +
+        `${security.scannedPaths.length} artifacts varridos, ` +
         `${security.blocking} bloqueante(s), ${security.warnings} aviso(s)`,
     );
     for (const achado of security.findings.slice(0, 20))
@@ -568,39 +587,43 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
   return falhou ? 1 : 0;
 }
 
-function comandoInit(opcoes: Opcoes): number {
-  const raiz = resolve(opcoes.pasta);
-  const { config, created, path } = loadOrDiscoverInfo(raiz);
+function comandoInit(options: Opcoes): number {
+  const root = resolve(options.folder);
+  const { config, created, path } = loadOrDiscoverInfo(root);
   console.log(
     created
       ? `[briefingjs] descoberto e gravado: ${path}`
-      : `[briefingjs] config existente respeitada: ${path}`,
+      : `[briefingjs] config existing respeitada: ${path}`,
   );
-  for (const site of resolveSites(raiz, config)) {
+  for (const site of resolveSites(root, config)) {
     const deteccao = detectSite(site.root);
     console.log(
       `  site ${site.name}: builder ${site.builder}` +
         (deteccao.evidence.length ? ` (${deteccao.evidence.join("; ")})` : "") +
-        `, raiz ${site.root}, saída ${site.outputDir}`,
+        `, root ${site.root}, saída ${site.outputDir}`,
+    );
+    const registros = detectRegistries(site.root);
+    console.log(
+      `    framework ${registros.framework ?? "não detectado"}, builder(registro) ${registros.builder ?? "não detectado"}`,
     );
     for (const limitacao of deteccao.limitations)
       console.log(`    limitação: ${limitacao}`);
     for (const fonte of site.capture.axesSource)
-      console.log(`    captura: ${fonte}`);
+      console.log(`    captureMode: ${fonte}`);
     console.log(
-      "    captura: rotas descobertas do motor + crawl de links internos (routes/--rotas é override)",
+      "    captureMode: routes descobertas do motor + crawl de links internos (routes/--routes é override)",
     );
   }
   return 0;
 }
 
-async function comandoDoctor(opcoes: Opcoes): Promise<number> {
-  const raiz = resolve(opcoes.pasta);
+async function comandoDoctor(options: Opcoes): Promise<number> {
+  const root = resolve(options.folder);
   let essencialFaltando = false;
-  const linha = (ok: boolean | null, texto: string): void => {
-    console.log(`  ${ok === null ? "!" : ok ? "✓" : "✗"} ${texto}`);
+  const linha = (ok: boolean | null, text: string): void => {
+    console.log(`  ${ok === null ? "!" : ok ? "✓" : "✗"} ${text}`);
   };
-  console.log(`[briefingjs] doctor em ${raiz}`);
+  console.log(`[briefingjs] doctor em ${root}`);
 
   const nodeMaior = Number(process.versions.node.split(".")[0]);
   linha(
@@ -614,7 +637,7 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
     bun.status === 0 ? true : null,
     bun.status === 0
       ? `bun ${bun.stdout.trim()}`
-      : "bun não encontrado (build usa o gerenciador do projeto; npm serve)",
+      : "bun não encontrado (build usa o packageManager do project; npm serve)",
   );
 
   // Navegador: Playwright resolvível a partir do briefingjs ou
@@ -639,7 +662,7 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
   } catch {
     linha(null, "playwright não resolvível a partir do briefingjs");
   }
-  const sistema = acharNavegador();
+  const sistema = findBrowser();
   if (sistema) {
     linha(true, `chromium/chrome do sistema via CDP (${sistema})`);
     navegadorOk = true;
@@ -647,7 +670,7 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
   if (!navegadorOk) {
     linha(
       false,
-      "nenhum navegador pra captura renderizada — gabarito exige navegador",
+      "nenhum browser pra captureMode renderizada — reference exige browser",
     );
     essencialFaltando = true;
   }
@@ -673,22 +696,31 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
     linha(null, `CDP: ${drivers.cdp.limitation}`);
   }
 
-  const deteccao = detectSite(raiz);
+  const deteccao = detectSite(root);
+  const registros = detectRegistries(root);
+  linha(
+    registros.framework !== null,
+    `framework detectado: ${registros.framework ?? "nenhum"} (registro src/frameworks)`,
+  );
+  linha(
+    registros.builder !== null,
+    `builder do registro: ${registros.builder ?? "nenhum"} (registro src/builders)`,
+  );
   linha(
     deteccao.builder !== "unknown",
     deteccao.builder !== "unknown"
       ? `builder detectado: ${deteccao.builder} (${deteccao.evidence.join("; ")})`
-      : "builder não detectado nesta pasta (monorepo? rode init pra varrer sites)",
+      : "builder não detectado nesta folder (monorepo? rode init pra scan sites)",
   );
 
   try {
-    const config = loadConfig(raiz);
+    const config = loadConfig(root);
     if (config) {
       linha(true, `${CONFIG_FILE} válido: ${config.sites.length} site(s)`);
-      for (const site of resolveSites(raiz, config)) {
+      for (const site of resolveSites(root, config)) {
         linha(
           site.builder !== "unknown",
-          `  site ${site.name}: ${site.builder}, raiz ${site.root}`,
+          `  site ${site.name}: ${site.builder}, root ${site.root}`,
         );
         if (site.builder === "unknown") essencialFaltando = true;
       }
@@ -709,18 +741,18 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
 }
 
 export async function main(args: string[]): Promise<number> {
-  const { comando, opcoes } = parseArgs(args);
+  const { comando, options } = parseArgs(args);
   switch (comando) {
     case "init":
-      return comandoInit(opcoes);
+      return comandoInit(options);
     case "doctor":
-      return comandoDoctor(opcoes);
+      return comandoDoctor(options);
     case "build":
-      return comandoBuild(opcoes);
+      return comandoBuild(options);
     case "validate":
-      return comandoValidate(opcoes);
+      return comandoValidate(options);
     case "merge":
-      return runMerge(opcoes);
+      return runMerge(options);
     case "--ajuda":
     case "--help":
     case "-h":
@@ -739,15 +771,15 @@ export async function main(args: string[]): Promise<number> {
 // sem resolver o symlink fazia o bin sair 0 sem executar nada.
 // realpathSync dos dois lados é a comparação certa.
 const executadoDireto = (() => {
-  const entrada = process.argv[1];
-  if (entrada === undefined) return false;
+  const input = process.argv[1];
+  if (input === undefined) return false;
   try {
     return (
-      realpathSync(resolve(entrada)) ===
+      realpathSync(resolve(input)) ===
       realpathSync(fileURLToPath(import.meta.url))
     );
   } catch {
-    return import.meta.url === pathToFileURL(resolve(entrada)).href;
+    return import.meta.url === pathToFileURL(resolve(input)).href;
   }
 })();
 if (executadoDireto) {

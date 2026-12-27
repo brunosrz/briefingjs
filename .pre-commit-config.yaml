@@ -29,6 +29,11 @@ repos:
         language: system
         pass_filenames: false
         types_or: [ts, tsx]
+      - id: raw-typing
+        name: tipagem extrema (sem any/object/Record cru/as unknown/ts-ignore)
+        entry: node tools/check-raw-typing.mjs
+        language: system
+        types_or: [ts, tsx, javascript, jsx]
       - id: ruff
         name: ruff (python + SConstruct)
         entry: bash -c 'uvx ruff check SConstruct && uvx ruff format --check SConstruct && if git ls-files "*.py" | grep -q .; then uvx ruff check . && uvx ruff format --check .; fi'

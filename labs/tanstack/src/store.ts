@@ -2,6 +2,39 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 
+// Valor JSON persistível, recursivo: é o que pode morar no
+// localStorage e nas variáveis salvas do programa do terminal.
+// Estado vindo de fora entra como unknown e só vira domínio
+// depois dos guards abaixo, sem cast cru.
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+export type JsonObject = { [key: string]: JsonValue };
+
+export function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isJsonValue(value: unknown, maxDepth = 20): value is JsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+  if (typeof value === "number") return Number.isFinite(value);
+  if (maxDepth <= 0) return false;
+  if (Array.isArray(value)) {
+    return value.every((item) => isJsonValue(item, maxDepth - 1));
+  }
+  if (isJsonObject(value)) {
+    return Object.values(value).every((item) =>
+      isJsonValue(item, maxDepth - 1),
+    );
+  }
+  return false;
+}
+
 export type Idioma = "pt" | "en";
 
 // `?lang=en` na URL vence o estado salvo, igual ao labs/html;
@@ -17,6 +50,17 @@ export function idiomaDaUrl(
 }
 
 export type Aba = "editor" | "terminal" | "grafo" | "markdown" | "pdf" | "jogo";
+
+function isAba(value: JsonValue | undefined): value is Aba {
+  return (
+    value === "editor" ||
+    value === "terminal" ||
+    value === "grafo" ||
+    value === "markdown" ||
+    value === "pdf" ||
+    value === "jogo"
+  );
+}
 
 export interface Celula {
   x: number;
@@ -83,7 +127,7 @@ export interface EstadoTerminal {
   transcricao: EntradaTranscricao[] | null;
   rascunho: string;
   programa: {
-    variaveis: Record<string, unknown>;
+    variaveis: Record<string, JsonValue>;
     constantes: string[];
     funcoes: Record<string, string>;
   };
@@ -100,7 +144,12 @@ export interface EstadoLab {
   terminal: EstadoTerminal;
   markdown: string;
   trajetoria: string;
-  formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
+  formulario: {
+    nome: string;
+    email: string;
+    whatsapp: string;
+    mensagem: string;
+  };
   ordenacao: "nome" | "stack" | "tipo" | null;
   grafoNo: string | null;
   grafoFoco: string | null;
@@ -127,13 +176,16 @@ const jogoPadrao = (): EstadoJogo => ({
 // próxima música, como no jogo.gd dele.
 function sanitizarJogo(bruto: unknown): EstadoJogo {
   const jogo = jogoPadrao();
-  if (!bruto || typeof bruto !== "object") return jogo;
-  const salvo = bruto as Partial<Record<keyof EstadoJogo, unknown>>;
+  if (!isJsonObject(bruto)) return jogo;
+  const salvo = bruto;
   const recorde = Math.trunc(Number(salvo.recorde));
   // Recorde antigo era em pontos (10 por mordida); o da Cobrinha
   // é o tamanho dela. Valor grande demais cai pra conversão.
   if (Number.isFinite(recorde) && recorde > 0) {
-    jogo.recorde = Math.min(recorde > 324 ? Math.floor(recorde / 10) + 3 : recorde, 324);
+    jogo.recorde = Math.min(
+      recorde > 324 ? Math.floor(recorde / 10) + 3 : recorde,
+      324,
+    );
   }
   const melhorTempo = Number(salvo.melhorTempo);
   if (Number.isFinite(melhorTempo) && melhorTempo > 0) {
@@ -146,43 +198,70 @@ function sanitizarJogo(bruto: unknown): EstadoJogo {
   if (Number.isFinite(volume)) {
     jogo.volume = Math.min(1, Math.max(0, volume));
   }
-  const quantidade = (valor: unknown, min: number, max: number, padrao: number) => {
+  const quantidade = (
+    valor: JsonValue | undefined,
+    min: number,
+    max: number,
+    padrao: number,
+  ) => {
     const numero = Math.trunc(Number(valor));
-    return Number.isFinite(numero) ? Math.min(max, Math.max(min, numero)) : padrao;
+    return Number.isFinite(numero)
+      ? Math.min(max, Math.max(min, numero))
+      : padrao;
   };
   jogo.comidas = quantidade(salvo.comidas, 1, 8, 2);
   jogo.obstaculos = quantidade(salvo.obstaculos, 0, 12, 2);
-  const partida = salvo.partida as Partial<PartidaSalva> | null | undefined;
-  const celulasValidas = (lista: unknown, min: number, max: number): lista is Celula[] =>
-    Array.isArray(lista) &&
-    lista.length >= min &&
-    lista.length <= max &&
-    lista.every(
-      (c: Celula) =>
-        c &&
-        Number.isInteger(c.x) &&
-        Number.isInteger(c.y) &&
-        c.x >= 0 &&
-        c.x < 18 &&
-        c.y >= 0 &&
-        c.y < 18,
-    );
+  const partida = isJsonObject(salvo.partida) ? salvo.partida : null;
+  const parseCells = (
+    lista: JsonValue | undefined,
+    min: number,
+    max: number,
+  ): Celula[] | null => {
+    if (!Array.isArray(lista) || lista.length < min || lista.length > max) {
+      return null;
+    }
+    const cells: Celula[] = [];
+    for (const cell of lista) {
+      if (!isJsonObject(cell)) return null;
+      const { x, y } = cell;
+      if (
+        typeof x !== "number" ||
+        typeof y !== "number" ||
+        !Number.isInteger(x) ||
+        !Number.isInteger(y) ||
+        x < 0 ||
+        x >= 18 ||
+        y < 0 ||
+        y >= 18
+      ) {
+        return null;
+      }
+      cells.push({ x, y });
+    }
+    return cells;
+  };
+  const cobra = parseCells(partida?.cobra, 3, 324);
+  const comidas = parseCells(partida?.comidas, 1, 8);
+  const obstaculos = parseCells(partida?.obstaculos, 0, 12);
+  const dir = partida?.dir;
   if (
     partida &&
-    typeof partida === "object" &&
-    celulasValidas(partida.cobra, 3, 324) &&
-    celulasValidas(partida.comidas, 1, 8) &&
-    celulasValidas(partida.obstaculos, 0, 12) &&
-    partida.dir &&
-    [partida.dir.x, partida.dir.y].every((v) => [-1, 0, 1].includes(v)) &&
-    Math.abs(partida.dir.x) + Math.abs(partida.dir.y) === 1
+    cobra &&
+    comidas &&
+    obstaculos &&
+    isJsonObject(dir) &&
+    typeof dir.x === "number" &&
+    typeof dir.y === "number" &&
+    [-1, 0, 1].includes(dir.x) &&
+    [-1, 0, 1].includes(dir.y) &&
+    Math.abs(dir.x) + Math.abs(dir.y) === 1
   ) {
     const tempo = Number(partida.tempo);
     jogo.partida = {
-      cobra: partida.cobra.map((p) => ({ ...p })),
-      dir: { ...partida.dir },
-      comidas: partida.comidas.map((p) => ({ ...p })),
-      obstaculos: partida.obstaculos.map((p) => ({ ...p })),
+      cobra,
+      dir: { x: dir.x, y: dir.y },
+      comidas,
+      obstaculos,
       tempo: Number.isFinite(tempo) ? Math.min(Math.max(tempo, 0), 86400) : 0,
     };
   }
@@ -191,12 +270,14 @@ function sanitizarJogo(bruto: unknown): EstadoJogo {
 
 // Mesma sanitização do estado.pdf do labs/html, migrando o
 // formato antigo deste lab (pdfPagina/pdfEscala soltos).
-function sanitizarPdf(bruto: unknown, legado: { pdfPagina?: unknown; pdfEscala?: unknown }): EstadoPdf {
+function sanitizarPdf(
+  bruto: unknown,
+  legado: { pdfPagina?: JsonValue; pdfEscala?: JsonValue },
+): EstadoPdf {
   const pdf: EstadoPdf = { pagina: 1, escala: 1, x: null, y: null };
-  const salvo =
-    bruto && typeof bruto === "object"
-      ? (bruto as Partial<Record<keyof EstadoPdf, unknown>>)
-      : { pagina: legado.pdfPagina, escala: legado.pdfEscala };
+  const salvo: Partial<Record<keyof EstadoPdf, JsonValue>> = isJsonObject(bruto)
+    ? bruto
+    : { pagina: legado.pdfPagina, escala: legado.pdfEscala };
   const pagina = Math.trunc(Number(salvo.pagina));
   if (Number.isFinite(pagina) && pagina >= 1) {
     pdf.pagina = Math.min(pagina, 999);
@@ -214,11 +295,11 @@ function sanitizarPdf(bruto: unknown, legado: { pdfPagina?: unknown; pdfEscala?:
   return pdf;
 }
 
-function sanitizarVistaGrafo(salvo: Partial<EstadoLab>): VistaGrafo {
+function sanitizarVistaGrafo(salvo: JsonObject): VistaGrafo {
   const vista: VistaGrafo = { k: 1, x: 0, y: 0 };
   if (salvo.grafoCameraVersao !== 2) return vista;
-  const bruto = salvo.grafoVista as Partial<VistaGrafo> | undefined;
-  if (!bruto || typeof bruto !== "object") return vista;
+  const bruto = salvo.grafoVista;
+  if (!isJsonObject(bruto)) return vista;
   const k = Number(bruto.k);
   const x = Number(bruto.x);
   const y = Number(bruto.y);
@@ -237,15 +318,15 @@ const terminalPadrao = (): EstadoTerminal => ({
 });
 
 const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
-const textoSalvo = (v: unknown, max: number): string | null =>
+const textoSalvo = (v: JsonValue | undefined, max: number): string | null =>
   typeof v === "string" ? v.slice(0, max) : null;
 
 // Mesma sanitização do labs/html, migrando o formato antigo deste
 // lab (codigos como string solta e saida como string).
 function sanitizarCodigos(bruto: unknown): CodigosSalvos {
   const codigos: CodigosSalvos = {};
-  if (!bruto || typeof bruto !== "object") return codigos;
-  const salvo = bruto as Record<string, unknown>;
+  if (!isJsonObject(bruto)) return codigos;
+  const salvo = bruto;
   for (const arquivo of ARQUIVOS) {
     const porIdioma = salvo[arquivo];
     if (typeof porIdioma === "string") {
@@ -253,10 +334,10 @@ function sanitizarCodigos(bruto: unknown): CodigosSalvos {
       if (codigo !== null) codigos[arquivo] = { pt: codigo };
       continue;
     }
-    if (!porIdioma || typeof porIdioma !== "object") continue;
+    if (!isJsonObject(porIdioma)) continue;
     const limpo: Partial<Record<Idioma, string>> = {};
     for (const lang of ["pt", "en"] as const) {
-      const codigo = textoSalvo((porIdioma as Record<string, unknown>)[lang], 60000);
+      const codigo = textoSalvo(porIdioma[lang], 60000);
       if (codigo !== null) limpo[lang] = codigo;
     }
     if (Object.keys(limpo).length) codigos[arquivo] = limpo;
@@ -268,16 +349,16 @@ function sanitizarSaida(bruto: unknown): EstadoSaida | null {
   if (typeof bruto === "string" && bruto) {
     return { texto: bruto.slice(0, 20000), erro: false };
   }
-  if (!bruto || typeof bruto !== "object") return null;
-  const texto = textoSalvo((bruto as Record<string, unknown>).texto, 20000);
+  if (!isJsonObject(bruto)) return null;
+  const texto = textoSalvo(bruto.texto, 20000);
   if (texto === null) return null;
-  return { texto, erro: (bruto as Record<string, unknown>).erro === true };
+  return { texto, erro: bruto.erro === true };
 }
 
 function sanitizarTerminal(bruto: unknown): EstadoTerminal {
   const terminal = terminalPadrao();
-  if (!bruto || typeof bruto !== "object") return terminal;
-  const t = bruto as Record<string, unknown>;
+  if (!isJsonObject(bruto)) return terminal;
+  const t = bruto;
   if (Array.isArray(t.historico)) {
     terminal.historico = t.historico
       .filter((v): v is string => typeof v === "string")
@@ -286,23 +367,26 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
   }
   if (Array.isArray(t.transcricao)) {
     terminal.transcricao = t.transcricao
-      .filter(
-        (e): e is EntradaTranscricao =>
-          !!e &&
-          typeof e === "object" &&
-          ((e as EntradaTranscricao).t === "cmd" || (e as EntradaTranscricao).t === "out") &&
-          typeof (e as EntradaTranscricao).v === "string",
-      )
-      .map((e) => ({ t: e.t, v: e.v.slice(0, 6000) }))
+      .flatMap((entry): EntradaTranscricao[] => {
+        if (!isJsonObject(entry)) return [];
+        const { t: entryType, v: entryValue } = entry;
+        if (
+          (entryType !== "cmd" && entryType !== "out") ||
+          typeof entryValue !== "string"
+        ) {
+          return [];
+        }
+        return [{ t: entryType, v: entryValue.slice(0, 6000) }];
+      })
       .slice(-300);
   }
   terminal.rascunho = textoSalvo(t.rascunho, 1000) ?? "";
-  if (t.programa && typeof t.programa === "object") {
-    const p = t.programa as Record<string, unknown>;
+  if (isJsonObject(t.programa)) {
+    const p = t.programa;
     const nomeValido = (n: string) => /^[A-Za-z_$][\w$]*$/.test(n);
-    if (p.variaveis && typeof p.variaveis === "object") {
+    if (isJsonObject(p.variaveis)) {
       for (const [nome, valor] of Object.entries(p.variaveis).slice(0, 50)) {
-        if (!nomeValido(nome)) continue;
+        if (!nomeValido(nome) || !isJsonValue(valor)) continue;
         try {
           if (JSON.stringify(valor).length <= 4000) {
             terminal.programa.variaveis[nome] = valor;
@@ -317,7 +401,7 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
         .filter((n): n is string => typeof n === "string" && nomeValido(n))
         .slice(0, 50);
     }
-    if (p.funcoes && typeof p.funcoes === "object") {
+    if (isJsonObject(p.funcoes)) {
       for (const [nome, fonte] of Object.entries(p.funcoes).slice(0, 20)) {
         const texto = textoSalvo(fonte, 2000);
         if (nomeValido(nome) && texto !== null) {
@@ -326,8 +410,8 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
       }
     }
   }
-  if (t.aguardandoInput && typeof t.aguardandoInput === "object") {
-    const brutoInput = t.aguardandoInput as Record<string, unknown>;
+  if (isJsonObject(t.aguardandoInput)) {
+    const brutoInput = t.aguardandoInput;
     const pergunta = textoSalvo(brutoInput.pergunta, 500);
     const resto = textoSalvo(brutoInput.resto, 2000);
     if (pergunta !== null && resto !== null) {
@@ -340,7 +424,11 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
-      idioma: idiomaDaUrl() ?? "pt",
+      // SSR e primeiro render do cliente idênticos (pt): ler
+      // ?lang= da window aqui divergia todo texto na hidratação
+      // (React #418). URL/persist entram pós-mount (skipHydration
+      // + rehydrate na raiz), com idiomaDaUrl vencendo no merge.
+      idioma: "pt",
       tema: "escuro",
       aba: "editor",
       arquivo: "briefing",
@@ -361,30 +449,55 @@ export const useLab = create<EstadoLab>()(
     })),
     {
       name: "brunosrz-lab-tanstack-v1",
+      skipHydration: true,
       // Estado salvo antigo (sem musica/partida) migra sem perder
       // recorde/opções; o resto mantém o merge raso de antes.
       merge: (persistido, atual) => {
-        const salvo = (persistido ?? {}) as Partial<EstadoLab> & {
-          pdfPagina?: unknown;
-          pdfEscala?: unknown;
+        // Campo a campo com guard: o salvo é JSON qualquer até
+        // provar o contrário; chave desconhecida não entra.
+        const salvo: JsonObject = isJsonObject(persistido) ? persistido : {};
+        const formularioSalvo: JsonObject = isJsonObject(salvo.formulario)
+          ? salvo.formulario
+          : {};
+        const formText = (key: string): string => {
+          const value = formularioSalvo[key];
+          return typeof value === "string" ? value : "";
         };
-        const formularioSalvo = (salvo.formulario ?? {}) as Partial<EstadoLab["formulario"]>;
-        const { pdfPagina, pdfEscala, ...resto } = salvo;
+        const savedText = (key: string, fallback: string): string => {
+          const value = salvo[key];
+          return typeof value === "string" ? value : fallback;
+        };
         return {
-          ...atual,
-          ...resto,
           idioma:
             idiomaDaUrl() ??
             (salvo.idioma === "en" || salvo.idioma === "pt"
               ? salvo.idioma
               : atual.idioma),
+          tema:
+            salvo.tema === "claro" || salvo.tema === "escuro"
+              ? salvo.tema
+              : atual.tema,
+          aba: isAba(salvo.aba) ? salvo.aba : atual.aba,
+          arquivo: savedText("arquivo", atual.arquivo),
+          markdown: savedText("markdown", atual.markdown),
+          trajetoria: savedText("trajetoria", atual.trajetoria),
+          ordenacao:
+            salvo.ordenacao === "nome" ||
+            salvo.ordenacao === "stack" ||
+            salvo.ordenacao === "tipo" ||
+            salvo.ordenacao === null
+              ? salvo.ordenacao
+              : atual.ordenacao,
           formulario: {
-            nome: formularioSalvo.nome ?? "",
-            email: formularioSalvo.email ?? "",
-            whatsapp: formularioSalvo.whatsapp ?? "",
-            mensagem: formularioSalvo.mensagem ?? "",
+            nome: formText("nome"),
+            email: formText("email"),
+            whatsapp: formText("whatsapp"),
+            mensagem: formText("mensagem"),
           },
-          grafoNo: typeof salvo.grafoNo === "string" ? salvo.grafoNo.slice(0, 160) : null,
+          grafoNo:
+            typeof salvo.grafoNo === "string"
+              ? salvo.grafoNo.slice(0, 160)
+              : null,
           grafoFoco:
             salvo.grafoCameraVersao === 2 && typeof salvo.grafoFoco === "string"
               ? salvo.grafoFoco.slice(0, 160)
@@ -394,7 +507,10 @@ export const useLab = create<EstadoLab>()(
           codigos: sanitizarCodigos(salvo.codigos),
           saida: sanitizarSaida(salvo.saida),
           terminal: sanitizarTerminal(salvo.terminal),
-          pdf: sanitizarPdf(salvo.pdf, { pdfPagina, pdfEscala }),
+          pdf: sanitizarPdf(salvo.pdf, {
+            pdfPagina: salvo.pdfPagina,
+            pdfEscala: salvo.pdfEscala,
+          }),
           jogo: sanitizarJogo(salvo.jogo),
           set: atual.set,
         };

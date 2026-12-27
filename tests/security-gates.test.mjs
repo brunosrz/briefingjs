@@ -1,0 +1,805 @@
+// Escopo B: segurança decodificada/quarantine, licença por
+// evidência, gate proof-txt, .fig nó a nó, screenshot PNG,
+// palette.jpg opt-in e evidência Figma real separada da emissão.
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { main } from "../src/cli/index.ts";
+import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
+import { checkProof, parseProof } from "../src/compare/proof-check.ts";
+import { bundleToGraph, referenceFromBundle } from "../src/core/graph.ts";
+import { decodePng } from "../src/core/png.ts";
+import {
+  assertScannedPaths,
+  checkAssetLicenses,
+  classifyAsset,
+  redactSecrets,
+  scanArtifacts,
+} from "../src/core/security.ts";
+import { resolveSites, validateConfig } from "../src/detect/detect.ts";
+import { collectAssets } from "../src/emit/assets.ts";
+import {
+  decodeFigNodes,
+  emitAll,
+  inspectFigPaints,
+  SecurityBlockedError,
+} from "../src/emit/emit.ts";
+import { generateFig } from "../src/emit/fig-bundle.ts";
+import { buildFigNodeMap } from "../src/emit/fig-nodes.ts";
+
+const bundleAntigo = (extra = {}) => ({
+  version: 1,
+  generatedAt: "2026-12-26T00:00:00.000Z",
+  project: {
+    folder: ".",
+    name: "probe",
+    framework: "html",
+    packageManager: null,
+    devScript: null,
+  },
+  captureMode: "browser",
+  theme: {
+    light: { "--bg": "#ffffff", "--fg": "#111111" },
+    dark: { "--bg": "#000000", "--fg": "#eeeeee" },
+    defaultMode: "light",
+  },
+  components: [],
+  library: [],
+  screens: [
+    {
+      route: "/",
+      title: "Probe",
+      size: { name: "wide", width: 1366, height: 768 },
+      root: {
+        tag: "body",
+        classes: [],
+        styles: { "background-color": "#ffffff" },
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [
+          {
+            tag: "div",
+            classes: ["card"],
+            text: "Ola mundo",
+            styles: { color: "#111111", "font-family": "Inter, sans-serif" },
+            rect: { x: 40, y: 40, width: 320, height: 200 },
+            children: [],
+          },
+        ],
+      },
+    },
+  ],
+  warnings: [],
+  ...extra,
+});
+
+const grafoEGabarito = (bundle) => ({
+  graph: bundleToGraph(bundle, { builder: "html", site: "probe" }),
+  reference: referenceFromBundle(bundle, {
+    builder: "html",
+    site: "probe",
+    baseUrl: "http://127.0.0.1:1/",
+  }),
+});
+
+function pngRgb(width, height, rgb) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (kind, data) => {
+    const cab = Buffer.alloc(8);
+    cab.writeUInt32BE(data.length, 0);
+    cab.write(kind, 4, "ascii");
+    const rodape = Buffer.alloc(4);
+    rodape.writeUInt32BE(crc(Buffer.concat([cab.subarray(4), data])), 0);
+    return Buffer.concat([cab, data, rodape]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const linhas = [];
+  for (let y = 0; y < height; y++) {
+    const linha = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) linha.set(rgb, 1 + x * 3);
+    linhas.push(linha);
+  }
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflateSync(Buffer.concat(linhas))),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
+}
+
+describe("varredura enxerga decodificado", () => {
+  const segredo = `ghp_${"a".repeat(36)}`;
+  test(".aco UTF-16BE, PDF Tj quebrado/escaped, JPG metadado e fonte", () => {
+    // .aco v2 com nome = segredo em UTF-16BE
+    const name = `${segredo}\0`;
+    const aco = Buffer.concat([
+      Buffer.from([0, 2, 0, 1, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0]),
+      (() => {
+        const b = Buffer.alloc(4);
+        b.writeUInt32BE(name.length);
+        return b;
+      })(),
+      Buffer.from(name, "utf16le").swap16(),
+    ]);
+    const pdf = new TextEncoder().encode(
+      `%PDF-1.4\nBT (ghp_${"a".repeat(20)}) Tj (${"a".repeat(16)}) Tj ET\n` +
+        `BT (Bearer abcdefghijklmnop\\(qrst) Tj ET\n%%EOF`,
+    );
+    const comentario = Buffer.from(`token: "${segredo}"`, "latin1");
+    const jpg = new Uint8Array(
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8, 0xff, 0xfe]),
+        (() => {
+          const b = Buffer.alloc(2);
+          b.writeUInt16BE(comentario.length + 2);
+          return b;
+        })(),
+        comentario,
+        Buffer.from([0xff, 0xd9]),
+      ]),
+    );
+    const report = scanArtifacts([
+      { path: "palette/adobe-swatch.aco", content: new Uint8Array(aco) },
+      { path: "report.pdf", content: pdf },
+      {
+        path: "palette/palette.jpg",
+        content: jpg,
+        sourceText: `<svg>${segredo}</svg>`,
+      },
+      {
+        path: "briefingjs.fig",
+        content: new Uint8Array([1, 2, 3]),
+        decodedTexts: [`name ${segredo}`],
+      },
+    ]);
+    expect(report.ok).toBe(false);
+    expect(report.scannedPaths).toEqual([
+      "briefingjs.fig",
+      "palette/adobe-swatch.aco",
+      "palette/palette.jpg",
+      "report.pdf",
+    ]);
+    const vias = new Set(report.findings.map((f) => f.via));
+    expect(vias.has("decoded")).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(segredo);
+    expect(() => assertScannedPaths(report, ["briefingjs.fig"])).toThrow(
+      "varrido sem emitir",
+    );
+    expect(() =>
+      assertScannedPaths(report, [
+        ...report.scannedPaths,
+        "briefingjs-manifest.json",
+      ]),
+    ).toThrow("fora da varredura: briefingjs-manifest.json");
+  });
+
+  test("redactSecrets não republica value", () => {
+    const text = redactSecrets(
+      `Bearer ${"x".repeat(24)} e ${segredo} API_KEY=value-secreto-123`,
+    );
+    expect(text).not.toContain(segredo);
+    expect(text).not.toContain("value-secreto-123");
+    expect(text).toContain("[redigido]");
+  });
+});
+
+describe("licença por evidência, sem inventar origin", () => {
+  test("remoto bloqueia, declared passa, fonte é aviso, project-file passa", () => {
+    expect(
+      classifyAsset({ src: "https://cdn.exemplo.com/foto.png" }).classification,
+    ).toBe("remote");
+    expect(
+      checkAssetLicenses([{ src: "https://cdn.exemplo.com/foto.png" }])[0]
+        .severity,
+    ).toBe("blocking");
+    expect(
+      checkAssetLicenses([
+        {
+          src: "https://cdn.exemplo.com/foto.png",
+          origin: "banco X",
+          license: "uso comercial",
+        },
+      ]),
+    ).toHaveLength(0);
+    const fonte = checkAssetLicenses([
+      { name: "FonteRara", kind: "fonte", embedded: false },
+    ]);
+    expect(fonte[0].severity).toBe("warning");
+    expect(
+      checkAssetLicenses([
+        {
+          src: "imagens/logo.svg",
+          classification: "project-file",
+          evidence: "file dentro do project: /project/imagens/logo.svg",
+        },
+      ]),
+    ).toHaveLength(0);
+    expect(checkAssetLicenses([{ src: "canvas:0.1" }])).toHaveLength(0);
+  });
+
+  test("coleta background-image e fontes do bundle/CSS", () => {
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children[0].styles["background-image"] =
+      "url(https://cdn.exemplo.com/background.png)";
+    const assets = collectAssets(bundle, null, {
+      cssSources: [
+        {
+          path: "/project/src/app.css",
+          css: "@font-face{font-family:'MinhaFonte';src:url(https://fonts.exemplo.com/m.woff2)}",
+        },
+      ],
+    });
+    const background = assets.find((a) => a.kind === "background");
+    expect(background.classification).toBe("remote");
+    expect(assets.some((a) => a.kind === "fonte" && a.name === "Inter")).toBe(
+      true,
+    );
+    expect(
+      assets.some((a) => a.kind === "fonte" && a.name === "MinhaFonte"),
+    ).toBe(true);
+    const declareds = collectAssets(bundle, null, {
+      declarations: [{ match: "https://cdn.exemplo.com/*", license: "CC0" }],
+    });
+    expect(declareds.find((a) => a.kind === "background").classification).toBe(
+      "declared",
+    );
+  });
+
+  test("config sites[].assets[]/paletteJpg/screenshotRenders valida e resolve", () => {
+    const config = validateConfig({
+      version: 1,
+      sites: [
+        {
+          root: ".",
+          builder: "html",
+          paletteJpg: true,
+          assets: [
+            { match: "https://fonts.gstatic.com/*", license: "OFL-1.1" },
+          ],
+          screenshotRenders: [
+            { expected: "a.png", obtained: "b.png", route: "/" },
+          ],
+        },
+      ],
+    });
+    const [site] = resolveSites("/tmp/project", config);
+    expect(site.paletteJpg).toBe(true);
+    expect(site.assets[0].license).toBe("OFL-1.1");
+    expect(site.screenshotRenders).toHaveLength(1);
+    expect(() =>
+      validateConfig({
+        sites: [{ root: ".", assets: [{ match: "x.png" }] }],
+      }),
+    ).toThrow("não declara nada");
+    expect(() =>
+      validateConfig({
+        sites: [{ root: ".", chaveInventada: 1 }],
+      }),
+    ).toThrow("chave desconhecida");
+  });
+});
+
+describe("emissão em quarantine + conjunto completo", () => {
+  test("segredo bloqueia e destination não recebe artefato", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-quarantine-"));
+    const outDir = join(dir, "figma");
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children[0].text = `ghp_${"b".repeat(36)}`;
+    const { graph, reference } = grafoEGabarito(bundle);
+    await expect(
+      emitAll(bundle, graph, reference, outDir),
+    ).rejects.toBeInstanceOf(SecurityBlockedError);
+    expect(existsSync(outDir)).toBe(false);
+  });
+
+  test("asset remoto bloqueia; declaração libera; manifesto registra tudo", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-licenca-"));
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children[0].image = {
+      src: "https://cdn.exemplo.com/foto.png",
+      kind: "png",
+      data: "",
+    };
+    const { graph, reference } = grafoEGabarito(bundle);
+    await expect(
+      emitAll(bundle, graph, reference, join(dir, "bloqueado")),
+    ).rejects.toThrow("sem origin/licença conhecida");
+    expect(existsSync(join(dir, "bloqueado"))).toBe(false);
+
+    const outDir = join(dir, "figma");
+    const resultado = await emitAll(bundle, graph, reference, outDir, {
+      assetDeclarations: [
+        {
+          match: "https://cdn.exemplo.com/*",
+          origin: "banco X",
+          license: "uso comercial",
+        },
+      ],
+      extraArtifacts: [
+        { path: "bundle.json", content: `${JSON.stringify(bundle)}\n` },
+        { path: "bundle-graph.json", content: `${JSON.stringify(graph)}\n` },
+      ],
+    });
+    const manifesto = resultado.manifest;
+    for (const expected of [
+      "briefingjs-manifest.json",
+      "bundle.json",
+      "bundle-graph.json",
+      "bundle-graph.json",
+      "reference.json",
+      "compare-report.json",
+      "fig-node-map.json",
+      "briefingjs.fig",
+      "palette/adobe-swatch.aco",
+      "palette/palette.pdf",
+      "proof.txt",
+    ])
+      expect(manifesto.security.scannedPaths).toContain(expected);
+    expect(manifesto.security.ok).toBe(true);
+    expect(manifesto.figmaRealEvidence.provedAt).toBe("2026-12-26");
+    expect(manifesto.figmaRealEvidence.url).toContain("figma.com/design/");
+    expect(manifesto.thisEmissionReimported).toBe(false);
+    expect(resultado.report.figmaRealEvidence.provedAt).toBe("2026-12-26");
+    expect(resultado.report.thisEmissionReimported).toBe(false);
+    // JPG fora do núcleo por padrão, README condicional, aviso propagado.
+    expect(existsSync(join(outDir, "palette/palette.jpg"))).toBe(false);
+    expect(
+      readFileSync(join(outDir, "palette/README.md"), "utf8"),
+    ).not.toContain("palette.jpg");
+    expect(manifesto.warnings.join(" ")).toContain(
+      "palette.jpg fora da emissão",
+    );
+    expect(manifesto.palette).toEqual({ jpgOptIn: false, jpgGenerated: false });
+  });
+
+  test("paletteJpg opt-in tenta gerar e README acompanha o resultado", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-jpg-"));
+    const bundle = bundleAntigo();
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir, {
+      paletteJpg: true,
+    });
+    expect(resultado.manifest.palette.jpgOptIn).toBe(true);
+    const readme = readFileSync(join(dir, "palette/README.md"), "utf8");
+    expect(readme.includes("palette.jpg")).toBe(
+      resultado.manifest.palette.jpgGenerated,
+    );
+    if (!resultado.manifest.palette.jpgGenerated)
+      expect(resultado.manifest.warnings.join(" ")).toContain(
+        "palette.jpg não gerado",
+      );
+  });
+});
+
+describe("gate proof-txt e .fig nó a nó", () => {
+  test("prova emitida passa; declaração adulterada reprova; ausência é limitação", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-prova-"));
+    const bundle = bundleAntigo();
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir);
+    const provaGate = resultado.report.gates.find(
+      (g) => g.comparator === "proof-txt",
+    );
+    expect(provaGate.status).toBe("pass");
+    const prova = readFileSync(join(dir, "proof.txt"), "utf8");
+    expect(parseProof(prova).screens).toBe(1);
+    expect(checkProof(prova, reference, graph)).toHaveLength(0);
+    const adulterada = prova
+      .replace("screens: 1", "screens: 7")
+      .replace('content: "Ola mundo"', 'content: "Texto inventado"');
+    const achados = checkProof(adulterada, reference, graph);
+    expect(
+      achados.some((a) => a.severity === "fail" && a.field === "proof.screens"),
+    ).toBe(true);
+    expect(achados.some((a) => a.field === "proof.content")).toBe(true);
+    const semProva = await compareAll(reference, graph);
+    expect(
+      semProva.gates.find((g) => g.comparator === "proof-txt").status,
+    ).toBe("limitation");
+  });
+
+  test("fig-node-map casa frame/nós/token; gate estrutural sem limitação de mapa", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-figmap-"));
+    const bundle = bundleAntigo();
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir);
+    const mapa = JSON.parse(
+      readFileSync(join(dir, "fig-node-map.json"), "utf8"),
+    );
+    expect(Object.values(mapa.map)).toContain("frame:/@wide");
+    expect(mapa.counts.matched).toBeGreaterThanOrEqual(3);
+    expect(mapa.unmatchedFig).toHaveLength(0);
+    expect(mapa.unmatchedExpected).toHaveLength(0);
+    const figGate = resultado.report.gates.find(
+      (g) => g.comparator === "fig-decodificado",
+    );
+    expect(figGate.status).not.toBe("fail");
+    expect(
+      resultado.report.findings.some((f) => f.field === "fig.nodeMap"),
+    ).toBe(false);
+  });
+});
+
+describe("screenshot PNG no pipeline", () => {
+  test("decoder próprio + diff determinismo rotulado + externo", () => {
+    const vermelho = pngRgb(32, 32, [255, 0, 0]);
+    const azul = pngRgb(32, 32, [0, 0, 255]);
+    const decodificado = decodePng(vermelho);
+    expect(decodificado.width).toBe(32);
+    expect([...decodificado.pixels.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
+    const base = {
+      route: "/",
+      breakpoint: "wide",
+      width: 32,
+      height: 32,
+      origin: "determinism",
+      nodes: [
+        {
+          id: "no:1",
+          name: "card",
+          rect: { x: 0, y: 0, width: 32, height: 32 },
+        },
+      ],
+    };
+    const igual = diffScreenshots({
+      expected: { ...base, png: vermelho },
+      obtained: { ...base, png: vermelho },
+    });
+    expect(igual.ok).toBe(true);
+    const divergente = diffScreenshots({
+      expected: { ...base, png: vermelho },
+      obtained: { ...base, png: azul },
+    });
+    expect(divergente.ok).toBe(false);
+    expect(divergente.findings[0].message).toContain("determinismo");
+    expect(divergente.regions[0].nodeIds).toContain("no:1");
+  });
+});
+
+describe("CLI validate sai 1 por segurança", () => {
+  test("artefato com segredo bloqueia mesmo com comparador ok", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-cli-"));
+    const bundle = bundleAntigo();
+    const { graph, reference } = grafoEGabarito(bundle);
+    writeFileSync(
+      join(dir, "briefingjs.json"),
+      JSON.stringify({
+        version: 1,
+        output: "briefingjs",
+        sites: [{ root: ".", builder: "html" }],
+      }),
+    );
+    await emitAll(bundle, graph, reference, join(dir, "briefingjs"));
+    writeFileSync(
+      join(dir, "briefingjs", "proof.txt"),
+      `${readFileSync(join(dir, "briefingjs", "proof.txt"), "utf8")}\n${`ghp_${"c".repeat(36)}`}\n`,
+    );
+    expect(await main(["validate", dir])).toBe(1);
+  });
+});
+
+describe("integração lab: alinhamento .fig, contagens, contraste, limitações", () => {
+  // Regressão 2026-12-26 (lab html, 241 falhas): position base-94
+  // ordenada por localeCompare embaralhava irmãos de mesmo nome;
+  // seletor expected sem #id do modelo; instância referenciada
+  // pelo id antigo (componente-2) não casava com componente:hash;
+  // span sintético de input ficava não-casado.
+  test("buildFigNodeMap casa instância, #id, sequência e span sintético", () => {
+    const posicao = (i) => {
+      const chars = [33, 33, 33, 33];
+      let v = i;
+      for (let k = 3; k >= 0; k--) {
+        chars[k] = 33 + (v % 94);
+        v = Math.floor(v / 94);
+      }
+      return String.fromCharCode(...chars);
+    };
+    const itens = Array.from({ length: 12 }, (_, i) => ({
+      tag: "article",
+      classes: ["item"],
+      rect: { x: 0, y: i * 40, width: 300, height: 40 },
+      children: [
+        {
+          tag: "h3",
+          classes: [],
+          text: `item-${i}`,
+          rect: { x: 0, y: i * 40, width: 300, height: 20 },
+          children: [],
+        },
+      ],
+    }));
+    const reference = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 1366, height: 768 },
+          limitations: [
+            {
+              path: "0",
+              tag: "header",
+              feature: "filter",
+              status: "aproximado",
+            },
+          ],
+          limitationsTotal: 1,
+          limitationsTruncated: 0,
+          root: {
+            tag: "body",
+            classes: [],
+            id: "no:body",
+            rect: { x: 0, y: 0, width: 1366, height: 768 },
+            children: [
+              {
+                tag: "header",
+                classes: ["topo"],
+                id: "no:topo",
+                component: "component-2",
+                rect: { x: 0, y: 0, width: 1366, height: 73 },
+                children: [],
+              },
+            ],
+          },
+        },
+      ],
+      components: [
+        {
+          id: "component:abc123",
+          name: "Topo",
+          model: {
+            tag: "header",
+            classes: ["topo"],
+            component: "component-2",
+            rect: { x: 0, y: 0, width: 1366, height: 73 },
+            children: [
+              {
+                tag: "section",
+                classes: ["secao"],
+                id: "projetos",
+                rect: { x: 0, y: 0, width: 1092, height: 500 },
+                children: [
+                  {
+                    tag: "input",
+                    classes: [],
+                    id: "busca",
+                    text: "Buscar no grafo",
+                    rect: { x: 0, y: 0, width: 200, height: 32 },
+                    children: [],
+                  },
+                  ...itens,
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    let local = 0;
+    const figNo = (type, name, parentGuid, index, extra = {}) => ({
+      guid: `1:${local++}`,
+      type,
+      name,
+      parentGuid,
+      position: posicao(index),
+      width: extra.width ?? 300,
+      height: extra.height ?? 40,
+      text: extra.text ?? null,
+      raw: {},
+    });
+    const nodes = [];
+    const doc = figNo("DOCUMENT", "Document", null, 0);
+    const canvas = figNo("CANVAS", "Página 1", doc.guid, 0);
+    const simbolo = figNo("SYMBOL", "Topo", canvas.guid, 0, {
+      width: 1366,
+      height: 73,
+    });
+    const secao = figNo("FRAME", "section#projetos.secao", simbolo.guid, 0, {
+      width: 1092,
+      height: 500,
+    });
+    const input = figNo("FRAME", "input#busca", secao.guid, 0, {
+      width: 200,
+      height: 32,
+    });
+    const span = figNo("TEXT", "span", input.guid, 0, {
+      text: "Buscar no grafo",
+    });
+    nodes.push(doc, canvas, simbolo, secao, input, span);
+    itens.forEach((_item, i) => {
+      const artigo = figNo("FRAME", "article.item", secao.guid, i + 1);
+      const h3 = figNo("TEXT", "h3", artigo.guid, 0, {
+        text: `item-${i}`,
+        height: 20,
+      });
+      nodes.push(artigo, h3);
+    });
+    const frame = figNo("FRAME", "/ · wide", canvas.guid, 1, {
+      width: 1366,
+      height: 768,
+    });
+    const body = figNo("FRAME", "body", frame.guid, 0, {
+      width: 1366,
+      height: 768,
+    });
+    const instance = figNo("INSTANCE", "Topo", body.guid, 0, {
+      width: 1366,
+      height: 73,
+    });
+    nodes.push(frame, body, instance);
+
+    const { nodeMap, findings } = buildFigNodeMap(
+      nodes,
+      { entities: [] },
+      reference,
+    );
+    expect(findings).toEqual([]);
+    expect(nodeMap.unmatchedFig).toEqual([]);
+    expect(nodeMap.unmatchedExpected).toEqual([]);
+    expect(nodeMap.map[instance.guid]).toBe("no:topo");
+    expect(nodeMap.map[span.guid]).toBe(nodeMap.map[input.guid]);
+  });
+
+  test("captureMode-limitations lê captureScreens[].limitations (não pass indevido)", async () => {
+    const bundle = bundleAntigo();
+    const { graph, reference } = grafoEGabarito(bundle);
+    reference.captureScreens[0].limitations = [
+      { path: "0", tag: "div", feature: "canvas", status: "aproximado" },
+      { path: "1", tag: "div", feature: "pseudo", status: "capturado" },
+    ];
+    reference.captureScreens[0].limitationsTotal = 2;
+    reference.captureScreens[0].limitationsTruncated = 0;
+    const report = await compareAll(reference, graph);
+    const gate = report.gates.find(
+      (g) => g.comparator === "captureMode-limitations",
+    );
+    expect(gate.status).toBe("limitation");
+    const achado = report.findings.find(
+      (f) => f.comparator === "captureMode-limitations",
+    );
+    expect(achado.obtained).toContain("2 limitação");
+    expect(achado.obtained).toContain("canvas:aproximado=1");
+  });
+
+  test("images não conta canvas; count declared não mascara calculada", () => {
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children = [
+      {
+        tag: "img",
+        classes: [],
+        image: {
+          src: "a.png",
+          kind: "png",
+          width: 10,
+          height: 10,
+          data: "iVBORw0KGgo=",
+        },
+        styles: {},
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        children: [],
+      },
+      {
+        tag: "canvas",
+        classes: [],
+        image: {
+          src: "canvas:0",
+          kind: "png",
+          width: 10,
+          height: 10,
+          data: "iVBORw0KGgo=",
+        },
+        styles: {},
+        rect: { x: 0, y: 20, width: 10, height: 10 },
+        children: [],
+      },
+    ];
+    const graph = bundleToGraph(bundle, { builder: "html", site: "probe" });
+    expect(graph.counts.images).toBe(1);
+    graph.counts.images = 99; // declared errado de propósito
+    return import("../src/compare/compare.ts").then(({ normalizeGraph }) => {
+      expect(normalizeGraph(graph).counts.images).toBe(1);
+      expect(normalizeGraph(graph).counts.canvas).toBe(1);
+    });
+  });
+
+  test("span sintético de input com color constante não liga em --text", async () => {
+    const bundle = bundleAntigo({
+      theme: {
+        light: { "--text": "#18181b", "--page": "#fafafa" },
+        dark: { "--text": "#fafafa", "--page": "#101013" },
+        defaultMode: "dark",
+      },
+      components: [
+        {
+          id: "component-1",
+          name: "Painel",
+          occurrences: 1,
+          model: {
+            tag: "div",
+            classes: ["painel"],
+            component: "component-1",
+            styles: { "background-color": "rgb(21, 21, 24)" },
+            constantColors: ["background-color"],
+            rect: { x: 0, y: 0, width: 400, height: 200 },
+            children: [
+              {
+                tag: "input",
+                classes: [],
+                id: "busca",
+                text: "Buscar no grafo",
+                attributes: { placeholder: "Buscar no grafo" },
+                styles: {
+                  color: "rgb(250, 250, 250)",
+                  "background-color": "rgba(255, 255, 255, 0.03)",
+                  "font-family": "Inter, sans-serif",
+                  "font-size": "14px",
+                },
+                constantColors: ["color", "background-color"],
+                rect: { x: 16, y: 16, width: 200, height: 32 },
+                children: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const paints = await inspectFigPaints(generateFig(bundle));
+    expect(paints.error).toBeNull();
+    expect(paints.contrastFailures).toEqual([]);
+  });
+});
+
+describe("geometria svg degenerada", () => {
+  test("path vertical (width 0, height real) não colapsa pra 0x0", async () => {
+    const bundle = bundleAntigo({
+      components: [
+        {
+          id: "component-1",
+          name: "Icone",
+          occurrences: 1,
+          model: {
+            tag: "svg",
+            classes: ["lucide"],
+            component: "component-1",
+            attributes: { viewbox: "0 0 24 24", width: "15", height: "15" },
+            styles: { display: "inline" },
+            rect: { x: 0, y: 0, width: 15, height: 15 },
+            children: [
+              {
+                tag: "path",
+                classes: [],
+                attributes: { d: "M12 19V5" },
+                styles: {
+                  display: "inline",
+                  fill: "none",
+                  stroke: "rgb(0, 0, 0)",
+                  "stroke-width": "2px",
+                },
+                rect: { x: 7.5, y: 3.125, width: 0, height: 8.75 },
+                children: [],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const nodes = await decodeFigNodes(generateFig(bundle));
+    const path = nodes.find((n) => n.name === "path");
+    expect(path).toBeTruthy();
+    expect(path.height).toBeCloseTo(8.75, 3);
+  });
+});

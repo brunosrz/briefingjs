@@ -1,24 +1,30 @@
-// .fig nó a nó estrutural: decodifica (lerFig, em emit.ts), casa
+// .fig nó a nó estrutural: decodifica (readFig, em emit.ts), casa
 // cada nó do .fig com o nó do grafo/gabarito pela estrutura —
 // frame da tela, símbolo do componente, filhos na ordem, nome
 // seletor, texto, tipo e tamanho — e grava fig-node-map.json
 // (guid -> graphId). Nó casado divergente é falha; nó que não casa
-// (extra no .fig ou esperado ausente) é limitação declarada, nunca
+// (extra no .fig ou expected ausente) é limitação declared, nunca
 // passe disfarçado: o gate só passa com tudo casado e igual.
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+import {
+  type FigGuid,
+  type FigNodeChange,
+  figGuid,
+  isJsonObject,
+  type JsonObject,
+} from "../vtypes/index.js";
+
+const isObj = isJsonObject;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
 const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
 
 export interface FigNode {
-  guid: string;
+  guid: FigGuid;
   type: string;
   name: string;
-  parentGuid: string | null;
+  parentGuid: FigGuid | null;
   position: string;
   width: number | null;
   height: number | null;
@@ -48,7 +54,7 @@ export interface FigNode {
   fillGeometry: FigPathGeometry[];
   /** Decoded strokeGeometry paths (commandsBlob resolved via blobs). */
   strokeGeometry: FigPathGeometry[];
-  raw: Obj;
+  raw: FigNodeChange;
 }
 
 /**
@@ -85,10 +91,12 @@ function blobBytes(blobs: unknown[], index: number | null): Uint8Array | null {
   return null;
 }
 
-function decodePathGeometry(path: Obj, blobs: unknown[]): FigPathGeometry {
+function decodePathGeometry(
+  path: FigNodeChange,
+  blobs: unknown[],
+): FigPathGeometry {
   const commandsBlob =
-    typeof path.commandsBlob === "number" &&
-    Number.isInteger(path.commandsBlob)
+    typeof path.commandsBlob === "number" && Number.isInteger(path.commandsBlob)
       ? path.commandsBlob
       : null;
   const base: FigPathGeometry = {
@@ -201,12 +209,13 @@ function fontStyleOf(value: unknown): string | null {
   return isObj(value) ? str(value.style) : null;
 }
 
-export function guidKey(guid: unknown): string {
-  if (isObj(guid)) return `${guid.sessionID ?? "?"}:${guid.localID ?? "?"}`;
-  return String(guid ?? "?");
+export function guidKey(guid: unknown): FigGuid {
+  if (isObj(guid))
+    return figGuid(`${guid.sessionID ?? "?"}:${guid.localID ?? "?"}`);
+  return figGuid(String(guid ?? "?"));
 }
 
-/** Nós planos do .fig decodificado (mensagem.nodeChanges do lerFig). */
+/** Nós planos do .fig decodificado (mensagem.nodeChanges do readFig). */
 export function figNodesOf(mensagem: unknown): FigNode[] {
   const lista =
     isObj(mensagem) && Array.isArray(mensagem.nodeChanges)
@@ -276,18 +285,18 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
  */
 export function extractFigStrings(mensagem: unknown): string[] {
   const strings: string[] = [];
-  const andar = (v: unknown): void => {
+  const walk = (v: unknown): void => {
     if (typeof v === "string") {
       if (v.length >= 4) strings.push(v);
       return;
     }
     if (Array.isArray(v)) {
-      for (const item of v) andar(item);
+      for (const item of v) walk(item);
       return;
     }
-    if (isObj(v)) for (const valor of Object.values(v)) andar(valor);
+    if (isObj(v)) for (const value of Object.values(v)) walk(value);
   };
-  andar(mensagem);
+  walk(mensagem);
   return strings;
 }
 
@@ -372,7 +381,7 @@ export function estimateWrappedLines(
 
 interface ExpectedNode {
   id: string;
-  /** Nome esperado no .fig (seletor, componente ou frame). */
+  /** Nome expected no .fig (seletor, componente ou frame). */
   figName: string;
   tag: string | null;
   text: string | null;
@@ -395,6 +404,12 @@ interface ExpectedNode {
   paintZ: number;
   /** Recognizer role (grafico/grafo/monaco/xterm/pdf), if any. */
   recognized: string | null;
+  /** CSS position (sticky/fixed gates), when captured. */
+  position?: string | null;
+  /** input type (range gate), when captured. */
+  inputType?: string | null;
+  /** Declared carousel clone: must never ship visible. */
+  clone?: boolean;
 }
 
 /** SVG shape tags that must become VECTOR nodes in the .fig. */
@@ -412,19 +427,19 @@ export const SVG_SHAPE_TAGS = new Set([
 const isSvgShape = (exp: ExpectedNode): boolean =>
   exp.insideSvg && exp.tag !== null && SVG_SHAPE_TAGS.has(exp.tag);
 
-function selectorOf(no: Obj): string {
+function selectorOf(no: FigNodeChange): string {
   const tag = str(no.tag) ?? "div";
   // O emissor nomeia pelo id do DOM (nomeDoNo: tag#id.classes). No
   // modelo do componente esse id mora em `id`; na tela do gabarito
   // `id` é a identidade do grafo (no:...) e o id do DOM vai em
-  // atributos["data-dom-id"]. Sem isso o esperado sai sem #id e
+  // atributos["data-dom-id"]. Sem isso o expected sai sem #id e
   // todo nó com id reprova fig.name mesmo casado certo.
   const idBruto = str(no.id);
   const domId =
     str(no.domId) ??
-    (isObj(no.atributos) ? str(no.atributos["data-dom-id"]) : null) ??
+    (isObj(no.attributes) ? str(no.attributes["data-dom-id"]) : null) ??
     (isObj(no.payload) ? str(no.payload.domId) : null) ??
-    (idBruto && !/^(no|componente|frame|tela|token|asset):/.test(idBruto)
+    (idBruto && !/^(no|component|frame|screen|token|asset):/.test(idBruto)
       ? idBruto
       : null);
   const classes = Array.isArray(no.classes)
@@ -433,39 +448,297 @@ function selectorOf(no: Obj): string {
   return `${tag}${domId ? `#${domId}` : ""}${classes.length ? `.${classes.join(".")}` : ""}`;
 }
 
-function rectOf(no: Obj): {
+function rectOf(no: FigNodeChange): {
   width: number | null;
   height: number | null;
   x: number | null;
   y: number | null;
 } {
-  const rect = isObj(no.rect)
-    ? no.rect
-    : isObj(no.retangulo)
-      ? no.retangulo
-      : null;
+  const rect = isObj(no.rect) ? no.rect : isObj(no.rect) ? no.rect : null;
   return {
-    width: num(rect?.width) ?? num(rect?.largura),
-    height: num(rect?.height) ?? num(rect?.altura),
+    width: num(rect?.width) ?? num(rect?.width),
+    height: num(rect?.height) ?? num(rect?.height),
     x: num(rect?.x),
     y: num(rect?.y),
   };
 }
 
+// Espelho dos ajustes mobile do emissor (measureNode): scroll-fit
+// com respiro, clamp de controle absoluto na borda do frame e
+// respiro de rótulo curto com letter-spacing. A geometria esperada
+// sofre a mesma transformação afim que a emissão aplica, senão
+// fig.rect/fig.size reprovam o ajuste certo. Constantes iguais às
+// do emissor por contrato, não por import (módulos independentes).
+const SCROLL_FIT_BREATHING = 0.03;
+const SCROLL_FIT_MIN_SINGLE = 0.4;
+const SCROLL_FIT_MIN_ROW = 0.75;
+const EDGE_BREATHING_PX = 2;
+
+interface ExpectedTransform {
+  scale: number;
+  originX: number;
+  originY: number;
+  shiftX: number;
+  shiftY: number;
+}
+
+const applyTransformX = (
+  transform: ExpectedTransform | null,
+  value: number,
+): number =>
+  transform
+    ? transform.originX +
+      (value - transform.originX) * transform.scale +
+      transform.shiftX
+    : value;
+const applyTransformY = (
+  transform: ExpectedTransform | null,
+  value: number,
+): number =>
+  transform
+    ? transform.originY +
+      (value - transform.originY) * transform.scale +
+      transform.shiftY
+    : value;
+
+// Gabarito and graph entities both carry styles (or style).
+function stylesOf(no: FigNodeChange): JsonObject | null {
+  return isObj(no.styles) ? no.styles : isObj(no.style) ? no.style : null;
+}
+
+function childrenOfObj(no: FigNodeChange): FigNodeChange[] {
+  return Array.isArray(no.children)
+    ? no.children.filter((v): v is FigNodeChange => isObj(v))
+    : [];
+}
+
+function pxToken(raw: unknown, fontSize = 16): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw !== "string") return null;
+  const match = raw.trim().match(/^(-?[\d.]+)(px|rem|em|pt)?$/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount)) return null;
+  if (match[2] === "rem") return amount * 16;
+  if (match[2] === "em") return amount * fontSize;
+  if (match[2] === "pt") return amount * (4 / 3);
+  return amount;
+}
+
+function paddingSideOf(styles: JsonObject | null, side: string): number {
+  const direct = pxToken(styles?.[`padding-${side}`]);
+  if (direct !== null) return direct;
+  const shorthand = str(styles?.padding);
+  if (!shorthand) return 0;
+  const parts = shorthand
+    .trim()
+    .split(/\s+/)
+    .map((part) => pxToken(part));
+  if (!parts.length || parts.length > 4 || parts.some((part) => part === null))
+    return 0;
+  const values = parts as number[];
+  const expanded =
+    values.length === 1
+      ? [values[0], values[0], values[0], values[0]]
+      : values.length === 2
+        ? [values[0], values[1], values[0], values[1]]
+        : values.length === 3
+          ? [values[0], values[1], values[2], values[1]]
+          : values;
+  const index = ["top", "right", "bottom", "left"].indexOf(side);
+  return expanded[index] ?? 0;
+}
+
+function borderSideOf(styles: JsonObject | null): number {
+  const style = str(styles?.["border-style"]);
+  if (style === "none" || style === "hidden") return 0;
+  return pxToken(styles?.["border-width"]) ?? 0;
+}
+
+const NON_TEXT_TAGS = new Set(
+  "img input textarea select canvas svg path circle ellipse rect line polyline polygon br hr iframe video audio ::before ::after".split(
+    " ",
+  ),
+);
+
+// Transformação que o emissor aplica a este filho (scroll-fit,
+// clamp ou respiro de rótulo), composta com a herdada do ancestral.
+function childTransform(
+  parent: FigNodeChange,
+  child: FigNodeChange,
+  siblings: FigNodeChange[],
+  inherited: ExpectedTransform | null,
+  frameWidth: number | null,
+): ExpectedTransform | null {
+  const parentRect = rectOf(parent);
+  const childRect = rectOf(child);
+  const parentStyles = stylesOf(parent);
+  const childStyles = stylesOf(child);
+  const overflowX = `${str(parentStyles?.overflow) ?? ""} ${str(parentStyles?.["overflow-x"]) ?? ""}`;
+  const parentClips = /hidden|clip|auto|scroll/.test(
+    `${overflowX} ${str(parentStyles?.["overflow-y"]) ?? ""}`,
+  );
+  const isAbsolute = (no: FigNodeChange): boolean => {
+    const position = str(stylesOf(no)?.position);
+    return position === "absolute" || position === "fixed";
+  };
+  let localScale = 1;
+  let localX: ((value: number) => number) | null = null;
+  let relX =
+    childRect.x !== null && parentRect.x !== null
+      ? childRect.x - parentRect.x
+      : null;
+  let fitted = false;
+
+  if (
+    /auto|scroll/.test(overflowX) &&
+    parentRect.x !== null &&
+    parentRect.width !== null
+  ) {
+    const members = siblings.filter(
+      (sibling) => sibling.hidden !== true && !isAbsolute(sibling),
+    );
+    const memberRects = members.map((member) => rectOf(member));
+    if (
+      members.includes(child) &&
+      memberRects.every(
+        (rect) =>
+          rect.x !== null &&
+          rect.y !== null &&
+          rect.width !== null &&
+          rect.height !== null,
+      )
+    ) {
+      const lefts = memberRects.map((rect) => rect.x ?? 0);
+      const rights = memberRects.map(
+        (rect) => (rect.x ?? 0) + (rect.width ?? 0),
+      );
+      const tops = memberRects.map((rect) => rect.y ?? 0);
+      const bottoms = memberRects.map(
+        (rect) => (rect.y ?? 0) + (rect.height ?? 0),
+      );
+      const contentLeft = Math.min(...lefts);
+      const extent = Math.max(...rights) - contentLeft;
+      const padLeft = paddingSideOf(parentStyles, "left");
+      const padRight = paddingSideOf(parentStyles, "right");
+      const borderSide = borderSideOf(parentStyles);
+      const innerWidth = parentRect.width - padLeft - padRight - borderSide * 2;
+      const single = members.length === 1;
+      const singleRow = single || Math.max(...tops) < Math.min(...bottoms);
+      if (innerWidth > 0 && extent > innerWidth + 2 && singleRow) {
+        const scale = (innerWidth * (1 - SCROLL_FIT_BREATHING)) / extent;
+        const minScale = single ? SCROLL_FIT_MIN_SINGLE : SCROLL_FIT_MIN_ROW;
+        if (scale >= minScale && scale < 1) {
+          fitted = true;
+          localScale = scale;
+          const innerLeft = borderSide + padLeft;
+          const targetLeft =
+            parentRect.x + innerLeft + (innerWidth - extent * scale) / 2;
+          localX = (value) => targetLeft + (value - contentLeft) * scale;
+          relX =
+            targetLeft +
+            ((childRect.x ?? contentLeft) - contentLeft) * scale -
+            parentRect.x;
+        }
+      }
+    }
+  }
+
+  if (!fitted) {
+    let delta = 0;
+    if (
+      !parentClips &&
+      isAbsolute(child) &&
+      childRect.x !== null &&
+      childRect.width !== null &&
+      frameWidth !== null &&
+      childRect.width > 0 &&
+      childRect.width <= frameWidth - EDGE_BREATHING_PX * 2
+    ) {
+      const left = childRect.x;
+      const right = left + childRect.width;
+      if (left < 0 && -left <= childRect.width / 2)
+        delta = EDGE_BREATHING_PX - left;
+      else if (right > frameWidth && right - frameWidth <= childRect.width / 2)
+        delta = frameWidth - EDGE_BREATHING_PX - right;
+      else if (
+        str(child.tag) === "button" &&
+        parentRect.x !== null &&
+        parentRect.width !== null
+      ) {
+        // Espelho do clamp contra o pai sem margem de tela.
+        const parentRight = parentRect.x + parentRect.width;
+        if (
+          left < parentRect.x &&
+          left + childRect.width / 2 >= parentRect.x &&
+          parentRect.x < childRect.width / 2
+        )
+          delta = parentRect.x + EDGE_BREATHING_PX - left;
+        else if (
+          right > parentRight &&
+          right - childRect.width / 2 <= parentRight &&
+          frameWidth - parentRight < childRect.width / 2
+        )
+          delta = parentRight - EDGE_BREATHING_PX - right;
+      }
+    }
+    if (delta !== 0) {
+      localX = (value) => value + delta;
+      if (relX !== null) relX += delta;
+    }
+    const text = str(child.text)?.trim() ?? "";
+    const align = str(childStyles?.["text-align"]);
+    const fontPx = pxToken(childStyles?.["font-size"]) ?? 16;
+    const tracking = pxToken(childStyles?.["letter-spacing"], fontPx) ?? 0;
+    if (
+      relX !== null &&
+      relX >= 0 &&
+      relX < EDGE_BREATHING_PX &&
+      text.length > 0 &&
+      text.length <= 12 &&
+      !text.includes("\n") &&
+      childrenOfObj(child).length === 0 &&
+      !NON_TEXT_TAGS.has(str(child.tag) ?? "") &&
+      align !== "center" &&
+      align !== "right" &&
+      align !== "end" &&
+      tracking > 0 &&
+      // Espelho do emissor: pílula com paint próprio já tem
+      // padding; respiro extra deslocava o badge.
+      [undefined, "", "transparent", "rgba(0, 0, 0, 0)"].includes(
+        str(childStyles?.["background-color"]) ?? undefined,
+      )
+    ) {
+      const baseLocalX = localX;
+      localX = (value) =>
+        (baseLocalX ? baseLocalX(value) : value) + EDGE_BREATHING_PX;
+    }
+  }
+
+  if (!localX && localScale === 1) return inherited;
+  const originX = childRect.x ?? parentRect.x ?? 0;
+  const originY = childRect.y ?? parentRect.y ?? 0;
+  return {
+    scale: (inherited?.scale ?? 1) * localScale,
+    originX,
+    originY,
+    shiftX:
+      applyTransformX(inherited, localX ? localX(originX) : originX) - originX,
+    shiftY: applyTransformY(inherited, originY) - originY,
+  };
+}
+
 function expectedFromTree(
-  no: Obj,
+  no: FigNodeChange,
   componentNames: Map<string, string>,
   idPrefix: string,
   inheritedHidden = false,
   insideSvg = false,
-  scrollFit: { scale: number; originX: number; originY: number } | null = null,
+  transform: ExpectedTransform | null = null,
+  frameWidth: number | null = null,
 ): ExpectedNode {
-  const filhos = Array.isArray(no.filhos)
-    ? no.filhos.filter(isObj)
-    : Array.isArray(no.children)
-      ? no.children.filter(isObj)
-      : [];
-  const componenteId = str(no.componente) ?? str(no.componentId);
+  const children = childrenOfObj(no);
+  const componenteId = str(no.component) ?? str(no.componentId);
   const componentName =
     (isObj(no.component) ? str(no.component.name) : null) ??
     (componenteId ? (componentNames.get(componenteId) ?? null) : null) ??
@@ -474,14 +747,7 @@ function expectedFromTree(
     // gabarito é o id antigo do bundle (componente-2).
     (str(no.id) ? (componentNames.get(`node:${no.id}`) ?? null) : null);
   const rect = rectOf(no);
-  // Gabarito carries estilos, graph entities carry styles.
-  const styles = isObj(no.estilos)
-    ? no.estilos
-    : isObj(no.styles)
-      ? no.styles
-      : isObj(no.style)
-        ? no.style
-        : null;
+  const styles = stylesOf(no);
   // Paint order (same rule as the emitter): stable, numeric
   // z-index of a positioned element, auto/non-positioned as 0.
   const position = str(styles?.position);
@@ -496,52 +762,27 @@ function expectedFromTree(
     position !== null && position !== "static" ? zNumeric : null;
   const hidden =
     inheritedHidden ||
-    no.oculto === true ||
+    (isObj(no.attributes) &&
+      no.attributes["data-briefing-clone"] !== undefined) ||
     no.hidden === true ||
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
-  // Scroll-fit mirror of the emitter: a single child wider than
-  // its overflow-x:auto wrap ships scaled to fit (table at
-  // 420px), so expected geometry scales with it.
-  const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
-  const visibleChildren = filhos.filter(
-    (filho) => filho.oculto !== true && filho.hidden !== true,
-  );
-  const childFit = (
-    filho: Obj,
-  ): { scale: number; originX: number; originY: number } | null => {
-    if (!/auto|scroll/.test(overflowX)) return scrollFit;
-    if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
-      return scrollFit;
-    const childRect = rectOf(filho);
-    if (!childRect.width || !rect.width || childRect.width <= rect.width + 2)
-      return scrollFit;
-    const scale = rect.width / childRect.width;
-    if (scale < 0.4) return scrollFit;
-    return {
-      scale: (scrollFit?.scale ?? 1) * scale,
-      originX: childRect.x ?? rect.x ?? 0,
-      originY: childRect.y ?? rect.y ?? 0,
-    };
-  };
+  const inputType = isObj(no.attributes) ? str(no.attributes.type) : null;
+  const nativeValueControl =
+    str(no.tag) === "input" &&
+    ["range", "checkbox", "radio", "file", "color"].includes(inputType ?? "");
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
     tag: str(no.tag),
-    text: str(no.texto) ?? str(no.text),
-    width:
-      rect.width === null ? null : rect.width * (scrollFit?.scale ?? 1),
-    height:
-      rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
-    x:
-      rect.x === null || !scrollFit
-        ? rect.x
-        : scrollFit.originX + (rect.x - scrollFit.originX) * scrollFit.scale,
-    y:
-      rect.y === null || !scrollFit
-        ? rect.y
-        : scrollFit.originY + (rect.y - scrollFit.originY) * scrollFit.scale,
+    // Valor de controle nativo não é text: o slider desenha
+    // trilho/thumb, não o número como span fantasma.
+    text: nativeValueControl ? null : str(no.text),
+    width: rect.width === null ? null : rect.width * (transform?.scale ?? 1),
+    height: rect.height === null ? null : rect.height * (transform?.scale ?? 1),
+    x: rect.x === null ? null : applyTransformX(transform, rect.x),
+    y: rect.y === null ? null : applyTransformY(transform, rect.y),
     overflow:
       (styles
         ? [styles.overflow, styles["overflow-x"], styles["overflow-y"]]
@@ -549,43 +790,56 @@ function expectedFromTree(
             .join(" ")
         : null) || null,
     hidden,
+    clone:
+      isObj(no.attributes) &&
+      no.attributes["data-briefing-clone"] !== undefined,
     componentName,
-    children: filhos.map((filho, i) =>
+    children: children.map((filho, i) =>
       expectedFromTree(
         filho,
         componentNames,
         `${idPrefix}/${i}`,
         hidden,
         insideSvg || str(no.tag) === "svg",
-        childFit(filho),
+        childTransform(no, filho, children, transform, frameWidth),
+        frameWidth,
       ),
     ),
     collapses: componentName !== null,
     insideSvg,
     explicitZ,
     paintZ: explicitZ ?? 0,
+    position: styles ? str(styles.position) : null,
+    inputType,
     recognized:
-      (isObj(no.atributos)
-        ? str(no.atributos["data-briefing-reconhecido"])
+      (isObj(no.attributes)
+        ? str(no.attributes["data-briefing-reconhecido"])
         : null) ??
-      (isObj(no.payload) && isObj(no.payload.atributos)
-        ? str(no.payload.atributos["data-briefing-reconhecido"])
-        : null),
+      (isObj(no.payload) && isObj(no.payload.attributes)
+        ? str(no.payload.attributes["data-briefing-reconhecido"])
+        : null) ??
+      // Modelo de componente no grafo pode perder attributes:
+      // a classe do editor/terminal é a identidade que sobra.
+      (Array.isArray(no.classes) && no.classes.includes("monaco-editor")
+        ? "monaco"
+        : Array.isArray(no.classes) && no.classes.includes("xterm")
+          ? "xterm"
+          : null),
   };
 }
 
 interface ExpectedRoots {
-  telas: ExpectedNode[];
-  componentes: ExpectedNode[];
+  screens: ExpectedNode[];
+  components: ExpectedNode[];
   tokens: Map<string, string>;
 }
 
-function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
+function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
   const g = isObj(graph) ? graph : {};
   const entities = Array.isArray(g.entities) ? g.entities.filter(isObj) : [];
   const componentNames = new Map<string, string>();
   for (const e of entities) {
-    if (e.kind === "componente" && str(e.id))
+    if (e.kind === "component" && str(e.id))
       componentNames.set(e.id as string, str(e.name) ?? (e.id as string));
     // Nó instância do grafo: id do nó -> nome do componente. É a
     // identidade que a emissão usou pra gerar o INSTANCE; a tela
@@ -603,49 +857,56 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
   // Gabarito: componentes[].id é o id do grafo (componente:hash),
   // mas telas/modelo referenciam o id do bundle guardado em
   // modelo.componente (componente-1). Mapear os dois pro nome.
-  const gabComp = isObj(gabarito) ? gabarito : {};
-  if (Array.isArray(gabComp.componentes))
-    for (const comp of gabComp.componentes.filter(isObj)) {
-      const nome = str(comp.nome) ?? str(comp.name);
-      if (!nome) continue;
-      if (str(comp.id)) componentNames.set(comp.id as string, nome);
-      const modelo = isObj(comp.modelo) ? comp.modelo : null;
-      const refAntiga = modelo ? str(modelo.componente) : null;
-      if (refAntiga) componentNames.set(refAntiga, nome);
+  const gabComp = isObj(reference) ? reference : {};
+  if (Array.isArray(gabComp.components))
+    for (const comp of gabComp.components.filter(isObj)) {
+      const name = str(comp.name) ?? str(comp.name);
+      if (!name) continue;
+      if (str(comp.id)) componentNames.set(comp.id as string, name);
+      const model = isObj(comp.model) ? comp.model : null;
+      const refAntiga = model ? str(model.component) : null;
+      if (refAntiga) componentNames.set(refAntiga, name);
     }
   const tokens = new Map<string, string>();
   for (const e of entities)
     if (e.kind === "token" && str(e.name) && str(e.id))
       tokens.set((e.name as string).replace(/^--/, ""), e.id as string);
 
-  const gab = isObj(gabarito) ? gabarito : {};
-  const telas: ExpectedNode[] = [];
-  if (Array.isArray(gab.telas)) {
-    for (const tela of gab.telas.filter(isObj)) {
-      const tamanho = isObj(tela.tamanho) ? tela.tamanho : {};
-      const rota = str(tela.rota) ?? "/";
-      const nomeTamanho = str(tamanho.nome) ?? "";
-      const raiz = isObj(tela.raiz) ? tela.raiz : null;
-      telas.push({
-        id: `frame:${rota}@${nomeTamanho}`,
-        figName: `${rota} · ${nomeTamanho}`,
+  const gab = isObj(reference) ? reference : {};
+  const screens: ExpectedNode[] = [];
+  const rawScreens = Array.isArray(gab.captureScreens)
+    ? gab.captureScreens
+    : gab.screens;
+  if (Array.isArray(rawScreens)) {
+    for (const screen of rawScreens.filter(isObj)) {
+      const size = isObj(screen.size) ? screen.size : {};
+      const route = str(screen.route) ?? "/";
+      const nomeTamanho = str(size.name) ?? "";
+      const root = isObj(screen.root) ? screen.root : null;
+      screens.push({
+        id: `frame:${route}@${nomeTamanho}`,
+        figName: `${route} · ${nomeTamanho}`,
         tag: null,
         text: null,
-        width: num(tamanho.largura),
+        width: num(size.width),
         // Altura do frame = altura da página capturada (raiz), nunca
         // só o viewport: rodapé cortado reprova aqui.
-        height: raiz ? rectOf(raiz).height : null,
+        height: root ? rectOf(root).height : null,
         x: 0,
         y: 0,
         overflow: null,
         hidden: false,
         componentName: null,
-        children: raiz
+        children: root
           ? [
               expectedFromTree(
-                raiz,
+                root,
                 componentNames,
-                `frame:${rota}@${nomeTamanho}/raiz`,
+                `frame:${route}@${nomeTamanho}/root`,
+                false,
+                false,
+                null,
+                num(size.width),
               ),
             ]
           : [],
@@ -657,7 +918,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       });
     }
   } else if (entities.length) {
-    const byParent = new Map<string, Obj[]>();
+    const byParent = new Map<string, FigNodeChange[]>();
     for (const e of entities) {
       const pai = str(e.parentId);
       if (!pai) continue;
@@ -666,33 +927,43 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       byParent.set(pai, lista);
     }
     const montar = (
-      e: Obj,
+      e: FigNodeChange,
       inheritedHidden = false,
       insideSvg = false,
+      transform: ExpectedTransform | null = null,
+      frameWidth: number | null = null,
     ): ExpectedNode => {
-      const filhos = (byParent.get(e.id as string) ?? []).filter(
+      const children = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
       );
       const base = expectedFromTree(
-        { ...e, filhos: [] },
+        { ...e, children: [] },
         componentNames,
         e.id as string,
         inheritedHidden,
         insideSvg,
+        transform,
+        frameWidth,
       );
       return {
         ...base,
-        children: filhos.map((filho) =>
-          montar(filho, base.hidden, insideSvg || base.tag === "svg"),
+        children: children.map((filho) =>
+          montar(
+            filho,
+            base.hidden,
+            insideSvg || base.tag === "svg",
+            childTransform(e, filho, children, transform, frameWidth),
+            frameWidth,
+          ),
         ),
       };
     };
-    for (const e of entities.filter((x) => x.kind === "tela")) {
-      const rota = str(e.route) ?? "/";
+    for (const e of entities.filter((x) => x.kind === "screen")) {
+      const route = str(e.route) ?? "/";
       const bp = str(e.breakpoint) ?? "";
-      telas.push({
+      screens.push({
         id: e.id as string,
-        figName: `${rota} · ${bp}`,
+        figName: `${route} · ${bp}`,
         tag: null,
         text: null,
         width: rectOf(e).width,
@@ -704,7 +975,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         componentName: null,
         children: (byParent.get(e.id as string) ?? [])
           .filter((f) => f.kind === "no")
-          .map((child) => montar(child)),
+          .map((child) => montar(child, false, false, null, rectOf(e).width)),
         collapses: false,
         insideSvg: false,
         explicitZ: null,
@@ -714,40 +985,40 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
     }
   }
 
-  const componentes: ExpectedNode[] = [];
-  const gabComponentes = Array.isArray(gab.componentes)
-    ? gab.componentes.filter(isObj)
+  const components: ExpectedNode[] = [];
+  const gabComponentes = Array.isArray(gab.components)
+    ? gab.components.filter(isObj)
     : [];
   if (gabComponentes.length) {
     for (const comp of gabComponentes) {
-      const id = str(comp.id) ?? `componente:${str(comp.nome) ?? "?"}`;
-      const nome = str(comp.nome) ?? str(comp.name) ?? id;
-      const modelo = isObj(comp.modelo) ? comp.modelo : null;
-      componentes.push({
+      const id = str(comp.id) ?? `component:${str(comp.name) ?? "?"}`;
+      const name = str(comp.name) ?? str(comp.name) ?? id;
+      const model = isObj(comp.model) ? comp.model : null;
+      components.push({
         id,
-        figName: nome,
-        tag: modelo ? str(modelo.tag) : null,
-        text: modelo ? (str(modelo.texto) ?? str(modelo.text)) : null,
+        figName: name,
+        tag: model ? str(model.tag) : null,
+        text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null, // símbolo nasce na mediana das instâncias
-        height: modelo ? rectOf(modelo).height : null,
-        x: modelo ? rectOf(modelo).x : null,
-        y: modelo ? rectOf(modelo).y : null,
+        height: model ? rectOf(model).height : null,
+        x: model ? rectOf(model).x : null,
+        y: model ? rectOf(model).y : null,
         overflow: null,
         // Modelo oculto (dialog fechado, aria fora da tela): quem
         // governa a visibilidade do símbolo é a instância.
-        hidden: modelo?.oculto === true || modelo?.hidden === true,
-        componentName: nome,
-        children: modelo
-          ? (Array.isArray(modelo.filhos)
-              ? modelo.filhos.filter(isObj)
-              : []
-            ).map((filho, i) =>
+        hidden: model?.hidden === true,
+        componentName: name,
+        children: model
+          ? childrenOfObj(model).map((filho, i, children) =>
               expectedFromTree(
                 filho,
                 componentNames,
-                `${id}#modelo/${i}`,
-                modelo.oculto === true || modelo.hidden === true,
-                str(modelo.tag) === "svg",
+                `${id}#model/${i}`,
+                model.hidden === true,
+                str(model.tag) === "svg",
+                // Modelo mede no viewport largo fixo do emissor.
+                childTransform(model, filho, children, null, 1366),
+                1366,
               ),
             )
           : [],
@@ -759,34 +1030,33 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       });
     }
   } else {
-    for (const e of entities.filter((x) => x.kind === "componente")) {
-      const modelo =
-        isObj(e.payload) && isObj(e.payload.modelo) ? e.payload.modelo : null;
-      componentes.push({
+    for (const e of entities.filter((x) => x.kind === "component")) {
+      const model =
+        isObj(e.payload) && isObj(e.payload.model) ? e.payload.model : null;
+      components.push({
         id: e.id as string,
         figName: str(e.name) ?? (e.id as string),
-        tag: modelo ? str(modelo.tag) : null,
-        text: modelo ? (str(modelo.texto) ?? str(modelo.text)) : null,
+        tag: model ? str(model.tag) : null,
+        text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null,
-        height: modelo ? rectOf(modelo).height : null,
-        x: modelo ? rectOf(modelo).x : null,
-        y: modelo ? rectOf(modelo).y : null,
+        height: model ? rectOf(model).height : null,
+        x: model ? rectOf(model).x : null,
+        y: model ? rectOf(model).y : null,
         overflow: null,
         // Modelo oculto (dialog fechado, aria fora da tela): quem
         // governa a visibilidade do símbolo é a instância.
-        hidden: modelo?.oculto === true || modelo?.hidden === true,
+        hidden: model?.hidden === true,
         componentName: str(e.name),
-        children: modelo
-          ? (Array.isArray(modelo.filhos)
-              ? modelo.filhos.filter(isObj)
-              : []
-            ).map((filho, i) =>
+        children: model
+          ? childrenOfObj(model).map((filho, i, children) =>
               expectedFromTree(
                 filho,
                 componentNames,
-                `${e.id}#modelo/${i}`,
-                modelo.oculto === true || modelo.hidden === true,
-                str(modelo.tag) === "svg",
+                `${e.id}#model/${i}`,
+                model.hidden === true,
+                str(model.tag) === "svg",
+                childTransform(model, filho, children, null, 1366),
+                1366,
               ),
             )
           : [],
@@ -798,7 +1068,7 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       });
     }
   }
-  return { telas, componentes, tokens };
+  return { screens, components, tokens };
 }
 
 // --- casamento estrutural -------------------------------------------
@@ -830,6 +1100,26 @@ export interface FigStructuralFinding {
 
 const normText = (t: string) => t.replace(/\s+/g, " ").trim();
 
+function isRecognizedEditor(exp: ExpectedNode): boolean {
+  return (
+    exp.recognized === "monaco" ||
+    exp.recognized === "xterm" ||
+    exp.figName.includes("monaco-editor") ||
+    exp.figName.includes(".xterm")
+  );
+}
+
+/** Editor/terminal reconhecido desenha só o viewport: cada linha
+ * emitida é prefixo da linha correspondente do modelo. */
+function recognizedViewportText(exp: ExpectedNode, figText: string): boolean {
+  if (!isRecognizedEditor(exp) || !exp.text) return false;
+  const modelLines = exp.text.split("\n");
+  const figLines = figText.split("\n");
+  return figLines.every((line, index) =>
+    (modelLines[index] ?? "").startsWith(line),
+  );
+}
+
 function score(fig: FigNode, exp: ExpectedNode): number {
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
@@ -845,7 +1135,13 @@ function score(fig: FigNode, exp: ExpectedNode): number {
   // instead of the pair dissolving into unmatched.
   if (fig.type === "VECTOR" && isSvgShape(exp)) pontos += 2;
   if (fig.type === "TEXT" && exp.text && exp.children.length === 0) pontos += 1;
+  // Width is a tie-break bonus only on top of an identity signal
+  // (name/tag/text/type). Width alone paired a synthetic "span"
+  // TEXT with an expected svg "path" and cascaded fig.name +
+  // fig.iconGlyph + fig.size findings instead of unmatched both
+  // sides, which is the honest failure.
   if (
+    pontos > 0 &&
     fig.width !== null &&
     exp.width !== null &&
     Math.abs(fig.width - exp.width) <= Math.max(8, exp.width * 0.1)
@@ -857,11 +1153,11 @@ function score(fig: FigNode, exp: ExpectedNode): number {
 export function buildFigNodeMap(
   nodes: FigNode[],
   graph: unknown,
-  gabarito: unknown,
+  reference: unknown,
   /** .fig zip image entries: hash hex -> byte format (png/svg/...). */
   imageFormats?: Map<string, string>,
 ): { nodeMap: FigNodeMap; findings: FigStructuralFinding[] } {
-  const roots = expectedRoots(graph, gabarito);
+  const roots = expectedRoots(graph, reference);
   const byGuid = new Map(nodes.map((n) => [n.guid, n]));
   const childrenOf = new Map<string, FigNode[]>();
   for (const node of nodes) {
@@ -870,11 +1166,11 @@ export function buildFigNodeMap(
     lista.push(node);
     childrenOf.set(node.parentGuid, lista);
   }
+  // position é base-94 de largura fixa (posicao() do emissor):
+  // ordem é a lexicográfica por code unit. localeCompare ordena
+  // pontuação por regra de locale e embaralha os irmãos
+  // (seções/carrossel fora de ordem -> DP casa vizinho errado).
   for (const lista of childrenOf.values())
-    // position é base-94 de largura fixa (posicao() do emissor):
-    // ordem é a lexicográfica por code unit. localeCompare ordena
-    // pontuação por regra de locale e embaralha os irmãos
-    // (seções/carrossel fora de ordem -> DP casa vizinho errado).
     lista.sort((a, b) =>
       a.position < b.position ? -1 : a.position > b.position ? 1 : 0,
     );
@@ -889,7 +1185,7 @@ export function buildFigNodeMap(
 
   const divergencia = (
     exp: ExpectedNode,
-    fig: FigNode,
+    _fig: FigNode,
     field: string,
     expected: string,
     obtained: string,
@@ -910,8 +1206,7 @@ export function buildFigNodeMap(
     // Instância expandida por fidelidade (tamanho capturado difere
     // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
     // componente na geometria daquela tela, não divergência.
-    const expandedInstance =
-      exp.componentName !== null && fig.type === "FRAME";
+    const expandedInstance = exp.componentName !== null && fig.type === "FRAME";
     if (fig.name !== exp.figName && !expandedInstance)
       divergencia(
         exp,
@@ -919,7 +1214,7 @@ export function buildFigNodeMap(
         "fig.name",
         exp.figName,
         fig.name,
-        `nó do .fig com nome divergente do grafo: esperado "${exp.figName}", obtido "${fig.name}" (${fig.guid})`,
+        `nó do .fig com name divergente do grafo: expected "${exp.figName}", obtido "${fig.name}" (${fig.guid})`,
       );
     if (fig.type === "INSTANCE" && !exp.componentName)
       divergencia(
@@ -928,14 +1223,14 @@ export function buildFigNodeMap(
         "fig.type",
         "nó comum (FRAME/TEXT)",
         "INSTANCE",
-        `instância no .fig sem componente correspondente no grafo: ${exp.figName}`,
+        `instância no .fig sem component correspondente no grafo: ${exp.figName}`,
       );
     if (
       exp.componentName &&
       fig.type !== "INSTANCE" &&
       fig.type !== "SYMBOL" &&
       fig.type !== "FRAME" &&
-      !exp.id.includes("#modelo")
+      !exp.id.includes("#model")
     )
       divergencia(
         exp,
@@ -943,7 +1238,7 @@ export function buildFigNodeMap(
         "fig.type",
         `INSTANCE de ${exp.componentName}`,
         fig.type,
-        `componente ${exp.componentName} não virou instância/símbolo no .fig`,
+        `component ${exp.componentName} não virou instância/símbolo no .fig`,
       );
     // Icon glyph: a visible SVG shape must be a VECTOR with real
     // decoded geometry and a visible paint. A FRAME with a border
@@ -959,19 +1254,17 @@ export function buildFigNodeMap(
           geometry.bounds !== null &&
           (geometry.bounds.width > 0 || geometry.bounds.height > 0),
       );
-      const hasVisiblePaint = ["fillPaints", "strokePaints"].some(
-        (field) => {
-          const paints = Array.isArray(fig.raw[field])
-            ? fig.raw[field].filter(isObj)
-            : [];
-          return paints.some((paint) => {
-            if (paint.visible === false) return false;
-            if ((num(paint.opacity) ?? 1) <= 0) return false;
-            const color = isObj(paint.color) ? paint.color : null;
-            return (num(color?.a) ?? 1) > 0;
-          });
-        },
-      );
+      const hasVisiblePaint = ["fillPaints", "strokePaints"].some((field) => {
+        const paints = Array.isArray(fig.raw[field])
+          ? fig.raw[field].filter(isObj)
+          : [];
+        return paints.some((paint) => {
+          if (paint.visible === false) return false;
+          if ((num(paint.opacity) ?? 1) <= 0) return false;
+          const color = isObj(paint.color) ? paint.color : null;
+          return (num(color?.a) ?? 1) > 0;
+        });
+      });
       const rectangleFallback =
         usable.length > 0 &&
         exp.tag !== "rect" &&
@@ -985,14 +1278,12 @@ export function buildFigNodeMap(
           (geometry) =>
             geometry.rectangle &&
             geometry.bounds !== null &&
-            (fig.width === null ||
-              geometry.bounds.width >= fig.width - 1) &&
-            (fig.height === null ||
-              geometry.bounds.height >= fig.height - 1),
+            (fig.width === null || geometry.bounds.width >= fig.width - 1) &&
+            (fig.height === null || geometry.bounds.height >= fig.height - 1),
         );
       const problems: string[] = [];
       if (fig.type !== "VECTOR")
-        problems.push(`tipo ${fig.type} em vez de VECTOR`);
+        problems.push(`kind ${fig.type} em vez de VECTOR`);
       if (usable.length === 0)
         problems.push(
           geometries.length === 0
@@ -1036,7 +1327,8 @@ export function buildFigNodeMap(
     if (
       fig.type === "TEXT" &&
       exp.text !== null &&
-      normText(fig.text ?? "") !== normText(exp.text)
+      normText(fig.text ?? "") !== normText(exp.text) &&
+      !recognizedViewportText(exp, fig.text ?? "")
     )
       divergencia(
         exp,
@@ -1044,7 +1336,7 @@ export function buildFigNodeMap(
         "fig.text",
         JSON.stringify(exp.text),
         JSON.stringify(fig.text),
-        `texto do .fig divergente do gabarito em ${exp.figName}`,
+        `text do .fig divergente do reference em ${exp.figName}`,
       );
     // Nó rotacionado (ou dentro de rotacionado): gabarito é AABB,
     // .fig é caixa sem rotação — tamanho/posição não comparáveis
@@ -1055,12 +1347,14 @@ export function buildFigNodeMap(
       while (current && !seen.has(current.guid)) {
         if (current.rotated) return true;
         seen.add(current.guid);
-        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+        current = current.parentGuid
+          ? byGuid.get(current.parentGuid)
+          : undefined;
       }
       return false;
     };
     const sizeComparable = !rotatedChainSize(fig);
-    for (const [campo, figValor, expValor] of [
+    for (const [field, figValor, expValor] of [
       ["width", fig.width, exp.width],
       ["height", fig.height, exp.height],
     ] as const) {
@@ -1071,10 +1365,10 @@ export function buildFigNodeMap(
         divergencia(
           exp,
           fig,
-          `fig.size.${campo}`,
+          `fig.size.${field}`,
           `${Math.round(expValor)}px`,
           `${Math.round(figValor)}px`,
-          `tamanho do .fig divergente em ${exp.figName}: ${campo} esperado ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
+          `size do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
         );
     }
   };
@@ -1098,6 +1392,15 @@ export function buildFigNodeMap(
     // layer behind the root, part of the screen frame itself,
     // not a graph node.
     const restantes = figFilhos.filter((child) => {
+      if (
+        exp.tag === "input" &&
+        exp.inputType === "range" &&
+        ["range-track", "range-fill", "range-thumb"].includes(child.name)
+      ) {
+        map[child.guid] = exp.id;
+        casados.add(child.guid);
+        return false;
+      }
       if (child.type === "RECTANGLE" && child.name === "screen-background") {
         map[child.guid] = exp.id;
         casados.add(child.guid);
@@ -1113,17 +1416,20 @@ export function buildFigNodeMap(
       restantes[0]?.type === "TEXT" &&
       restantes[0].name === exp.figName
     ) {
-      const texto = restantes[0];
-      map[texto.guid] = exp.id;
-      casados.add(texto.guid);
-      if (normText(texto.text ?? "") !== normText(exp.text))
+      const text = restantes[0];
+      map[text.guid] = exp.id;
+      casados.add(text.guid);
+      if (
+        normText(text.text ?? "") !== normText(exp.text) &&
+        !recognizedViewportText(exp, text.text ?? "")
+      )
         divergencia(
           exp,
-          texto,
+          text,
           "fig.text",
           JSON.stringify(exp.text),
-          JSON.stringify(texto.text),
-          `texto do .fig divergente do gabarito em ${exp.figName}`,
+          JSON.stringify(text.text),
+          `text do .fig divergente do reference em ${exp.figName}`,
         );
       return;
     }
@@ -1131,7 +1437,7 @@ export function buildFigNodeMap(
     // placeholder/valor, label/botão com texto misto, pseudo): a
     // emissão sintetiza um span TEXT filho (filhosDe), depois do
     // ::before em fluxo quando há um (▶ do botão Rodar). Ele é o
-    // texto do próprio nó esperado — casa com o mesmo id e o texto
+    // texto do próprio nó expected — casa com o mesmo id e o texto
     // é conferido; divergente reprova, não vira "não casado".
     // Sem o span, o texto sumiu da emissão.
     if (fig.type === "FRAME" && exp.text) {
@@ -1143,14 +1449,17 @@ export function buildFigNodeMap(
       if (sintetico?.type === "TEXT" && sintetico.name === "span") {
         map[sintetico.guid] = exp.id;
         casados.add(sintetico.guid);
-        if (normText(sintetico.text ?? "") !== normText(exp.text))
+        if (
+          normText(sintetico.text ?? "") !== normText(exp.text) &&
+          !recognizedViewportText(exp, sintetico.text ?? "")
+        )
           divergencia(
             exp,
             sintetico,
             "fig.text",
             JSON.stringify(exp.text),
             JSON.stringify(sintetico.text),
-            `texto do .fig divergente do gabarito em ${exp.figName}`,
+            `text do .fig divergente do reference em ${exp.figName}`,
           );
         restantes.splice(sinteticoIndex, 1);
       } else if (
@@ -1165,8 +1474,8 @@ export function buildFigNodeMap(
           fig,
           "fig.text",
           JSON.stringify(exp.text),
-          "(sem nó de texto no .fig)",
-          `texto do gabarito ausente no .fig em ${exp.figName}`,
+          "(sem nó de text no .fig)",
+          `text do reference ausente no .fig em ${exp.figName}`,
         );
       }
     }
@@ -1176,9 +1485,7 @@ export function buildFigNodeMap(
     // which ships in paint order, not DOM order.
     const expFilhos = exp.children
       .map((child, index) => ({ child, index }))
-      .sort(
-        (a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index,
-      )
+      .sort((a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index)
       .map(({ child }) => child);
     // Paint-order gate: an explicit negative/positive z-index
     // sibling must sit on its side of the stack in the .fig. The
@@ -1243,7 +1550,11 @@ export function buildFigNodeMap(
           score(figFilho, expFilho) > 0
             ? score(figFilho, expFilho) + (dp[i + 1]?.[j + 1] ?? 0)
             : -Infinity;
-        dp[i]![j] = Math.max(casar, dp[i + 1]?.[j] ?? 0, dp[i]?.[j + 1] ?? 0);
+        (dp[i] as number[])[j] = Math.max(
+          casar,
+          dp[i + 1]?.[j] ?? 0,
+          dp[i]?.[j + 1] ?? 0,
+        );
       }
     let i = 0;
     let j = 0;
@@ -1268,7 +1579,7 @@ export function buildFigNodeMap(
           guid: figFilho.guid,
           type: figFilho.type,
           name: figFilho.name,
-          reason: `sem correspondente entre os filhos de ${exp.figName} no grafo/gabarito`,
+          reason: `sem correspondente entre os children de ${exp.figName} no grafo/reference`,
         });
         casados.add(figFilho.guid);
         // Descendentes do não-casado também não casam.
@@ -1290,7 +1601,7 @@ export function buildFigNodeMap(
         unmatchedExpected.push({
           id: expFilho.id,
           name: expFilho.figName,
-          reason: `nó do grafo/gabarito sem correspondente no .fig (filho de ${exp.figName})`,
+          reason: `nó do grafo/reference sem correspondente no .fig (filho de ${exp.figName})`,
         });
         j++;
       } else break;
@@ -1299,9 +1610,9 @@ export function buildFigNodeMap(
 
   // Raízes: símbolos e frames de tela na página; variáveis na
   // página interna; documento/canvas/coleção são contêineres.
-  const telasPorNome = new Map(roots.telas.map((t) => [t.figName, t]));
+  const telasPorNome = new Map(roots.screens.map((t) => [t.figName, t]));
   const componentesPorNome = new Map(
-    roots.componentes.map((c) => [c.figName, c]),
+    roots.components.map((c) => [c.figName, c]),
   );
   const telasUsadas = new Set<string>();
   const componentesUsados = new Set<string>();
@@ -1358,30 +1669,29 @@ export function buildFigNodeMap(
       guid: node.guid,
       type: node.type,
       name: node.name,
-      reason: "nó do .fig sem correspondente estrutural no grafo/gabarito",
+      reason: "nó do .fig sem correspondente estrutural no grafo/reference",
     });
   }
-  for (const tela of roots.telas)
-    if (!telasUsadas.has(tela.id))
+  for (const screen of roots.screens)
+    if (!telasUsadas.has(screen.id))
       unmatchedExpected.push({
-        id: tela.id,
-        name: tela.figName,
-        reason: "tela do gabarito sem frame correspondente no .fig",
+        id: screen.id,
+        name: screen.figName,
+        reason: "screen do reference sem frame correspondente no .fig",
       });
-  for (const comp of roots.componentes)
+  for (const comp of roots.components)
     if (!componentesUsados.has(comp.id))
       unmatchedExpected.push({
         id: comp.id,
         name: comp.figName,
-        reason: "componente do grafo sem símbolo correspondente no .fig",
+        reason: "component do grafo sem símbolo correspondente no .fig",
       });
-
 
   // --- geometria renderizada -------------------------------------
   // O olho do Bruno pegou o que o comparador não via: posição no
   // .fig nunca era conferida. Rect absoluto (transform acumulado
   // até o frame) × rect do gabarito, tolerância de 2px; sobrepo-
-  // sição de textos, contenção no frame, ocupação e Auto Layout
+  // sição de texts, contenção no frame, ocupação e Auto Layout
   // (relayout no import) viram falha de erro.
   const figAbs = (node: FigNode): { x: number; y: number } => {
     let x = 0;
@@ -1418,15 +1728,15 @@ export function buildFigNodeMap(
     if (!expById.has(exp.id)) expById.set(exp.id, exp);
     for (const filho of exp.children) indexExp(filho);
   };
-  for (const root of [...roots.telas, ...roots.componentes]) indexExp(root);
+  for (const root of [...roots.screens, ...roots.components]) indexExp(root);
   const rootExpOf = (exp: ExpectedNode): ExpectedNode | null => {
-    for (const root of roots.telas) {
+    for (const root of roots.screens) {
       let achou = false;
-      const andar = (n: ExpectedNode): void => {
+      const walk = (n: ExpectedNode): void => {
         if (n === exp) achou = true;
-        for (const f of n.children) andar(f);
+        for (const f of n.children) walk(f);
       };
-      andar(root);
+      walk(root);
       if (achou) return root;
     }
     return null;
@@ -1459,16 +1769,21 @@ export function buildFigNodeMap(
       const seen = new Set<string>();
       let rotated = false;
       while (current && !seen.has(current.guid)) {
-        if (current.rotated) { rotated = true; break; }
+        if (current.rotated) {
+          rotated = true;
+          break;
+        }
         seen.add(current.guid);
-        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+        current = current.parentGuid
+          ? byGuid.get(current.parentGuid)
+          : undefined;
       }
       if (rotated) continue;
     }
     if (exp.x === null || exp.y === null) continue;
     const abs = figAbs(fig);
     // Gabarito: rect absoluto da página. Raiz da tela nasce em 0,0.
-    for (const [campo, figValor, expValor] of [
+    for (const [field, figValor, expValor] of [
       ["x", abs.x, exp.x],
       ["y", abs.y, exp.y],
     ] as const) {
@@ -1476,10 +1791,10 @@ export function buildFigNodeMap(
         divergencia(
           exp,
           fig,
-          `fig.rect.${campo}`,
+          `fig.rect.${field}`,
           `${Math.round(expValor)}px`,
           `${Math.round(figValor)}px`,
-          `posição do .fig divergente em ${exp.figName}: ${campo} esperado ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px`,
+          `posição do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px`,
         );
     }
     const frame = frameOf(fig);
@@ -1497,7 +1812,10 @@ export function buildFigNodeMap(
         exp.x + (exp.width ?? 0) - (root.width ?? frame.width);
       const expLeakBottom =
         exp.y + (exp.height ?? 0) - (root.height ?? frame.height);
-      if (leakRight - Math.max(0, expLeakRight) > 2 || -abs.x - Math.max(0, -(exp.x ?? 0)) > 2)
+      if (
+        leakRight - Math.max(0, expLeakRight) > 2 ||
+        -abs.x - Math.max(0, -(exp.x ?? 0)) > 2
+      )
         divergencia(
           exp,
           fig,
@@ -1506,7 +1824,10 @@ export function buildFigNodeMap(
           `x ${Math.round(abs.x)}..${Math.round(abs.x + fig.width)} em frame de ${Math.round(frame.width)}px`,
           `nó vazando do frame no .fig: ${exp.figName}`,
         );
-      if (leakBottom - Math.max(0, expLeakBottom) > 2 || -abs.y - Math.max(0, -(exp.y ?? 0)) > 2)
+      if (
+        leakBottom - Math.max(0, expLeakBottom) > 2 ||
+        -abs.y - Math.max(0, -(exp.y ?? 0)) > 2
+      )
         divergencia(
           exp,
           fig,
@@ -1528,7 +1849,7 @@ export function buildFigNodeMap(
         "fig.clip",
         `clip do overflow (${exp.overflow})`,
         "frameMaskDisabled (sem clip)",
-        `overflow do gabarito sem clip no .fig: ${exp.figName} vaza no Figma`,
+        `overflow do reference sem clip no .fig: ${exp.figName} vaza no Figma`,
       );
     if (fig.type === "TEXT" && fig.visible && fig.width && fig.height)
       textRects.push({
@@ -1580,7 +1901,9 @@ export function buildFigNodeMap(
         while (current && !seen.has(current.guid)) {
           if (current.rotated) return true;
           seen.add(current.guid);
-          current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+          current = current.parentGuid
+            ? byGuid.get(current.parentGuid)
+            : undefined;
         }
         return false;
       };
@@ -1593,9 +1916,9 @@ export function buildFigNodeMap(
         A.exp,
         A.fig,
         "fig.textOverlap",
-        "textos sem sobreposição nova",
+        "texts sem sobreposição nova",
         `"${A.exp.figName}" sobre "${B.exp.figName}" (${Math.round(overlapX)}×${Math.round(overlapY)}px)`,
-        `textos sobrepostos no .fig: ${A.exp.figName} × ${B.exp.figName}`,
+        `texts sobrepostos no .fig: ${A.exp.figName} × ${B.exp.figName}`,
       );
     }
 
@@ -1727,8 +2050,8 @@ export function buildFigNodeMap(
           layoutFinding(
             A.fig,
             "fig.mergedRuns",
-            "um único TEXT com runs para fragmentos inline do mesmo bloco",
-            `TEXTs irmãos "${A.fig.text ?? A.fig.name}" e "${B.fig.text ?? B.fig.name}" com rects do gabarito sobrepostos ${Math.round(overlapX)}×${Math.round(overlapY)}px em ${parent?.name ?? "?"}`,
+            "um único TEXT com runs para fragmentos inline do mesmo block",
+            `TEXTs irmãos "${A.fig.text ?? A.fig.name}" e "${B.fig.text ?? B.fig.name}" com rects do reference sobrepostos ${Math.round(overlapX)}×${Math.round(overlapY)}px em ${parent?.name ?? "?"}`,
             `runs de título sobrepostos no .fig: fragmentos inline viraram TEXTs separados em ${parent?.name ?? A.fig.name}`,
           ),
           frameOf(A.fig)?.name,
@@ -1739,14 +2062,15 @@ export function buildFigNodeMap(
   // capture. Menu open in the base frame (expected hidden, fig
   // visible) and hidden layer (expected visible, fig invisible)
   // both fail here; descendants of a reported node are suppressed.
-  const depthOf = new Map(nodes.map((node) => [node.guid, ancestorsOf(node).length]));
+  const depthOf = new Map(
+    nodes.map((node) => [node.guid, ancestorsOf(node).length]),
+  );
   const byDepth = [...nodes].sort(
     (a, b) => (depthOf.get(a.guid) ?? 0) - (depthOf.get(b.guid) ?? 0),
   );
   const visibilityReported = new Set<string>();
   const matchedByDepth = [...matchedPairs].sort(
-    (a, b) =>
-      (depthOf.get(a.fig.guid) ?? 0) - (depthOf.get(b.fig.guid) ?? 0),
+    (a, b) => (depthOf.get(a.fig.guid) ?? 0) - (depthOf.get(b.fig.guid) ?? 0),
   );
   // Symbol whose modelo is hidden as a whole (closed dialog, aria
   // container): instance visibility governs the whole subtree, so
@@ -1755,7 +2079,7 @@ export function buildFigNodeMap(
   // the opposite: no visible override exists on instances, so a
   // visible symbol child renders in every instance.
   const hiddenComponentNodes = new Set<ExpectedNode>();
-  for (const root of roots.componentes) {
+  for (const root of roots.components) {
     if (!root.hidden) continue;
     const walk = (node: ExpectedNode): void => {
       hiddenComponentNodes.add(node);
@@ -1767,7 +2091,9 @@ export function buildFigNodeMap(
     hiddenComponentNodes.has(exp);
   for (const { fig, exp } of matchedByDepth) {
     if (insideHiddenComponent(exp)) continue;
-    if (ancestorsOf(fig).some((ancestor) => visibilityReported.has(ancestor.guid)))
+    if (
+      ancestorsOf(fig).some((ancestor) => visibilityReported.has(ancestor.guid))
+    )
       continue;
     const figVisible = effectivelyVisible(fig);
     if (figVisible === !exp.hidden) continue;
@@ -1778,14 +2104,14 @@ export function buildFigNodeMap(
         fig,
         "fig.visibility",
         exp.hidden
-          ? "oculto nesta tela/estado (gabarito)"
-          : "visível nesta tela/estado (gabarito)",
+          ? "hidden nesta screen/state (reference)"
+          : "visível nesta screen/state (reference)",
         figVisible
           ? `visível no .fig em ${frameOf(fig)?.name ?? "?"}`
           : `invisível no .fig em ${frameOf(fig)?.name ?? "?"}`,
         exp.hidden
-          ? `camada oculta aberta no frame base: ${exp.figName} aparece no .fig sem o estado que a mostra`
-          : `camada visível escondida no .fig: ${exp.figName} some da tela`,
+          ? `layer oculta aberta no frame base: ${exp.figName} aparece no .fig sem o state que a mostra`
+          : `layer visível escondida no .fig: ${exp.figName} some da screen`,
       ),
       frameOf(fig)?.name,
     );
@@ -1812,9 +2138,9 @@ export function buildFigNodeMap(
         layoutFinding(
           node,
           "fig.screenVisibility",
-          `frame de tela visível (${node.name})`,
+          `frame de screen visível (${node.name})`,
           `frame ${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) com visible=false no .fig`,
-          `frame de tela oculto no .fig: ${node.name} não aparece no canvas do Figma`,
+          `frame de screen hidden no .fig: ${node.name} não aparece no canvas do Figma`,
         ),
         node.name,
       );
@@ -1832,9 +2158,9 @@ export function buildFigNodeMap(
         layoutFinding(
           child,
           "fig.screenVisibility",
-          `raiz da tela visível dentro de ${node.name}`,
-          `camada ${child.name} (${Math.round(child.width)}×${Math.round(child.height)}px) oculta cobrindo o frame ${node.name}`,
-          `raiz da tela oculta no .fig: ${child.name} esconde ${node.name} inteiro`,
+          `root da screen visível dentro de ${node.name}`,
+          `layer ${child.name} (${Math.round(child.width)}×${Math.round(child.height)}px) oculta cobrindo o frame ${node.name}`,
+          `root da screen oculta no .fig: ${child.name} esconde ${node.name} inteiro`,
         ),
         node.name,
       );
@@ -1883,8 +2209,8 @@ export function buildFigNodeMap(
       layoutFinding(
         node,
         "fig.autoWidthMultiline",
-        "texto quebrado em linhas com textAutoResize HEIGHT, cabendo na caixa capturada",
-        `${node.name} "${node.text.trim().slice(0, 60)}" com WIDTH_AND_HEIGHT e altura capturada de ${Math.round(node.height)}px (${(node.height / lineHeight).toFixed(1)} linhas) em ${frameOf(node)?.name ?? "?"}`,
+        "text quebrado em linhas com textAutoResize HEIGHT, cabendo na caixa capturada",
+        `${node.name} "${node.text.trim().slice(0, 60)}" com WIDTH_AND_HEIGHT e height capturada de ${Math.round(node.height)}px (${(node.height / lineHeight).toFixed(1)} linhas) em ${frameOf(node)?.name ?? "?"}`,
         `título multilinha com auto-width no .fig: ${node.name} desenrola numa linha só e corta na borda do frame`,
       ),
       frameOf(node)?.name,
@@ -1951,19 +2277,21 @@ export function buildFigNodeMap(
         layoutFinding(
           node,
           "fig.pseudoOverlap",
-          "pseudo-elemento em fluxo ao lado do texto, sem cobrir o irmão",
+          "pseudo-elemento em fluxo ao lado do text, sem cobrir o irmão",
           `${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) sobre "${(sibling.text ?? sibling.name).slice(0, 40)}" em ${frameOf(node)?.name ?? "?"}`,
-          `pseudo-elemento cobrindo texto no .fig: ${node.name} sobre "${(sibling.text ?? "").slice(0, 40)}" (posição estimada no centro do pai)`,
+          `pseudo-elemento cobrindo text no .fig: ${node.name} sobre "${(sibling.text ?? "").slice(0, 40)}" (posição estimada no centro do pai)`,
         ),
         frameOf(node)?.name,
       );
     }
   }
 
-  // Scroll clip: a clipping frame whose single visible child is
-  // wider than the frame cuts that child's right column in a
-  // static frame (Topics at 420px). The emitter scales it to
-  // fit; a multi-child track (carousel) clips by design.
+  // Scroll clip: a clipping frame whose content is wider than
+  // the frame cuts the right side in a static frame (Topics
+  // column at 420px, last Playground tab). The emitter scales a
+  // single child or a single row of children to fit with
+  // breathing room; a long track (carousel, below the row's
+  // minimum scale) clips by design and stays exempt.
   for (const node of nodes) {
     if (
       !node.clipsContent ||
@@ -1975,17 +2303,53 @@ export function buildFigNodeMap(
     const visibleChildren = (childrenOf.get(node.guid) ?? []).filter(
       (child) => effectivelyVisible(child) && child.width && child.height,
     );
-    if (visibleChildren.length !== 1) continue;
-    const child = visibleChildren[0] as FigNode;
-    if ((child.width ?? 0) <= node.width + 8) continue;
+    if (!visibleChildren.length) continue;
+    if (visibleChildren.length === 1) {
+      const child = visibleChildren[0] as FigNode;
+      if ((child.width ?? 0) <= node.width + 8) continue;
+      addAggregated(
+        `scrollClip|${node.name}|${child.name}`,
+        layoutFinding(
+          child,
+          "fig.scrollClip",
+          `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
+          `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+          `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
+        ),
+        frameOf(node)?.name,
+      );
+      continue;
+    }
+    const singleRow =
+      Math.max(...visibleChildren.map((child) => child.y)) <
+      Math.min(
+        ...visibleChildren.map((child) => child.y + (child.height ?? 0)),
+      );
+    if (!singleRow) continue;
+    const contentLeft = Math.min(...visibleChildren.map((child) => child.x));
+    const contentRight = Math.max(
+      ...visibleChildren.map((child) => child.x + (child.width ?? 0)),
+    );
+    const extent = contentRight - contentLeft;
+    // Padding não viaja no .fig: a borda esquerda do conteúdo
+    // aproxima o inset interno (padding simétrico).
+    const innerWidth = node.width - 2 * Math.max(0, contentLeft);
+    if (innerWidth <= 0 || extent <= innerWidth + 8) continue;
+    const fitScale = (innerWidth * (1 - SCROLL_FIT_BREATHING)) / extent;
+    if (fitScale < SCROLL_FIT_MIN_ROW) continue;
+    const cutChild = visibleChildren.reduce((rightmost, child) =>
+      child.x + (child.width ?? 0) > rightmost.x + (rightmost.width ?? 0)
+        ? child
+        : rightmost,
+    );
     addAggregated(
-      `scrollClip|${node.name}|${child.name}`,
+      `scrollClip|${node.name}|${cutChild.name}`,
       layoutFinding(
-        child,
+        cutChild,
         "fig.scrollClip",
-        `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
-        `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
-        `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
+        `linha cabendo nos ${Math.round(node.width)}px de ${node.name} (escalada pra caber com respiro)`,
+        `linha de ${visibleChildren.length} filhos com ${Math.round(extent)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+        `último item da linha cortado no .fig: ${cutChild.name} fora de ${node.name} sem scroll no frame estático`,
       ),
       frameOf(node)?.name,
     );
@@ -2017,6 +2381,42 @@ export function buildFigNodeMap(
         "label curto com letter-spacing em WIDTH_AND_HEIGHT",
         `${node.name} "${node.text.trim()}" com textAutoResize ${node.textAutoResize ?? "?"} em ${frameOf(node)?.name ?? "?"}`,
         `número/label cortado no .fig: "${node.text.trim()}" em caixa HEIGHT com letter-spacing`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Label inset: a short letter-spaced label glued to its
+  // parent's left edge (01/02/03) loses the glyph's left
+  // breathing under Figma metrics; the emitter shifts it 2px.
+  // The wrapper frame of a padded/painted text shares the TEXT
+  // name and is exempt: its own placement carries the inset.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      node.rotated ||
+      !node.text?.trim() ||
+      node.text.trim().length > 12 ||
+      node.text.includes("\n") ||
+      (node.letterSpacingPx ?? 0) <= 0 ||
+      node.x < -0.5 ||
+      node.x >= EDGE_BREATHING_PX - 0.01
+    )
+      continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (!parent || parent.type === "CANVAS" || parent.name === node.name)
+      continue;
+    const align = str(node.raw.textAlignHorizontal);
+    if (align === "CENTER" || align === "RIGHT") continue;
+    addAggregated(
+      `labelInset|${node.name}|${node.text.trim()}`,
+      layoutFinding(
+        node,
+        "fig.labelInset",
+        `label curto com letter-spacing com respiro de ${EDGE_BREATHING_PX}px da borda esquerda do pai`,
+        `${node.name} "${node.text.trim()}" em x ${Math.round(node.x)}px dentro de ${parent.name} em ${frameOf(node)?.name ?? "?"}`,
+        `número/label colado na borda no .fig: "${node.text.trim()}" sem respiro à esquerda em ${parent.name}`,
       ),
       frameOf(node)?.name,
     );
@@ -2055,9 +2455,183 @@ export function buildFigNodeMap(
         "fig.chartGeometry",
         "gráfico reconhecido com bitmap ou geometria das barras/rótulos",
         `${exp.figName} sem paint IMAGE e com ${shapeChildren.length} forma(s) filha(s) em ${frameOf(fig)?.name ?? "?"}`,
-        `gráfico comprimido no .fig: ${exp.figName} só com o texto dos rótulos na caixa vazia`,
+        `gráfico comprimido no .fig: ${exp.figName} só com o text dos rótulos na caixa vazia`,
       ),
       frameOf(fig)?.name,
+    );
+  }
+
+  // Sticky/fixed position: scroll de mira na captura somava
+  // scrollY ao rect do sticky grudado e o cabeçalho flutuava no
+  // meio do frame longo — gabarito e .fig casavam no erro, então
+  // o gate confere a posição absoluta, não o casamento. Sticky
+  // de topo (header) nasce no topo do frame; fixed também vive
+  // na viewport, nunca a milhares de px do documento.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      (exp.position !== "sticky" && exp.position !== "fixed") ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const abs = figAbs(fig);
+    const frame = frameOf(fig);
+    const frameHeight = frame?.height ?? 0;
+    // Só o sticky/fixed ancorado no topo da página: y absoluto
+    // além de uma viewport é scroll vazado, não desenho.
+    if (abs.y <= 1024) continue;
+    addAggregated(
+      `stickyPosition|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.stickyPosition",
+        "sticky/fixed na posição natural (topo do frame)",
+        `${exp.figName} (${exp.position}) em y ${Math.round(abs.y)}px dentro de ${frame?.name ?? "?"} (${Math.round(frameHeight)}px)`,
+        `cabeçalho flutuando no .fig: ${exp.figName} sticky/fixed longe do topo por scroll residual da captura`,
+      ),
+      frame?.name,
+    );
+  }
+
+  // Range track: slider nativo sem trilho/thumb desenhados vira
+  // barra vazia com o valor como texto fantasma.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      exp.tag !== "input" ||
+      exp.inputType !== "range" ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const children = (childrenOf.get(fig.guid) ?? []).filter((child) =>
+      effectivelyVisible(child),
+    );
+    const parts = children.filter((child) =>
+      ["range-track", "range-fill", "range-thumb"].includes(child.name),
+    );
+    const valueText = children.some(
+      (child) => child.type === "TEXT" && child.text?.trim(),
+    );
+    if (parts.length >= 3 && !valueText) continue;
+    addAggregated(
+      `rangeTrack|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.rangeTrack",
+        "slider com trilho, preenchimento e thumb, sem texto de valor",
+        `${exp.figName} com ${parts.length} parte(s) de slider e texto de valor ${valueText ? "presente" : "ausente"} em ${frameOf(fig)?.name ?? "?"}`,
+        `slider sem trilho no .fig: ${exp.figName} como barra vazia`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Recognized editor/terminal viewport: modelo inteiro em
+  // HEIGHT quebra linha e cresce sobre o painel seguinte. O
+  // desenho é o viewport: linhas × lineHeight dentro da caixa,
+  // fonte mono do editor.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      !isRecognizedEditor(exp) ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const textNode =
+      fig.type === "TEXT"
+        ? fig
+        : (childrenOf.get(fig.guid) ?? []).find(
+            (child) => child.type === "TEXT" && effectivelyVisible(child),
+          );
+    if (!textNode?.text) continue;
+    const lineHeight = textNode.lineHeightPx ?? 21;
+    const lines = textNode.text.split("\n").length;
+    const mono = /mono/i.test(textNode.fontFamily ?? "");
+    // Largura também: linha colada na borda quebra no fallback de
+    // glifo do Figma e cresce sobre o painel seguinte.
+    const widestLine = Math.max(
+      ...textNode.text
+        .split("\n")
+        .map((line) =>
+          estimateTextWidthPx(
+            line,
+            textNode.fontSize ?? 13,
+            textNode.letterSpacingPx ?? 0,
+            textNode.fontFamily,
+            textNode.fontStyle,
+          ),
+        ),
+    );
+    if (
+      lines * lineHeight <= fig.height + lineHeight &&
+      widestLine <= fig.width - 8 &&
+      mono
+    )
+      continue;
+    addAggregated(
+      `recognizedViewport|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.recognizedViewport",
+        "editor/terminal reconhecido só com o viewport visível em mono",
+        `${exp.figName} com ${lines} linha(s) × ${Math.round(lineHeight)}px numa caixa de ${Math.round(fig.height)}px, fonte ${textNode.fontFamily ?? "?"} em ${frameOf(fig)?.name ?? "?"}`,
+        `código sobrepondo o painel no .fig: ${exp.figName} com o modelo inteiro fora da caixa`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Text growth bounds: WIDTH_AND_HEIGHT grows right from x;
+  // estimated glyph right edge must stay inside the painted
+  // parent box (pill/badge) and the frame.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      node.rotated ||
+      node.textAutoResize !== "WIDTH_AND_HEIGHT" ||
+      !node.text?.trim() ||
+      node.text.includes("\n") ||
+      !node.width ||
+      !node.fontSize
+    )
+      continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (!parent || parent.type === "CANVAS" || !parent.width) continue;
+    const glyph = estimateTextWidthPx(
+      node.text.trim(),
+      node.fontSize,
+      node.letterSpacingPx ?? 0,
+      node.fontFamily,
+    );
+    const right = node.x + glyph;
+    if (right <= parent.width + 2) continue;
+    // Pai sem paint próprio pode ser só agrupamento: só reprova
+    // quando o pai pinta caixa (badge/pílula/botão) ou o glifo
+    // vaza do frame.
+    const parentPaints = Array.isArray(parent.raw.fillPaints)
+      ? parent.raw.fillPaints.filter(isObj)
+      : [];
+    const frame = frameOf(node);
+    const abs = figAbs(node);
+    const leaksFrame = frame?.width ? abs.x + glyph > frame.width + 2 : false;
+    if (parentPaints.length === 0 && !leaksFrame) continue;
+    addAggregated(
+      `textGrowthBounds|${parent.name}|${node.text.trim().slice(0, 24)}`,
+      layoutFinding(
+        node,
+        "fig.textGrowthBounds",
+        "glifo estimado dentro da caixa pintada do pai e do frame",
+        `${node.name} "${node.text.trim().slice(0, 40)}" com glifo estimado de ${Math.round(glyph)}px terminando em ${Math.round(right)}px dentro de ${parent.name} (${Math.round(parent.width)}px) em ${frame?.name ?? "?"}`,
+        `badge/rótulo cortado no .fig: "${node.text.trim().slice(0, 40)}" atravessa a caixa de ${parent.name}`,
+      ),
+      frame?.name,
     );
   }
 
@@ -2076,27 +2650,32 @@ export function buildFigNodeMap(
         const hash = image?.hash;
         const hashHex =
           hash instanceof Uint8Array
-            ? [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+            ? [...hash]
+                .map((byte) => byte.toString(16).padStart(2, "0"))
+                .join("")
             : isObj(hash)
               ? Object.keys(hash)
                   .sort((a, b) => Number(a) - Number(b))
-                  .map((key) =>
-                    Number(hash[key]).toString(16).padStart(2, "0"),
-                  )
+                  .map((key) => Number(hash[key]).toString(16).padStart(2, "0"))
                   .join("")
               : null;
         if (!hashHex) continue;
         const format = imageFormats.get(hashHex);
-        if (!format || format === "png" || format === "jpeg" || format === "gif")
+        if (
+          !format ||
+          format === "png" ||
+          format === "jpeg" ||
+          format === "gif"
+        )
           continue;
         addAggregated(
           `imagePaint|${node.name}|${format}`,
           layoutFinding(
             node,
             "fig.imagePaint",
-            "paint IMAGE com bytes PNG/JPEG/GIF (rasterizado na captura)",
+            "paint IMAGE com bytes PNG/JPEG/GIF (rasterizado na captureMode)",
             `${node.name} com bytes ${format} no .fig em ${frameOf(node)?.name ?? "?"}`,
-            `ícone de imagem vazio no .fig: ${node.name} shippa ${format} cru como paint IMAGE`,
+            `ícone de image vazio no .fig: ${node.name} shippa ${format} cru como paint IMAGE`,
           ),
           frameOf(node)?.name,
         );
@@ -2114,7 +2693,9 @@ export function buildFigNodeMap(
   const clipReported = new Set<string>();
   for (const node of byDepth) {
     if (
-      (node.type !== "FRAME" && node.type !== "TEXT" && node.type !== "INSTANCE") ||
+      (node.type !== "FRAME" &&
+        node.type !== "TEXT" &&
+        node.type !== "INSTANCE") ||
       !effectivelyVisible(node) ||
       !node.width ||
       !node.height ||
@@ -2163,7 +2744,7 @@ export function buildFigNodeMap(
           node,
           "fig.clipBounds",
           `dentro de ${ancestor.name} ou ancestral com clipsContent recortando`,
-          `${node.name} vaza ${Math.round(maxOverflow)}px de ${ancestor.name} (${Math.round(ancestor.width)}×${Math.round(ancestor.height)}px) sem clip no caminho`,
+          `${node.name} vaza ${Math.round(maxOverflow)}px de ${ancestor.name} (${Math.round(ancestor.width)}×${Math.round(ancestor.height)}px) sem clip no path`,
           `conteúdo vazando da borda sem clip no .fig: ${node.name} fora de ${ancestor.name} (carrossel/trilho sem recorte)`,
         ),
         frameOf(node)?.name,
@@ -2190,7 +2771,9 @@ export function buildFigNodeMap(
       // WIDTH_AND_HEIGHT: Figma dimensiona pelo glifo, não quebra.
       node.textAutoResize === "WIDTH_AND_HEIGHT" ||
       /monaco|xterm/.test(node.name) ||
-      ancestorsOf(node).some((ancestor) => /monaco|xterm/.test(ancestor.name)) ||
+      ancestorsOf(node).some((ancestor) =>
+        /monaco|xterm/.test(ancestor.name),
+      ) ||
       !node.text?.trim() ||
       !node.width ||
       !node.height ||
@@ -2224,9 +2807,9 @@ export function buildFigNodeMap(
       layoutFinding(
         node,
         "fig.textOverflow",
-        `texto cabendo em ${capturedLines} linha(s) capturada(s) numa caixa de ${Math.round(node.width)}×${Math.round(node.height)}px`,
+        `text cabendo em ${capturedLines} linha(s) capturada(s) numa caixa de ${Math.round(node.width)}×${Math.round(node.height)}px`,
         `estimativa de ${neededLines} linha(s) × ${Math.round(lineHeight)}px = ${Math.round(estimatedHeight)}px renderizados (fonte ${node.fontFamily ?? "?"} ${Math.round(node.fontSize)}px, "${node.text.trim().slice(0, 60)}")`,
-        `texto maior que a caixa/quebrando no .fig: ${node.name} renderiza mais linhas que o capturado (botão/pill/tag estoura no Figma)`,
+        `text maior que a caixa/quebrando no .fig: ${node.name} renderiza mais linhas que o capturado (botão/pill/tag estoura no Figma)`,
       ),
       frameOf(node)?.name,
     );
@@ -2276,7 +2859,12 @@ export function buildFigNodeMap(
   // mode name must match the frame theme, the resolved
   // background must be light/dark accordingly, and visible text
   // must contrast with its nearest solid ancestor background.
-  interface Rgb { r: number; g: number; b: number; a: number }
+  interface Rgb {
+    r: number;
+    g: number;
+    b: number;
+    a: number;
+  }
   const rgbOf = (value: unknown): Rgb | null => {
     if (!isObj(value)) return null;
     const r = num(value.r);
@@ -2297,7 +2885,10 @@ export function buildFigNodeMap(
   const modeNames = new Map<string, string>();
   const variableValues = new Map<string, Map<string, Rgb>>();
   for (const node of nodes) {
-    if (node.type === "VARIABLE_SET" && Array.isArray(node.raw.variableSetModes))
+    if (
+      node.type === "VARIABLE_SET" &&
+      Array.isArray(node.raw.variableSetModes)
+    )
       for (const mode of node.raw.variableSetModes.filter(isObj)) {
         const name = str(mode.name);
         if (name) modeNames.set(guidKey(mode.id), name);
@@ -2341,9 +2932,7 @@ export function buildFigNodeMap(
     const paints = Array.isArray(node.raw.fillPaints)
       ? node.raw.fillPaints.filter(isObj)
       : [];
-    const paint = paints.find(
-      (p) => p.type === "SOLID" && p.visible !== false,
-    );
+    const paint = paints.find((p) => p.type === "SOLID" && p.visible !== false);
     if (!paint) return null;
     const colorVar = isObj(paint.colorVar) ? paint.colorVar : null;
     const varValue = isObj(colorVar?.value) ? colorVar.value : null;
@@ -2353,8 +2942,7 @@ export function buildFigNodeMap(
       const values = variableValues.get(guidKey(alias.guid));
       const mode = modeOverride ?? modeOf(node);
       const resolved =
-        (mode ? values?.get(mode) : undefined) ??
-        values?.values().next().value;
+        (mode ? values?.get(mode) : undefined) ?? values?.values().next().value;
       if (resolved) return { ...resolved, a: resolved.a * opacity };
     }
     const literal = rgbOf(paint.color);
@@ -2363,9 +2951,9 @@ export function buildFigNodeMap(
   for (const node of nodes) {
     const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
     if (node.type !== "FRAME" || parent?.type !== "CANVAS") continue;
-    const theme = /claro/.test(node.name)
+    const theme = /light/.test(node.name)
       ? "Claro"
-      : /escuro/.test(node.name)
+      : /dark/.test(node.name)
         ? "Escuro"
         : null;
     if (!theme) continue;
@@ -2377,9 +2965,9 @@ export function buildFigNodeMap(
         layoutFinding(
           node,
           "fig.themeMode",
-          `modo ${theme} no frame ${node.name}`,
-          `variableModeBySetMap resolve para ${modeName ?? "nenhum modo"}`,
-          `frame ${theme.toLowerCase()} com modo de tema errado no .fig: ${node.name} renderiza no tema oposto`,
+          `mode ${theme} no frame ${node.name}`,
+          `variableModeBySetMap resolve para ${modeName ?? "nenhum mode"}`,
+          `frame ${theme.toLowerCase()} com mode de themeName errado no .fig: ${node.name} renderiza no themeName oposto`,
         ),
         node.name,
       );
@@ -2462,9 +3050,9 @@ export function buildFigNodeMap(
         layoutFinding(
           canvas,
           "fig.themeBackground",
-          "canvas neutro claro atrás das telas",
-          `canvas ${canvas.name} com fundo rgb(${Math.round(canvasColor.r * 255)},${Math.round(canvasColor.g * 255)},${Math.round(canvasColor.b * 255)})`,
-          `canvas escuro no .fig: ${canvas.name} vaza por trás de frame claro e apaga o título`,
+          "canvas neutro light atrás das screens",
+          `canvas ${canvas.name} com background rgb(${Math.round(canvasColor.r * 255)},${Math.round(canvasColor.g * 255)},${Math.round(canvasColor.b * 255)})`,
+          `canvas dark no .fig: ${canvas.name} vaza por trás de frame light e apaga o título`,
         ),
         node.name,
       );
@@ -2473,7 +3061,8 @@ export function buildFigNodeMap(
         ? layer.raw.fillPaints.filter(isObj)
         : [];
       const paint = paints.find(
-        (candidate) => candidate.type === "SOLID" && candidate.visible !== false,
+        (candidate) =>
+          candidate.type === "SOLID" && candidate.visible !== false,
       );
       // A covering child without a solid fill lets the frame
       // literal show; the frame itself must always carry one.
@@ -2492,13 +3081,13 @@ export function buildFigNodeMap(
         layoutFinding(
           layer,
           "fig.themeBackground",
-          `fundo literal ${theme.toLowerCase()} sem colorVar em ${layer.name} de ${node.name}`,
+          `background literal ${theme.toLowerCase()} sem colorVar em ${layer.name} de ${node.name}`,
           !paint
             ? `${layer.name} sem fill sólido visível`
             : bound
               ? `${layer.name} com fill ligado a variável (colorVar), literal rgb(${Math.round((literal?.r ?? 0) * 255)},${Math.round((literal?.g ?? 0) * 255)},${Math.round((literal?.b ?? 0) * 255)})`
-              : `${layer.name} com fundo literal rgb(${Math.round((literal?.r ?? 0) * 255)},${Math.round((literal?.g ?? 0) * 255)},${Math.round((literal?.b ?? 0) * 255)})`,
-          `frame ${theme.toLowerCase()} com fundo divergente do tema no .fig: ${layer.name} em ${node.name} pode renderizar no tema oposto no Figma real`,
+              : `${layer.name} com background literal rgb(${Math.round((literal?.r ?? 0) * 255)},${Math.round((literal?.g ?? 0) * 255)},${Math.round((literal?.b ?? 0) * 255)})`,
+          `frame ${theme.toLowerCase()} com background divergente do themeName no .fig: ${layer.name} em ${node.name} pode renderizar no themeName oposto no Figma real`,
         ),
         node.name,
       );
@@ -2510,7 +3099,7 @@ export function buildFigNodeMap(
     // Symbols carry no theme mode (the instance governs), so
     // contrast is only judged inside themed screen frames.
     const screen = frameOf(node);
-    if (!screen || !/claro|escuro/.test(screen.name)) continue;
+    if (!screen || !/light|dark/.test(screen.name)) continue;
     const foregroundPaint = resolvedFill(node);
     // Translucent text is a decorative watermark by design
     // (hero monogram at 20% opacity), not invisible body text.
@@ -2538,9 +3127,9 @@ export function buildFigNodeMap(
       layoutFinding(
         node,
         "fig.themeContrast",
-        "texto visível sobre o fundo resolvido pelo modo de tema",
+        "text visível sobre o background resolvido pelo mode de themeName",
         `contraste ${ratio.toFixed(2)} em ${frameOf(node)?.name ?? "?"} ("${node.text.trim().slice(0, 60)}")`,
-        `texto invisível por modo de tema no .fig: ${node.name} some sobre o fundo em ${frameOf(node)?.name ?? "?"}`,
+        `text invisível por mode de themeName no .fig: ${node.name} some sobre o background em ${frameOf(node)?.name ?? "?"}`,
       ),
       frameOf(node)?.name,
     );
@@ -2566,9 +3155,9 @@ export function buildFigNodeMap(
       );
     });
   const themeOfScreen = (screen: FigNode | null): string | null =>
-    screen && /claro/.test(screen.name)
+    screen && /light/.test(screen.name)
       ? "Claro"
-      : screen && /escuro/.test(screen.name)
+      : screen && /dark/.test(screen.name)
         ? "Escuro"
         : null;
   if (modeNames.size)
@@ -2586,11 +3175,11 @@ export function buildFigNodeMap(
         layoutFinding(
           node,
           "fig.themeMode",
-          `modo explícito ${theme} no próprio nó dentro de ${screen.name}`,
+          `mode explícito ${theme} no próprio nó dentro de ${screen.name}`,
           ownName
-            ? `nó ${node.name} com modo próprio ${ownName}`
-            : `nó ${node.name} sem modo próprio (só herança do frame)`,
-          `nó sem âncora de modo ${theme.toLowerCase()} no .fig: ${node.name} em ${screen.name} renderiza no tema oposto no Figma real`,
+            ? `nó ${node.name} com mode próprio ${ownName}`
+            : `nó ${node.name} sem mode próprio (só herança do frame)`,
+          `nó sem âncora de mode ${theme.toLowerCase()} no .fig: ${node.name} em ${screen.name} renderiza no themeName oposto no Figma real`,
         ),
         screen.name,
       );
@@ -2600,8 +3189,7 @@ export function buildFigNodeMap(
   // dark frame must not stay light-theme), with the background
   // composited from symbol ancestors, then instance ancestors.
   for (const instance of nodes) {
-    if (instance.type !== "INSTANCE" || !effectivelyVisible(instance))
-      continue;
+    if (instance.type !== "INSTANCE" || !effectivelyVisible(instance)) continue;
     const screen = frameOf(instance);
     if (!themeOfScreen(screen)) continue;
     const symbolData = isObj(instance.raw.symbolData)
@@ -2652,13 +3240,125 @@ export function buildFigNodeMap(
         layoutFinding(
           node,
           "fig.themeContrast",
-          "texto de instância visível sobre o fundo resolvido pelo modo da instância",
+          "text de instância visível sobre o background resolvido pelo mode da instância",
           `contraste ${ratio.toFixed(2)} em ${screen?.name ?? "?"} via instância ${instance.name} ("${node.text.trim().slice(0, 60)}")`,
-          `texto invisível por modo de tema no .fig: ${node.name} da instância ${instance.name} some sobre o fundo em ${screen?.name ?? "?"}`,
+          `text invisível por mode de themeName no .fig: ${node.name} da instância ${instance.name} some sobre o background em ${screen?.name ?? "?"}`,
         ),
         screen?.name,
       );
     }
+  }
+
+  // Declared clone visible: cópia do carrossel triplicado
+  // visível duplica o card no frame (scroll inicial não
+  // assentado na primeira tela capturada).
+  for (const { fig, exp } of matchedPairs) {
+    if (!exp.clone || !effectivelyVisible(fig)) continue;
+    addAggregated(
+      `cloneVisible|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.cloneVisible",
+        "clone declarado sempre oculto no .fig",
+        `${exp.figName} clone visível em ${frameOf(fig)?.name ?? "?"}`,
+        `card duplicado no .fig: clone ${exp.figName} visível em ${frameOf(fig)?.name ?? "?"}`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Canvas bitmap: canvas visível exige paint IMAGE com bitmap
+  // de verdade (dimensão e proporção da caixa). O default
+  // 300x150 transparente de canvas nunca desenhado passava como
+  // tabuleiro vazio com borda.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      exp.tag !== "canvas" ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const paints = Array.isArray(fig.raw.fillPaints)
+      ? fig.raw.fillPaints.filter(isObj)
+      : [];
+    const image = paints.find(
+      (paint) => paint.type === "IMAGE" && paint.visible !== false,
+    );
+    const originalWidth = num(image?.originalImageWidth);
+    const originalHeight = num(image?.originalImageHeight);
+    const aspectOk =
+      originalWidth !== null &&
+      originalHeight !== null &&
+      originalHeight > 0 &&
+      Math.abs(originalWidth / originalHeight - fig.width / fig.height) < 0.05;
+    const sizeOk =
+      originalWidth !== null &&
+      originalHeight !== null &&
+      originalWidth >= fig.width - 4 &&
+      originalHeight >= fig.height - 4;
+    if (image && aspectOk && sizeOk) continue;
+    addAggregated(
+      `canvasBitmap|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.canvasBitmap",
+        "canvas visível com bitmap da caixa (dimensão e proporção)",
+        `${exp.figName} com bitmap ${originalWidth ?? "?"}x${originalHeight ?? "?"} numa caixa de ${Math.round(fig.width)}x${Math.round(fig.height)} em ${frameOf(fig)?.name ?? "?"}`,
+        `tabuleiro/canvas vazio no .fig: ${exp.figName} sem bitmap real da caixa`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Pill contrast: texto pequeno dentro de pílula com fundo
+  // próprio exige contraste AA de verdade (luminância WCAG),
+  // não o limiar de invisível do tema. Badge claro sobre fundo
+  // claro passava a 1,35:1.
+  const wcagLuminance = (color: Rgb): number => {
+    const channel = (value: number): number =>
+      value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    return (
+      0.2126 * channel(color.r) +
+      0.7152 * channel(color.g) +
+      0.0722 * channel(color.b)
+    );
+  };
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      !node.text?.trim() ||
+      (node.fontSize ?? 16) >= 18
+    )
+      continue;
+    const screen = frameOf(node);
+    if (!screen || !/claro|escuro/.test(screen.name)) continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    // Escopo badge/pílula: botão primário azul com texto branco
+    // é desenho do site (2,94:1), não o defeito do badge.
+    if (!parent || parent.type === "CANVAS" || !/badge/.test(parent.name))
+      continue;
+    const pillFill = resolvedFill(parent);
+    const foregroundPaint = resolvedFill(node);
+    if (!pillFill || pillFill.a < 0.99 || !foregroundPaint) continue;
+    const foreground = composite(foregroundPaint, pillFill);
+    const ratio =
+      (Math.max(wcagLuminance(foreground), wcagLuminance(pillFill)) + 0.05) /
+      (Math.min(wcagLuminance(foreground), wcagLuminance(pillFill)) + 0.05);
+    if (ratio >= 4.5) continue;
+    addAggregated(
+      `pillContrast|${parent.name}|${node.text.trim().slice(0, 40)}`,
+      layoutFinding(
+        node,
+        "fig.pillContrast",
+        "texto pequeno em pílula com contraste AA (>= 4,5:1)",
+        `contraste ${ratio.toFixed(2)} de "${node.text.trim().slice(0, 60)}" em ${parent.name} (${frameOf(node)?.name ?? "?"})`,
+        `badge/pílula ilegível no .fig: "${node.text.trim().slice(0, 60)}" com baixo contraste em ${parent.name}`,
+      ),
+      frameOf(node)?.name,
+    );
   }
 
   // Horizontal frame leak: visible content crossing the screen
@@ -2666,7 +3366,8 @@ export function buildFigNodeMap(
   // (mobile sections wider than 420). Scroll/clip regions
   // (carousel track, table wrap, tabs) clip by design and are
   // exempt through their clipping ancestor; decorative bleed
-  // up to 8px (carousel arrow over the edge) is design too.
+  // up to 8px is design too (an absolute control further out is
+  // clamped inside by the emitter, so it never reaches here).
   // WIDTH_AND_HEIGHT text is measured by estimated glyph width,
   // since Figma expands the box to the real glyphs on import.
   const frameLeakReported = new Set<string>();
@@ -2721,7 +3422,8 @@ export function buildFigNodeMap(
     const overRight = right - frame.width;
     const overLeft = -abs.x;
     if (!Number.isFinite(right) || !Number.isFinite(abs.x)) continue;
-    if (overRight <= 8 && overLeft <= 8) continue;
+    const leakTolerance = /^button([.#\s]|$)/.test(node.name) ? 2 : 8;
+    if (overRight <= leakTolerance && overLeft <= leakTolerance) continue;
     frameLeakReported.add(node.guid);
     addAggregated(
       `frameLeakX|${node.name}|${frame.name}`,
@@ -2761,8 +3463,8 @@ export function buildFigNodeMap(
         node,
         "fig.footerTruncation",
         `rodapé inteiro dentro do frame ${frame.name} (${Math.round(frame.height)}px)`,
-        `rodapé termina em ${Math.round(bottom)}px, ${Math.round(bottom - frame.height)}px abaixo do fundo do frame`,
-        `rodapé truncado pelo fundo do frame no .fig: ${node.name} em ${frame.name}`,
+        `rodapé termina em ${Math.round(bottom)}px, ${Math.round(bottom - frame.height)}px abaixo do background do frame`,
+        `rodapé truncado pelo background do frame no .fig: ${node.name} em ${frame.name}`,
       ),
       frame.name,
     );
@@ -2773,10 +3475,14 @@ export function buildFigNodeMap(
   // (hidden layer in the pure mobile frame). Instances count
   // through their symbol's content.
   const symbolsByGuid = new Map(
-    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.guid, node]),
+    nodes
+      .filter((node) => node.type === "SYMBOL")
+      .map((node) => [node.guid, node]),
   );
   const symbolsByName = new Map(
-    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.name, node]),
+    nodes
+      .filter((node) => node.type === "SYMBOL")
+      .map((node) => [node.name, node]),
   );
   const hasImagePaint = (node: FigNode): boolean =>
     Array.isArray(node.raw?.fillPaints) &&
@@ -2826,9 +3532,9 @@ export function buildFigNodeMap(
       layoutFinding(
         node,
         "fig.emptyFrame",
-        "frame de tela com texto/conteúdo visível",
-        `frame ${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) sem nenhum texto/imagem/instância visível`,
-        `frame vazio no .fig: ${node.name} renderiza preto/vazio (camada de conteúdo escondida)`,
+        "frame de screen com text/conteúdo visível",
+        `frame ${node.name} (${Math.round(node.width)}×${Math.round(node.height)}px) sem nenhum text/image/instância visível`,
+        `frame vazio no .fig: ${node.name} renderiza preto/vazio (layer de conteúdo escondida)`,
       ),
       node.name,
     );
@@ -2848,10 +3554,10 @@ export function buildFigNodeMap(
       severity: "limitation",
       field: "fig.nodeMap",
       expected:
-        "todo nó do .fig casado com o grafo/gabarito (fig-node-map.json)",
+        "todo nó do .fig casado com o grafo/reference (fig-node-map.json)",
       obtained:
         `${Object.keys(map).length} casados, ${unmatchedFig.length} nó(s) do .fig sem par, ` +
-        `${unmatchedExpected.length} nó(s) esperado(s) ausente(s)`,
+        `${unmatchedExpected.length} nó(s) expected(s) ausente(s)`,
       message:
         "casamento estrutural .fig × grafo incompleto: " +
         [
@@ -2860,7 +3566,7 @@ export function buildFigNodeMap(
             .map((u) => `.fig ${u.type} "${u.name}" (${u.guid})`),
           ...unmatchedExpected
             .slice(0, 5)
-            .map((u) => `esperado "${u.name}" (${u.id})`),
+            .map((u) => `expected "${u.name}" (${u.id})`),
         ].join("; ") +
         (unmatchedFig.length + unmatchedExpected.length > 5 ? "; ..." : ""),
       nodeId: null,

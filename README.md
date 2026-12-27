@@ -62,14 +62,12 @@ briefingjs/                     pacote npm único, instalação global
     emit/       saída Figma: .fig, bundle, prova, paleta, relatório
     compare/    gabarito + comparador + mutação + equivalência
   labs/         régua multi-stack (html e tanstack com site)
-  old/          base antiga aproveitável (captura, codec, plugin)
+  src/capture/  captura (navegador, fetch, HTML, CSS)
   docs/         arquitetura, auditoria, compatibilidade, checklist
 ```
 
 Extensões de navegador, VS Code e Figma são pra depois, fora do
-pacote npm; quando chegarem, consomem o mesmo bundle. O plugin do
-Figma antigo vive em `old/figma/` como base — importação completa
-no Figma real ainda não foi provada. Server/backend não é
+pacote npm; quando chegarem, consomem o mesmo bundle. Server/backend não é
 necessário por hora: sem servidor, tudo roda na máquina do
 usuário, offline e sem custo.
 

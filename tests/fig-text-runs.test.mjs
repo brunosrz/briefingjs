@@ -3,61 +3,85 @@
 // uma linha ganha folga + auto-resize e fonte ausente no Figma
 // (JetBrains Mono, Segoe WPC) mapeia pra equivalente disponível.
 import { describe, expect, test } from "bun:test";
-import { gerarFig, resolverFamilia } from "../old/builder/src/fig-bundle.ts";
-import { lerFig } from "../old/builder/src/fig.ts";
+import { generateFig, resolveFamily } from "../src/emit/fig-bundle.ts";
+import { readFig } from "../src/emit/fig-file.ts";
 
-const no = (tag, extra = {}) => ({ tag, classes: [], estilos: {}, filhos: [], ...extra });
+const no = (tag, extra = {}) => ({
+  tag,
+  classes: [],
+  styles: {},
+  children: [],
+  ...extra,
+});
 
-function bundleWith(raiz) {
+function bundleWith(root) {
   return {
-    versao: 1,
-    geradoEm: new Date().toISOString(),
-    projeto: { pasta: ".", nome: "p", framework: "html", gerenciador: null, scriptDev: null },
-    captura: "navegador",
-    theme: { claro: {}, escuro: {} },
-    componentes: [],
-    biblioteca: [],
-    telas: [
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name: "p",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
+    captureMode: "browser",
+    theme: { light: {}, dark: {} },
+    components: [],
+    library: [],
+    screens: [
       {
-        rota: "/",
-        titulo: "t",
-        tamanho: { nome: "wide", largura: 1366, altura: 768 },
-        raiz,
+        route: "/",
+        title: "t",
+        size: { name: "wide", width: 1366, height: 768 },
+        root,
       },
     ],
-    avisos: [],
+    warnings: [],
   };
 }
 
 function textNodes(bundle) {
-  const { mensagem } = lerFig(gerarFig(bundle), "Message");
+  const { mensagem } = readFig(generateFig(bundle), "Message");
   return mensagem.nodeChanges.filter((n) => n.type === "TEXT");
 }
 
 describe("text runs", () => {
   test("h1 com span colorido é um TEXT só com characterStyleIDs", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
         no("h1", {
-          retangulo: { x: 137, y: 175, largura: 556, altura: 345 },
-          estilos: { color: "rgb(24, 24, 27)", "font-size": "83px", "line-height": "86px" },
-          filhos: [
+          rect: { x: 137, y: 175, width: 556, height: 345 },
+          styles: {
+            color: "rgb(24, 24, 27)",
+            "font-size": "83px",
+            "line-height": "86px",
+          },
+          children: [
             no("span", {
-              texto: "Transformo ideias complexas em",
-              retangulo: { x: 137, y: 161, largura: 508, altura: 285 },
-              estilos: { color: "rgb(24, 24, 27)", "font-size": "83px", display: "inline" },
+              text: "Transformo ideias complexas em",
+              rect: { x: 137, y: 161, width: 508, height: 285 },
+              styles: {
+                color: "rgb(24, 24, 27)",
+                "font-size": "83px",
+                display: "inline",
+              },
             }),
             no("span", {
-              texto: "software útil.",
-              retangulo: { x: 137, y: 420, largura: 451, altura: 113 },
-              estilos: { color: "rgb(0, 112, 243)", "font-size": "83px", display: "inline" },
+              text: "software útil.",
+              rect: { x: 137, y: 420, width: 451, height: 113 },
+              styles: {
+                color: "rgb(0, 112, 243)",
+                "font-size": "83px",
+                display: "inline",
+              },
             }),
           ],
         }),
       ],
     });
-    const texts = textNodes(bundleWith(raiz));
+    const texts = textNodes(bundleWith(root));
     expect(texts).toHaveLength(1);
     const [title] = texts;
     expect(title.textData.characters).toBe(
@@ -75,17 +99,21 @@ describe("text runs", () => {
   });
 
   test("botão de uma linha ganha WIDTH_AND_HEIGHT sem alargar a caixa", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
         no("span", {
-          texto: "Conheça meus projetos",
-          retangulo: { x: 10, y: 10, largura: 150, altura: 18 },
-          estilos: { "font-size": "13px", "line-height": "18px", "white-space": "nowrap" },
+          text: "Conheça meus projetos",
+          rect: { x: 10, y: 10, width: 150, height: 18 },
+          styles: {
+            "font-size": "13px",
+            "line-height": "18px",
+            "white-space": "nowrap",
+          },
         }),
       ],
     });
-    const [button] = textNodes(bundleWith(raiz));
+    const [button] = textNodes(bundleWith(root));
     expect(button.textAutoResize).toBe("WIDTH_AND_HEIGHT");
     expect(button.size.x).toBe(150);
   });
@@ -94,14 +122,14 @@ describe("text runs", () => {
     // Real defect: height exactly 2 line-heights and the glyph
     // estimate within 1.3x of the box classified the heading as
     // a padded label; WIDTH_AND_HEIGHT unwrapped it past 420.
-    const raiz = no("body", {
-      oculto: true,
-      retangulo: { x: 0, y: 0, largura: 420, altura: 8227 },
-      filhos: [
+    const root = no("body", {
+      hidden: true,
+      rect: { x: 0, y: 0, width: 420, height: 8227 },
+      children: [
         no("h2", {
-          texto: "Frentes em paralelo, desde 2020.",
-          retangulo: { x: 17, y: 3045, largura: 386, altura: 87 },
-          estilos: {
+          text: "Frentes em paralelo, desde 2020.",
+          rect: { x: 17, y: 3045, width: 386, height: 87 },
+          styles: {
             color: "rgb(24, 24, 27)",
             "font-size": "27.2px",
             "line-height": "43.52px",
@@ -110,9 +138,13 @@ describe("text runs", () => {
         }),
       ],
     });
-    const bundle = bundleWith(raiz);
-    bundle.telas[0].tamanho = { nome: "mobile·claro·pt-BR", largura: 420, altura: 840 };
-    const { mensagem } = lerFig(gerarFig(bundle), "Message");
+    const bundle = bundleWith(root);
+    bundle.screens[0].size = {
+      name: "mobile·light·pt-BR",
+      width: 420,
+      height: 840,
+    };
+    const { mensagem } = readFig(generateFig(bundle), "Message");
     const frame = mensagem.nodeChanges.find(
       (n) => n.type === "FRAME" && n.name.includes("mobile"),
     );
@@ -127,11 +159,13 @@ describe("text runs", () => {
   });
 
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {
-    expect(resolverFamilia('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
-    expect(resolverFamilia('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
-    expect(resolverFamilia("Inter, sans-serif")).toBe("Inter");
+    expect(resolveFamily('"JetBrains Mono", ui-monospace, monospace')).toBe(
+      "Roboto Mono",
+    );
+    expect(resolveFamily('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
+    expect(resolveFamily("Inter, sans-serif")).toBe("Inter");
     expect(
-      resolverFamilia(
+      resolveFamily(
         '-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", HelveticaNeue-Light, system-ui, Ubuntu, "Droid Sans", sans-serif',
       ),
     ).toBe("Inter");

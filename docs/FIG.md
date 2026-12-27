@@ -116,11 +116,11 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   stops+transform conferidos no arquivo real, IMAGE com bytes em
   `images/<sha1>`), `stack*` completo, `fillGeometry` com blob de
   contorno (retângulo arredondado e geometria SVG de
-  path/circle/rect/line/poly*), theme como VARIABLE_SET (modos
+  path/circle/rect/line/poly*), theme como VARIABLE_SET (modes
   Claro/Escuro) + VARIABLEs na página interna. Medida CSS vira px
   de verdade (rem/em/%/vw/vh/clamp/min/max/calc) e cor cobre
   hsl/nomeada/color-mix além de hex/rgb.
-- `tools/validar-prova.mjs` e testes atualizados pros tipos reais.
+- `tools/validate-proof.mjs` e testes atualizados pros tipos reais.
 
 ## Provas
 
@@ -137,11 +137,11 @@ asset de biblioteca publicada, não variável local — variável
 local é só `guid`, como escreve o exportador provado do FigCraft
 (coleção/variáveis sem `key`, alias e `variableSetID` só por
 `guid`, página interna na sessão de camadas). Corrigido assim,
-mais modo explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
+mais mode explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
 `tests/theme.test.mjs`; a reimportação conferindo painel de
 variáveis e frame claro era a prova que faltava.
-Terceira rodada: coleção Theme local com 13 variáveis e modos
-Claro/Escuro apareceu e o frame claro tinha modo Claro e fill
+Terceira rodada: coleção Theme local com 13 variáveis e modes
+Claro/Escuro apareceu e o frame claro tinha mode Claro e fill
 `#FAFAFA`, mas o Bruno viu na tela o fundo preto — gráfico
 colorido, sem cor de fundo. Causa: a captura entrega o computed
 style inteiro e `fill: rgb(0,0,0)`/`stroke-width: 1px` são o
@@ -152,7 +152,7 @@ opacos) e o stroke-width padrão inventava borda onde
 `border-width` era 0. Correção: fill/stroke só em forma SVG
 (`<svg>` raiz e `<g>` são contêineres, não pintam), fundo
 transparente não vira paint, borda só com estilo e largura
-reais, e casamento cor→token pelo modo da tela (no claro,
+reais, e casamento cor→token pelo mode da tela (no claro,
 `#fafafa` é `--page`, não o `--text` do escuro). Relendo o .fig
 regenerado: body claro `#fafafa` ligado em `page` sem stroke,
 body escuro `#111113` ligado em `page`, `svg#grafico-svg` sem
@@ -168,7 +168,7 @@ interna, não importação fiel no Figma.
 - **Reescrita equivalente**: decodificar o real e regravar com o
   schema dele produz arquivo que relê com os mesmos 2.683 nós,
   1.251 blobs e nomes/tipos idênticos.
-- **Lab HTML**: `scons build-check` gera `export/html/briefing.fig` com 1.495 nós
+- **Lab HTML**: `scons build-check` gera `export/html/briefingjs.fig` com 1.495 nós
   planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
   gradientes e imagens embutidas, round-trip válido. A captura
   que alimenta o bundle foi conferida contra o lab servido:
@@ -176,7 +176,7 @@ interna, não importação fiel no Figma.
   entram; a prova .txt lista o que muda entre tamanhos.
 - **Prova final feita**: o `.fig` do lab html importou no Figma
   real em 2026-12-26 (https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html), com tema legível nos dois
-  modos e troca de modo recolorindo fundo, textos e cards —
+  modes e troca de mode recolorindo fundo, texts e cards —
   detalhe na quinta rodada abaixo.
 
 ## Limitações honestas
@@ -184,7 +184,7 @@ interna, não importação fiel no Figma.
 - Sem captura de navegador, tamanho/posição dos nós são estimados
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
 - Instância carrega override de texto e de imagem alinhado por
-  caminho estrutural (card com 1 badge não desloca os textos);
+  caminho estrutural (card com 1 badge não desloca os texts);
   o formato do override segue o schema real, mas ainda não foi
   provado abrindo no Figma.
 - Imagem webp/avif o Figma não aceita como paint IMAGE: o builder
@@ -202,8 +202,8 @@ interna, não importação fiel no Figma.
 
 Quarta rodada: fundo claro/escuro e coleção Theme apareceram,
 mas o tema renderizava invertido — título branco sobre fundo
-claro e preto sobre escuro, cards brancos nos dois modos, trocar
-o modo só recoloria o fundo. Causa: o modelo do componente foi
+claro e preto sobre escuro, cards brancos nos dois modes, trocar
+o mode só recoloria o fundo. Causa: o modelo do componente foi
 capturado na tela clara e o símbolo era emitido assumindo o tema
 padrão escuro; casamento só por valor ligava `#18181b` do título
 em `surface` (valor escuro) e deixava card `#ffffff`, muted e
@@ -213,9 +213,9 @@ pelas cores do modelo), casamento cor→token por papel do paint
 (texto/fundo/borda) + par claro/escuro — texto nunca liga em
 token de fundo — e cor constante entre temas anotada do par de
 capturas (fundo branco UA de textarea/input fica literal nos
-dois modos). Texto com fundo próprio (botão primário) vira
+dois modes). Texto com fundo próprio (botão primário) vira
 FRAME de fundo + TEXT filho, senão o fundo sumia. Comparador
-ganhou contraste texto×fundo do pai resolvido por modo no .fig
+ganhou contraste texto×fundo do pai resolvido por mode no .fig
 decodificado: texto invisível (contraste < 1,5) é divergência
 de erro. Relendo o .fig regenerado do lab html: título ligado
 em `text`, cards em `surface`, 549 paints ligados, contraste
@@ -223,15 +223,15 @@ sem falha, comparador sem divergência de erro. No lab tanstack
 resta 1 falha fiel à captura: aba `briefing.ts` do editor com
 texto `--text` sobre painel escuro constante já nasce invisível
 no claro do site. Reimportação conferindo título legível nos
-dois modos e troca de modo recolorindo conteúdo é a prova que
+dois modes e troca de mode recolorindo conteúdo é a prova que
 falta.
 
 Quinta rodada, **aprovada**: reimportação no Figma real passou em
 2026-12-26 — arquivo https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html nos Rascunhos da sessão do Bruno.
-Conferido na tela real: título legível escuro no modo claro e
-claro no escuro, cards acompanhando o modo, troca de modo do
-frame recolorindo fundo + textos + cards, gráfico visível nos
-dois modos e coleção Theme com modos Claro/Escuro. **Figma real
+Conferido na tela real: título legível escuro no mode claro e
+claro no escuro, cards acompanhando o mode, troca de mode do
+frame recolorindo fundo + texts + cards, gráfico visível nos
+dois modes e coleção Theme com modes Claro/Escuro. **Figma real
 provado nesta rodada** para o lab html; o lab tanstack não foi
 reimportado nesta rodada.
 
@@ -241,7 +241,7 @@ Insight do Bruno em 2026-12-26: cada lab/projeto gera o seu
 arquivo, mas dá pra unir todos num `.fig` só, um por página —
 o plano gratuito do Figma aceita 3 páginas por arquivo, então
 dois labs cabem num arquivo publicado em vez de dois
-rascunhos. `mergeFigPages` (`old/builder/src/fig-bundle.ts`)
+rascunhos. `mergeFigPages` (`src/emit/fig-bundle.ts`)
 funde as mensagens Kiwi: cada bundle vira uma página (CANVAS)
 nomeada, GUIDs remapeados pra sessão própria por página (sem
 colisão), `commandsBlob` deslocado, imagens unidas e uma
@@ -257,7 +257,7 @@ lab-tanstack=labs/tanstack --output briefingjs-merged.fig`
 Conferência página a página em `src/emit/merged.ts`
 (`verifyMergedFig`): páginas na ordem, frames/componentes por
 página, coleções sem nome repetido, GUID sem duplicata, pai
-existente e contraste por modo, relendo o arquivo emitido.
+existente e contraste por mode, relendo o arquivo emitido.
 Regressão em `tests/fig-merged.test.mjs`. Importação do arquivo
 unido no Figma real (equipe Vectora) é a prova que falta nesta
 rodada — até lá, **não provado**.

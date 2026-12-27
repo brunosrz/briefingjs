@@ -18,25 +18,34 @@ import type {
   ProductionServer,
   ResolvedSite,
 } from "../core/contracts.js";
+import type { ViteState } from "../vtypes/builders.js";
+import {
+  type BuilderHandler,
+  builderPlan,
+  configFilesOf,
+  evidenceOf,
+  hasDependency,
+  scriptOf,
+} from "./common.js";
 import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
 
 export {
-  briefingjs,
-  briefingjsDevReload,
   type BriefingDevReloadPlugin,
   type BriefingPluginOptions,
+  briefingjs,
+  briefingjsDevReload,
+  type CaptureResult,
+  type CaptureSummary,
   captureDoctor,
   captureHash,
   captureProduction,
-  type CaptureResult,
-  type CaptureSummary,
-  discoverRoutes,
   type DiscoveredRoutes,
+  discoverRoutes,
   extractLinksFromHtml,
-  normalizeRoute,
-  planScreens,
-  type PlannedScreen,
   inventoryEngine,
+  normalizeRoute,
+  type PlannedScreen,
+  planScreens,
   routesFromEngineOutput,
   screenSignature,
   variantUrl,
@@ -53,12 +62,14 @@ export async function buildProduction(
   const servidor = await buildProductionCompartilhado(site, options);
   if (site.builder === "vite") {
     servidor.limitations.push(
-      "Vite puro: gabarito capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
+      "Vite puro: reference capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
     );
   }
   if (
-    site.builder === "remix" || site.builder === "solid" ||
-    site.builder === "qwik" || site.builder === "vinext"
+    site.builder === "remix" ||
+    site.builder === "solid" ||
+    site.builder === "qwik" ||
+    site.builder === "vinext"
   ) {
     servidor.limitations.push(
       `${site.builder}: detectado sem encaixe provado (ver limitação nomeada do runner)`,
@@ -66,7 +77,7 @@ export async function buildProduction(
   }
   if (site.builder === "html") {
     servidor.limitations.push(
-      "vanilla: rotas pelo crawl de links internos do HTML servido (teto em capture.routes); página sem link de entrada só entra via routes/--rotas",
+      "vanilla: routes pelo crawl de links internos do HTML servido (teto em capture.routes); página sem link de input só entra via routes/--routes",
     );
   }
   return servidor;
@@ -74,3 +85,35 @@ export async function buildProduction(
 
 export const viteBuilder = { id: "vite" as const, buildProduction };
 export const htmlBuilder = { id: "html" as const, buildProduction };
+
+/** Registry handler (detect/extract/emit) for plain Vite. */
+export const viteBuilderHandler: BuilderHandler<ViteState> = {
+  kind: "vite",
+  priority: 80,
+  labs: [
+    "tanstack (with Nitro)",
+    "astro/qwik/solid/svelte/vinext (underneath)",
+  ],
+  detect: (evidence) =>
+    hasDependency(evidence, "vite") !== null ||
+    configFilesOf(evidence, ["vite.config"]).length > 0,
+  extract: (evidence) => ({
+    kind: "vite",
+    plugins: Object.keys(evidence.dependencies).filter(
+      (dep) => dep.includes("vite") && dep !== "vite",
+    ),
+    configFiles: configFilesOf(evidence, ["vite.config"]),
+    outputDirs: ["dist"],
+    buildCommand: scriptOf(evidence, "build") ?? "vite build",
+    devCommand: scriptOf(evidence, "dev"),
+    evidence: evidenceOf(evidence, ["vite"], ["vite.config"]),
+    proven: true,
+    limitations: [],
+    labs: [
+      "tanstack (with Nitro)",
+      "astro/qwik/solid/svelte/vinext (underneath)",
+    ],
+  }),
+  emit: (state) => builderPlan(state),
+  buildProduction,
+};

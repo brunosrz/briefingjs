@@ -3,28 +3,34 @@
 // Vite+TanStack+Nitro — servido e capturado), artefato separado,
 // nunca o bundle validando a si mesmo. Comparamos gabarito × grafo
 // emitido × .fig decodificado; divergência vira achado acionável
-// (nó, rota, breakpoint, esperado, obtido, onde corrigir).
+// (nó, rota, breakpoint, expected, obtido, onde corrigir).
 // Tipos estruturais locais: contracts.ts nasce em paralelo.
 
-import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.js";
-import { decodePng } from "../core/png.js";
-import { redactSecrets } from "../core/security.js";
 import {
   FIGMA_REAL_EVIDENCE,
   type ScreenshotPair,
   type ScreenshotRegion,
   type ScreenshotRender,
 } from "../core/contracts.js";
+import { decodePng } from "../core/png.js";
+import { redactSecrets } from "../core/security.js";
+import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.js";
 import {
   buildFigNodeMap,
-  figNodesOf,
   type FigNodeMap,
   type FigStructuralFinding,
+  figNodesOf,
 } from "../emit/fig-nodes.js";
-import { checkProva } from "./prova.js";
+import {
+  type FigBlob,
+  type GraphRawNode,
+  isJsonObject,
+  type JsonValue,
+} from "../vtypes/index.js";
+import { checkProof } from "./proof-check.js";
 
-export { checkProva, parseProva } from "./prova.js";
 export type { FigNodeMap } from "../emit/fig-nodes.js";
+export { checkProof, parseProof } from "./proof-check.js";
 
 export type { ScreenshotPair, ScreenshotRegion, ScreenshotRender };
 
@@ -71,7 +77,7 @@ export interface GraphNode {
   kind: string;
   route: string | null;
   breakpoint: string | null;
-  /** Estado declarado da tela (aba/painel/menu...), null = padrão. */
+  /** Estado declared da tela (aba/painel/menu...), null = padrão. */
   state: string | null;
   section: string | null;
   parentId: string | null;
@@ -118,24 +124,24 @@ export interface NormalizedGraph {
   counts: Record<string, number>;
   /** Telas/estados capturados — equivalência é por tela/estado. */
   screens: NormalizedScreen[];
-  /** Procedência declarada do gabarito (ex.: "build-output"). */
+  /** Procedência declared do reference (ex.: "build-output"). */
   provenance: string | null;
 }
 
 export type ComparatorId =
   | "geometria"
-  | "texto"
+  | "text"
   | "estilo"
-  | "cor-token-theme"
-  | "imagem-svg"
-  | "componente"
+  | "color-token-theme"
+  | "image-svg"
+  | "component"
   | "contagens"
   | "screenshot"
   | "equivalencia-stacks"
   | "fig-decodificado"
   | "figma-real"
-  | "prova-txt"
-  | "captura-limitacoes";
+  | "proof-txt"
+  | "captureMode-limitations";
 
 export interface Finding {
   comparator: ComparatorId;
@@ -158,7 +164,7 @@ export interface Gate {
   comparator: ComparatorId;
   status: "pass" | "fail" | "limitation";
   findings: number;
-  /** Tolerância declarada do gate. */
+  /** Tolerância declared do gate. */
   tolerance: string;
   /** Por que essa tolerância — e o que ela não prova. */
   justification: string;
@@ -190,28 +196,26 @@ export interface CompareOptions {
   /**
    * Renders reproduzíveis (site × export) pra diff de screenshot por
    * seção/breakpoint. Sem render, o gate screenshot fica limitation
-   * declarada — nunca passe disfarçado.
+   * declared — nunca passe disfarçado.
    */
   screenshots?: ScreenshotPair[];
   /** Diferença por canal RGBA ainda considerada igual (padrão 8/255). */
   screenshotChannelTolerance?: number;
   /** Fração máxima de pixels divergentes (padrão 0,1%). */
   screenshotMaxDiffRatio?: number;
-  /** Equivalência entre stacks: razão máxima de contagem divergente (padrão 5%). */
+  /** Equivalência entre stacks: razão máxima de count divergente (padrão 5%). */
   stackCountToleranceRatio?: number;
   /**
-   * Conteúdo da prova.txt emitida (lido do artefato, nunca
-   * regenerado): o gate prova-txt parseia as declarações e confere
-   * contra gabarito/grafo. Ausente = limitação declarada.
+   * Conteúdo da proof.txt emitida (lido do artefato, nunca
+   * regenerado): o gate proof-txt parseia as declarações e confere
+   * contra gabarito/grafo. Ausente = limitação declared.
    */
   provaTxt?: string | null;
   /** fig-node-map.json lido do artefato, conferido contra o recálculo. */
   figNodeMap?: FigNodeMap | null;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isObj = isJsonObject;
 const s = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
 const n = (v: unknown): number | null =>
@@ -219,15 +223,15 @@ const n = (v: unknown): number | null =>
 
 function rectOf(v: unknown): Rect | null {
   if (!isObj(v)) return null;
-  const width = n(v.width) ?? n(v.largura) ?? n(v.w);
-  const height = n(v.height) ?? n(v.altura) ?? n(v.h);
+  const width = n(v.width) ?? n(v.width) ?? n(v.w);
+  const height = n(v.height) ?? n(v.height) ?? n(v.h);
   if (width === null || height === null) return null;
   return { x: n(v.x) ?? 0, y: n(v.y) ?? 0, width, height };
 }
 
-function styleOf(v: Obj): Record<string, string> {
-  const raw = isObj(v.estilos)
-    ? v.estilos
+function styleOf(v: GraphRawNode): Record<string, string> {
+  const raw = isObj(v.styles)
+    ? v.styles
     : isObj(v.style)
       ? v.style
       : isObj(v.styles)
@@ -249,7 +253,10 @@ export function normalizeTokenValue(token: string | null): string | null {
   return normalizeColor(variavel) ?? variavel.toLowerCase();
 }
 
-function tokenOf(v: Obj, style: Record<string, string>): string | null {
+function tokenOf(
+  v: GraphRawNode,
+  style: Record<string, string>,
+): string | null {
   const direct =
     s(v.token) ??
     s(v.tokenName) ??
@@ -263,9 +270,10 @@ function tokenOf(v: Obj, style: Record<string, string>): string | null {
   return null;
 }
 
-const payloadOf = (v: Obj): Obj => (isObj(v.payload) ? v.payload : {});
+const payloadOf = (v: GraphRawNode): GraphRawNode =>
+  isObj(v.payload) ? v.payload : {};
 
-function classesOf(v: Obj): string[] {
+function classesOf(v: GraphRawNode): string[] {
   const payload = payloadOf(v);
   const bruto = v.classes ?? v.className ?? v.class ?? payload.classes;
   const lista = Array.isArray(bruto)
@@ -276,13 +284,13 @@ function classesOf(v: Obj): string[] {
   return [...new Set(lista.map((c) => c.trim()).filter(Boolean))];
 }
 
-function attributesOf(v: Obj): Record<string, string> {
+function attributesOf(v: GraphRawNode): Record<string, string> {
   const payload = payloadOf(v);
   const out: Record<string, string> = {};
   for (const fonte of [
-    payload.atributos,
     payload.attributes,
-    v.atributos,
+    payload.attributes,
+    v.attributes,
     v.attributes,
     v.attrs,
   ])
@@ -307,36 +315,39 @@ function attributesOf(v: Obj): Record<string, string> {
   return out;
 }
 
-function tagOf(v: Obj): string {
+function tagOf(v: GraphRawNode): string {
   const tag = (s(v.tag) ?? "").toLowerCase();
   if (tag) return tag;
   const kind = (s(v.kind) ?? s(v.type) ?? "").toLowerCase();
   if (kind === "image") return "img";
   return /^[a-z][a-z0-9-]*$/.test(kind) &&
-    !["node", "text", "instance", "component-master", "frame", "tela"].includes(
-      kind,
-    )
+    ![
+      "node",
+      "text",
+      "instance",
+      "component-master",
+      "frame",
+      "screen",
+    ].includes(kind)
     ? kind
     : "";
 }
 
 function hiddenOf(
-  v: Obj,
+  v: GraphRawNode,
   attributes: Record<string, string>,
   style: Record<string, string>,
   classes: string[] = [],
 ): boolean {
   const payload = payloadOf(v);
   return (
-    v.oculto === true ||
     v.hidden === true ||
     v.isHidden === true ||
     classes.includes("hidden") ||
-    payload.oculto === true ||
     payload.hidden === true ||
     "hidden" in attributes ||
     // aria-hidden pintado continua front visível (decorativo); oculto
-    // é display/visibility/hidden, clone declarado ou fora da tela.
+    // é display/visibility/hidden, clone declared ou fora da tela.
     "data-briefing-clone" in attributes ||
     style.display === "none" ||
     style.visibility === "hidden" ||
@@ -368,7 +379,7 @@ const LANDMARK_ROLES = new Set([
 /** Seção do nó: explícita, painel (data-painel) ou landmark com
  * identidade; filho herda a do ancestral. */
 function sectionOf(
-  v: Obj,
+  v: GraphRawNode,
   tag: string,
   classes: string[],
   attributes: Record<string, string>,
@@ -391,9 +402,9 @@ function sectionOf(
   return inherited;
 }
 
-function imageOf(v: Obj): GraphNode["image"] {
-  const img = isObj(v.imagem)
-    ? v.imagem
+function imageOf(v: GraphRawNode): GraphNode["image"] {
+  const img = isObj(v.image)
+    ? v.image
     : isObj(v.image)
       ? v.image
       : isObj(v.asset)
@@ -411,8 +422,8 @@ function imageOf(v: Obj): GraphNode["image"] {
     return null;
   return {
     hash: img ? (s(img.hash) ?? s(img.sha256)) : s(v.hash),
-    width: img ? (n(img.width) ?? n(img.largura)) : null,
-    height: img ? (n(img.height) ?? n(img.altura)) : null,
+    width: img ? (n(img.width) ?? n(img.width)) : null,
+    height: img ? (n(img.height) ?? n(img.height)) : null,
     // Canvas capturado vira src "canvas:<caminho DOM>": caminho não
     // é identidade (muda entre frameworks) — quem casa canvas é
     // seção/papel/ordem no semanticKey. Hash/dimensão ficam.
@@ -420,14 +431,14 @@ function imageOf(v: Obj): GraphNode["image"] {
   };
 }
 
-function componentOf(v: Obj): GraphNode["component"] {
+function componentOf(v: GraphRawNode): GraphNode["component"] {
   const comp = isObj(v.component) ? v.component : null;
   const name = comp
-    ? (s(comp.name) ?? s(comp.nome))
-    : (s(v.componente) ?? s(v.componentName));
+    ? (s(comp.name) ?? s(comp.name))
+    : (s(v.component) ?? s(v.componentName));
   if (!name && !comp) return null;
   return {
-    name: name ?? s(v.name) ?? s(v.nome) ?? "(sem nome)",
+    name: name ?? s(v.name) ?? s(v.name) ?? "(sem name)",
     masterId: comp
       ? (s(comp.masterId) ?? s(comp.master) ?? s(comp.instanceOf))
       : (s(v.masterId) ?? s(v.instanceOf)),
@@ -438,8 +449,8 @@ function componentOf(v: Obj): GraphNode["component"] {
       ? comp.fixedSize === true || comp.sizing === "fixed"
       : v.fixedSize === true,
     variant: comp
-      ? (s(comp.variant) ?? s(comp.variante))
-      : (s(v.variant) ?? s(v.variante)),
+      ? (s(comp.variant) ?? s(comp.variant))
+      : (s(v.variant) ?? s(v.variant)),
   };
 }
 
@@ -463,7 +474,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     hidden: boolean;
   }
   const walkTree = (
-    v: Obj,
+    v: GraphRawNode,
     parentId: string | null,
     ctx: Contexto,
     path: string,
@@ -475,14 +486,18 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     const attributes = attributesOf(v);
     const hidden = ctx.hidden || hiddenOf(v, attributes, style, classes);
     const section = sectionOf(v, tag, classes, attributes, ctx.section);
-    const route = s(v.route) ?? s(v.rota) ?? ctx.route;
+    const route = s(v.route) ?? s(v.route) ?? ctx.route;
     const breakpoint = s(v.breakpoint) ?? ctx.breakpoint;
     const payload = payloadOf(v);
     const state =
-      s(v.estado) ?? s(v.state) ?? s(payload.estado) ?? s(payload.state) ?? ctx.state;
+      s(v.state) ??
+      s(v.state) ??
+      s(payload.state) ??
+      s(payload.state) ??
+      ctx.state;
     push({
       id,
-      name: s(v.name) ?? s(v.nome) ?? s(v.tag) ?? s(v.kind) ?? id,
+      name: s(v.name) ?? s(v.name) ?? s(v.tag) ?? s(v.kind) ?? id,
       kind: s(v.kind) ?? s(v.type) ?? s(v.tag) ?? "node",
       route,
       breakpoint,
@@ -494,8 +509,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       attributes,
       hidden,
       order: nodes.length,
-      text: s(v.text) ?? s(v.texto) ?? s(v.characters),
-      rect: rectOf(v.rect ?? v.retangulo ?? v.bounds ?? v),
+      text: s(v.text) ?? s(v.text) ?? s(v.characters),
+      rect: rectOf(v.rect ?? v.rect ?? v.bounds ?? v),
       style,
       token: tokenOf(v, style),
       image: imageOf(v),
@@ -503,8 +518,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     });
     const children = Array.isArray(v.children)
       ? v.children
-      : Array.isArray(v.filhos)
-        ? v.filhos
+      : Array.isArray(v.children)
+        ? v.children
         : [];
     children.forEach((child, i) => {
       if (isObj(child))
@@ -518,22 +533,24 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
   };
 
   const screens: NormalizedScreen[] = [];
-  if (Array.isArray(root.telas)) {
-    for (const tela of root.telas) {
-      if (!isObj(tela) || !isObj(tela.raiz)) continue;
-      const tamanho = isObj(tela.tamanho) ? tela.tamanho : {};
-      const route = s(tela.rota) ?? "/";
+  const rawScreens = Array.isArray(root.captureScreens)
+    ? root.captureScreens
+    : root.screens;
+  if (Array.isArray(rawScreens)) {
+    for (const screen of rawScreens) {
+      if (!isObj(screen) || !isObj(screen.root)) continue;
+      const size = isObj(screen.size) ? screen.size : {};
+      const route = s(screen.route) ?? "/";
       const breakpoint =
-        s(tamanho.nome) ??
-        (n(tamanho.largura) ? `${n(tamanho.largura)}px` : null);
+        s(size.name) ?? (n(size.width) ? `${n(size.width)}px` : null);
       const frameId = `frame:${route}@${breakpoint ?? "?"}`;
-      const estado = s(tela.estado) ?? s(tela.state);
+      const state = s(screen.state) ?? s(screen.state);
       screens.push({
         route,
         breakpoint,
-        state: estado,
-        theme: s(tela.tema) ?? s(tela.theme),
-        locale: s(tela.idioma) ?? s(tela.locale),
+        state: state,
+        theme: s(screen.themeName) ?? s(screen.theme),
+        locale: s(screen.language) ?? s(screen.locale),
       });
       push({
         id: frameId,
@@ -541,7 +558,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         kind: "frame",
         route,
         breakpoint,
-        state: estado,
+        state: state,
         section: null,
         parentId: null,
         tag: "",
@@ -553,14 +570,14 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         rect: {
           x: 0,
           y: 0,
-          width: n(tamanho.largura) ?? 0,
+          width: n(size.width) ?? 0,
           height:
             n(
-              tela.raiz.retangulo && isObj(tela.raiz.retangulo)
-                ? tela.raiz.retangulo.altura
+              screen.root.rect && isObj(screen.root.rect)
+                ? screen.root.rect.height
                 : null,
             ) ??
-            n(tamanho.altura) ??
+            n(size.height) ??
             0,
         },
         style: {},
@@ -569,21 +586,21 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         component: null,
       });
       walkTree(
-        tela.raiz,
+        screen.root,
         frameId,
-        { route, breakpoint, state: estado, section: null, hidden: false },
-        `${frameId}/raiz`,
+        { route, breakpoint, state: state, section: null, hidden: false },
+        `${frameId}/root`,
       );
     }
-    if (Array.isArray(root.componentes))
-      for (const comp of root.componentes) {
+    if (Array.isArray(root.components))
+      for (const comp of root.components) {
         if (!isObj(comp)) continue;
-        const id = s(comp.id) ?? `componente:${s(comp.nome) ?? nodes.length}`;
+        const id = s(comp.id) ?? `component:${s(comp.name) ?? nodes.length}`;
         const style = styleOf(comp);
         const attributes = attributesOf(comp);
         push({
           id,
-          name: s(comp.nome) ?? s(comp.name) ?? id,
+          name: s(comp.name) ?? s(comp.name) ?? id,
           kind: "component-master",
           route: null,
           breakpoint: null,
@@ -596,16 +613,16 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
           hidden: hiddenOf(comp, attributes, style, classesOf(comp)),
           order: nodes.length,
           text: null,
-          rect: isObj(comp.modelo) ? rectOf(comp.modelo.retangulo) : null,
+          rect: isObj(comp.model) ? rectOf(comp.model.rect) : null,
           style,
           token: tokenOf(comp, style),
           image: null,
           component: {
-            name: s(comp.nome) ?? s(comp.name) ?? id,
+            name: s(comp.name) ?? s(comp.name) ?? id,
             masterId: null,
             isMaster: true,
             fixedSize: false,
-            variant: s(comp.variant) ?? s(comp.variante),
+            variant: s(comp.variant) ?? s(comp.variant),
           },
         });
       }
@@ -625,7 +642,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
           {
             route: s(root.route),
             breakpoint: s(root.breakpoint),
-            state: s(root.estado) ?? s(root.state),
+            state: s(root.state) ?? s(root.state),
             section: null,
             hidden: false,
           },
@@ -657,7 +674,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     instances: nodes.filter((x) => x.component && !x.component.isMaster).length,
     // images = nós <img> (presença no front), não bytes coletados:
     // webp sem conversor na máquina (CI sem ffmpeg) não pode
-    // reprovar contagem — bytes/hash é gate próprio com limitação.
+    // reprovar count — bytes/hash é gate próprio com limitação.
     images: nodes.filter((x) => x.tag === "img").length,
     svgs: nodes.filter((x) => x.kind === "svg" || x.tag === "svg").length,
     texts: nodes.filter((x) => x.text).length,
@@ -665,12 +682,12 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     canvas: nodes.filter((x) => x.tag === "canvas" || x.kind === "canvas")
       .length,
   };
-  // Contagem declarada não sobrescreve a calculada dos nós: era
+  // Contagem declared não sobrescreve a calculada dos nós: era
   // assim que images=128 (canvas incluso, definição do grafo)
   // reprovava contra 96 calculado do gabarito, e um grafo que
   // declarasse o número certo passaria com os nós errados.
   // Declarado só preenche chave que os nós não calculam (ou
-  // entrada sem nós, resumo declarado).
+  // entrada sem nós, resumo declared).
   if (isObj(root.counts))
     for (const [k, v] of Object.entries(root.counts))
       if (typeof v === "number" && (!(k in counts) || nodes.length === 0))
@@ -708,8 +725,8 @@ const normText = (t: string) => t.replace(/\s+/g, " ").trim();
 
 export function normalizeStyleValue(prop: string, value: string): string {
   let v = value.trim().toLowerCase().replace(/\s+/g, " ");
-  const cor = normalizeColor(v);
-  if (cor) return cor;
+  const color = normalizeColor(v);
+  if (color) return color;
   v = v.replace(
     /(-?[\d.]+)px\b/g,
     (_, num: string) => `${Math.round(Number(num) * 10) / 10}px`,
@@ -770,7 +787,7 @@ function finding(
   };
 }
 
-/** Núcleo síncrono: gabarito × grafo. compareAll soma o .fig. */
+/** Núcleo síncrono: reference × grafo. compareAll soma o .fig. */
 export function compareGraphs(
   gabaritoInput: unknown,
   graphInput: unknown,
@@ -795,10 +812,10 @@ export function compareGraphs(
         "limitation",
         null,
         "provenance",
-        "gabarito capturado do site buildado (artefato do motor servido)",
+        "reference capturado do site buildado (artefato do motor servido)",
         expected.provenance,
-        "gabarito sem proveniência de build real: comparar contra dev server/fetch não prova o artefato de produção",
-        "captura do gabarito (rodar o build normal e servir a saída)",
+        "reference sem proveniência de build real: comparar contra dev server/fetch não prova o artefato de produção",
+        "captureMode do reference (rodar o build normal e servir a saída)",
       ),
     );
 
@@ -814,8 +831,8 @@ export function compareGraphs(
           "existência",
           `nó ${exp.id} presente`,
           "ausente no grafo emitido",
-          `nó do gabarito não foi emitido: ${exp.name} (${exp.id})`,
-          "emissor/captura: identidade estável do nó",
+          `nó do reference não foi emitido: ${exp.name} (${exp.id})`,
+          "emissor/captureMode: identidade estável do nó",
         ),
       );
       continue;
@@ -830,9 +847,9 @@ export function compareGraphs(
           "warning",
           got,
           "existência",
-          "ausente no gabarito",
+          "ausente no reference",
           `nó ${got.id} emitido`,
-          `nó emitido sem correspondente no gabarito: ${got.name} (${got.id})`,
+          `nó emitido sem correspondente no reference: ${got.name} (${got.id})`,
           "emissor: nó inventado ou identidade instável",
         ),
       );
@@ -872,7 +889,7 @@ function compareNode(
             `${exp.rect[field]}px`,
             `${got.rect[field]}px`,
             `${got.name} saiu ${diff > 0 ? "+" : ""}${Math.round(diff)}px em ${field} (tolerância ${tol}px)`,
-            "layout do emissor/captura deste nó",
+            "layout do emissor/captureMode deste nó",
           ),
         );
       const last = findings[findings.length - 1];
@@ -889,7 +906,7 @@ function compareNode(
         `${exp.rect.width}×${exp.rect.height}px`,
         "sem retângulo",
         `${got.name} sem geometria emitida`,
-        "captura: retângulo real do nó",
+        "captureMode: retângulo real do nó",
       ),
     );
   }
@@ -913,7 +930,7 @@ function compareNode(
             `dentro de ${expParent.name} (folga ${Math.round(-expVazou)}px)`,
             `vazando ${Math.round(vazou)}px abaixo de ${parent.name}`,
             `${got.name} transborda o contêiner/frame`,
-            "altura do frame/contêiner no emissor",
+            "height do frame/contêiner no emissor",
           ),
         );
       const vazouX =
@@ -930,7 +947,7 @@ function compareNode(
             `dentro de ${expParent.name}`,
             `vazando ${Math.round(vazouX)}px à direita de ${parent.name}`,
             `${got.name} transborda horizontalmente`,
-            "largura do contêiner no emissor",
+            "width do contêiner no emissor",
           ),
         );
     }
@@ -941,24 +958,24 @@ function compareNode(
     if (normText(exp.text ?? "") !== normText(got.text ?? ""))
       findings.push(
         finding(
-          "texto",
+          "text",
           "fail",
           got,
           "text",
           JSON.stringify(exp.text),
           JSON.stringify(got.text),
-          `texto trocado em ${got.name}`,
-          "captura/emissor de texto deste nó",
+          `text trocado em ${got.name}`,
+          "captureMode/emissor de text deste nó",
         ),
       );
   }
 
   // Item atual intencional por stack (menu Labs: HTML marca HTML,
   // TanStack marca TanStack): cor/fundo do indicador difere porque
-  // o item atual é outro — equivalência declarada com evidência,
+  // o item atual é outro — equivalência declared com evidência,
   // não tolerância cega. Evidência exigida: exatamente um lado do
   // par com aria-current, exatamente um atual por tela/seção em
-  // cada grafo, textos dos atuais diferentes entre os grafos e o
+  // cada grafo, texts dos atuais diferentes entre os grafos e o
   // par é um dos atuais. Sem isso, cor divergente reprova igual.
   const atualDe = (g: NormalizedGraph, ref: GraphNode) =>
     g.nodes.filter(
@@ -973,7 +990,11 @@ function compareNode(
   const expAtual = Boolean(exp.attributes["aria-current"]);
   const gotAtual = Boolean(got.attributes["aria-current"]);
   let evidenciaAtual: string | null = null;
-  if (expAtual !== gotAtual && exp.text && normText(exp.text) === normText(got.text ?? "")) {
+  if (
+    expAtual !== gotAtual &&
+    exp.text &&
+    normText(exp.text) === normText(got.text ?? "")
+  ) {
     const atuaisExp = atualDe(expected, exp);
     const atuaisGot = atualDe(obtained, got);
     const textoExp = atuaisExp[0]?.text ? normText(atuaisExp[0].text) : "";
@@ -987,7 +1008,7 @@ function compareNode(
       (normText(exp.text) === textoExp || normText(exp.text) === textoGot)
     )
       evidenciaAtual =
-        `aria-current único por tela/seção: "${textoExp}" × "${textoGot}" ` +
+        `aria-current único por screen/seção: "${textoExp}" × "${textoGot}" ` +
         `(item atual intencional de cada stack)`;
   }
 
@@ -1022,7 +1043,7 @@ function compareNode(
           e,
           g,
           indicadorAtual
-            ? `${prop} do item atual divergente em ${got.name}: equivalência intencional declarada — ${evidenciaAtual}`
+            ? `${prop} do item atual divergente em ${got.name}: equivalência intencional declared — ${evidenciaAtual}`
             : `${prop} divergente em ${got.name}`,
           indicadorAtual
             ? "nenhuma: indicador do item atual de cada stack (aria-current)"
@@ -1036,13 +1057,13 @@ function compareNode(
   if (!papel && exp.token !== got.token && (exp.token || got.token))
     findings.push(
       finding(
-        "cor-token-theme",
+        "color-token-theme",
         "fail",
         got,
         "token",
-        exp.token ?? "(cor literal)",
-        got.token ?? "(cor literal)",
-        `token trocado em ${got.name}: esperado ${exp.token}, obtido ${got.token}`,
+        exp.token ?? "(color literal)",
+        got.token ?? "(color literal)",
+        `token trocado em ${got.name}: expected ${exp.token}, obtido ${got.token}`,
         "vínculo paint↔variável deste nó",
       ),
     );
@@ -1052,27 +1073,27 @@ function compareNode(
     if (exp.image?.hash && got.image?.hash && exp.image.hash !== got.image.hash)
       findings.push(
         finding(
-          "imagem-svg",
+          "image-svg",
           "fail",
           got,
           "image.hash",
           exp.image.hash,
           got.image.hash,
-          `imagem trocada em ${got.name} (hash diverge)`,
+          `image trocada em ${got.name} (hash diverge)`,
           "asset servido pelo build × asset emitido",
         ),
       );
     else if (exp.image?.hash && !got.image?.hash)
       findings.push(
         finding(
-          "imagem-svg",
+          "image-svg",
           "limitation",
           got,
           "image.hash",
           exp.image.hash,
           "(sem hash)",
-          `imagem sem hash emitido em ${got.name}: troca não é detectável`,
-          "emissor: registrar hash do asset",
+          `image sem hash emitido em ${got.name}: troca não é detectável`,
+          "emissor: register hash do asset",
         ),
       );
     const base = (src: string | null) =>
@@ -1084,7 +1105,7 @@ function compareNode(
     )
       findings.push(
         finding(
-          "imagem-svg",
+          "image-svg",
           "fail",
           got,
           "image.src",
@@ -1100,14 +1121,14 @@ function compareNode(
       if (e != null && g != null && Math.abs(e - g) > tol)
         findings.push(
           finding(
-            "imagem-svg",
+            "image-svg",
             "fail",
             got,
             `image.${dim}`,
             `${e}px`,
             `${g}px`,
-            `dimensão de imagem divergente em ${got.name}`,
-            "asset emitido (variante servida pelo build)",
+            `dimensão de image divergente em ${got.name}`,
+            "asset emitido (variant servida pelo build)",
           ),
         );
     }
@@ -1119,14 +1140,14 @@ function compareNode(
   )
     findings.push(
       finding(
-        "componente",
+        "component",
         "fail",
         got,
         "component.variant",
-        exp.component?.variant ?? "(sem variante)",
-        got.component?.variant ?? "(sem variante)",
-        `variante trocada em ${got.name}`,
-        "variante do componente na fonte/emissão",
+        exp.component?.variant ?? "(sem variant)",
+        got.component?.variant ?? "(sem variant)",
+        `variant trocada em ${got.name}`,
+        "variant do component na fonte/emissão",
       ),
     );
 
@@ -1138,14 +1159,14 @@ function compareNode(
   )
     findings.push(
       finding(
-        "componente",
+        "component",
         "fail",
         got,
         "component.name",
-        "nome semântico do componente no código",
+        "name semântico do component no código",
         compName,
-        `componente com nome genérico "${compName}" em ${got.id}: nome de tag/classe repetida não é componente`,
-        "identidade de componente na fonte (build)",
+        `component com name genérico "${compName}" em ${got.id}: name de tag/classe repetida não é component`,
+        "identidade de component na fonte (build)",
       ),
     );
 }
@@ -1160,14 +1181,14 @@ function compareTheme(
     for (const problem of theme.sanity.problems)
       findings.push(
         finding(
-          "cor-token-theme",
+          "color-token-theme",
           "fail",
           null,
           "theme.sanity",
-          "contagem batendo com declarados/dedupe/uso e origem separada",
+          "count batendo com declareds/dedupe/uso e origin separada",
           `${theme.counts.light} claras / ${theme.counts.dark} escuras (project=${theme.counts.project}, library=${theme.counts.library}, untokenized=${theme.counts.untokenized})`,
           problem,
-          "coleta de theme: separar projeto/biblioteca/sem-token na fonte",
+          "coleta de theme: separar project/library/sem-token na fonte",
         ),
       );
   if (expected.theme && obtained.theme) {
@@ -1175,13 +1196,13 @@ function compareTheme(
       if (expected.theme.counts[field] !== obtained.theme.counts[field])
         findings.push(
           finding(
-            "cor-token-theme",
+            "color-token-theme",
             "fail",
             null,
             `theme.counts.${field}`,
             String(expected.theme.counts[field]),
             String(obtained.theme.counts[field]),
-            `contagem de theme divergente em ${field}`,
+            `count de theme divergente em ${field}`,
             "coleta de theme",
           ),
         );
@@ -1195,13 +1216,13 @@ function compareTheme(
       )
         findings.push(
           finding(
-            "cor-token-theme",
+            "color-token-theme",
             "fail",
             null,
             `theme.token.${token.name}`,
             `${exp.valueLight} / ${exp.valueDark}`,
             `${token.valueLight} / ${token.valueDark}`,
-            `valor do token ${token.name} trocado`,
+            `value do token ${token.name} trocado`,
             "theme emitido",
           ),
         );
@@ -1221,14 +1242,14 @@ function compareComponents(
     if (node.component.masterId && !masterIds.has(node.component.masterId))
       findings.push(
         finding(
-          "componente",
+          "component",
           "fail",
           node,
           "component.masterId",
           `mestre ${node.component.masterId} presente`,
           "mestre ausente",
           `instância ${node.name} aponta pra mestre inexistente`,
-          "emissão de componentes",
+          "emissão de components",
         ),
       );
   }
@@ -1246,7 +1267,7 @@ function compareComponents(
     if (!master.rect || widths.length < 2) continue;
     const sorted = [...widths].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
-    const varia = sorted[sorted.length - 1]! - sorted[0]! > tol * 4;
+    const varia = (sorted[sorted.length - 1] ?? 0) - (sorted[0] ?? 0) > tol * 4;
     if (
       varia &&
       (master.component?.fixedSize ||
@@ -1254,14 +1275,14 @@ function compareComponents(
     )
       findings.push(
         finding(
-          "componente",
+          "component",
           "fail",
           master,
           "component.masterSize",
-          `mestre na mediana das instâncias (~${Math.round(median)}px, instâncias ${Math.round(sorted[0]!)}–${Math.round(sorted[sorted.length - 1]!)}px)`,
+          `mestre na mediana das instâncias (~${Math.round(median)}px, instâncias ${Math.round(sorted[0] ?? 0)}–${Math.round(sorted[sorted.length - 1] ?? 0)}px)`,
           `mestre fixo em ${master.rect.width}px`,
-          `mestre ${master.name} em tamanho fixo fingindo sistema: instância estica o conteúdo`,
-          "emissão do símbolo: largura pela mediana das instâncias reais",
+          `mestre ${master.name} em size fixo fingindo sistema: instância estica o conteúdo`,
+          "emissão do símbolo: width pela mediana das instâncias reais",
         ),
       );
   }
@@ -1286,7 +1307,7 @@ function compareCounts(
           "id único",
           `${count} nós com id ${id}`,
           `identidade estável duplicada: ${id}`,
-          "identidade de nó na captura/build",
+          "identidade de nó na captureMode/build",
         ),
       );
   for (const key of ["components", "images", "svgs", "texts"] as const) {
@@ -1301,8 +1322,8 @@ function compareCounts(
           `counts.${key}`,
           String(e),
           String(g),
-          `contagem de ${key} não bate com o gabarito (${e} esperado, ${g} obtido)`,
-          "captura/emissão: dedupe declarado ou divergência explicada",
+          `count de ${key} não bate com o reference (${e} expected, ${g} obtido)`,
+          "captureMode/emissão: dedupe declared ou divergência explicada",
         ),
       );
   }
@@ -1343,9 +1364,9 @@ function compareSiblingOverlap(
       (a, b) => (a.rect?.x ?? 0) - (b.rect?.x ?? 0),
     );
     for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i]!;
+      const a = sorted[i] as (typeof sorted)[number];
       for (let j = i + 1; j < sorted.length; j++) {
-        const b = sorted[j]!;
+        const b = sorted[j] as (typeof sorted)[number];
         if ((b.rect?.x ?? 0) >= (a.rect?.x ?? 0) + (a.rect?.width ?? 0)) break;
         if (!overlaps(a, b)) continue;
         const expA = expected.byId.get(a.id);
@@ -1357,7 +1378,7 @@ function compareSiblingOverlap(
             "fail",
             b,
             "sobreposição",
-            `${a.name} e ${b.name} sem sobreposição no gabarito`,
+            `${a.name} e ${b.name} sem sobreposição no reference`,
             `${b.name} sobrepõe ${a.name} no emitido`,
             `sobreposição indevida entre irmãos: ${a.name} × ${b.name}`,
             "layout do emissor (posição dos irmãos)",
@@ -1368,50 +1389,50 @@ function compareSiblingOverlap(
   }
 }
 
-/** Tolerância declarada por gate, com justificativa (issue #4 §5). */
+/** Tolerância declared por gate, com justificativa (issue #4 §5). */
 export const COMPARE_TOLERANCES: Record<
   ComparatorId,
   { tolerance: string; justification: string }
 > = {
   geometria: {
     tolerance:
-      "±2px por campo; contenção sem vazamento novo; sem sobreposição nova entre irmãos",
+      "±2px por field; contenção sem vazamento novo; sem sobreposição nova entre irmãos",
     justification:
       "2px cobre arredondamento de layout/fonte; card esticado e frame vazando são dezenas de px",
   },
-  texto: {
+  text: {
     tolerance:
-      "igual após normalizar espaços; fonte/tamanho/peso/entrelinha no gate estilo",
+      "igual após normalizar espaços; fonte/size/peso/entrelinha no gate estilo",
     justification:
-      "texto é conteúdo do site: trocar palavra não é tolerância, é divergência",
+      "text é conteúdo do site: trocar palavra não é tolerância, é divergência",
   },
   estilo: {
     tolerance:
-      "igual após normalizar cor/unidade/shorthand, no subconjunto que a emissão promete; propriedade prometida ausente reprova",
+      "igual após normalizar color/unidade/shorthand, no subconjunto que a emissão promete; propriedade prometida ausente reprova",
     justification:
       "não fingimos comparar o que não emitimos; o que prometemos tem que bater",
   },
-  "cor-token-theme": {
+  "color-token-theme": {
     tolerance:
-      "token e valor por modo iguais; contagem bate com declarados/dedupe/uso e origem separada",
+      "token e value por mode iguais; count bate com declareds/dedupe/uso e origin separada",
     justification:
       "1269/1269 não falha por teto mágico: falha por não bater com fonte, dedupe e uso",
   },
-  "imagem-svg": {
+  "image-svg": {
     tolerance: "hash e src iguais; dimensões ±2px",
     justification: "asset trocado muda o desenho mesmo com a caixa igual",
   },
-  componente: {
+  component: {
     tolerance:
-      "nome semântico, variante igual; mestre na mediana das instâncias",
+      "name semântico, variant igual; mestre na mediana das instâncias",
     justification:
-      "nome de tag/classe repetida não é componente; mestre fixo estica instância",
+      "name de tag/classe repetida não é component; mestre fixo estica instância",
   },
   contagens: {
     tolerance:
-      "igual ao gabarito (componentes/imagens/SVGs/textos), dedupe declarado, id único",
+      "igual ao reference (components/imagens/SVGs/texts), dedupe declared, id único",
     justification:
-      "contagem é comparada com fonte/captura, nunca com número mágico",
+      "count é comparada com fonte/captureMode, nunca com número mágico",
   },
   screenshot: {
     tolerance:
@@ -1421,31 +1442,31 @@ export const COMPARE_TOLERANCES: Record<
   },
   "equivalencia-stacks": {
     tolerance:
-      "conteúdo visível/semântico por tela/estado igual (texto/imagem/token de projeto); geometria de nó semântico ±2px e estilo no subconjunto prometido, sem afrouxar; contagens visíveis/semânticas dentro de 5%; oculto fora da equivalência visual e declarado à parte; canvas/recognizer casado por papel+caixa+texto",
+      "conteúdo visível/semântico por screen/state igual (text/image/token de project); geometria de nó semântico ±2px e estilo no subconjunto prometido, sem afrouxar; contagens visíveis/semânticas dentro de 5%; hidden fora da equivalência visual e declared à part; canvas/recognizer casado por papel+caixa+text",
     justification:
-      "mesmo site em outra stack tem que gerar bundle equivalente: divergência é bug do briefingjs; painel oculto só entra quando o estado declarado o mostra visível nas duas stacks",
+      "mesmo site em outra stack tem que gerar bundle equivalente: divergência é bug do briefingjs; painel hidden só entra quando o state declared o mostra visível nas duas stacks",
   },
   "fig-decodificado": {
     tolerance:
-      "nó a nó estrutural (frame/símbolo/filhos/nome/texto/tamanho ±2px, posição ±2px); layout renderizado: texto estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao gabarito, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
+      "nó a nó estrutural (frame/símbolo/children/name/text/size ±2px, posição ±2px); layout renderizado: text estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao reference, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
     justification:
       "round-trip com casamento estrutural prova consistência interna, não importação fiel; os checks de layout pegam o que o olho viu no Figma real (run sobreposto, pill quebrando, carrossel vazando, rodapé cortado, frame vazio, menu aberto, fonte ausente) sem provar a reimportação",
   },
-  "prova-txt": {
+  "proof-txt": {
     tolerance:
-      "declarações parseadas (contagens, variáveis, @tela/@component/@instance, content) iguais ao gabarito/grafo; prova ausente é limitação",
+      "declarações parseadas (contagens, variáveis, @screen/@component/@instance, content) iguais ao reference/grafo; prova ausente é limitação",
     justification:
-      "prova é declaração auditável: conferir o texto emitido, nunca regenerar pra comparar consigo mesmo",
+      "prova é declaração auditável: conferir o text emitido, nunca regenerar pra comparar consigo mesmo",
   },
-  "captura-limitacoes": {
+  "captureMode-limitations": {
     tolerance:
-      "toda limitação por nó da captura conta e é nomeada; truncamento declarado com total",
+      "toda limitação por nó da captureMode conta e é nomeada; truncamento declared com total",
     justification:
       "pseudo/shadow/iframe/canvas/clip/mask/filter/blend aproximados não somem em silêncio",
   },
   "figma-real": {
     tolerance:
-      "só prova com importação real declarada e artefato salvo; evidência histórica do lab html (2026-12-26) não reimporta esta emissão",
+      "só prova com importação real declared e artefato salvo; evidência histórica do lab html (2026-12-26) não reimporta esta emissão",
     justification:
       "sem reimportação desta emissão, o relatório diz isso — nunca vende round-trip nem histórico como prova da rodada",
   },
@@ -1501,25 +1522,29 @@ function buildReport(
  * provado aqui — gate fica limitation com a frase obrigatória.
  */
 export async function compareAll(
-  gabarito: unknown,
+  reference: unknown,
   graph: unknown,
   figBytes?: Uint8Array,
   opts: CompareOptions = {},
 ): Promise<CompareReport> {
-  const { findings, expected, obtained } = compareGraphs(gabarito, graph, opts);
-  // Gate prova-txt: declarações parseadas do artefato emitido
+  const { findings, expected, obtained } = compareGraphs(
+    reference,
+    graph,
+    opts,
+  );
+  // Gate proof-txt: declarações parseadas do artefato emitido
   // contra gabarito/grafo — nunca regenerar a prova aqui.
-  for (const achado of checkProva(opts.provaTxt, gabarito, graph))
+  for (const achado of checkProof(opts.provaTxt, reference, graph))
     findings.push(
       finding(
-        "prova-txt",
+        "proof-txt",
         achado.severity,
         null,
         achado.field,
         achado.expected,
         achado.obtained,
         achado.message,
-        "emissor da prova.txt (declaração divergente do gabarito)",
+        "emissor da proof.txt (declaração divergente do reference)",
       ),
     );
   if (figBytes) {
@@ -1553,26 +1578,26 @@ export async function compareAll(
               null,
               "fig.paints",
               "paints ligados a variáveis do theme",
-              `${paints.literal} paint(s) com cor literal, 0 ligados a variável`,
-              "paleta catalogada, não ligada: trocar o modo não recolore o desenho",
+              `${paints.literal} paint(s) com color literal, 0 ligados a variável`,
+              "paleta catalogada, não ligada: trocar o mode não recolore o desenho",
               "emissor .fig: boundVariables nos paints",
             ),
           );
-        // Texto invisível no modo: contraste texto × fundo do pai
-        // resolvido por modo no .fig decodificado. É o flagra do
+        // Texto invisível no mode: contraste texto × fundo do pai
+        // resolvido por mode no .fig decodificado. É o flagra do
         // título branco no claro / preto no escuro — divergência
         // de erro, não limitação.
         for (const falha of paints.contrastFailures ?? [])
           findings.push(
             finding(
-              "cor-token-theme",
+              "color-token-theme",
               "fail",
               null,
-              "contraste-texto-fundo",
-              `texto legível no modo ${falha.mode} (contraste >= 1,5 contra o fundo do pai)`,
+              "contraste-text-background",
+              `text legível no mode ${falha.mode} (contraste >= 1,5 contra o background do pai)`,
               `${falha.textColor}${falha.textVariable ? ` (variável ${falha.textVariable})` : " (literal)"} sobre ${falha.background}, contraste ${falha.ratio}`,
-              `texto invisível no modo ${falha.mode}: "${redactSecrets(falha.text)}" (${redactSecrets(falha.nodeName)})`,
-              "emissor .fig: casamento cor->token por papel/origem, nunca texto em token de fundo",
+              `text invisível no mode ${falha.mode}: "${redactSecrets(falha.text)}" (${redactSecrets(falha.nodeName)})`,
+              "emissor .fig: casamento color->token por papel/origin, nunca text em token de background",
             ),
           );
         // Nó a nó estrutural: casado divergente reprova; não-casado
@@ -1584,7 +1609,7 @@ export async function compareAll(
         const { nodeMap, findings: estruturais } = buildFigNodeMap(
           figNodes,
           graph,
-          gabarito,
+          reference,
           imageFormats,
         );
         for (const achado of estruturais) {
@@ -1596,7 +1621,7 @@ export async function compareAll(
             achado.expected,
             achado.obtained,
             achado.message,
-            "emissor .fig: estrutura/nome/texto do nó",
+            "emissor .fig: estrutura/name/text do nó",
           );
           f.nodeId = achado.nodeId;
           f.nodeName = achado.nodeName;
@@ -1648,60 +1673,70 @@ export async function compareAll(
         "screenshot",
         "diff de screenshot por seção/breakpoint com render reproduzível",
         "nenhum render fornecido nesta rodada",
-        "screenshot/diff visual não rodou: sem render reproduzível, geometria/texto/estilo são a prova — screenshot bonito com nó errado continuaria errado",
-        "captura: fornecer renders site × export por seção/breakpoint",
+        "screenshot/diff visual não rodou: sem render reproduzível, geometria/text/estilo são a prova — screenshot bonito com nó errado continuaria errado",
+        "captureMode: fornecer renders site × export por seção/breakpoint",
       ),
     );
   }
   // Gate captura-limitacoes: mapa por nó do gabarito vira achado
-  // nomeado (limitação), com truncamento declarado.
+  // nomeado (limitação), com truncamento declared.
   {
     // O gabarito guarda o mapa em telas[].limitacoes; screens[]
     // espelha em inglês (limitations). Ler screens procurando
     // limitacoes dava pass indevido com 432 limitações nomeadas.
     // telas manda; screens só quando não há telas (sem contar o
     // espelho duas vezes).
-    const temTelas =
-      isObj(gabarito) && Array.isArray(gabarito.telas) && gabarito.telas.length > 0;
-    const telas = isObj(gabarito)
-      ? temTelas
-        ? (gabarito.telas as unknown[])
-        : Array.isArray(gabarito.screens)
-          ? gabarito.screens
-          : []
-      : [];
-    let total = 0; let truncadas = 0; const porTipo = new Map<string, number>();
-    for (const tela of telas) {
-      if (!isObj(tela)) continue;
-      const lims = Array.isArray(tela.limitacoes)
-        ? tela.limitacoes
-        : Array.isArray(tela.limitations)
-          ? tela.limitations
+    const captureScreens: JsonValue[] =
+      isObj(reference) && Array.isArray(reference.captureScreens)
+        ? reference.captureScreens
+        : [];
+    const screens: JsonValue[] = captureScreens.length
+      ? captureScreens
+      : isObj(reference) && Array.isArray(reference.screens)
+        ? reference.screens
+        : [];
+    let total = 0;
+    let truncadas = 0;
+    const porTipo = new Map<string, number>();
+    for (const screen of screens) {
+      if (!isObj(screen)) continue;
+      const lims = Array.isArray(screen.limitations)
+        ? screen.limitations
+        : Array.isArray(screen.limitations)
+          ? screen.limitations
           : [];
       const totalTela =
-        typeof tela.limitacoesTotal === "number"
-          ? tela.limitacoesTotal
-          : typeof tela.limitationsTotal === "number"
-            ? tela.limitationsTotal
+        typeof screen.limitationsTotal === "number"
+          ? screen.limitationsTotal
+          : typeof screen.limitationsTotal === "number"
+            ? screen.limitationsTotal
             : lims.length;
       total += totalTela;
       truncadas +=
-        typeof tela.limitacoesTruncadas === "number"
-          ? tela.limitacoesTruncadas
-          : typeof tela.limitationsTruncadas === "number"
-            ? tela.limitationsTruncadas
+        typeof screen.limitationsTruncated === "number"
+          ? screen.limitationsTruncated
+          : typeof screen.limitationsTruncadas === "number"
+            ? screen.limitationsTruncadas
             : 0;
-      for (const lim of lims) if (isObj(lim)) {
-        const chave = `${String(lim.feature ?? "?")}:${String(lim.status ?? "?")}`;
-        porTipo.set(chave, (porTipo.get(chave) ?? 0) + 1);
-      }
+      for (const lim of lims)
+        if (isObj(lim)) {
+          const chave = `${String(lim.feature ?? "?")}:${String(lim.status ?? "?")}`;
+          porTipo.set(chave, (porTipo.get(chave) ?? 0) + 1);
+        }
     }
     if (total > 0)
-      findings.push(finding("captura-limitacoes", "limitation", null, "capture.limitations",
-        "captura sem aproximação por nó, ou aproximação nomeada",
-        `${total} limitação(ões) por nó${truncadas ? ` (${truncadas} truncada(s) declarada(s))` : ""}: ${[...porTipo.entries()].map(([k, v]) => `${k}=${v}`).join(", ")}`,
-        "mapa de limitação por nó da captura (detalhe em limitacoes[] por tela do gabarito)",
-        "captura: feature aproximada/limitação nomeada por nó"));
+      findings.push(
+        finding(
+          "captureMode-limitations",
+          "limitation",
+          null,
+          "capture.limitations",
+          "captureMode sem aproximação por nó, ou aproximação nomeada",
+          `${total} limitação(ões) por nó${truncadas ? ` (${truncadas} truncada(s) declared(s))` : ""}: ${[...porTipo.entries()].map(([k, v]) => `${k}=${v}`).join(", ")}`,
+          "mapa de limitação por nó da captureMode (detalhe em limitations[] por screen do reference)",
+          "captureMode: feature aproximada/limitação nomeada por nó",
+        ),
+      );
   }
   findings.push(
     finding(
@@ -1712,7 +1747,7 @@ export async function compareAll(
       "reimportação desta emissão no Figma real com artefato salvo",
       "não rodou nesta rodada",
       `${FIGMA_REAL_NOT_PROVED} — ${FIGMA_REAL_EVIDENCE.note} (${FIGMA_REAL_EVIDENCE.url})`,
-      "abrir no Figma real / plugin e registrar",
+      "abrir no Figma real / plugin e register",
     ),
   );
   return buildReport(findings, expected, obtained);
@@ -1720,9 +1755,9 @@ export async function compareAll(
 
 export function renderCompareMarkdown(report: CompareReport): string {
   const lines = [
-    "# Comparação com gabarito — briefingjs",
+    "# Comparação com reference — briefingjs",
     "",
-    `Gerado em ${report.generatedAt} · nós esperados ${report.summary.nodesExpected} · obtidos ${report.summary.nodesObtained} · falhas ${report.summary.failures} · limitações ${report.summary.limitations}`,
+    `Gerado em ${report.generatedAt} · nós expecteds ${report.summary.nodesExpected} · obtidos ${report.summary.nodesObtained} · falhas ${report.summary.failures} · limitações ${report.summary.limitations}`,
     "",
     `**${report.figmaRealNote}**`,
     "",
@@ -1742,10 +1777,10 @@ export function renderCompareMarkdown(report: CompareReport): string {
   for (const f of report.findings) {
     lines.push(`### [${f.severity}] ${f.comparator} — ${f.message}`);
     lines.push(
-      `- Nó: ${f.nodeId ?? "(geral)"}${f.nodeName ? ` (${f.nodeName})` : ""} · rota: ${f.route ?? "-"} · breakpoint: ${f.breakpoint ?? "-"} · seção: ${f.section ?? "-"} · estado: ${f.state ?? "-"}`,
+      `- Nó: ${f.nodeId ?? "(geral)"}${f.nodeName ? ` (${f.nodeName})` : ""} · route: ${f.route ?? "-"} · breakpoint: ${f.breakpoint ?? "-"} · seção: ${f.section ?? "-"} · state: ${f.state ?? "-"}`,
     );
     lines.push(
-      `- Campo: ${f.field} · esperado: ${f.expected} · obtido: ${f.obtained}${f.difference ? ` · diferença: ${f.difference}` : ""}`,
+      `- Campo: ${f.field} · expected: ${f.expected} · obtido: ${f.obtained}${f.difference ? ` · diferença: ${f.difference}` : ""}`,
     );
     lines.push(`- Onde corrigir: ${f.whereToFix}`);
     lines.push("");
@@ -1760,7 +1795,7 @@ export function validate(bundle: unknown): string[] {
   for (const node of nodes) {
     const name = node.component?.name ?? node.name;
     if ((GENERIC_COMPONENT_NAMES as readonly string[]).includes(name))
-      errors.push(`nome generico: ${node.id}`);
+      errors.push(`name generico: ${node.id}`);
   }
   const root = isObj(bundle) ? bundle : {};
   const manifest = isObj(root.manifest) ? root.manifest : {};
@@ -1778,11 +1813,11 @@ export interface MutationFixture {
   description: string;
   /** Nó que o achado precisa apontar (null = achado geral/theme). */
   nodeId: string | null;
-  gabarito: unknown;
+  reference: unknown;
   graph: unknown;
 }
 
-function golden(): { gabarito: Obj; graph: Obj } {
+function golden(): { reference: GraphRawNode; graph: GraphRawNode } {
   const theme = {
     tokens: Array.from({ length: 13 }, (_, i) => ({
       name: `--token-${i}`,
@@ -1793,7 +1828,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       originKnown: true,
     })),
   };
-  const nodes = (): Obj[] => [
+  const nodes = (): GraphRawNode[] => [
     {
       id: "frame:/@wide",
       name: "/ · wide",
@@ -1849,7 +1884,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       component: { name: "ProductCard", masterId: "card-master" },
     },
     {
-      id: "titulo",
+      id: "title",
       name: "Titulo",
       kind: "text",
       route: "/",
@@ -1876,14 +1911,17 @@ function golden(): { gabarito: Obj; graph: Obj } {
     },
   ];
   return {
-    gabarito: { provenance: "build-output", nodes: nodes(), theme },
-    graph: { nodes: nodes(), theme: JSON.parse(JSON.stringify(theme)) as Obj },
+    reference: { provenance: "build-output", nodes: nodes(), theme },
+    graph: {
+      nodes: nodes(),
+      theme: JSON.parse(JSON.stringify(theme)) as GraphRawNode,
+    },
   };
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-function nodeOf(graph: Obj, id: string): Obj {
-  const list = graph.nodes as Obj[];
+function nodeOf(graph: GraphRawNode, id: string): GraphRawNode {
+  const list = graph.nodes as GraphRawNode[];
   const found = list.find((x) => x.id === id);
   if (!found) throw new Error(`fixture sem nó ${id}`);
   return found;
@@ -1894,50 +1932,50 @@ export function mutations(): MutationFixture[] {
     id: string,
     description: string,
     nodeId: string | null,
-    mutate: (graph: Obj) => void,
+    mutate: (graph: GraphRawNode) => void,
   ): MutationFixture => {
-    const { gabarito, graph } = golden();
+    const { reference, graph } = golden();
     mutate(graph);
-    return { id, description, nodeId, gabarito, graph };
+    return { id, description, nodeId, reference, graph };
   };
   return [
     make(
       "card-esticado",
-      "card 200px mais largo que o gabarito",
+      "card 200px mais largo que o reference",
       "card-1",
       (g) => {
-        (nodeOf(g, "card-1").rect as Obj).width = 520;
+        (nodeOf(g, "card-1").rect as GraphRawNode).width = 520;
       },
     ),
-    make("texto-trocado", "texto do título trocado", "titulo", (g) => {
-      nodeOf(g, "titulo").text = "Produto esgotado";
+    make("text-trocado", "text do título trocado", "title", (g) => {
+      nodeOf(g, "title").text = "Produto esgotado";
     }),
     make("token-trocado", "token do card trocado", "card-1", (g) => {
       nodeOf(g, "card-1").token = "--destructive";
     }),
     make(
-      "contagem-absurda-1269",
-      "theme 1269/1269 sem origem nem uso",
+      "count-absurda-1269",
+      "theme 1269/1269 sem origin nem uso",
       null,
       (g) => {
         g.theme = {
-          claro: Object.fromEntries(
+          light: Object.fromEntries(
             Array.from({ length: 1269 }, (_, i) => [`--var-${i}`, "#ffffff"]),
           ),
-          escuro: Object.fromEntries(
+          dark: Object.fromEntries(
             Array.from({ length: 1269 }, (_, i) => [`--var-${i}`, "#000000"]),
           ),
         };
       },
     ),
-    make("nome-generico", "componente chamado Li", "card-1", (g) => {
-      (nodeOf(g, "card-1").component as Obj).name = "Li";
+    make("name-generico", "component chamado Li", "card-1", (g) => {
+      (nodeOf(g, "card-1").component as GraphRawNode).name = "Li";
     }),
-    make("imagem-trocada", "hash da imagem trocado", "foto", (g) => {
-      (nodeOf(g, "foto").image as Obj).hash = "sha256:bbb";
+    make("image-trocada", "hash da image trocado", "foto", (g) => {
+      (nodeOf(g, "foto").image as GraphRawNode).hash = "sha256:bbb";
     }),
     make("frame-vazando", "card vazando abaixo do frame", "card-3", (g) => {
-      (nodeOf(g, "card-3").rect as Obj).y = 1150;
+      (nodeOf(g, "card-3").rect as GraphRawNode).y = 1150;
     }),
     make(
       "mestre-fixo",
@@ -1945,8 +1983,8 @@ export function mutations(): MutationFixture[] {
       "card-master",
       (g) => {
         const master = nodeOf(g, "card-master");
-        (master.rect as Obj).width = 480;
-        (master.component as Obj).fixedSize = true;
+        (master.rect as GraphRawNode).width = 480;
+        (master.component as GraphRawNode).fixedSize = true;
       },
     ),
   ];
@@ -1962,7 +2000,7 @@ export interface MutationResult {
 export async function runMutations(): Promise<MutationResult[]> {
   const results: MutationResult[] = [];
   for (const fixture of mutations()) {
-    const report = await compareAll(fixture.gabarito, fixture.graph);
+    const report = await compareAll(fixture.reference, fixture.graph);
     const failures = report.findings.filter((f) => f.severity === "fail");
     const caught = fixture.nodeId
       ? failures.some((f) => f.nodeId === fixture.nodeId)
@@ -1978,7 +2016,7 @@ export async function runMutations(): Promise<MutationResult[]> {
 // divergentes ligadas aos nós responsáveis. Screenshot é referência
 // visual, não gabarito sozinho. Entrada é render reproduzível em
 // RGBA cru ou PNG (decoder próprio em core/png.ts); sem render,
-// gate fica limitation declarada em compareAll. Par de
+// gate fica limitation declared em compareAll. Par de
 // determinismo (mesma tela capturada duas vezes) é rotulado como
 // determinismo — não prova fidelidade ao export.
 // ------------------------------------------------------------------
@@ -2002,14 +2040,14 @@ export function diffScreenshots(
   opts: CompareOptions = {},
   graph?: NormalizedGraph,
 ): ScreenshotDiff {
-  const rotulo =
+  const label =
     pair.label ??
     (pair.expected.origin === "determinism" ||
     pair.obtained.origin === "determinism"
-      ? "determinismo da captura (mesma tela, duas capturas — não é site × export)"
+      ? "determinismo da captureMode (mesma screen, duas capturas — não é site × export)"
       : pair.expected.origin === "external" ||
           pair.obtained.origin === "external"
-        ? "render externo declarado"
+        ? "render externo declared"
         : "site × export");
   const decodificar = (render: ScreenshotRender): ScreenshotRender => {
     if (render.pixels || !render.png) return render;
@@ -2053,7 +2091,7 @@ export function diffScreenshots(
           expected: "PNG decodificável pelo decoder próprio",
           obtained: erro instanceof Error ? erro.message : String(erro),
           difference: null,
-          message: `render de screenshot não decodificou (${rotulo}): diff não rodou`,
+          message: `render de screenshot não decodificou (${label}): diff não rodou`,
           whereToFix: "render PNG sem entrelaçamento, bit depth 8",
         },
       ],
@@ -2134,7 +2172,7 @@ export function diffScreenshots(
         "fail",
         "screenshot.pixels",
         `${need} bytes RGBA`,
-        `esperado ${expected.pixels?.length ?? 0} / obtido ${obtained.pixels?.length ?? 0} bytes`,
+        `expected ${expected.pixels?.length ?? 0} / obtido ${obtained.pixels?.length ?? 0} bytes`,
         "render truncado: diff de screenshot não é confiável",
       ),
     );
@@ -2266,7 +2304,7 @@ export function diffScreenshots(
         "screenshot.diffRatio",
         `≤ ${(maxRatio * 100).toFixed(3)}% dos pixels (canal ±${channelTol}/255)`,
         `${pct} (${diffPixels}/${base.totalPixels} pixels, ${regions.length} região(ões))`,
-        `screenshot divergente (${rotulo}) em ${base.route} @ ${base.breakpoint}${section ? ` · seção ${section}` : ""}`,
+        `screenshot divergente (${label}) em ${base.route} @ ${base.breakpoint}${section ? ` · seção ${section}` : ""}`,
         pct,
       ),
     );
@@ -2279,7 +2317,7 @@ export function diffScreenshots(
           `região ${region.rect.x},${region.rect.y} ${region.rect.width}×${region.rect.height}px com ${region.diffPixels} pixels divergentes`,
           region.nodeIds.length
             ? `região divergente ligada a ${region.nodeNames.join(", ")} (${region.nodeIds.join(", ")})`
-            : "região divergente sem nó conhecido: identidade/captura não ligou a região a um nó",
+            : "região divergente sem nó conhecido: identidade/captureMode não ligou a região a um nó",
           `${region.diffPixels}px`,
           region.nodeIds[0] ?? null,
           region.nodeNames[0] ?? null,
@@ -2292,7 +2330,7 @@ export function diffScreenshots(
         "screenshot.diffRatio",
         `≤ ${(maxRatio * 100).toFixed(3)}% dos pixels`,
         `${pct} (${diffPixels} pixels em ${regions.length} região(ões))`,
-        `screenshot dentro da tolerância declarada (${rotulo}) em ${base.route} @ ${base.breakpoint}`,
+        `screenshot dentro da tolerância declared (${label}) em ${base.route} @ ${base.breakpoint}`,
         pct,
       ),
     );
@@ -2318,7 +2356,7 @@ export function diffScreenshots(
 export interface StackEquivalenceReport extends CompareReport {
   leftLabel: string;
   rightLabel: string;
-  /** Pares semânticos visíveis casados (oculto fora, declarado à parte). */
+  /** Pares semânticos visíveis casados (oculto fora, declared à parte). */
   matchedNodes: number;
   unmatchedLeft: number;
   unmatchedRight: number;
@@ -2330,9 +2368,9 @@ export interface StackEquivalenceReport extends CompareReport {
     right: Record<string, number>;
   };
   /**
-   * Oculto fora da equivalência visual, contado e declarado à
+   * Oculto fora da equivalência visual, contado e declared à
    * parte: total e por seção de cada stack. Conteúdo de aba/painel
-   * tem que aparecer visível na tela do estado declarado dele —
+   * tem que aparecer visível na tela do estado declared dele —
    * oculto aqui é o que sobra escondido em cada tela capturada.
    */
   hiddenDeclared: {
@@ -2484,7 +2522,7 @@ const INTERACTIVE_ROLES = new Set([
 ]);
 
 function nodeCategory(node: GraphNode): string {
-  if (node.kind === "frame" || node.kind === "tela") return "frame";
+  if (node.kind === "frame" || node.kind === "screen") return "frame";
   if (node.component?.isMaster || node.kind === "component-master")
     return "master";
   if (recognizerRole(node)) return "recognizer";
@@ -2512,7 +2550,7 @@ function nodeCategory(node: GraphNode): string {
  * data/aria/id + seção + texto. Nó oculto não é front visível: a
  * chave marca "oculto" pra identidade, mas compareStacks tira o
  * oculto da equivalência visual e conta/declara à parte — conteúdo
- * de aba/painel entra visível na tela do estado declarado dele.
+ * de aba/painel entra visível na tela do estado declared dele.
  * Canvas/recognizer casa por papel+seção+ordem (texto e caixa são
  * conferidos no par, não na chave: texto trocado vira achado de
  * texto, não nó ausente+extra). Wrapper genérico sem
@@ -2537,7 +2575,7 @@ export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
   const base: unknown[] = [
     category,
     where,
-    node.hidden ? "oculto" : "visivel",
+    node.hidden ? "hidden" : "visivel",
     node.tag || category,
     classes,
     attrs,
@@ -2548,15 +2586,18 @@ export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
   // Nome de componente gerado por índice (componente-6 ×
   // componente-4) muda entre stacks conforme a descoberta: não é
   // identidade. Nome real (Card, CarrosselItem) fica na chave.
-  const nomeComponente = (nome: string | undefined) =>
-    nome && !/^componente-\d+$/.test(nome) ? nome : "";
+  const nomeComponente = (name: string | undefined) =>
+    name && !/^component-\d+$/.test(name) ? name : "";
   if (category === "master")
-    return JSON.stringify([...base, nomeComponente(node.component?.name ?? node.name)]);
+    return JSON.stringify([
+      ...base,
+      nomeComponente(node.component?.name ?? node.name),
+    ]);
   if (category === "canvas" || category === "recognizer")
     return JSON.stringify([
       category,
       where,
-      node.hidden ? "oculto" : "visivel",
+      node.hidden ? "hidden" : "visivel",
       category === "canvas" ? canvasRole(node) : recognizerRole(node),
       node.section ?? "-",
       canvasOrder,
@@ -2584,7 +2625,7 @@ function canvasOrders(nodes: GraphNode[]): Map<string, number> {
       normalizeBreakpoint(node.breakpoint),
       node.section ?? "-",
       papel ?? canvasRole(node),
-      node.hidden ? "oculto" : "visivel",
+      node.hidden ? "hidden" : "visivel",
     ].join("|");
     const order = counters.get(bucket) ?? 0;
     counters.set(bucket, order + 1);
@@ -2627,8 +2668,7 @@ function similarity(a: GraphNode, b: GraphNode): number {
   }
   if (isCanvas(a) && isCanvas(b) && canvasRole(a) === canvasRole(b))
     score += 25;
-  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b))
-    score += 25;
+  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b)) score += 25;
   if (a.tag && a.tag === b.tag) score += 10;
   if (a.section && a.section === b.section) score += 15;
   else if (!a.section && !b.section) score += 5;
@@ -2692,8 +2732,7 @@ function strongSignal(a: GraphNode, b: GraphNode): boolean {
     return true;
   if (isCanvas(a) && isCanvas(b) && (a.section ?? "-") === (b.section ?? "-"))
     return true;
-  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b))
-    return true;
+  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b)) return true;
   // Ícone SVG sem classe do site (lucide × svg manual): mesma seção
   // é o sinal; geometria/ordem na similaridade escolhem o par e o
   // compareNode reprova se a caixa divergir.
@@ -2755,10 +2794,10 @@ export function compareStacks(
         "fail",
         null,
         "routes",
-        `rota ${route} em ${leftLabel}`,
+        `route ${route} em ${leftLabel}`,
         `ausente em ${rightLabel}`,
-        `rota ${route} existe em ${leftLabel} e não em ${rightLabel}: mesmo site, bundle não equivalente`,
-        "descoberta de rotas/captura da stack divergente",
+        `route ${route} existe em ${leftLabel} e não em ${rightLabel}: mesmo site, bundle não equivalente`,
+        "descoberta de routes/captureMode da stack divergente",
       );
   for (const bp of bpsOf(left))
     if (!bpsOf(right).has(bp))
@@ -2769,27 +2808,27 @@ export function compareStacks(
         `breakpoint ${bp} em ${leftLabel}`,
         `ausente em ${rightLabel}`,
         `breakpoint ${bp} capturado em ${leftLabel} e não em ${rightLabel}`,
-        "captura por breakpoint das duas stacks",
+        "captureMode por breakpoint das duas stacks",
       );
   // Equivalência é por tela/estado: a mesma combinação
   // rota×variante (breakpoint·tema·idioma·estado) tem que existir
-  // capturada nos dois lados — estado declarado só numa stack é
+  // capturada nos dois lados — estado declared só numa stack é
   // painel que a outra nunca mostrou visível.
   const screenKey = (s: NormalizedScreen) =>
     `${s.route}@${normalizeBreakpoint(s.breakpoint)}·${s.theme ?? "-"}·${s.locale ?? "-"}·${s.state ?? "-"}`;
   const leftScreens = new Map(left.screens.map((s) => [screenKey(s), s]));
   const rightScreens = new Map(right.screens.map((s) => [screenKey(s), s]));
   let matchedScreens = 0;
-  for (const [chave, tela] of leftScreens) {
+  for (const [chave, screen] of leftScreens) {
     if (rightScreens.has(chave)) matchedScreens++;
     else
       eq(
         "fail",
         null,
-        "equivalencia.tela",
-        `tela ${chave} em ${leftLabel}`,
+        "equivalencia.screen",
+        `screen ${chave} em ${leftLabel}`,
         `ausente em ${rightLabel}`,
-        `tela/estado ${chave}${tela.state ? ` (estado ${tela.state})` : ""} capturado em ${leftLabel} e não em ${rightLabel}: declare o mesmo capture.states nas duas stacks`,
+        `screen/state ${chave}${screen.state ? ` (state ${screen.state})` : ""} capturado em ${leftLabel} e não em ${rightLabel}: declare o mesmo capture.states nas duas stacks`,
         "briefingjs.json capture.states das duas stacks (seletores estáveis iguais)",
       );
   }
@@ -2798,10 +2837,10 @@ export function compareStacks(
       eq(
         "fail",
         null,
-        "equivalencia.tela",
+        "equivalencia.screen",
         `ausente em ${leftLabel}`,
-        `tela ${chave} em ${rightLabel}`,
-        `tela/estado ${chave} capturado em ${rightLabel} e não em ${leftLabel}: declare o mesmo capture.states nas duas stacks`,
+        `screen ${chave} em ${rightLabel}`,
+        `screen/state ${chave} capturado em ${rightLabel} e não em ${leftLabel}: declare o mesmo capture.states nas duas stacks`,
         "briefingjs.json capture.states das duas stacks (seletores estáveis iguais)",
       );
 
@@ -2811,8 +2850,8 @@ export function compareStacks(
   }
   // Equivalência sobre o conteúdo visível/semântico de cada
   // tela/estado: nó oculto não é front visível e sai do casamento;
-  // ele é contado/declarado à parte (hiddenDeclared) e o conteúdo
-  // dele tem que estar visível na tela do estado declarado.
+  // ele é contado/declared à parte (hiddenDeclared) e o conteúdo
+  // dele tem que estar visível na tela do estado declared.
   const entriesOf = (g: NormalizedGraph): Entry[] => {
     const orders = canvasOrders(g.nodes);
     const out: Entry[] = [];
@@ -2852,10 +2891,10 @@ export function compareStacks(
     eq(
       "limitation",
       null,
-      "equivalencia.oculto-declarado",
-      `oculto declarado em ${leftLabel}: ${hiddenLeft.total} nó(s), ${hiddenLeft.texts} texto(s), ${hiddenLeft.canvas} canvas`,
-      `oculto declarado em ${rightLabel}: ${hiddenRight.total} nó(s), ${hiddenRight.texts} texto(s), ${hiddenRight.canvas} canvas`,
-      "nó oculto fora da equivalência visual, contado e declarado à parte por seção no relatório; conteúdo de aba/painel precisa estar visível na tela do estado declarado dele (capture.states), senão é conteúdo que nenhuma tela mostrou",
+      "equivalencia.hidden-declared",
+      `hidden declared em ${leftLabel}: ${hiddenLeft.total} nó(s), ${hiddenLeft.texts} text(s), ${hiddenLeft.canvas} canvas`,
+      `hidden declared em ${rightLabel}: ${hiddenRight.total} nó(s), ${hiddenRight.texts} text(s), ${hiddenRight.canvas} canvas`,
+      "nó hidden fora da equivalência visual, contado e declared à part por seção no relatório; conteúdo de aba/painel precisa estar visível na screen do state declared dele (capture.states), senão é conteúdo que nenhuma screen mostrou",
       "capture.states das duas stacks pros painéis ocultos relevantes",
     );
   const leftEntries = entriesOf(left),
@@ -3013,7 +3052,7 @@ export function compareStacks(
       `${entry.key} presente em ${leftLabel} (${entry.node.id})`,
       `ausente em ${rightLabel}`,
       `nó semântico de ${leftLabel} sem equivalente em ${rightLabel}: ${entry.node.name} (${entry.key}) — divergência entre stacks é bug`,
-      "captura/emissão da stack que perdeu o nó",
+      "captureMode/emissão da stack que perdeu o nó",
     );
   }
   for (const entry of rightEntries) {
@@ -3026,13 +3065,13 @@ export function compareStacks(
       `ausente em ${leftLabel}`,
       `${entry.key} presente em ${rightLabel} (${entry.node.id})`,
       `nó semântico extra em ${rightLabel} sem equivalente em ${leftLabel}: ${entry.node.name} (${entry.key}) — divergência entre stacks é bug`,
-      "captura/emissão da stack que inventou o nó",
+      "captureMode/emissão da stack que inventou o nó",
     );
   }
 
   // Contagem do visível/semântico (wrapper de framework e oculto
-  // fora): nós semânticos casáveis, textos/imagens/SVGs/canvas
-  // visíveis, componentes/instâncias. Oculto é declarado à parte,
+  // fora): nós semânticos casáveis, texts/imagens/SVGs/canvas
+  // visíveis, componentes/instâncias. Oculto é declared à parte,
   // nunca entra na conta como se fosse front.
   const visibleCountsOf = (g: NormalizedGraph, entries: Entry[]) => {
     const visiveis = g.nodes.filter((x) => !x.hidden);
@@ -3049,7 +3088,8 @@ export function compareStacks(
           x.tag !== "canvas" &&
           !recognizerRole(x),
       ).length,
-      svgs: visiveis.filter((x) => x.tag === "svg" && !recognizerRole(x)).length,
+      svgs: visiveis.filter((x) => x.tag === "svg" && !recognizerRole(x))
+        .length,
       instances: visiveis.filter((x) => x.component && !x.component.isMaster)
         .length,
       canvas: visiveis.filter((x) => isCanvas(x)).length,
@@ -3069,8 +3109,8 @@ export function compareStacks(
         `counts.${key}`,
         `${a} em ${leftLabel}`,
         `${b} em ${rightLabel}`,
-        `contagem visível/semântica de ${key} divergente entre stacks (${leftLabel}=${a}, ${rightLabel}=${b}, ${(ratio * 100).toFixed(1)}% > tolerância declarada de ${(countTol * 100).toFixed(1)}%): bundle não equivalente`,
-        "captura das duas stacks: conteúdo visível/semântico por tela/estado",
+        `count visível/semântica de ${key} divergente entre stacks (${leftLabel}=${a}, ${rightLabel}=${b}, ${(ratio * 100).toFixed(1)}% > tolerância declared de ${(countTol * 100).toFixed(1)}%): bundle não equivalente`,
+        "captureMode das duas stacks: conteúdo visível/semântico por screen/state",
       );
   }
 
@@ -3093,7 +3133,7 @@ export function compareStacks(
         `theme.token.${name}`,
         `${name} em ${leftLabel}`,
         `ausente em ${rightLabel}`,
-        `token de projeto ${name} só existe em ${leftLabel}`,
+        `token de project ${name} só existe em ${leftLabel}`,
         "theme das duas stacks",
       );
     else if (
@@ -3108,7 +3148,7 @@ export function compareStacks(
         `theme.token.${name}`,
         `${token.valueLight} / ${token.valueDark} (${leftLabel})`,
         `${other.valueLight} / ${other.valueDark} (${rightLabel})`,
-        `valor do token ${name} divergente entre stacks`,
+        `value do token ${name} divergente entre stacks`,
         "theme das duas stacks",
       );
   }
@@ -3120,7 +3160,7 @@ export function compareStacks(
         `theme.token.${name}`,
         `ausente em ${leftLabel}`,
         `${name} em ${rightLabel}`,
-        `token de projeto ${name} só existe em ${rightLabel}`,
+        `token de project ${name} só existe em ${rightLabel}`,
         "theme das duas stacks",
       );
   const libLeft = left.theme?.counts.library ?? 0;
@@ -3130,10 +3170,10 @@ export function compareStacks(
       "fail",
       null,
       "theme.library",
-      `${libLeft} token(s) de biblioteca em ${leftLabel}`,
-      `${libRight} token(s) de biblioteca em ${rightLabel}`,
+      `${libLeft} token(s) de library em ${leftLabel}`,
+      `${libRight} token(s) de library em ${rightLabel}`,
       "contaminação de theme divergente entre stacks: bundle não equivalente",
-      "coleta de theme: separar projeto/biblioteca antes de emitir",
+      "coleta de theme: separar project/library antes de emitir",
     );
 
   if (opts.screenshots?.length) {
@@ -3149,7 +3189,7 @@ export function compareStacks(
         "diff de screenshot entre stacks por seção/breakpoint",
         "nenhum render fornecido nesta rodada",
         "equivalência visual entre stacks não provada por screenshot nesta rodada",
-        "captura: renders das duas stacks por seção/breakpoint",
+        "captureMode: renders das duas stacks por seção/breakpoint",
       ),
     );
   }
@@ -3162,7 +3202,7 @@ export function compareStacks(
       "importação no Figma real com artefato salvo",
       "não rodou nesta rodada",
       FIGMA_REAL_NOT_PROVED,
-      "abrir no Figma real / plugin e registrar",
+      "abrir no Figma real / plugin e register",
     ),
   );
 
@@ -3206,9 +3246,9 @@ export function renderStackEquivalenceMarkdown(
     `# Equivalência entre stacks — ${report.leftLabel} × ${report.rightLabel}`,
     "",
     `Pares semânticos visíveis casados: ${report.matchedNodes} · sem equivalente em ${report.rightLabel}: ${report.unmatchedLeft} · sem equivalente em ${report.leftLabel}: ${report.unmatchedRight}`,
-    `Telas/estados: ${report.screens.left} em ${report.leftLabel} × ${report.screens.right} em ${report.rightLabel} · casadas: ${report.screens.matched}`,
+    `Telas/states: ${report.screens.left} em ${report.leftLabel} × ${report.screens.right} em ${report.rightLabel} · casadas: ${report.screens.matched}`,
     `Visível/semântico ${report.leftLabel}: ${JSON.stringify(report.visibleCounts.left)} · ${report.rightLabel}: ${JSON.stringify(report.visibleCounts.right)}`,
-    `Oculto declarado à parte (fora da equivalência visual): ${report.leftLabel} ${report.hiddenDeclared.left} nó(s)/${report.hiddenDeclared.leftTexts} texto(s)/${report.hiddenDeclared.leftCanvas} canvas por seção ${JSON.stringify(report.hiddenDeclared.leftBySection)} · ${report.rightLabel} ${report.hiddenDeclared.right} nó(s)/${report.hiddenDeclared.rightTexts} texto(s)/${report.hiddenDeclared.rightCanvas} canvas por seção ${JSON.stringify(report.hiddenDeclared.rightBySection)}`,
+    `Oculto declared à part (fora da equivalência visual): ${report.leftLabel} ${report.hiddenDeclared.left} nó(s)/${report.hiddenDeclared.leftTexts} text(s)/${report.hiddenDeclared.leftCanvas} canvas por seção ${JSON.stringify(report.hiddenDeclared.leftBySection)} · ${report.rightLabel} ${report.hiddenDeclared.right} nó(s)/${report.hiddenDeclared.rightTexts} text(s)/${report.hiddenDeclared.rightCanvas} canvas por seção ${JSON.stringify(report.hiddenDeclared.rightBySection)}`,
     "",
     renderCompareMarkdown(report),
   ].join("\n");
@@ -3225,41 +3265,36 @@ export function extraMutations(): MutationFixture[] {
     id: string,
     description: string,
     nodeId: string | null,
-    mutate: (graph: Obj) => void,
+    mutate: (graph: GraphRawNode) => void,
   ): MutationFixture => {
-    const { gabarito, graph } = golden();
+    const { reference, graph } = golden();
     mutate(graph);
-    return { id, description, nodeId, gabarito, graph };
+    return { id, description, nodeId, reference, graph };
   };
   return [
-    make(
-      "texto-transbordando",
-      "caixa do texto estoura o card",
-      "titulo",
-      (g) => {
-        (nodeOf(g, "titulo").rect as Obj).width = 600;
-      },
-    ),
-    make("estilo-divergente", "font-size trocado", "titulo", (g) => {
-      (nodeOf(g, "titulo").style as Obj)["font-size"] = "32px";
+    make("text-transbordando", "caixa do text estoura o card", "title", (g) => {
+      (nodeOf(g, "title").rect as GraphRawNode).width = 600;
     }),
-    make("estilo-ausente", "font-size prometido sumiu", "titulo", (g) => {
-      delete (nodeOf(g, "titulo").style as Obj)["font-size"];
+    make("estilo-divergente", "font-size trocado", "title", (g) => {
+      (nodeOf(g, "title").style as GraphRawNode)["font-size"] = "32px";
     }),
-    make("imagem-src-trocada", "src da imagem trocado", "foto", (g) => {
-      (nodeOf(g, "foto").image as Obj).src = "/assets/outra.png";
+    make("estilo-ausente", "font-size prometido sumiu", "title", (g) => {
+      delete (nodeOf(g, "title").style as GraphRawNode)["font-size"];
     }),
-    make("no-faltando", "título não emitido", "titulo", (g) => {
-      g.nodes = (g.nodes as Obj[]).filter((x) => x.id !== "titulo");
+    make("image-src-trocada", "src da image trocado", "foto", (g) => {
+      (nodeOf(g, "foto").image as GraphRawNode).src = "/assets/outra.png";
     }),
-    make("id-duplicado", "identidade estável duplicada", "titulo", (g) => {
-      (g.nodes as Obj[]).push(clone(nodeOf(g, "titulo")));
+    make("no-faltando", "título não emitido", "title", (g) => {
+      g.nodes = (g.nodes as GraphRawNode[]).filter((x) => x.id !== "title");
+    }),
+    make("id-duplicado", "identidade estável duplicada", "title", (g) => {
+      (g.nodes as GraphRawNode[]).push(clone(nodeOf(g, "title")));
     }),
     make("sobreposicao-indevida", "card sobrepõe o irmão", "card-2", (g) => {
-      (nodeOf(g, "card-2").rect as Obj).x = 100;
+      (nodeOf(g, "card-2").rect as GraphRawNode).x = 100;
     }),
-    make("secao-inflada", "frame com altura inflada", "frame:/@wide", (g) => {
-      (nodeOf(g, "frame:/@wide").rect as Obj).height = 2400;
+    make("secao-inflada", "frame com height inflada", "frame:/@wide", (g) => {
+      (nodeOf(g, "frame:/@wide").rect as GraphRawNode).height = 2400;
     }),
   ];
 }
@@ -3267,7 +3302,7 @@ export function extraMutations(): MutationFixture[] {
 export async function runExtraMutations(): Promise<MutationResult[]> {
   const results: MutationResult[] = [];
   for (const fixture of extraMutations()) {
-    const report = await compareAll(fixture.gabarito, fixture.graph);
+    const report = await compareAll(fixture.reference, fixture.graph);
     const failures = report.findings.filter((f) => f.severity === "fail");
     const caught = fixture.nodeId
       ? failures.some((f) => f.nodeId === fixture.nodeId)
@@ -3291,10 +3326,10 @@ export interface FigLayoutMutation {
   description: string;
   /** Finding field that must fire, or null for a faithful fixture. */
   field: string | null;
-  nodeChanges: Obj[];
+  nodeChanges: GraphRawNode[];
   /** mensagem.blobs (Blob{bytes}[]) for commandsBlob geometry. */
-  blobs: Obj[];
-  gabarito: unknown;
+  blobs: FigBlob[];
+  reference: unknown;
   graph: unknown;
   /** .fig zip image formats by hash hex, when the fixture has paints. */
   imageFormats?: Map<string, string>;
@@ -3308,7 +3343,7 @@ export interface FigLayoutMutationResult {
 }
 
 /** Encode a path command stream as a Blob{bytes} (f32 LE points). */
-function pathBlob(commands: [number, ...number[]][]): Obj {
+function pathBlob(commands: [number, ...number[]][]): FigBlob {
   const bytes: number[] = [];
   const scratch = new DataView(new ArrayBuffer(4));
   for (const [command, ...coords] of commands) {
@@ -3326,7 +3361,11 @@ function pathBlob(commands: [number, ...number[]][]): Obj {
   return { bytes: Uint8Array.from(bytes) };
 }
 
-function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } {
+function figLayoutGolden(): {
+  nodeChanges: GraphRawNode[];
+  blobs: FigBlob[];
+  reference: GraphRawNode;
+} {
   const guid = (localID: number) => ({ sessionID: 1, localID });
   const node = (
     localID: number,
@@ -3337,8 +3376,8 @@ function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } 
     y: number,
     width: number,
     height: number,
-    extra: Obj = {},
-  ): Obj => ({
+    extra: GraphRawNode = {},
+  ): GraphRawNode => ({
     guid: guid(localID),
     type,
     name,
@@ -3356,14 +3395,14 @@ function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } 
     fontSize: number,
     lineHeight: number,
     family = "Inter",
-  ): Obj => ({
+  ): GraphRawNode => ({
     textData: { characters },
     fontName: { family, style: "Regular", postscript: "" },
     fontSize,
     lineHeight: { value: lineHeight, units: "PIXELS" },
     letterSpacing: { value: 0, units: "PIXELS" },
   });
-  const nodeChanges: Obj[] = [
+  const nodeChanges: GraphRawNode[] = [
     node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
     node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
@@ -3492,81 +3531,76 @@ function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } 
   const leaf = (
     tag: string,
     classes: string[],
-    texto: string | null,
+    text: string | null,
     x: number,
     y: number,
-    largura: number,
-    altura: number,
-    extra: Obj = {},
-  ): Obj => ({
+    width: number,
+    height: number,
+    extra: GraphRawNode = {},
+  ): GraphRawNode => ({
     id: `no:${tag}.${classes.join(".")}`,
     tag,
     classes,
-    ...(texto ? { texto } : {}),
-    retangulo: { x, y, largura, altura },
-    filhos: [],
+    ...(text ? { text } : {}),
+    rect: { x, y, width, height },
+    children: [],
     ...extra,
   });
-  const gabarito: Obj = {
-    telas: [
+  const reference: GraphRawNode = {
+    captureScreens: [
       {
-        rota: "/",
-        tamanho: { nome: "wide", largura: 1000, altura: 600 },
-        raiz: {
+        route: "/",
+        size: { name: "wide", width: 1000, height: 600 },
+        root: {
           id: "no:body",
           tag: "body",
           classes: [],
-          retangulo: { x: 0, y: 0, largura: 1000, altura: 800 },
-          filhos: [
+          rect: { x: 0, y: 0, width: 1000, height: 800 },
+          children: [
             leaf("h1", [], "Title", 40, 40, 600, 48),
             leaf("p", [], "Subtitle text", 40, 110, 600, 24),
             leaf("button", ["pill"], "Open", 40, 160, 90, 24),
             leaf("div", ["carousel"], null, 40, 220, 600, 200, {
-              filhos: [
+              children: [
                 leaf("article", ["card"], null, 60, 230, 200, 180, {
-                  filhos: [leaf("h3", [], "Card", 80, 250, 160, 24)],
+                  children: [leaf("h3", [], "Card", 80, 250, 160, 24)],
                 }),
               ],
             }),
             leaf("nav", ["menu"], null, 700, 40, 200, 120, {
-              oculto: true,
-              filhos: [leaf("a", [], "Menu item", 716, 56, 160, 24)],
+              hidden: true,
+              children: [leaf("a", [], "Menu item", 716, 56, 160, 24)],
             }),
             leaf("div", ["stats"], null, 40, 460, 600, 80, {
-              filhos: [leaf("dd", [], "42 items", 56, 476, 120, 24)],
+              children: [leaf("dd", [], "42 items", 56, 476, 120, 24)],
             }),
             leaf("footer", [], null, 40, 700, 920, 60, {
-              filhos: [leaf("p", [], "Footer text", 56, 716, 300, 24)],
+              children: [leaf("p", [], "Footer text", 56, 716, 300, 24)],
             }),
             leaf("div", ["hero"], null, 40, 590, 600, 100, {
-              filhos: [
+              children: [
                 leaf("div", ["terminal"], null, 40, 630, 600, 40, {
-                  estilos: { position: "relative", "z-index": "auto" },
+                  styles: { position: "relative", "z-index": "auto" },
                 }),
                 leaf("div", ["decor"], null, 560, 590, 80, 80, {
-                  estilos: { position: "absolute", "z-index": "-1" },
+                  styles: { position: "absolute", "z-index": "-1" },
                 }),
               ],
             }),
             leaf("svg", ["icon"], null, 700, 590, 24, 24, {
-              filhos: [leaf("path", [], null, 700, 590, 24, 24)],
+              children: [leaf("path", [], null, 700, 590, 24, 24)],
             }),
           ],
         },
       },
     ],
-    componentes: [],
+    components: [],
   };
   // blobs[0]: the icon glyph (triangle outline inside the 24 box).
-  const blobs: Obj[] = [
-    pathBlob([
-      [1, 4, 20],
-      [2, 12, 4],
-      [2, 20, 20],
-      [0],
-    ]),
+  const blobs: FigBlob[] = [
+    pathBlob([[1, 4, 20], [2, 12, 4], [2, 20, 20], [0]]),
   ];
-  return { nodeChanges, blobs, gabarito };
+  return { nodeChanges, blobs, reference };
 }
 
 export function figLayoutMutations(): FigLayoutMutation[] {
@@ -3574,49 +3608,58 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     id: string,
     description: string,
     field: string | null,
-    mutate: (nodeChanges: Obj[], gabarito: Obj, blobs: Obj[]) => void,
+    mutate: (
+      nodeChanges: GraphRawNode[],
+      reference: GraphRawNode,
+      blobs: FigBlob[],
+    ) => void,
     imageFormats?: Map<string, string>,
   ): FigLayoutMutation => {
-    const { nodeChanges, blobs, gabarito } = figLayoutGolden();
-    mutate(nodeChanges, gabarito, blobs);
+    const { nodeChanges, blobs, reference } = figLayoutGolden();
+    mutate(nodeChanges, reference, blobs);
     return {
       id,
       description,
       field,
       nodeChanges,
       blobs,
-      gabarito,
+      reference,
       graph: null,
       ...(imageFormats ? { imageFormats } : {}),
     };
   };
-  const at = (nodes: Obj[], localID: number): Obj => {
+  const at = (nodes: GraphRawNode[], localID: number): GraphRawNode => {
     const found = nodes[localID];
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
   };
-  const byId = (nodes: Obj[], localID: number): Obj => {
+  const byId = (nodes: GraphRawNode[], localID: number): GraphRawNode => {
     const found = nodes.find(
-      (candidate) => (candidate.guid as Obj).localID === localID,
+      (candidate) => (candidate.guid as GraphRawNode).localID === localID,
     );
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
   };
-  const gabaritoFilhos = (gabarito: Obj): Obj[] =>
-    (((gabarito.telas as Obj[])[0] as Obj).raiz as Obj).filhos as Obj[];
+  const referenceChildren = (reference: GraphRawNode): GraphRawNode[] =>
+    (
+      ((reference.captureScreens as GraphRawNode[])[0] as GraphRawNode)
+        .root as GraphRawNode
+    ).children as GraphRawNode[];
   // Dark-screen fixtures carry the dark literal background
   // stack, so only the planted anchor defect is under test.
-  const darkBackground = (nodes: Obj[]): void => {
+  const darkBackground = (nodes: GraphRawNode[]): void => {
     for (const localID of [2, 3]) {
-      const paint = (at(nodes, localID).fillPaints as Obj[])[0] as Obj;
+      const paint = (
+        at(nodes, localID).fillPaints as GraphRawNode[]
+      )[0] as GraphRawNode;
       paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
     }
   };
   return [
-    make("faithful-passes", "decoded .fig fiel ao gabarito", null, () => {}),
+    make("faithful-passes", "decoded .fig fiel ao reference", null, () => {}),
     make(
       "text-overflow-pill-wrap",
-      "fonte maior que a caixa do pill: texto quebra em 2 linhas",
+      "fonte maior que a caixa do pill: text quebra em 2 linhas",
       "fig.textOverflow",
       (nodes) => {
         at(nodes, 6).fontSize = 48;
@@ -3627,18 +3670,18 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "caixa de stats colapsada abaixo do lineHeight",
       "fig.textOverflow",
       (nodes) => {
-        (at(nodes, 13).size as Obj).y = 8;
+        (at(nodes, 13).size as GraphRawNode).y = 8;
       },
     ),
     make(
       "merged-runs-title-overlap",
-      "spans inline do título como TEXTs irmãos sobrepostos no gabarito",
+      "spans inline do título como TEXTs irmãos sobrepostos no reference",
       "fig.mergedRuns",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         const title = at(nodes, 4);
         title.type = "FRAME";
-        (title.size as Obj).y = 96;
+        (title.size as GraphRawNode).y = 96;
         delete title.textData;
         delete title.fontName;
         const span = (
@@ -3647,7 +3690,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           width: number,
           height: number,
           characters: string,
-        ): Obj => ({
+        ): GraphRawNode => ({
           guid: guid(localID),
           type: "TEXT",
           name: "span",
@@ -3668,30 +3711,32 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           span(16, 0, 500, 70, "Transformo ideias"),
           span(17, 40, 420, 48, "software util."),
         );
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        const raiz = tela.raiz as Obj;
-        const filhos = raiz.filhos as Obj[];
-        filhos[0] = {
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const root = screen.root as GraphRawNode;
+        const children = root.children as GraphRawNode[];
+        children[0] = {
           id: "no:h1",
           tag: "h1",
           classes: [],
-          retangulo: { x: 40, y: 40, largura: 600, altura: 96 },
-          filhos: [
+          rect: { x: 40, y: 40, width: 600, height: 96 },
+          children: [
             {
               id: "no:span-a",
               tag: "span",
               classes: [],
-              texto: "Transformo ideias",
-              retangulo: { x: 40, y: 40, largura: 500, altura: 70 },
-              filhos: [],
+              text: "Transformo ideias",
+              rect: { x: 40, y: 40, width: 500, height: 70 },
+              children: [],
             },
             {
               id: "no:span-b",
               tag: "span",
               classes: [],
-              texto: "software util.",
-              retangulo: { x: 40, y: 80, largura: 420, altura: 48 },
-              filhos: [],
+              text: "software util.",
+              rect: { x: 40, y: 80, width: 420, height: 48 },
+              children: [],
             },
           ],
         };
@@ -3702,38 +3747,41 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "card vazando da borda do carrossel sem clipsContent",
       "fig.clipBounds",
       (nodes) => {
-        (at(nodes, 8).transform as Obj).m02 = 520;
+        (at(nodes, 8).transform as GraphRawNode).m02 = 520;
       },
     ),
     make(
       "clip-bounds-ancestor-clips-passes",
       "mesmo vazamento com clipsContent no carrossel recorta",
       null,
-      (nodes, gabarito) => {
-        (at(nodes, 8).transform as Obj).m02 = 520;
+      (nodes, reference) => {
+        (at(nodes, 8).transform as GraphRawNode).m02 = 520;
         at(nodes, 7).frameMaskDisabled = false;
         // Expected geometry follows the planted position so only
         // the clip question is under test.
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        const filhos = (tela.raiz as Obj).filhos as Obj[];
-        const carousel = filhos[3] as Obj;
-        const card = (carousel.filhos as Obj[])[0] as Obj;
-        (card.retangulo as Obj).x = 560;
-        const heading = (card.filhos as Obj[])[0] as Obj;
-        (heading.retangulo as Obj).x = 580;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        const carousel = children[3] as GraphRawNode;
+        const card = (carousel.children as GraphRawNode[])[0] as GraphRawNode;
+        (card.rect as GraphRawNode).x = 560;
+        const heading = (card.children as GraphRawNode[])[0] as GraphRawNode;
+        (heading.rect as GraphRawNode).x = 580;
       },
     ),
     make(
       "footer-truncation",
-      "rodapé abaixo do fundo do frame",
+      "rodapé abaixo do background do frame",
       "fig.footerTruncation",
       (nodes) => {
-        (at(nodes, 14).transform as Obj).m12 = 770;
+        (at(nodes, 14).transform as GraphRawNode).m12 = 770;
       },
     ),
     make(
       "empty-frame-hidden-layer",
-      "camada de conteúdo escondida: frame sem texto visível",
+      "layer de conteúdo escondida: frame sem text visível",
       "fig.emptyFrame",
       (nodes) => {
         at(nodes, 3).visible = false;
@@ -3744,7 +3792,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "JetBrains Mono shipped no .fig",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "JetBrains Mono";
+        (at(nodes, 5).fontName as GraphRawNode).family = "JetBrains Mono";
       },
     ),
     make(
@@ -3752,7 +3800,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "Segoe WPC shipped no .fig",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "Segoe WPC";
+        (at(nodes, 5).fontName as GraphRawNode).family = "Segoe WPC";
       },
     ),
     make(
@@ -3760,73 +3808,87 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "Roboto Mono Semi Bold shipped no .fig (estilo inexistente)",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "Roboto Mono";
-        (at(nodes, 5).fontName as Obj).style = "Semi Bold";
+        (at(nodes, 5).fontName as GraphRawNode).family = "Roboto Mono";
+        (at(nodes, 5).fontName as GraphRawNode).style = "Semi Bold";
       },
     ),
     make(
       "theme-mode-flipped-light-frame",
-      "frame claro com modo Escuro: fundo preto, título invisível",
+      "frame light com mode Escuro: background preto, título invisível",
       "fig.themeMode",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·claro·pt-BR";
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·light·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
       "theme-background-bound-light-frame",
-      "frame claro com fundo ligado em page e modo Claro: tablet renderizou preto no Figma real",
+      "frame light com background ligado em page e mode Claro: tablet renderizou preto no Figma real",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
-        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · tablet·light·pt-BR";
+        const paint = (
+          at(nodes, 2).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.colorVar = {
           value: { alias: { guid: { sessionID: 1, localID: 101 } } },
           dataType: "ALIAS",
           resolvedDataType: "COLOR",
         };
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
       "theme-background-bound-root-light-frame",
-      "root cobrindo o frame claro com fundo ligado em page: fundo preto sobre o frame literal",
+      "root cobrindo o frame light com background ligado em page: background preto sobre o frame literal",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
-        const paint = (at(nodes, 3).fillPaints as Obj[])[0] as Obj;
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · tablet·light·pt-BR";
+        const paint = (
+          at(nodes, 3).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.colorVar = {
           value: { alias: { guid: { sessionID: 1, localID: 101 } } },
           dataType: "ALIAS",
           resolvedDataType: "COLOR",
         };
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
       "theme-background-dark-literal-light-frame",
-      "frame claro com fundo literal escuro",
+      "frame light com background literal dark",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
-        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · tablet·light·pt-BR";
+        const paint = (
+          at(nodes, 2).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
       "theme-background-deep-cover-dark-light-frame",
-      "camada profunda cobrindo o frame claro com fundo escuro: defeito migrou de frame no Figma real",
+      "layer profunda cobrindo o frame light com background dark: defeito migrou de frame no Figma real",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·light·pt-BR";
         nodes.push({
           guid: { sessionID: 1, localID: 50 },
           type: "RECTANGLE",
@@ -3846,28 +3908,32 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         });
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
       "theme-background-dark-canvas-light-frame",
-      "canvas escuro atrás do frame claro: vaza e apaga o título",
+      "canvas dark atrás do frame light: vaza e apaga o título",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·light·pt-BR";
         at(nodes, 1).backgroundColor = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
         at(nodes, 1).backgroundEnabled = true;
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
       "theme-background-cover-instance-bound-light-frame",
-      "instância cobrindo o frame claro com fundo ligado em page",
+      "instância cobrindo o frame light com background ligado em page",
       "fig.themeBackground",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·light·pt-BR";
         nodes.push({
           guid: { sessionID: 1, localID: 51 },
           type: "INSTANCE",
@@ -3892,20 +3958,22 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         });
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
       "theme-anchor-missing-dark-frame",
-      "frame escuro com modo só no frame/raiz: título sem âncora própria renderiza claro no Figma real",
+      "frame dark com mode só no frame/root: título sem âncora própria renderiza light no Figma real",
       "fig.themeMode",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·dark·pt-BR";
         darkBackground(nodes);
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
         // Root anchored, title not: inheritance alone is the defect.
         at(nodes, 3).variableModeBySetMap = {
           entries: [
@@ -3915,21 +3983,23 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         };
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·dark·pt-BR";
       },
     ),
     make(
       "theme-anchor-flipped-dark-title",
-      "título com âncora Claro dentro do frame escuro: preto sobre preto",
+      "título com âncora Claro dentro do frame dark: preto sobre preto",
       "fig.themeContrast",
-      (nodes, gabarito) => {
-        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+      (nodes, reference) => {
+        at(nodes, 2).name = "/ · wide·dark·pt-BR";
         darkBackground(nodes);
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
-        const anchor = (localID: number): Obj => ({
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
+        const anchor = (localID: number): GraphRawNode => ({
           entries: [
             {
               variableSetID: { guid: { sessionID: 1, localID: 100 } },
@@ -3939,24 +4009,29 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         });
         at(nodes, 3).variableModeBySetMap = anchor(2);
         at(nodes, 4).variableModeBySetMap = anchor(1);
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·dark·pt-BR";
       },
     ),
     make(
       "frame-leak-x-mobile-content",
       "conteúdo mais largo que o frame, cortado na borda direita",
       "fig.frameLeakX",
-      (nodes, gabarito) => {
-        (at(nodes, 12).size as Obj).x = 1100;
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        const filhos = (tela.raiz as Obj).filhos as Obj[];
-        ((filhos[5] as Obj).retangulo as Obj).largura = 1100;
+      (nodes, reference) => {
+        (at(nodes, 12).size as GraphRawNode).x = 1100;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        ((children[5] as GraphRawNode).rect as GraphRawNode).width = 1100;
       },
     ),
     make(
       "visibility-menu-open-in-base-frame",
-      "menu aberto no frame base (oculto no gabarito)",
+      "menu aberto no frame base (hidden no reference)",
       "fig.visibility",
       (nodes) => {
         at(nodes, 10).visible = true;
@@ -3965,7 +4040,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     ),
     make(
       "visibility-hidden-layer",
-      "título visível no gabarito escondido no .fig",
+      "título visível no reference escondido no .fig",
       "fig.visibility",
       (nodes) => {
         at(nodes, 4).visible = false;
@@ -3973,7 +4048,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     ),
     make(
       "screen-visibility-hidden-frame",
-      "frame de tela oculto (tablet claro com olho riscado no Figma)",
+      "frame de screen hidden (tablet light com olho riscado no Figma)",
       "fig.screenVisibility",
       (nodes) => {
         at(nodes, 2).visible = false;
@@ -3981,7 +4056,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     ),
     make(
       "screen-visibility-hidden-root",
-      "raiz cobrindo o frame inteiro oculta",
+      "root cobrindo o frame inteiro oculta",
       "fig.screenVisibility",
       (nodes) => {
         at(nodes, 3).visible = false;
@@ -3991,18 +4066,21 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "auto-width-multiline-title",
       "título de duas linhas com WIDTH_AND_HEIGHT desenrola e corta na borda",
       "fig.autoWidthMultiline",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const title = at(nodes, 4);
         title.textAutoResize = "WIDTH_AND_HEIGHT";
-        (title.size as Obj).x = 386;
-        (title.size as Obj).y = 96;
-        (title.textData as Obj).characters =
+        (title.size as GraphRawNode).x = 386;
+        (title.size as GraphRawNode).y = 96;
+        (title.textData as GraphRawNode).characters =
           "Frentes em paralelo, desde 2020.";
-        const tela = (gabarito.telas as Obj[])[0] as Obj;
-        const filhos = (tela.raiz as Obj).filhos as Obj[];
-        ((filhos[0] as Obj).retangulo as Obj).largura = 386;
-        ((filhos[0] as Obj).retangulo as Obj).altura = 96;
-        (filhos[0] as Obj).texto = "Frentes em paralelo, desde 2020.";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        ((children[0] as GraphRawNode).rect as GraphRawNode).width = 386;
+        ((children[0] as GraphRawNode).rect as GraphRawNode).height = 96;
+        (children[0] as GraphRawNode).text = "Frentes em paralelo, desde 2020.";
       },
     ),
     make(
@@ -4026,7 +4104,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-empty-geometry",
       "VECTOR com commandsBlob vazio: glifo sem desenho",
       "fig.iconGlyph",
-      (nodes, _gabarito, blobs) => {
+      (_nodes, _gabarito, blobs) => {
         blobs[0] = { bytes: new Uint8Array(0) };
       },
     ),
@@ -4034,7 +4112,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-rectangle-fallback",
       "VECTOR com geometria retângulo da caixa inteira em vez do path",
       "fig.iconGlyph",
-      (nodes, _gabarito, blobs) => {
+      (_nodes, _gabarito, blobs) => {
         blobs[0] = pathBlob([
           [1, 0, 0],
           [2, 24, 0],
@@ -4056,7 +4134,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-rect-shape-passes",
       "rect do svg com geometria retângulo é o glifo certo, não fallback",
       null,
-      (nodes, gabarito, blobs) => {
+      (nodes, reference, blobs) => {
         byId(nodes, 24).name = "rect";
         blobs[0] = pathBlob([
           [1, 0, 0],
@@ -4065,8 +4143,8 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           [2, 0, 24],
           [0],
         ]);
-        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
-        const shape = (svg.filhos as Obj[])[0] as Obj;
+        const svg = referenceChildren(reference).at(-1) as GraphRawNode;
+        const shape = (svg.children as GraphRawNode[])[0] as GraphRawNode;
         shape.tag = "rect";
         shape.id = "no:rect";
       },
@@ -4075,21 +4153,21 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-hidden-shape-passes",
       "forma oculta do svg não precisa de glifo visível",
       null,
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const glyph = byId(nodes, 24);
         glyph.type = "FRAME";
         glyph.visible = false;
         delete glyph.fillGeometry;
-        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
-        ((svg.filhos as Obj[])[0] as Obj).oculto = true;
+        const svg = referenceChildren(reference).at(-1) as GraphRawNode;
+        ((svg.children as GraphRawNode[])[0] as GraphRawNode).hidden = true;
       },
     ),
     make(
       "icon-glyph-oversized",
-      "VECTOR do ícone maior que o gabarito: fig.size reprova",
+      "VECTOR do ícone maior que o reference: fig.size reprova",
       "fig.size.width",
       (nodes) => {
-        (byId(nodes, 24).size as Obj).x = 40;
+        (byId(nodes, 24).size as GraphRawNode).x = 40;
       },
     ),
     make(
@@ -4097,56 +4175,73 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "círculo decorativo z-index:-1 com position depois do terminal: pinta por cima",
       "fig.paintOrder",
       (nodes) => {
-        (byId(nodes, 22).parentIndex as Obj).position = "0023";
+        (byId(nodes, 22).parentIndex as GraphRawNode).position = "0023";
       },
     ),
     make(
       "paint-order-positive-z-behind",
       "decorativo z-index:2 com position antes do terminal: fica atrás devendo ficar por cima",
       "fig.paintOrder",
-      (nodes, gabarito) => {
-        const hero = gabaritoFilhos(gabarito).at(-2) as Obj;
-        const decor = (hero.filhos as Obj[])[1] as Obj;
-        (decor.estilos as Obj)["z-index"] = "2";
+      (_nodes, reference) => {
+        const hero = referenceChildren(reference).at(-2) as GraphRawNode;
+        const decor = (hero.children as GraphRawNode[])[1] as GraphRawNode;
+        (decor.styles as GraphRawNode)["z-index"] = "2";
       },
     ),
     make(
       "icon-glyph-stroke-outline-only",
-      "ícone stroke com outline em strokeGeometry e sem fillGeometry: botão de tema vazio",
+      "ícone stroke com outline em strokeGeometry e sem fillGeometry: botão de themeName vazio",
       "fig.iconGlyph",
       (nodes) => {
         const glyph = byId(nodes, 24);
-        glyph.strokeGeometry = glyph.fillGeometry;
+        if (glyph.fillGeometry !== undefined)
+          glyph.strokeGeometry = glyph.fillGeometry;
         delete glyph.fillGeometry;
-        glyph.strokePaints = glyph.fillPaints;
+        if (glyph.fillPaints !== undefined)
+          glyph.strokePaints = glyph.fillPaints;
         glyph.fillPaints = [];
       },
     ),
     make(
       "pseudo-overlap-run-button",
-      "::before centrado sobre o texto Rodar do botão",
+      "::before centrado sobre o text Rodar do botão",
       "fig.pseudoOverlap",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(60), type: "FRAME", name: "button.pg-acao",
+            guid: guid(60),
+            type: "FRAME",
+            name: "button.pg-acao",
             parentIndex: { guid: guid(3), position: "0060" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 75, y: 28 }, visible: true,
+            size: { x: 75, y: 28 },
+            visible: true,
           },
           {
-            guid: guid(61), type: "FRAME", name: "::before",
+            guid: guid(61),
+            type: "FRAME",
+            name: "::before",
             parentIndex: { guid: guid(60), position: "0061" },
             transform: { m00: 1, m01: 0, m02: 34, m10: 0, m11: 1, m12: 8 },
-            size: { x: 6, y: 11 }, visible: true,
-            fillPaints: [{ type: "SOLID", color: { r: 0, g: 0.44, b: 0.95, a: 1 }, visible: true }],
+            size: { x: 6, y: 11 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0, g: 0.44, b: 0.95, a: 1 },
+                visible: true,
+              },
+            ],
           },
           {
-            guid: guid(62), type: "TEXT", name: "span",
+            guid: guid(62),
+            type: "TEXT",
+            name: "span",
             parentIndex: { guid: guid(60), position: "0062" },
             transform: { m00: 1, m01: 0, m02: 12, m10: 0, m11: 1, m12: 6 },
-            size: { x: 51, y: 16 }, visible: true,
+            size: { x: 51, y: 16 },
+            visible: true,
             textData: { characters: "Rodar" },
             fontName: { family: "Inter", style: "Regular", postscript: "" },
             fontSize: 12,
@@ -4154,33 +4249,53 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             letterSpacing: { value: 0, units: "PIXELS" },
           },
         );
-        gabaritoFilhos(gabarito).push({
-          id: "no:button.pg-acao", tag: "button", classes: ["pg-acao"],
-          texto: "Rodar",
-          retangulo: { x: 40, y: 540, largura: 75, altura: 28 },
-          filhos: [{
-            id: "no:::before", tag: "::before", classes: [], texto: "▶",
-            retangulo: { x: 74, y: 548, largura: 6, altura: 11 }, filhos: [],
-          }],
+        referenceChildren(reference).push({
+          id: "no:button.pg-acao",
+          tag: "button",
+          classes: ["pg-acao"],
+          text: "Rodar",
+          rect: { x: 40, y: 540, width: 75, height: 28 },
+          children: [
+            {
+              id: "no:::before",
+              tag: "::before",
+              classes: [],
+              text: "▶",
+              rect: { x: 74, y: 548, width: 6, height: 11 },
+              children: [],
+            },
+          ],
         });
       },
     ),
     make(
       "pseudo-outside-frame",
-      "bolinhas de painel oculto vazando pra fora do frame mobile",
+      "bolinhas de painel hidden vazando pra fora do frame mobile",
       "fig.pseudoOutside",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(63), type: "FRAME", name: "::before",
+          guid: guid(63),
+          type: "FRAME",
+          name: "::before",
           parentIndex: { guid: guid(3), position: "0063" },
           transform: { m00: 1, m01: 0, m02: -60, m10: 0, m11: 1, m12: 540 },
-          size: { x: 44, y: 10 }, visible: true,
-          fillPaints: [{ type: "SOLID", color: { r: 1, g: 0.4, b: 0.4, a: 1 }, visible: true }],
+          size: { x: 44, y: 10 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 1, g: 0.4, b: 0.4, a: 1 },
+              visible: true,
+            },
+          ],
         });
-        gabaritoFilhos(gabarito).push({
-          id: "no:::before-fora", tag: "::before", classes: [],
-          retangulo: { x: -60, y: 540, largura: 44, altura: 10 }, filhos: [],
+        referenceChildren(reference).push({
+          id: "no:::before-fora",
+          tag: "::before",
+          classes: [],
+          rect: { x: -60, y: 540, width: 44, height: 10 },
+          children: [],
         });
       },
     ),
@@ -4188,31 +4303,45 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "scroll-clip-table-topics",
       "tabela mais larga que o wrap com clip: coluna Topics cortada no mobile",
       "fig.scrollClip",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(64), type: "FRAME", name: "div.tabela-wrap",
+            guid: guid(64),
+            type: "FRAME",
+            name: "div.tabela-wrap",
             parentIndex: { guid: guid(3), position: "0064" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 386, y: 200 }, visible: true, frameMaskDisabled: false,
+            size: { x: 386, y: 200 },
+            visible: true,
+            frameMaskDisabled: false,
           },
           {
-            guid: guid(65), type: "FRAME", name: "table#tabela-repos",
+            guid: guid(65),
+            type: "FRAME",
+            name: "table#tabela-repos",
             parentIndex: { guid: guid(64), position: "0065" },
             transform: { m00: 1, m01: 0, m02: 1, m10: 0, m11: 1, m12: 1 },
-            size: { x: 594, y: 198 }, visible: true,
+            size: { x: 594, y: 198 },
+            visible: true,
           },
         );
-        gabaritoFilhos(gabarito).push({
-          id: "no:div.tabela-wrap", tag: "div", classes: ["tabela-wrap"],
-          estilos: { "overflow-x": "auto" },
-          retangulo: { x: 40, y: 540, largura: 386, altura: 200 },
-          filhos: [{
-            id: "no:table", tag: "table", classes: [],
-            atributos: { "data-dom-id": "tabela-repos" },
-            retangulo: { x: 41, y: 541, largura: 594, altura: 198 }, filhos: [],
-          }],
+        referenceChildren(reference).push({
+          id: "no:div.tabela-wrap",
+          tag: "div",
+          classes: ["tabela-wrap"],
+          styles: { "overflow-x": "auto" },
+          rect: { x: 40, y: 540, width: 386, height: 200 },
+          children: [
+            {
+              id: "no:table",
+              tag: "table",
+              classes: [],
+              attributes: { "data-dom-id": "tabela-repos" },
+              rect: { x: 41, y: 541, width: 594, height: 198 },
+              children: [],
+            },
+          ],
         });
       },
     ),
@@ -4220,13 +4349,16 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "label-auto-width-contato-numero",
       "01 com letter-spacing em caixa HEIGHT: número cortado",
       "fig.labelAutoWidth",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(66), type: "TEXT", name: "span.contato-marca",
+          guid: guid(66),
+          type: "TEXT",
+          name: "span.contato-marca",
           parentIndex: { guid: guid(3), position: "0066" },
           transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-          size: { x: 24, y: 14 }, visible: true,
+          size: { x: 24, y: 14 },
+          visible: true,
           textData: { characters: "01" },
           fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
           fontSize: 9,
@@ -4234,10 +4366,153 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           letterSpacing: { value: 0.9, units: "PIXELS" },
           textAutoResize: "HEIGHT",
         });
-        gabaritoFilhos(gabarito).push({
-          id: "no:span.contato-marca", tag: "span", classes: ["contato-marca"],
-          texto: "01",
-          retangulo: { x: 40, y: 540, largura: 24, altura: 14 }, filhos: [],
+        referenceChildren(reference).push({
+          id: "no:span.contato-marca",
+          tag: "span",
+          classes: ["contato-marca"],
+          text: "01",
+          rect: { x: 40, y: 540, width: 24, height: 14 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "scroll-clip-tabs-row",
+      "linha de abas mais larga que o wrap com clip: última aba cortada no mobile",
+      "fig.scrollClip",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(70),
+          type: "FRAME",
+          name: "div.pg-abas",
+          parentIndex: { guid: guid(3), position: "0070" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 386, y: 48 },
+          visible: true,
+          frameMaskDisabled: false,
+        });
+        const tabNames = ["HTML", "CSS", "JS", "Jogo"];
+        tabNames.forEach((_tabName, index) => {
+          nodes.push({
+            guid: guid(71 + index),
+            type: "FRAME",
+            name: "button.pg-aba",
+            parentIndex: {
+              guid: guid(70),
+              position: String(71 + index).padStart(4, "0"),
+            },
+            transform: {
+              m00: 1,
+              m01: 0,
+              m02: index * 118,
+              m10: 0,
+              m11: 1,
+              m12: 4,
+            },
+            size: { x: 110, y: 40 },
+            visible: true,
+          });
+        });
+        referenceChildren(reference).push({
+          id: "no:div.pg-abas",
+          tag: "div",
+          classes: ["pg-abas"],
+          styles: { "overflow-x": "auto" },
+          rect: { x: 40, y: 540, width: 386, height: 48 },
+          children: tabNames.map((tabName, index) => ({
+            id: `no:button.pg-aba-${tabName}`,
+            tag: "button",
+            classes: ["pg-aba"],
+            text: tabName,
+            rect: {
+              x: 40 + index * 118,
+              y: 544,
+              width: 110,
+              height: 40,
+            },
+            children: [],
+          })),
+        });
+      },
+    ),
+    make(
+      "frame-leak-carousel-arrow",
+      "seta absoluta do carrossel meio fora do frame: cortada na borda",
+      "fig.frameLeakX",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(75),
+          type: "FRAME",
+          name: "button.carrossel-seta",
+          parentIndex: { guid: guid(3), position: "0075" },
+          transform: { m00: 1, m01: 0, m02: -20, m10: 0, m11: 1, m12: 540 },
+          size: { x: 48, y: 48 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:button.carrossel-seta",
+          tag: "button",
+          classes: ["carrossel-seta"],
+          styles: { position: "absolute" },
+          rect: { x: -20, y: 540, width: 48, height: 48 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "label-inset-contato-numero",
+      "01 com letter-spacing colado na borda esquerda do pai: sem respiro",
+      "fig.labelInset",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(76),
+            type: "FRAME",
+            name: "div.contato-item",
+            parentIndex: { guid: guid(3), position: "0076" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 300, y: 60 },
+            visible: true,
+          },
+          {
+            guid: guid(77),
+            type: "TEXT",
+            name: "span.contato-marca",
+            parentIndex: { guid: guid(76), position: "0077" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+            size: { x: 24, y: 14 },
+            visible: true,
+            textData: { characters: "01" },
+            fontName: {
+              family: "Roboto Mono",
+              style: "Regular",
+              postscript: "",
+            },
+            fontSize: 9,
+            lineHeight: { value: 14, units: "PIXELS" },
+            letterSpacing: { value: 0.9, units: "PIXELS" },
+            textAutoResize: "WIDTH_AND_HEIGHT",
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:div.contato-item",
+          tag: "div",
+          classes: ["contato-item"],
+          rect: { x: 40, y: 540, width: 300, height: 60 },
+          children: [
+            {
+              id: "no:span.contato-marca",
+              tag: "span",
+              classes: ["contato-marca"],
+              text: "01",
+              styles: { "font-size": "9px", "letter-spacing": "0.9px" },
+              rect: { x: 40, y: 540, width: 24, height: 14 },
+              children: [],
+            },
+          ],
         });
       },
     ),
@@ -4245,60 +4520,407 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "chart-geometry-compressed-labels",
       "gráfico reconhecido só com rótulos ordenados comprimidos na caixa",
       "fig.chartGeometry",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(67), type: "FRAME", name: "svg#grafico-svg",
+            guid: guid(67),
+            type: "FRAME",
+            name: "svg#grafico-svg",
             parentIndex: { guid: guid(3), position: "0067" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 344, y: 215 }, visible: true, frameMaskDisabled: false,
+            size: { x: 344, y: 215 },
+            visible: true,
+            frameMaskDisabled: false,
           },
           {
-            guid: guid(68), type: "TEXT", name: "span",
+            guid: guid(68),
+            type: "TEXT",
+            name: "span",
             parentIndex: { guid: guid(67), position: "0068" },
             transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
-            size: { x: 344, y: 51 }, visible: true,
-            textData: { characters: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript" },
+            size: { x: 344, y: 51 },
+            visible: true,
+            textData: {
+              characters:
+                "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
+            },
             fontName: { family: "Inter", style: "Regular", postscript: "" },
             fontSize: 16,
             lineHeight: { value: 24, units: "PIXELS" },
             letterSpacing: { value: 0, units: "PIXELS" },
           },
         );
-        gabaritoFilhos(gabarito).push({
-          id: "no:svg#grafico-svg", tag: "svg", classes: [],
-          atributos: {
+        referenceChildren(reference).push({
+          id: "no:svg#grafico-svg",
+          tag: "svg",
+          classes: [],
+          attributes: {
             "data-dom-id": "grafico-svg",
             "data-briefing-reconhecido": "grafico",
           },
-          texto: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
-          retangulo: { x: 40, y: 540, largura: 344, altura: 215 }, filhos: [],
+          text: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
+          rect: { x: 40, y: 540, width: 344, height: 215 },
+          children: [],
         });
       },
     ),
     make(
       "image-paint-raw-svg",
-      "ícone de projeto com SVG cru como paint IMAGE: quadrado vazio",
+      "ícone de project com SVG cru como paint IMAGE: quadrado vazio",
       "fig.imagePaint",
-      (nodes, gabarito) => {
+      (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(69), type: "FRAME", name: "img",
+          guid: guid(69),
+          type: "FRAME",
+          name: "img",
           parentIndex: { guid: guid(3), position: "0069" },
           transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-          size: { x: 56, y: 56 }, visible: true,
-          fillPaints: [{
-            type: "IMAGE", visible: true,
-            image: { hash: { 0: 0xab, 1: 0xcd }, name: "vectora" },
-          }],
+          size: { x: 56, y: 56 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "IMAGE",
+              visible: true,
+              image: { hash: { 0: 0xab, 1: 0xcd }, name: "vectora" },
+            },
+          ],
         });
-        gabaritoFilhos(gabarito).push({
-          id: "no:img", tag: "img", classes: [], texto: "Logo do Vectora",
-          retangulo: { x: 40, y: 540, largura: 56, altura: 56 }, filhos: [],
+        referenceChildren(reference).push({
+          id: "no:img",
+          tag: "img",
+          classes: [],
+          text: "Logo do Vectora",
+          rect: { x: 40, y: 540, width: 56, height: 56 },
+          children: [],
         });
       },
       new Map([["abcd", "svg"]]),
+    ),
+    make(
+      "sticky-header-floating",
+      "cabeçalho sticky com y=scrollY no meio do frame (fig e gabarito)",
+      "fig.stickyPosition",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(70),
+          type: "FRAME",
+          name: "header.topo",
+          parentIndex: { guid: guid(3), position: "0070" },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 2400 },
+          size: { x: 420, y: 65 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:header.topo",
+          tag: "header",
+          classes: ["topo"],
+          styles: { position: "sticky", top: "0px" },
+          rect: { x: 0, y: 2400, width: 420, height: 65 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "range-without-track",
+      "slider nativo como barra vazia com valor em texto",
+      "fig.rangeTrack",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(71),
+            type: "FRAME",
+            name: "input",
+            parentIndex: { guid: guid(3), position: "0071" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 200, y: 24 },
+            visible: true,
+          },
+          {
+            guid: guid(72),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(71), position: "0072" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+            size: { x: 20, y: 20 },
+            visible: true,
+            textData: { characters: "2" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 16,
+            lineHeight: { value: 20, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:input",
+          tag: "input",
+          classes: [],
+          attributes: { type: "range", min: "1", max: "8", value: "2" },
+          text: "2",
+          rect: { x: 40, y: 540, width: 200, height: 24 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "monaco-model-overflow",
+      "editor reconhecido com o modelo inteiro fora da caixa",
+      "fig.recognizedViewport",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const model = Array.from(
+          { length: 60 },
+          (_, i) => `linha ${i} do modelo`,
+        ).join("\n");
+        nodes.push({
+          guid: guid(73),
+          type: "TEXT",
+          name: "div.monaco-editor",
+          parentIndex: { guid: guid(3), position: "0073" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 384, y: 320 },
+          visible: true,
+          textData: { characters: model },
+          fontName: { family: "Inter", style: "Regular", postscript: "" },
+          fontSize: 16,
+          lineHeight: { value: 24, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        referenceChildren(reference).push({
+          id: "no:div.monaco-editor",
+          tag: "div",
+          classes: ["monaco-editor"],
+          attributes: { "data-briefing-reconhecido": "monaco" },
+          text: model,
+          rect: { x: 40, y: 540, width: 384, height: 320 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "monaco-long-line-unicode",
+      "linha do editor colada na borda quebra no fallback de glifo",
+      "fig.recognizedViewport",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const line = `const troca = a ⇄ b; // ${"x".repeat(30)}`;
+        nodes.push({
+          guid: guid(80),
+          type: "TEXT",
+          name: "div.monaco-editor",
+          parentIndex: { guid: guid(3), position: "0080" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 384, y: 320 },
+          visible: true,
+          textData: { characters: line },
+          fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+          fontSize: 13,
+          lineHeight: { value: 21, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        referenceChildren(reference).push({
+          id: "no:div.monaco-editor",
+          tag: "div",
+          classes: ["monaco-editor"],
+          attributes: { "data-briefing-reconhecido": "monaco" },
+          text: line,
+          rect: { x: 40, y: 540, width: 384, height: 320 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "canvas-blank-bitmap",
+      "canvas visível com bitmap default 300x150 numa caixa quadrada",
+      "fig.canvasBitmap",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(81),
+          type: "FRAME",
+          name: "canvas#jogo-canvas",
+          parentIndex: { guid: guid(3), position: "0081" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 340, y: 340 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "IMAGE",
+              visible: true,
+              originalImageWidth: 300,
+              originalImageHeight: 150,
+            },
+          ],
+        });
+        referenceChildren(reference).push({
+          id: "no:canvas#jogo-canvas",
+          tag: "canvas",
+          classes: [],
+          attributes: { id: "jogo-canvas" },
+          text: "",
+          rect: { x: 40, y: 540, width: 340, height: 340 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "pill-low-contrast",
+      "badge claro sobre fundo claro dentro da pílula",
+      "fig.pillContrast",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push(
+          {
+            guid: guid(82),
+            type: "FRAME",
+            name: "p.hero-badge",
+            parentIndex: { guid: guid(3), position: "0082" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 180, y: 36 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+          {
+            guid: guid(83),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(82), position: "0083" },
+            transform: { m00: 1, m01: 0, m02: 12, m10: 0, m11: 1, m12: 10 },
+            size: { x: 150, y: 16 },
+            visible: true,
+            textData: { characters: "Aberto a novos desafios" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 10.4,
+            lineHeight: { value: 16, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.83, g: 0.83, b: 0.85, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:p.hero-badge",
+          tag: "p",
+          classes: ["hero-badge"],
+          text: "Aberto a novos desafios",
+          rect: { x: 40, y: 540, width: 180, height: 36 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "clone-card-visible",
+      "clone declarado do carrossel visível duplica o card",
+      "fig.cloneVisible",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(84),
+          type: "FRAME",
+          name: "article.carrossel-item",
+          parentIndex: { guid: guid(3), position: "0084" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 328, y: 200 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:article.carrossel-item",
+          tag: "article",
+          classes: ["carrossel-item"],
+          attributes: { "data-briefing-clone": "carrossel" },
+          text: "Vectora",
+          rect: { x: 40, y: 540, width: 328, height: 200 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "carousel-arrow-half-out",
+      "seta do carrossel metade fora do frame mobile",
+      "fig.frameLeakX",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(85),
+          type: "FRAME",
+          name: "button.carrossel-seta.esq",
+          parentIndex: { guid: guid(3), position: "0085" },
+          transform: { m00: 1, m01: 0, m02: -7, m10: 0, m11: 1, m12: 540 },
+          size: { x: 48, y: 48 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:button.carrossel-seta.esq",
+          tag: "button",
+          classes: ["carrossel-seta", "esq"],
+          text: "<",
+          rect: { x: -7, y: 540, width: 48, height: 48 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "badge-text-growth-overflow",
+      "texto WIDTH_AND_HEIGHT atravessando a pílula pintada",
+      "fig.textGrowthBounds",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(74),
+            type: "FRAME",
+            name: "span.badge",
+            parentIndex: { guid: guid(3), position: "0074" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 80, y: 24 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.9, g: 0.9, b: 0.95, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+          {
+            guid: guid(75),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(74), position: "0075" },
+            transform: { m00: 1, m01: 0, m02: 10, m10: 0, m11: 1, m12: 3 },
+            size: { x: 60, y: 18 },
+            visible: true,
+            textData: { characters: "game-development" },
+            textAutoResize: "WIDTH_AND_HEIGHT",
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 12,
+            lineHeight: { value: 18, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:span.badge",
+          tag: "span",
+          classes: ["badge"],
+          text: "game-development",
+          rect: { x: 40, y: 540, width: 80, height: 24 },
+          children: [],
+        });
+      },
     ),
   ];
 }
@@ -4308,7 +4930,7 @@ export function runFigLayoutMutations(): FigLayoutMutationResult[] {
     const { findings } = buildFigNodeMap(
       figNodesOf({ nodeChanges: fixture.nodeChanges, blobs: fixture.blobs }),
       fixture.graph,
-      fixture.gabarito,
+      fixture.reference,
       fixture.imageFormats,
     );
     const failures = findings.filter((finding) => finding.severity === "fail");
@@ -4333,14 +4955,14 @@ export interface EquivalenceMutation {
 }
 
 /** Golden da outra stack: mesmos nós semânticos, ids de outro framework. */
-function goldenOtherStack(): Obj {
+function goldenOtherStack(): GraphRawNode {
   const { graph } = golden();
   const rename = (id: string) => `tanstack:${id}`;
-  for (const node of graph.nodes as Obj[]) {
+  for (const node of graph.nodes as GraphRawNode[]) {
     node.id = rename(String(node.id));
     if (typeof node.parentId === "string")
       node.parentId = rename(node.parentId);
-    const comp = node.component as Obj | undefined;
+    const comp = node.component as GraphRawNode | undefined;
     if (comp && typeof comp.masterId === "string")
       comp.masterId = rename(comp.masterId);
   }
@@ -4382,7 +5004,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
     id: string,
     description: string,
     expectOk: boolean,
-    mutate: (right: Obj) => void,
+    mutate: (right: GraphRawNode) => void,
     screenshots?: ScreenshotPair[],
   ): EquivalenceMutation => {
     const { graph } = golden();
@@ -4397,7 +5019,8 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       ...(screenshots ? { screenshots } : {}),
     };
   };
-  const nodeRight = (g: Obj, id: string) => nodeOf(g, `tanstack:${id}`);
+  const nodeRight = (g: GraphRawNode, id: string) =>
+    nodeOf(g, `tanstack:${id}`);
   return [
     make(
       "equivalente-passa",
@@ -4405,15 +5028,15 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       true,
       () => {},
     ),
-    make("texto-divergente-stacks", "texto só numa stack", false, (g) => {
-      nodeRight(g, "titulo").text = "Produto esgotado";
+    make("text-divergente-stacks", "text só numa stack", false, (g) => {
+      nodeRight(g, "title").text = "Produto esgotado";
     }),
     make(
       "geometria-divergente-stacks",
       "card mais largo na outra stack",
       false,
       (g) => {
-        (nodeRight(g, "card-1").rect as Obj).width = 520;
+        (nodeRight(g, "card-1").rect as GraphRawNode).width = 520;
       },
     ),
     make(
@@ -4425,26 +5048,23 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       },
     ),
     make("no-faltando-stacks", "título some na outra stack", false, (g) => {
-      g.nodes = (g.nodes as Obj[]).filter((x) => x.id !== "tanstack:titulo");
+      g.nodes = (g.nodes as GraphRawNode[]).filter(
+        (x) => x.id !== "tanstack:title",
+      );
     }),
-    make(
-      "theme-biblioteca-stacks",
-      "biblioteca contamina uma stack",
-      false,
-      (g) => {
-        const theme = g.theme as Obj;
-        const tokens = theme.tokens as Obj[];
-        for (let i = 0; i < 40; i++)
-          tokens.push({
-            name: `--tw-${i}`,
-            valueLight: "#fff",
-            valueDark: "#000",
-            origin: "library",
-            uses: 0,
-            originKnown: true,
-          });
-      },
-    ),
+    make("theme-library-stacks", "library contamina uma stack", false, (g) => {
+      const theme = g.theme as GraphRawNode;
+      const tokens = theme.tokens as GraphRawNode[];
+      for (let i = 0; i < 40; i++)
+        tokens.push({
+          name: `--tw-${i}`,
+          valueLight: "#fff",
+          valueDark: "#000",
+          origin: "library",
+          uses: 0,
+          originKnown: true,
+        });
+    }),
     make(
       "screenshot-regiao-divergente",
       "região do card muda no render",

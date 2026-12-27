@@ -116,13 +116,13 @@
       // playground antes da primeira pintura, pra recarregar já
       // cair no painel certo (o js/main.js restaura o resto).
       try {
-        var salvo = JSON.parse(localStorage.getItem("brunosrz-lab-v1"));
+        const salvo = JSON.parse(localStorage.getItem("brunosrz-lab-v1"));
         if (salvo && (salvo.tema === "claro" || salvo.tema === "escuro")) {
           document.documentElement.dataset.tema = salvo.tema;
         }
-        var abas = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"];
+        const abas = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"];
         if (salvo && abas.indexOf(salvo.aba) > 0) {
-          var estilo = document.createElement("style");
+          const estilo = document.createElement("style");
           // O main.js remove isto na primeira ativarAba: sem remover,
           // o !important congela o painel salvo e clicar numa aba só
           // troca depois do reload (bug real, 26/12/2026).
@@ -138,7 +138,7 @@
             '"]{background:#232329;color:#8fc7ff}';
           document.head.appendChild(estilo);
         }
-      } catch (e) {}
+      } catch {}
     </script>
   </head>
   <body>
@@ -777,9 +777,15 @@
             <table id="tabela-repos">
               <thead>
                 <tr>
-                  <th><button data-ordena="nome">Repo</button></th>
-                  <th><button data-ordena="stack">Stack</button></th>
-                  <th><button data-ordena="tipo">Topics</button></th>
+                  <th>
+                    <button type="button" data-ordena="nome">Repo</button>
+                  </th>
+                  <th>
+                    <button type="button" data-ordena="stack">Stack</button>
+                  </th>
+                  <th>
+                    <button type="button" data-ordena="tipo">Tópicos</button>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -818,8 +824,14 @@
           </div>
         </div>
 
-        <div class="carrossel" aria-label="Projetos em destaque">
-          <button class="carrossel-seta esq" aria-label="Anterior">‹</button>
+        <section class="carrossel" aria-label="Projetos em destaque">
+          <button
+            type="button"
+            class="carrossel-seta esq"
+            aria-label="Anterior"
+          >
+            ‹
+          </button>
           <div class="carrossel-trilho" id="carrossel-trilho">
             <article class="carrossel-item">
               <span class="badges"
@@ -887,8 +899,10 @@
               </p>
             </article>
           </div>
-          <button class="carrossel-seta dir" aria-label="Próximo">›</button>
-        </div>
+          <button type="button" class="carrossel-seta dir" aria-label="Próximo">
+            ›
+          </button>
+        </section>
       </section>
 
       <section id="playground" class="secao playground">
@@ -899,55 +913,120 @@
           rodando de verdade nesta página, e o estado sobrevive ao reload.
         </p>
         <div class="tabs" role="tablist" aria-label="Playground">
-          <button role="tab" aria-selected="true" data-aba="editor">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            data-aba="editor"
+          >
             Editor
           </button>
-          <button role="tab" aria-selected="false" data-aba="terminal">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-aba="terminal"
+          >
             Terminal
           </button>
-          <button role="tab" aria-selected="false" data-aba="grafo">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-aba="grafo"
+          >
             Grafo
           </button>
-          <button role="tab" aria-selected="false" data-aba="markdown">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-aba="markdown"
+          >
             Markdown
           </button>
-          <button role="tab" aria-selected="false" data-aba="pdf">PDF</button>
-          <button role="tab" aria-selected="false" data-aba="jogo">Jogo</button>
+          <button type="button" role="tab" aria-selected="false" data-aba="pdf">
+            PDF
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-aba="jogo"
+          >
+            Jogo
+          </button>
         </div>
 
         <div class="tab-painel pg-janela" data-painel="editor">
           <div class="pg-topo">
             <span class="pg-titulo">~/brunosrz/playground/editor</span>
             <span class="pg-acoes">
-              <button class="pg-acao secundaria" id="resetar-codigo">
+              <button
+                type="button"
+                class="pg-acao secundaria"
+                id="resetar-codigo"
+              >
                 Resetar
               </button>
-              <button class="pg-acao" id="rodar-codigo">Rodar</button>
+              <button type="button" class="pg-acao" id="rodar-codigo">
+                Rodar
+              </button>
             </span>
           </div>
           <div class="editor-abas" role="tablist" aria-label="Arquivos">
-            <button data-arquivo="briefing" aria-selected="true">
+            <button
+              type="button"
+              data-arquivo="briefing"
+              role="tab"
+              aria-selected="true"
+            >
               briefing.ts
             </button>
-            <button data-arquivo="vectora" aria-selected="false">
+            <button
+              type="button"
+              data-arquivo="vectora"
+              role="tab"
+              aria-selected="false"
+            >
               vectora.rs
             </button>
-            <button data-arquivo="imagens" aria-selected="false">
+            <button
+              type="button"
+              data-arquivo="imagens"
+              role="tab"
+              aria-selected="false"
+            >
               otimizar_imagens.py
             </button>
-            <button data-arquivo="healthcheck" aria-selected="false">
+            <button
+              type="button"
+              data-arquivo="healthcheck"
+              role="tab"
+              aria-selected="false"
+            >
               healthcheck.go
             </button>
-            <button data-arquivo="ability" aria-selected="false">
+            <button
+              type="button"
+              data-arquivo="ability"
+              role="tab"
+              aria-selected="false"
+            >
               player_fighter.gd
             </button>
           </div>
           <div class="editor-grade">
-            <div id="monaco" aria-label="Editor de código Monaco"></div>
+            <div
+              id="monaco"
+              role="application"
+              aria-label="Editor de código Monaco"
+            ></div>
             <div class="editor-saida">
               <p class="pg-rotulo">Saída</p>
               <div
                 id="saida-xterm"
+                role="log"
                 aria-label="Saída do código (terminal)"
               ></div>
             </div>
@@ -959,7 +1038,11 @@
             <span class="pg-titulo">~/brunosrz/playground/terminal</span>
             <span class="pg-meta">xterm.js</span>
           </div>
-          <div id="xterm" aria-label="Terminal interativo"></div>
+          <div
+            id="xterm"
+            role="application"
+            aria-label="Terminal interativo"
+          ></div>
           <p class="dica pg-status">
             Comandos: help, print("oi"), 2+10, projetos, briefing build
           </p>
@@ -971,11 +1054,16 @@
             <span class="pg-meta" id="grafo-meta">dados reais dos repos</span>
           </div>
           <div class="grafo-barra">
-            <button class="pg-acao secundaria" id="grafo-voltar" disabled>
+            <button
+              type="button"
+              class="pg-acao secundaria"
+              id="grafo-voltar"
+              disabled
+            >
               ← Voltar
             </button>
             <nav class="grafo-trilha" id="grafo-trilha" aria-label="Grafo">
-              <button class="atual">brunosrz</button>
+              <button type="button" class="atual">brunosrz</button>
             </nav>
             <span class="grafo-busca">
               <input
@@ -987,14 +1075,22 @@
               <datalist id="grafo-busca-lista"></datalist>
             </span>
             <span class="grafo-zoom">
-              <button id="grafo-zoom-menos" aria-label="Diminuir zoom do grafo">
+              <button
+                type="button"
+                id="grafo-zoom-menos"
+                aria-label="Diminuir zoom do grafo"
+              >
                 −
               </button>
               <span id="grafo-zoom-nivel">100%</span>
-              <button id="grafo-zoom-mais" aria-label="Aumentar zoom do grafo">
+              <button
+                type="button"
+                id="grafo-zoom-mais"
+                aria-label="Aumentar zoom do grafo"
+              >
                 +
               </button>
-              <button id="grafo-centralizar">Ver tudo</button>
+              <button type="button" id="grafo-centralizar">Ver tudo</button>
             </span>
           </div>
           <div class="grafo-grade">
@@ -1025,7 +1121,11 @@
           <div class="pg-topo">
             <span class="pg-titulo">~/brunosrz/playground/markdown</span>
             <span class="pg-meta">ao vivo</span>
-            <button class="pg-acao secundaria" id="resetar-markdown">
+            <button
+              type="button"
+              class="pg-acao secundaria"
+              id="resetar-markdown"
+            >
               Resetar
             </button>
           </div>
@@ -1078,11 +1178,11 @@
               aria-label="Relatório técnico do briefing em PDF"
             ></canvas>
             <div class="pdf-controles">
-              <button id="pdf-anterior">Anterior</button>
+              <button type="button" id="pdf-anterior">Anterior</button>
               <span id="pdf-pagina">Página 1</span>
-              <button id="pdf-proxima">Próxima</button>
-              <button id="pdf-zoom-menos">Zoom −</button>
-              <button id="pdf-zoom-mais">Zoom +</button>
+              <button type="button" id="pdf-proxima">Próxima</button>
+              <button type="button" id="pdf-zoom-menos">Zoom −</button>
+              <button type="button" id="pdf-zoom-mais">Zoom +</button>
             </div>
           </div>
           <p class="dica pg-status" id="pdf-aviso">
@@ -1164,11 +1264,19 @@
                 </label>
               </div>
               <div class="jogo-acoes">
-                <button class="pg-acao" id="jogo-alternar">Continuar</button>
-                <button class="pg-acao secundaria" id="jogo-reiniciar">
+                <button type="button" class="pg-acao" id="jogo-alternar">
+                  Continuar
+                </button>
+                <button
+                  type="button"
+                  class="pg-acao secundaria"
+                  id="jogo-reiniciar"
+                >
                   Reiniciar
                 </button>
-                <button class="pg-acao secundaria" id="jogo-mudo">Mutar</button>
+                <button type="button" class="pg-acao secundaria" id="jogo-mudo">
+                  Mutar
+                </button>
               </div>
               <p class="dica" id="jogo-status" aria-live="polite">
                 Pausado — aperte as setas, WASD ou espaço para continuar.
@@ -1405,7 +1513,9 @@
         <a class="btn btn-primario" href="https://github.com/brunosrz"
           >Meu GitHub</a
         >
-        <button class="btn btn-claro" id="fecha-dialog">Fechar</button>
+        <button type="button" class="btn btn-claro" id="fecha-dialog">
+          Fechar
+        </button>
       </div>
     </dialog>
 

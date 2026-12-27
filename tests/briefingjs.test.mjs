@@ -2,81 +2,81 @@
 // Escolha: bun test importando o TypeScript direto de src/ —
 //   bun test tests/briefingjs.test.mjs
 // Motivo: não há dist compilado do src novo (package.json/SConstruct
-// fora do escopo desta metade) e a base antiga old/builder/src usa
-// specifiers .js que o bun resolve pra .ts; node --test sobre .mjs
+// fora do escopo desta metade) e o src usa specifiers .js que o
+// bun resolve pra .ts; node --test sobre .mjs
 // não importaria o TS sem etapa de build. bun:test roda os mesmos
 // asserts; quando houver dist, trocar os imports pra dist/ e rodar
 // com node --test sem mudar os casos.
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
-  mkdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  buildTheme,
-  parseCssVariables,
-  validateTheme,
-} from "../src/core/theme.ts";
-import { checkAssetLicenses, scanArtifacts } from "../src/core/security.ts";
-import { emitAll, inspectFigPaints } from "../src/emit/emit.ts";
 import {
   compareAll,
   mutations,
   renderCompareMarkdown,
   runMutations,
 } from "../src/compare/compare.ts";
+import { checkAssetLicenses, scanArtifacts } from "../src/core/security.ts";
+import {
+  buildTheme,
+  parseCssVariables,
+  validateTheme,
+} from "../src/core/theme.ts";
+import { emitAll, inspectFigPaints } from "../src/emit/emit.ts";
 
 const bundleAntigo = (theme) => ({
-  versao: 1,
-  geradoEm: new Date().toISOString(),
-  projeto: {
-    pasta: ".",
-    nome: "probe",
+  version: 1,
+  generatedAt: new Date().toISOString(),
+  project: {
+    folder: ".",
+    name: "probe",
     framework: "html",
-    gerenciador: null,
-    scriptDev: null,
+    packageManager: null,
+    devScript: null,
   },
-  captura: "navegador",
+  captureMode: "browser",
   theme,
-  componentes: [],
-  biblioteca: [],
-  telas: [
+  components: [],
+  library: [],
+  screens: [
     {
-      rota: "/",
-      titulo: "Probe",
-      tamanho: { nome: "wide", largura: 1366, altura: 768 },
-      raiz: {
+      route: "/",
+      title: "Probe",
+      size: { name: "wide", width: 1366, height: 768 },
+      root: {
         tag: "body",
         classes: [],
-        estilos: { "background-color": "var(--bg)" },
-        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-        filhos: [
+        styles: { "background-color": "var(--bg)" },
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [
           {
             tag: "div",
             classes: ["card"],
-            texto: "Ola",
-            estilos: { "background-color": "#ff0000", color: "var(--fg)" },
-            retangulo: { x: 40, y: 40, largura: 320, altura: 200 },
-            filhos: [],
+            text: "Ola",
+            styles: { "background-color": "#ff0000", color: "var(--fg)" },
+            rect: { x: 40, y: 40, width: 320, height: 200 },
+            children: [],
           },
         ],
       },
     },
   ],
-  avisos: [],
+  warnings: [],
 });
 
 describe("theme", () => {
-  test("separa projeto/biblioteca/sem-token a partir do CSS fonte", () => {
+  test("separa project/library/sem-token a partir do CSS fonte", () => {
     const bundle = bundleAntigo({
-      claro: { "--bg": "#ffffff", "--fg": "#111111", "--tw-foo": "#123456" },
-      escuro: { "--bg": "#000000", "--fg": "#eeeeee", "--tw-foo": "#654321" },
-      padrao: "claro",
+      light: { "--bg": "#ffffff", "--fg": "#111111", "--tw-foo": "#123456" },
+      dark: { "--bg": "#000000", "--fg": "#eeeeee", "--tw-foo": "#654321" },
+      defaultMode: "light",
     });
     const theme = buildTheme(bundle, [
       {
@@ -94,26 +94,26 @@ describe("theme", () => {
     expect(theme.counts.declaredProject).toBe(2);
     // Biblioteca no theme reprova a sanidade com explicação.
     expect(theme.sanity.ok).toBe(false);
-    expect(theme.sanity.problems.join(" ")).toContain("biblioteca");
+    expect(theme.sanity.problems.join(" ")).toContain("library");
   });
 
-  test("1269/1269 sem origem e sem uso reprova com explicação", () => {
+  test("1269/1269 sem origin e sem uso reprova com explicação", () => {
     const vars = (v) =>
       Object.fromEntries(
         Array.from({ length: 1269 }, (_, i) => [`--var-${i}`, v]),
       );
     const theme = buildTheme(
-      bundleAntigo({ claro: vars("#ffffff"), escuro: vars("#000000") }),
+      bundleAntigo({ light: vars("#ffffff"), dark: vars("#000000") }),
     );
     expect(theme.counts.light).toBe(1269);
     expect(theme.counts.dark).toBe(1269);
     expect(theme.sanity.ok).toBe(false);
     expect(theme.sanity.problems.join(" ")).toContain("1269");
-    expect(theme.sanity.problems.join(" ")).toContain("sem origem comprovada");
+    expect(theme.sanity.problems.join(" ")).toContain("sem origin comprovada");
     expect(validateTheme(theme).ok).toBe(false);
   });
 
-  test("theme pequeno com uso e fonte passa; parseCssVariables separa modos", () => {
+  test("theme pequeno com uso e fonte passa; parseCssVariables separa modes", () => {
     const parsed = parseCssVariables(
       ":root{--a:1px} @media (prefers-color-scheme: dark){:root{--a:2px}}",
     );
@@ -121,8 +121,8 @@ describe("theme", () => {
     expect(parsed.dark["--a"]).toBe("2px");
     const theme = buildTheme(
       bundleAntigo({
-        claro: { "--bg": "#fff", "--fg": "#111" },
-        escuro: { "--bg": "#000", "--fg": "#eee" },
+        light: { "--bg": "#fff", "--fg": "#111" },
+        dark: { "--bg": "#000", "--fg": "#eee" },
       }),
       ":root{--bg:#fff;--fg:#111}.dark{--bg:#000;--fg:#eee}",
     );
@@ -131,12 +131,12 @@ describe("theme", () => {
 });
 
 describe("security", () => {
-  test("segredo plantado é pego sem expor o valor", () => {
+  test("segredo plantado é pego sem expor o value", () => {
     const aws = "AKIA" + "1234567890ABCDEF";
-    const gh = "ghp_" + "a".repeat(36);
+    const gh = `ghp_${"a".repeat(36)}`;
     const report = scanArtifacts([
       {
-        path: "bundle-grafo.json",
+        path: "bundle-graph.json",
         content: JSON.stringify({
           a: aws,
           b: gh,
@@ -145,9 +145,10 @@ describe("security", () => {
         }),
       },
       { path: ".env", content: "DATABASE_PASSWORD=nao-pode-vazar\n" },
-      { path: "prova.txt", content: "-----BEGIN PRIVATE KEY-----\nxyz\n" },
+      { path: "proof.txt", content: "-----BEGIN PRIVATE KEY-----\nxyz\n" },
       {
         path: "limpo.txt",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture de segredo redigido
         content: 'api_key: "<sua-chave>" token=${TOKEN} Bearer curto',
       },
     ]);
@@ -169,10 +170,10 @@ describe("security", () => {
     );
   });
 
-  test("asset sem origem é bloqueante configurável", () => {
+  test("asset sem origin é bloqueante configurável", () => {
     const assets = [
       { path: "foto.png" },
-      { path: "logo.svg", origin: "projeto", license: "MIT" },
+      { path: "logo.svg", origin: "project", license: "MIT" },
     ];
     expect(checkAssetLicenses(assets)).toHaveLength(1);
     expect(checkAssetLicenses(assets)[0].severity).toBe("blocking");
@@ -193,12 +194,12 @@ describe("emit", () => {
     writeFileSync(join(engineOut, "index.html"), "<h1>site buildado</h1>");
     const outDir = join(dir, "figma");
     const bundle = bundleAntigo({
-      claro: { "--bg": "#ffffff", "--fg": "#111111" },
-      escuro: { "--bg": "#000000", "--fg": "#eeeeee" },
-      padrao: "claro",
+      light: { "--bg": "#ffffff", "--fg": "#111111" },
+      dark: { "--bg": "#000000", "--fg": "#eeeeee" },
+      defaultMode: "light",
     });
-    const gabarito = { provenance: "build-output", nodes: [] };
-    const result = await emitAll(bundle, { nodes: [] }, gabarito, outDir, {
+    const reference = { provenance: "build-output", nodes: [] };
+    const result = await emitAll(bundle, { nodes: [] }, reference, outDir, {
       engine: {
         builder: "nitro",
         command: "nitro build",
@@ -208,15 +209,15 @@ describe("emit", () => {
         ":root{--bg:#ffffff;--fg:#111111}.dark{--bg:#000000;--fg:#eeeeee}",
     });
     for (const f of [
-      "bundle-grafo.json",
-      "gabarito.json",
+      "bundle-graph.json",
+      "reference.json",
       "theme.json",
-      "prova.txt",
-      "briefing.fig",
-      "relatorio.md",
-      "relatorio.pdf",
+      "proof.txt",
+      "briefingjs.fig",
+      "report.md",
+      "report.pdf",
       "briefingjs-manifest.json",
-      "paleta/figma-colors.json",
+      "palette/figma-colors.json",
     ])
       expect(existsSync(join(outDir, f))).toBe(true);
     const manifest = JSON.parse(
@@ -234,7 +235,7 @@ describe("emit", () => {
     expect(manifest.paints.total).toBeGreaterThan(0);
     expect(manifest.paints.boundToVariable).toBeGreaterThan(0);
     expect(manifest.paints.literal).toBeGreaterThan(0);
-    expect(result.files).toContain("briefing.fig");
+    expect(result.files).toContain("briefingjs.fig");
     // Build normal intacto.
     expect(readFileSync(join(engineOut, "index.html"), "utf8")).toContain(
       "site buildado",
@@ -245,7 +246,7 @@ describe("emit", () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-emit2-"));
     await expect(
       emitAll(
-        bundleAntigo({ claro: {}, escuro: {} }),
+        bundleAntigo({ light: {}, dark: {} }),
         { nodes: [] },
         null,
         join(dir, "dist", "figma"),
@@ -260,14 +261,14 @@ describe("emit", () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-fig-"));
     const { manifest } = await emitAll(
       bundleAntigo({
-        claro: { "--bg": "#ffffff" },
-        escuro: { "--bg": "#000000" },
+        light: { "--bg": "#ffffff" },
+        dark: { "--bg": "#000000" },
       }),
       { nodes: [] },
       null,
       dir,
     );
-    const bytes = readFileSync(join(dir, "briefing.fig"));
+    const bytes = readFileSync(join(dir, "briefingjs.fig"));
     const paints = await inspectFigPaints(bytes);
     expect(paints.error).toBeNull();
     expect(paints.nodes).toBe(manifest.paints.nodes);
@@ -278,7 +279,7 @@ describe("emit", () => {
 describe("compare + mutações", () => {
   test("golden passa (só limitação Figma real) e relatório é acionável", async () => {
     const [fixture] = mutations();
-    const report = await compareAll(fixture.gabarito, fixture.gabarito);
+    const report = await compareAll(fixture.reference, fixture.reference);
     expect(report.ok).toBe(true);
     expect(report.figmaReal).toBe("not-proved");
     expect(report.gates.find((g) => g.comparator === "figma-real").status).toBe(
@@ -293,11 +294,11 @@ describe("compare + mutações", () => {
     const results = await runMutations();
     expect(results.map((r) => r.id)).toEqual([
       "card-esticado",
-      "texto-trocado",
+      "text-trocado",
       "token-trocado",
-      "contagem-absurda-1269",
-      "nome-generico",
-      "imagem-trocada",
+      "count-absurda-1269",
+      "name-generico",
+      "image-trocada",
       "frame-vazando",
       "mestre-fixo",
     ]);
@@ -312,18 +313,18 @@ describe("compare + mutações", () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-cmp-"));
     await emitAll(
       bundleAntigo({
-        claro: { "--bg": "#ffffff" },
-        escuro: { "--bg": "#000000" },
+        light: { "--bg": "#ffffff" },
+        dark: { "--bg": "#000000" },
       }),
       { nodes: [] },
       null,
       dir,
     );
-    const figBytes = readFileSync(join(dir, "briefing.fig"));
+    const figBytes = readFileSync(join(dir, "briefingjs.fig"));
     const [fixture] = mutations();
     const report = await compareAll(
-      fixture.gabarito,
-      fixture.gabarito,
+      fixture.reference,
+      fixture.reference,
       figBytes,
     );
     const figGate = report.gates.find(

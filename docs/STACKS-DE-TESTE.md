@@ -193,7 +193,7 @@ Precisa exercitar tudo que prometemos suportar, numa página só:
 - **Theme claro/escuro** com variáveis CSS (tokens)
 - **Footer** com links e ícones sociais
 
-Regra: mesmo conteúdo, mesmos textos, mesma estrutura visual em
+Regra: mesmo conteúdo, mesmos texts, mesma estrutura visual em
 todas as stacks — o que muda é só como cada framework escreve isso.
 Assim o bundle que o builder gerar tem que sair equivalente em
 todas, e qualquer diferença é bug nosso, não do site.

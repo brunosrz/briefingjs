@@ -541,7 +541,7 @@
       "$ref": "#/$defs/strings"
     },
     "output": {
-      "default": "briefing",
+      "default": "export",
       "description": "Pasta de saída dos artefatos Figma, relativa à raiz do projeto.",
       "type": "string"
     },

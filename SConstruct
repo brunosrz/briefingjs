@@ -7,14 +7,14 @@
 #              que inclui typecheck forte)
 #   typecheck  tsc strict em todos os pacotes TS (src + testes)
 #   test       testes unitários + ponta a ponta de tudo que existe
-#              (pacote briefingjs, base old e validador)
+#              (pacote briefingjs e validador)
 #   build-check builda os labs com Playwright (captura renderizada,
 #              retângulos reais) e verifica o .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO,
 #              geometria); com html e tanstack juntos, roda também
 #              a equivalência cruzada html×tanstack (conteúdo
-#              visível/semântico por tela/estado, oculto declarado
-#              à parte — tools/equivalencia-labs.mjs);
+#              visível/semântico por tela/estado, oculto declared
+#              à parte — tools/lab-equivalence.mjs);
 #              sem navegador, falha — nada de fetch;
 #              sem rota roda em todos, com rota só naquele:
 #              scons build-check --tanstack ou scons build-check -- tanstack
@@ -27,10 +27,10 @@
 #              `briefingjs` em ~/.local/bin (PREFIX=... pra mudar),
 #              rodável de qualquer lugar — `briefingjs build <pasta>`
 #   uninstall  remove o que o install pôs
-#   dist       empacota artefatos em dist/ (zip do plugin figma, zip
+#   dist       empacota artifacts em dist/ (zip do plugin figma, zip
 #              da extensão navegador, vsix do vscode, tarball do pacote)
 #   deploy     server no Cloudflare via wrangler (quando existir)
-#   clean      remove dist/ e artefatos de build
+#   clean      remove dist/ e artifacts de build
 #   dev        serve um lab: scons dev --html, scons dev --tanstack
 #              ou scons dev -- html|tanstack|...
 #              (html via uv, outros pelo dev server da stack)
@@ -110,12 +110,11 @@ PECAS = [
     "src/builders",
     "src/detect",
     "src/emit",
+    "src/capture",
     "src/compare",
-    "old/builder",
-    "old/figma",
 ]
-# Pacote único na raiz; old/builder é a base rebaixada.
-PECAS_NODE = [".", "old/builder"]
+# Pacote único na raiz; tudo mora em src/.
+PECAS_NODE = ["."]
 
 
 def rodar(comando, cwd="."):
@@ -148,17 +147,17 @@ def _impressao_dependencias():
 
 
 def _dependencias_faltando():
-    """Dependências declaradas que não estão em nenhum node_modules."""
+    """Dependências declareds que não estão em nenhum node_modules."""
     faltando = []
     for manifest in _manifests():
         with open(manifest, encoding="utf-8") as arquivo:
             dados = json.load(arquivo)
-        declaradas = {
+        declareds = {
             **dados.get("dependencies", {}),
             **dados.get("devDependencies", {}),
         }
         pasta = os.path.dirname(manifest)
-        for nome in declaradas:
+        for nome in declareds:
             partes = nome.split("/")
             candidatos = [
                 os.path.join("node_modules", *partes),
@@ -273,7 +272,7 @@ ALVOS = [
         "test",
         (
             "testes unitários + ponta a ponta de tudo que existe\n"
-            "(pacote briefingjs, base old e validador)"
+            "(pacote briefingjs e validador)"
         ),
     ),
     (
@@ -307,12 +306,12 @@ ALVOS = [
     (
         "dist",
         (
-            "empacota artefatos em dist/ (zip do plugin figma, zip\n"
+            "empacota artifacts em dist/ (zip do plugin figma, zip\n"
             "da extensão navegador, vsix do vscode, tarball do pacote)"
         ),
     ),
     ("deploy", "server no Cloudflare via wrangler (quando existir)"),
-    ("clean", "remove dist/ e artefatos de build"),
+    ("clean", "remove dist/ e artifacts de build"),
     (
         "dev",
         (
@@ -359,12 +358,22 @@ def fazer_check(target, source, env):
 
 def tsconfigs():
     achados = []
-    for base in [".", "old/builder"]:
+    for base in ["."]:
         for raiz, pastas, arquivos in os.walk(base):
             pastas[:] = [
                 p
                 for p in pastas
-                if p not in ("node_modules", "dist", "dist-test", "labs", "lab", ".git")
+                if p
+                not in (
+                    "node_modules",
+                    "dist",
+                    "dist-test",
+                    "lab",
+                    ".git",
+                    ".nuxt",
+                    ".output",
+                )
+                and not p.startswith(".")
             ]
             for arquivo in arquivos:
                 if arquivo.startswith("tsconfig") and arquivo.endswith(".json"):
@@ -394,25 +403,22 @@ def fazer_test(target, source, env):
     if codigo:
         return codigo
     passos = [
-        ["node", "--check", "old/figma/code.js"],
-        ["node", "old/figma/test-mock.js"],
-        ["node", "old/figma/test-bundle.js"],
-        ["node", "--test", "tools/validar-prova.test.mjs"],
+        ["node", "--test", "tools/validate-proof.test.mjs"],
         # Captura/theme/compare-area/detect rodam aqui (e no npm test):
         # nenhum teste existente fica fora do alvo test.
         [
             "bun",
             "test",
             "tests/briefingjs.test.mjs",
-            "tests/captura.test.mjs",
+            "tests/capture.test.mjs",
             "tests/theme.test.mjs",
             "tests/compare-area.test.mjs",
             "tests/detect.test.mjs",
-            "tests/seguranca-gates.test.mjs",
+            "tests/security-gates.test.mjs",
             "tests/fig-merged.test.mjs",
             "tests/fig-geometry.test.mjs",
         ],
-        ["node", "--test", "tests/bin-compilado.test.mjs"],
+        ["node", "--test", "tests/compiled-bin.test.mjs"],
     ]
     for comando in passos:
         codigo = rodar(comando)
@@ -434,10 +440,6 @@ def fazer_test(target, source, env):
 
 def fazer_build(target, source, env):
     codigo = garantir_dependencias()
-    if codigo:
-        return codigo
-    print("build figma: plugin JS puro, nada a compilar")
-    codigo = rodar(["node", "--check", "old/figma/code.js"])
     if codigo:
         return codigo
     for peca in PECAS_NODE:
@@ -567,7 +569,7 @@ def fazer_build_check(target, source, env):
                 print(f"build-check do lab {lab} FALHOU (dependências)")
                 failures.append((lab, codigo))
                 continue
-        codigo = rodar(["node", "tools/validar-prova.mjs", lab])
+        codigo = rodar(["node", "tools/validate-proof.mjs", lab])
         if codigo:
             print(f"build-check do lab {lab} FALHOU")
             failures.append((lab, codigo))
@@ -583,7 +585,7 @@ def fazer_build_check(target, source, env):
         and "tanstack" in escolhidos
         and not {"html", "tanstack"} & failed_labs
     ):
-        codigo = rodar(["node", "tools/equivalencia-labs.mjs"])
+        codigo = rodar(["node", "tools/lab-equivalence.mjs"])
         if codigo:
             print("build-check: equivalência html×tanstack FALHOU")
             failures.append(("equivalencia", codigo))
@@ -624,20 +626,7 @@ def fazer_dist(target, source, env):
     if codigo:
         return codigo
     os.makedirs("dist", exist_ok=True)
-    passos = [
-        (
-            [
-                "zip",
-                "-qr",
-                "../../dist/briefingjs-figma.zip",
-                "manifest.json",
-                "code.js",
-                "ui.html",
-            ],
-            "old/figma",
-            "dist/briefingjs-figma.zip ok",
-        )
-    ]
+    passos = []
     if os.path.isfile("extensions/browser/manifest.json"):
         passos.append(
             (
@@ -705,7 +694,7 @@ def fazer_clean(target, source, env):
             shutil.rmtree(caminho)
         elif os.path.exists(caminho):
             os.remove(caminho)
-    for base in [".", "old/builder"]:
+    for base in ["."]:
         for raiz, pastas, _ in os.walk(base):
             # Nunca entrar em node_modules nem em fixtures: dist/ lá
             # dentro é de dependência, não nosso (apagar quebra o
