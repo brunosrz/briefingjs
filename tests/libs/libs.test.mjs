@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateFig } from "../../src/emit/fig-bundle.ts";
 import { readFig } from "../../src/emit/fig-file.ts";
+import { buildFigNodeMap, figNodesOf } from "../../src/emit/fig-nodes.ts";
 import {
   applyLibHandlers,
   handlerFor,
@@ -172,5 +173,72 @@ describe("fig emission integration", () => {
     const texts = JSON.stringify(message);
     expect(texts).toContain("const answer = 42;");
     expect(texts).toContain("file.txt");
+    expect(texts).not.toContain("lib-frame");
+  });
+
+  test("decoded .fig lib node name mirrors captured selector", () => {
+    // Regressão do CI do #13: classes sintéticas lib-* do handler
+    // ficam fora do nome no .fig, que espelha o seletor capturado.
+    // Com o sufixo, todo editor/terminal reprova fig.name.
+    const guid = (localID) => ({ sessionID: 1, localID });
+    const figNode = (localID, type, name, parent, w, h) => ({
+      guid: guid(localID),
+      type,
+      name,
+      parentIndex: { guid: guid(parent), position: String(localID) },
+      transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+      size: { x: w, y: h },
+      visible: true,
+    });
+    const nodes = [
+      figNode(0, "DOCUMENT", "Document", 0, 0, 0),
+      figNode(1, "CANVAS", "Page 1", 0, 0, 0),
+      figNode(2, "FRAME", "/ · wide", 1, 1366, 768),
+      figNode(3, "FRAME", "body", 2, 1366, 768),
+      figNode(
+        4,
+        "FRAME",
+        "div.monaco-editor.vs-dark",
+        3,
+        640,
+        320,
+      ),
+    ];
+    const reference = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 1366, height: 768 },
+          root: {
+            id: "no:body",
+            tag: "body",
+            classes: [],
+            rect: { x: 0, y: 0, width: 1366, height: 768 },
+            children: [
+              {
+                id: "no:editor",
+                tag: "div",
+                classes: ["monaco-editor", "vs-dark"],
+                attributes: { "data-briefing-reconhecido": "monaco" },
+                rect: { x: 0, y: 0, width: 640, height: 320 },
+                children: [],
+              },
+            ],
+          },
+        },
+      ],
+      components: [],
+    };
+    const { findings } = buildFigNodeMap(
+      figNodesOf({ nodeChanges: nodes }),
+      null,
+      reference,
+    );
+    expect(
+      findings.filter(
+        (finding) =>
+          finding.severity === "fail" && finding.field === "fig.name",
+      ),
+    ).toEqual([]);
   });
 });

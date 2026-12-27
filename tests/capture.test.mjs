@@ -818,6 +818,30 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
       ).toBe(true);
   }, 60_000);
 
+  test("Monaco: texto declarado legado vence view-lines truncada", async () => {
+    // Regressão da equivalência html×tanstack (25 falhas de texto):
+    // o lab declara o modelo inteiro em data-briefing-texto e a
+    // view-lines só tem a janela virtualizada. Se o nome legado
+    // sair do extrator, o texto truncado volta e este teste reprova.
+    const declaredText = "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;";
+    const resultado = await capturarHtml(
+      `<html><body>
+        <div data-briefing-texto="${declaredText.replaceAll("\n", "&#10;")}">
+          <div class="monaco-editor"><div class="view-lines"><div>const alpha = 1;</div></div></div>
+        </div>
+      </body></html>`,
+    );
+    const screen = resultado.bundle.screens[0];
+    const recognized = [];
+    const walk = (no) => {
+      if (no.attributes?.["data-briefing-reconhecido"]) recognized.push(no);
+      for (const filho of no.children ?? []) walk(filho);
+    };
+    walk(screen.root);
+    expect(recognized.length).toBe(1);
+    expect(recognized[0].text).toBe(declaredText);
+  }, 60_000);
+
   test("determinism.repeat compara signature e passa no estável", async () => {
     const resultado = await capturarHtml(
       "<html><body><h1>Estável</h1><p>mesmo text</p></body></html>",
