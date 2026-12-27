@@ -3137,9 +3137,17 @@ function emitirNo(
   // Sem alargar a caixa: alargar vazava badge/td no comparador e
   // no frame. Quem absorve a métrica é o auto-resize abaixo —
   // WIDTH_AND_HEIGHT deixa o Figma dimensionar pelo glifo real.
+  const glyphWidth = no.texto?.trim()
+    ? larguraTexto(no, no.texto.trim())
+    : estimatedTextWidth;
   const autoWidthText =
     singleLineText &&
-    (tightBox || no.estilos["white-space"] === "nowrap" || hasOwnBoxPaint(no));
+    (tightBox ||
+      // Letter-spaced uppercase mono labels sit exactly at the
+      // box edge in the browser; Figma metrics wrap them.
+      glyphWidth > tamanho.largura * 0.92 ||
+      no.estilos["white-space"] === "nowrap" ||
+      hasOwnBoxPaint(no));
   const campos = camposComuns(
     ctx,
     pai,
