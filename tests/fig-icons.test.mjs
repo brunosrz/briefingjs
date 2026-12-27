@@ -3,8 +3,8 @@
 // vazio no Figma real), anel decorativo z-index -1 pinta atrás e
 // link de menu com padding/centralização flex inseta o texto.
 import { describe, expect, test } from "bun:test";
-import { gerarFig } from "../old/builder/src/fig-bundle.ts";
-import { lerFig } from "../old/builder/src/fig.ts";
+import { generateFig } from "../src/emit/fig-bundle.ts";
+import { readFig } from "../src/emit/fig-file.ts";
 
 const no = (tag, extra = {}) => ({
   tag,
@@ -42,7 +42,7 @@ function bundleWith(raiz) {
 }
 
 function decode(bundle) {
-  return lerFig(gerarFig(bundle), "Message").mensagem;
+  return readFig(generateFig(bundle), "Message").mensagem;
 }
 
 function blobBounds(mensagem, index) {

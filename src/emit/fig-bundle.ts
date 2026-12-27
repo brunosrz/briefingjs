@@ -1,0 +1,5025 @@
+// Emissão .fig a partir do bundle de captura.
+//
+// O arquivo segue o formato real que o Figma importa: mensagem
+// NODE_CHANGES com nós planos (guid, phase, parentIndex), documento
+// e páginas como nós, variáveis/coleção numa página interna,
+// componente como SYMBOL e instância com symbolData, texto com
+// textData e geometria desenhada como blob de comandos. Os nomes,
+// kinds, ids de campo e valores de enum do schema são os do
+// formato; só entra o subconjunto que esta emissão escreve.
+//
+// Fidelidade manda sobre relayout: a geometria capturada (ou a
+// estimada pelo layout próprio, sem navegador) vai como posição
+// absoluta em cada nó, sem Auto Layout que o Figma reinterpretaria
+// na importação. Tema claro/escuro vira coleção de variáveis com
+// dois modos, modo explícito ancorado em cada nó da tela e fundo
+// da tela literal — resolução de variável na importação já se
+// mostrou capaz de inverter frame claro/escuro no Figma real.
+
+import { createHash } from "node:crypto";
+import { splitTopLevel } from "../capture/preprocess.js";
+import type { CaptureBundle, CaptureNode } from "../core/model.js";
+import { writeFig } from "./fig-file.js";
+import type { KiwiSchema, KiwiValue } from "./kiwi.js";
+
+type Obj = Record<string, KiwiValue>;
+type Rgba = { r: number; g: number; b: number; a: number };
+type ThemeName = "claro" | "escuro";
+
+// ---------------------------------------------------------------------
+// Schema kiwi do .fig, declarado em tabelas compactas:
+// enum "NOME=valor ...", struct "campo:tipo ..." (valor = ordem),
+// message "campo:tipo=id ..." com [] marcando campo array.
+// ---------------------------------------------------------------------
+
+function enumDefinition(name: string, spec: string) {
+  return {
+    name,
+    type: "enum" as const,
+    fields: spec.split(" ").map((member) => {
+      const [fieldName = "", rawValue = "0"] = member.split("=");
+      return { name: fieldName, type: "uint", value: Number(rawValue) };
+    }),
+  };
+}
+
+function structDefinition(name: string, spec: string) {
+  return {
+    name,
+    type: "struct" as const,
+    fields: spec.split(" ").map((member, index) => {
+      const array = member.endsWith("[]");
+      const [fieldName = "", fieldType = ""] = (
+        array ? member.slice(0, -2) : member
+      ).split(":");
+      return {
+        name: fieldName,
+        type: fieldType,
+        value: index + 1,
+        ...(array ? { array: true } : {}),
+      };
+    }),
+  };
+}
+
+function messageDefinition(name: string, spec: string) {
+  return {
+    name,
+    type: "message" as const,
+    fields: spec.split(" ").map((member) => {
+      const match = member.match(/^([^:=]+):([^\[=]+)(\[\])?=(\d+)$/);
+      if (!match) throw new Error(`schema .fig: campo inválido ${member}`);
+      return {
+        name: match[1] ?? "",
+        type: match[2] ?? "",
+        value: Number(match[4]),
+        ...(match[3] ? { array: true } : {}),
+      };
+    }),
+  };
+}
+
+export const FIG_SCHEMA: KiwiSchema = {
+  definitions: [
+    enumDefinition("MessageType", "JOIN_START=0 NODE_CHANGES=1"),
+    enumDefinition("NodePhase", "CREATED=0 REMOVED=1"),
+    enumDefinition(
+      "NodeType",
+      "NONE=0 DOCUMENT=1 CANVAS=2 GROUP=3 FRAME=4 VECTOR=6 RECTANGLE=10 ROUNDED_RECTANGLE=12 TEXT=13 SYMBOL=15 INSTANCE=16 VARIABLE=28 VARIABLE_SET=31",
+    ),
+    enumDefinition("BlendMode", "PASS_THROUGH=0 NORMAL=1"),
+    enumDefinition(
+      "PaintType",
+      "SOLID=0 GRADIENT_LINEAR=1 GRADIENT_RADIAL=2 IMAGE=5",
+    ),
+    enumDefinition("ImageScaleMode", "STRETCH=0 FIT=1 FILL=2 TILE=3"),
+    enumDefinition("WindingRule", "NONZERO=0 ODD=1"),
+    enumDefinition("StrokeAlign", "CENTER=0 INSIDE=1 OUTSIDE=2"),
+    enumDefinition("StrokeJoin", "MITER=0 BEVEL=1 ROUND=2"),
+    enumDefinition("ConstraintType", "MIN=0 CENTER=1 MAX=2 STRETCH=3 SCALE=4"),
+    enumDefinition("StackMode", "NONE=0 HORIZONTAL=1 VERTICAL=2 GRID=3"),
+    enumDefinition("StackAlign", "MIN=0 CENTER=1 MAX=2 BASELINE=3"),
+    enumDefinition(
+      "StackJustify",
+      "MIN=0 CENTER=1 MAX=2 SPACE_EVENLY=3 SPACE_BETWEEN=4 SPACE_AROUND=5 SPACE_EVENLY_CSS=6",
+    ),
+    enumDefinition(
+      "StackCounterAlign",
+      "MIN=0 CENTER=1 MAX=2 STRETCH=3 AUTO=4 BASELINE=5",
+    ),
+    enumDefinition("StackSize", "FIXED=0 RESIZE_TO_FIT=1"),
+    enumDefinition("StackWrap", "NO_WRAP=0 WRAP=1"),
+    enumDefinition("StackCounterAlignContent", "AUTO=0 SPACE_BETWEEN=1"),
+    enumDefinition("StackPositioning", "AUTO=0 ABSOLUTE=1"),
+    enumDefinition(
+      "TextAlignHorizontal",
+      "LEFT=0 CENTER=1 RIGHT=2 JUSTIFIED=3",
+    ),
+    enumDefinition("TextAlignVertical", "TOP=0 CENTER=1 BOTTOM=2"),
+    enumDefinition("TextAutoResize", "NONE=0 WIDTH_AND_HEIGHT=1 HEIGHT=2"),
+    enumDefinition(
+      "TextCase",
+      "ORIGINAL=0 UPPER=1 LOWER=2 TITLE=3 SMALL_CAPS=4",
+    ),
+    enumDefinition("TextDecoration", "NONE=0 UNDERLINE=1 STRIKETHROUGH=2"),
+    enumDefinition("NumberUnits", "RAW=0 PIXELS=1 PERCENT=2"),
+    enumDefinition("LineType", "PLAIN=0 ORDERED_LIST=1 UNORDERED_LIST=2"),
+    enumDefinition("SourceDirectionality", "AUTO=0 LTR=1 RTL=2"),
+    enumDefinition("DocumentColorProfile", "LEGACY=0 SRGB=1 DISPLAY_P3=2"),
+    enumDefinition("EmojiImageSet", "APPLE=0 NOTO=1"),
+    enumDefinition(
+      "VariableResolvedDataType",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+    ),
+    enumDefinition(
+      "VariableDataType",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+    ),
+    enumDefinition(
+      "VariableScope",
+      "ALL_SCOPES=0 TEXT_CONTENT=1 CORNER_RADIUS=2 WIDTH_HEIGHT=3 GAP=4 ALL_FILLS=5 FRAME_FILL=6 SHAPE_FILL=7 TEXT_FILL=8 STROKE=9",
+    ),
+    structDefinition("GUID", "sessionID:uint localID:uint"),
+    structDefinition("Color", "r:float g:float b:float a:float"),
+    structDefinition("Vector", "x:float y:float"),
+    structDefinition(
+      "Matrix",
+      "m00:float m01:float m02:float m10:float m11:float m12:float",
+    ),
+    structDefinition("ParentIndex", "guid:GUID position:string"),
+    structDefinition(
+      "FontName",
+      "family:string style:string postscript:string",
+    ),
+    structDefinition("Number", "value:float units:NumberUnits"),
+    // Blob é struct com byte[]: o campo carrega a marca de array.
+    structDefinition("Blob", "bytes:byte[]"),
+    structDefinition("ColorStop", "color:Color position:float"),
+    messageDefinition("Image", "hash:byte[]=1 name:string=2"),
+    // O vínculo paint↔variável mora em colorVar/stopsVar: VariableData
+    // ALIAS/COLOR apontando pro guid do nó VARIABLE local, sem key nem
+    // assetRef (esses endereçam asset de biblioteca publicada e fazem
+    // a variável sumir do painel). color/stops ficam como fallback
+    // literal do modo da tela.
+    messageDefinition(
+      "ColorStopVar",
+      "color:Color=1 colorVar:VariableData=2 position:float=3",
+    ),
+    messageDefinition(
+      "Paint",
+      "type:PaintType=1 color:Color=2 opacity:float=3 visible:bool=4 blendMode:BlendMode=5 stops:ColorStop[]=6 transform:Matrix=7 image:Image=8 imageScaleMode:ImageScaleMode=10 originalImageWidth:uint=19 originalImageHeight:uint=20 colorVar:VariableData=21 stopsVar:ColorStopVar[]=23 altText:string=33",
+    ),
+    messageDefinition(
+      "Path",
+      "windingRule:WindingRule=1 commandsBlob:uint=2 styleID:uint=3",
+    ),
+    messageDefinition(
+      "TextLineData",
+      "lineType:LineType=1 styleId:int=10 indentationLevel:int=2 sourceDirectionality:SourceDirectionality=9 listStartOffset:int=7 isFirstLineOfList:bool=8",
+    ),
+    messageDefinition(
+      "TextData",
+      "characters:string=1 characterStyleIDs:uint[]=2 styleOverrideTable:NodeChange[]=3 lines:TextLineData[]=12",
+    ),
+    messageDefinition("GUIDPath", "guids:GUID[]=1"),
+    messageDefinition(
+      "SymbolData",
+      "symbolID:GUID=1 symbolOverrides:NodeChange[]=2 uniformScaleFactor:float=3",
+    ),
+    messageDefinition("AssetRef", "key:string=1 version:string=2"),
+    messageDefinition("VariableID", "guid:GUID=1 assetRef:AssetRef=2"),
+    messageDefinition("VariableSetID", "guid:GUID=1 assetRef:AssetRef=2"),
+    messageDefinition(
+      "VariableAnyValue",
+      "boolValue:bool=1 textValue:string=2 floatValue:float=3 alias:VariableID=4 colorValue:Color=5",
+    ),
+    messageDefinition(
+      "VariableData",
+      "value:VariableAnyValue=1 dataType:VariableDataType=2 resolvedDataType:VariableResolvedDataType=3",
+    ),
+    messageDefinition(
+      "VariableSetMode",
+      "id:GUID=1 name:string=2 sortPosition:string=3",
+    ),
+    messageDefinition(
+      "VariableDataValuesEntry",
+      "modeID:GUID=1 variableData:VariableData=2",
+    ),
+    messageDefinition(
+      "VariableDataValues",
+      "entries:VariableDataValuesEntry[]=1",
+    ),
+    // Modo explícito da coleção num nó (o "apply variable mode" da
+    // interface): sem ele todo frame resolve no modo padrão.
+    messageDefinition(
+      "VariableModeBySetMapEntry",
+      "variableSetID:VariableSetID=1 variableModeID:GUID=2",
+    ),
+    messageDefinition(
+      "VariableModeBySetMap",
+      "entries:VariableModeBySetMapEntry[]=1",
+    ),
+    messageDefinition(
+      "NodeChange",
+      [
+        "guid:GUID=1 phase:NodePhase=2 parentIndex:ParentIndex=3",
+        "type:NodeType=4 name:string=5 visible:bool=6 locked:bool=7",
+        "opacity:float=8 blendMode:BlendMode=9 size:Vector=11",
+        "transform:Matrix=12 backgroundEnabled:bool=15",
+        "backgroundOpacity:float=19 cornerRadius:float=20",
+        "fontSize:float=21 paragraphIndent:float=22",
+        "paragraphSpacing:float=23 strokeWeight:float=26",
+        "textTracking:float=27 horizontalConstraint:ConstraintType=28",
+        "strokeAlign:StrokeAlign=29 strokeJoin:StrokeJoin=31",
+        "textAlignHorizontal:TextAlignHorizontal=32",
+        "textAlignVertical:TextAlignVertical=33 textCase:TextCase=34",
+        "textDecoration:TextDecoration=35",
+        "verticalConstraint:ConstraintType=37 fillPaints:Paint[]=38",
+        "strokePaints:Paint[]=39 lineHeight:Number=40",
+        "fontName:FontName=41 textData:TextData=42",
+        "textAutoResize:TextAutoResize=46 backgroundColor:Color=50",
+        "fillGeometry:Path[]=51 strokeGeometry:Path[]=52",
+        "stackMode:StackMode=105 stackSpacing:float=107",
+        "symbolData:SymbolData=113 frameMaskDisabled:bool=115",
+        "fontVariantCommonLigatures:bool=127",
+        "fontVariantContextualLigatures:bool=128 internalOnly:bool=142",
+        "rectangleTopLeftCornerRadius:float=145",
+        "rectangleTopRightCornerRadius:float=146",
+        "rectangleBottomRightCornerRadius:float=147",
+        "rectangleBottomLeftCornerRadius:float=148",
+        "rectangleCornerRadiiIndependent:bool=149",
+        "letterSpacing:Number=165 isPublishable:bool=174",
+        "isSymbolPublishable:bool=123 fontVersion:string=202",
+        "textUserLayoutVersion:uint=203 stackVerticalPadding:float=210",
+        "stackHorizontalPadding:float=209 stackCounterSizing:StackSize=221",
+        "stackPrimarySizing:StackSize=229",
+        "stackPrimaryAlignItems:StackJustify=230",
+        "stackCounterAlignItems:StackAlign=231",
+        "stackChildPrimaryGrow:float=232 stackPaddingRight:float=233",
+        "stackPaddingBottom:float=234",
+        "stackChildAlignSelf:StackCounterAlign=236",
+        "stackPositioning:StackPositioning=269 textBidiVersion:uint=279",
+        "bordersTakeSpace:bool=294",
+        "variableSetModes:VariableSetMode[]=312",
+        "variableSetID:VariableSetID=313",
+        "variableResolvedType:VariableResolvedDataType=314",
+        "variableDataValues:VariableDataValues=315",
+        "variableModeBySetMap:VariableModeBySetMap=316 key:string=319",
+        "sortPosition:string=320 stackWrap:StackWrap=323",
+        "stackCounterSpacing:float=324",
+        "documentColorProfile:DocumentColorProfile=349",
+        "variableScopes:VariableScope[]=353 emojiImageSet:EmojiImageSet=391",
+        "textExplicitLayoutVersion:uint=396 autoRename:bool=14",
+        "stackCounterAlignContent:StackCounterAlignContent=343",
+        "stackLayoutVersion:uint=525 styleID:uint=526",
+      ].join(" "),
+    ),
+    messageDefinition(
+      "Message",
+      "type:MessageType=1 sessionID:uint=2 nodeChanges:NodeChange[]=4 blobs:Blob[]=6",
+    ),
+  ],
+};
+
+// ---------------------------------------------------------------------
+// Cores CSS -> RGBA normalizado
+// ---------------------------------------------------------------------
+
+// Só hex e rgb()/rgba(): é o que valor de token e fundo de página
+// usam, e é o critério de "token é cor" na coleção de variáveis.
+function basicColor(value: string | undefined): Rgba | null {
+  if (!value) return null;
+  const hex = value.match(/^#([0-9a-f]{3,8})$/i);
+  if (hex) {
+    let digits = hex[1] ?? "";
+    if (digits.length === 3 || digits.length === 4)
+      digits = [...digits].map((digit) => digit + digit).join("");
+    if (digits.length === 6) digits += "ff";
+    if (digits.length !== 8) return null;
+    const packed = Number.parseInt(digits, 16);
+    return {
+      r: ((packed >>> 24) & 255) / 255,
+      g: ((packed >>> 16) & 255) / 255,
+      b: ((packed >>> 8) & 255) / 255,
+      a: (packed & 255) / 255,
+    };
+  }
+  const rgb = value.match(
+    /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\)/,
+  );
+  if (!rgb) return null;
+  return {
+    r: Number(rgb[1]) / 255,
+    g: Number(rgb[2]) / 255,
+    b: Number(rgb[3]) / 255,
+    a: rgb[4] === undefined ? 1 : Number(rgb[4]),
+  };
+}
+
+const NAMED_COLORS = new Map<string, string>(
+  (
+    "white #ffffff black #000000 red #ff0000 green #008000 blue #0000ff " +
+    "yellow #ffff00 orange #ffa500 purple #800080 pink #ffc0cb " +
+    "brown #a52a2a gray #808080 grey #808080 silver #c0c0c0 gold #ffd700 " +
+    "cyan #00ffff magenta #ff00ff lime #00ff00 navy #000080 teal #008080 " +
+    "olive #808000 maroon #800000 aqua #00ffff fuchsia #ff00ff " +
+    "coral #ff7f50 salmon #fa8072 khaki #f0e68c beige #f5f5dc " +
+    "ivory #fffff0 lavender #e6e6fa turquoise #40e0d0 violet #ee82ee " +
+    "indigo #4b0082 crimson #dc143c tomato #ff6347 steelblue #4682b4 " +
+    "seagreen #2e8b57 skyblue #87ceeb slategray #708090 dimgray #696969 " +
+    "darkgray #a9a9a9 lightgray #d3d3d3 whitesmoke #f5f5f5 snow #fffafa " +
+    "rebeccapurple #663399"
+  )
+    .split(" ")
+    .reduce<[string, string][]>((pairs, token, index, all) => {
+      if (index % 2 === 0) pairs.push([token, all[index + 1] ?? ""]);
+      return pairs;
+    }, []),
+);
+
+function channelValue(raw: string | undefined): number {
+  if (raw === undefined) return 0;
+  return raw.endsWith("%") ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+}
+
+function hslColor(
+  hueRaw: string,
+  saturationRaw: string,
+  lightnessRaw: string,
+  alphaRaw: string | undefined,
+): Rgba {
+  const hue = (Number(hueRaw) % 360) / 360;
+  const saturation = Number(saturationRaw) / 100;
+  const lightness = Number(lightnessRaw) / 100;
+  const alpha = alphaRaw === undefined ? 1 : channelValue(alphaRaw);
+  if (saturation === 0)
+    return { r: lightness, g: lightness, b: lightness, a: alpha };
+  const upper =
+    lightness <= 0.5
+      ? lightness * (1 + saturation)
+      : lightness + saturation - lightness * saturation;
+  const lower = 2 * lightness - upper;
+  const channel = (turn: number): number => {
+    let x = turn;
+    if (x < 0) x += 1;
+    if (x > 1) x -= 1;
+    if (x < 1 / 6) return lower + (upper - lower) * 6 * x;
+    if (x < 1 / 2) return upper;
+    if (x < 2 / 3) return lower + (upper - lower) * (2 / 3 - x) * 6;
+    return lower;
+  };
+  return {
+    r: channel(hue + 1 / 3),
+    g: channel(hue),
+    b: channel(hue - 1 / 3),
+    a: alpha,
+  };
+}
+
+// Mistura ponderada de color-mix com alfa (pré-multiplicada).
+function mixedColor(inner: string): Rgba | null {
+  const parts = splitTopLevel(inner);
+  const readPart = (
+    part: string | undefined,
+  ): { color: Rgba; weight: number } | null => {
+    if (part === undefined) return null;
+    const match = part.trim().match(/^([\s\S]+?)(?:\s+([\d.]+)%)?$/);
+    if (!match) return null;
+    const color = parseCssColor(match[1]?.trim());
+    if (!color) return null;
+    return {
+      color,
+      weight: match[2] === undefined ? -1 : Number(match[2]) / 100,
+    };
+  };
+  const first = readPart(parts[0]);
+  const second = readPart(parts[1]);
+  if (!first || !second) return first?.color ?? null;
+  let weightFirst = first.weight;
+  let weightSecond = second.weight;
+  if (weightFirst < 0 && weightSecond < 0) {
+    weightFirst = 0.5;
+    weightSecond = 0.5;
+  } else if (weightFirst < 0) weightFirst = 1 - weightSecond;
+  else if (weightSecond < 0) weightSecond = 1 - weightFirst;
+  const total = weightFirst + weightSecond || 1;
+  const alpha =
+    (first.color.a * weightFirst + second.color.a * weightSecond) / total;
+  const blend = (x: number, y: number): number =>
+    Math.min(
+      1,
+      (x * first.color.a * weightFirst + y * second.color.a * weightSecond) /
+        Math.max(0.0001, alpha * total),
+    );
+  return {
+    r: blend(first.color.r, second.color.r),
+    g: blend(first.color.g, second.color.g),
+    b: blend(first.color.b, second.color.b),
+    a: alpha,
+  };
+}
+
+// Cor completa de estilo computado: nomeada, color(srgb ...), hsl,
+// color-mix, transparent; currentcolor quem chama resolve.
+function parseCssColor(value: string | undefined): Rgba | null {
+  if (!value) return null;
+  const cleaned = value.trim().toLowerCase();
+  if (cleaned === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+  if (cleaned === "currentcolor") return null;
+  const named = NAMED_COLORS.get(cleaned);
+  if (named) return basicColor(named);
+  // color-mix computado serializa como color(srgb r g b / a) no
+  // Chromium; sem parsear, o anel decorativo perdia a borda.
+  const srgb = cleaned.match(
+    /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/,
+  );
+  if (srgb)
+    return {
+      r: channelValue(srgb[1]),
+      g: channelValue(srgb[2]),
+      b: channelValue(srgb[3]),
+      a: srgb[4] === undefined ? 1 : channelValue(srgb[4]),
+    };
+  const hsl = cleaned.match(
+    /hsla?\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\)/,
+  );
+  if (hsl) return hslColor(hsl[1] ?? "0", hsl[2] ?? "0", hsl[3] ?? "0", hsl[4]);
+  const mix = cleaned.match(/^color-mix\(\s*in\s+[\w-]+\s*,\s*([\s\S]+)\)$/);
+  if (mix?.[1]) {
+    const mixed = mixedColor(mix[1]);
+    if (mixed) return mixed;
+  }
+  return basicColor(value);
+}
+
+// ---------------------------------------------------------------------
+// Medida CSS -> px: rem/em/%/vw/vh/clamp/min/max/calc e aritmética
+// ---------------------------------------------------------------------
+
+export interface MeasureContext {
+  /** Referência do %. */
+  base?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  /** Referência do em/ch/ex. */
+  fontSize?: number;
+}
+
+function unitScale(
+  unit: string | undefined,
+  ctx: MeasureContext,
+): number | null {
+  switch (unit) {
+    case "rem":
+      return 16;
+    case "em":
+      return ctx.fontSize ?? 16;
+    case "%":
+      return ctx.base === undefined ? null : ctx.base / 100;
+    case "vw":
+    case "svw":
+    case "dvw":
+      return (ctx.viewportWidth ?? 1440) / 100;
+    case "vh":
+    case "svh":
+    case "dvh":
+      return (ctx.viewportHeight ?? 900) / 100;
+    case "pt":
+      return 4 / 3;
+    case "ch":
+    case "ex":
+      return 0.5 * (ctx.fontSize ?? 16);
+    default:
+      return 1;
+  }
+}
+
+export function measure(
+  value: string | undefined,
+  ctx: MeasureContext = {},
+): number | null {
+  if (!value) return null;
+  const text = value.trim().toLowerCase();
+  if (!text || text === "auto" || text === "none" || text === "normal")
+    return null;
+  const state = { pos: 0 };
+  const skipSpaces = (): void => {
+    while (text[state.pos] === " ") state.pos++;
+  };
+
+  const parseSum = (): number | null => {
+    let result = parseProduct();
+    if (result === null) return null;
+    for (;;) {
+      skipSpaces();
+      const operator = text[state.pos];
+      if (operator !== "+" && operator !== "-") return result;
+      state.pos++;
+      const other = parseProduct();
+      if (other === null) return null;
+      result = operator === "+" ? result + other : result - other;
+    }
+  };
+  const parseProduct = (): number | null => {
+    let result = parseAtom();
+    if (result === null) return null;
+    for (;;) {
+      skipSpaces();
+      const operator = text[state.pos];
+      if (operator !== "*" && operator !== "/") return result;
+      state.pos++;
+      const other = parseAtom();
+      if (other === null || (operator === "/" && other === 0)) return null;
+      result = operator === "*" ? result * other : result / other;
+    }
+  };
+  const parseAtom = (): number | null => {
+    skipSpaces();
+    const head = text[state.pos];
+    if (head === "-" || head === "+") {
+      state.pos++;
+      const inner = parseAtom();
+      return inner === null ? null : head === "-" ? -inner : inner;
+    }
+    if (head === "(") {
+      state.pos++;
+      const inner = parseSum();
+      skipSpaces();
+      if (text[state.pos] === ")") state.pos++;
+      return inner;
+    }
+    const fn = text.slice(state.pos).match(/^(calc|clamp|min|max)\(/);
+    if (fn?.[1]) {
+      state.pos += fn[0].length;
+      const args: number[] = [];
+      for (;;) {
+        const arg = parseSum();
+        if (arg === null) return null;
+        args.push(arg);
+        skipSpaces();
+        if (text[state.pos] !== ",") break;
+        state.pos++;
+      }
+      if (text[state.pos] === ")") state.pos++;
+      if (fn[1] === "calc") return args[0] ?? null;
+      if (fn[1] === "min") return Math.min(...args);
+      if (fn[1] === "max") return Math.max(...args);
+      const [minimum = 0, preferred = 0, maximum = 0] = args;
+      return Math.max(minimum, Math.min(preferred, maximum));
+    }
+    const number = text
+      .slice(state.pos)
+      .match(/^([\d.]+)(px|rem|em|%|vw|vh|svh|dvh|svw|dvw|pt|ch|ex)?/);
+    if (!number?.[1]) return null;
+    state.pos += number[0].length;
+    const scale = unitScale(number[2], ctx);
+    return scale === null ? null : Number(number[1]) * scale;
+  };
+
+  return parseSum();
+}
+
+// Atalho interno com o mesmo contrato de measure.
+const px = measure;
+
+// ---------------------------------------------------------------------
+// Gradiente CSS -> Paint GRADIENT_* (paradas + transform)
+// ---------------------------------------------------------------------
+
+interface GradientStop {
+  color: Rgba;
+  raw: string;
+  position: number | null;
+}
+
+function gradientPaint(ctx: EmitContext, image: string): Obj | null {
+  // Primeira camada de gradiente (background pode ter várias).
+  const start = image.search(/(linear|radial)-gradient\(/i);
+  if (start === -1) return null;
+  const kind = image.slice(start).toLowerCase().startsWith("linear")
+    ? "linear"
+    : "radial";
+  const open = image.indexOf("(", start);
+  let depth = 1;
+  let cursor = open + 1;
+  while (cursor < image.length && depth > 0) {
+    if (image[cursor] === "(") depth++;
+    else if (image[cursor] === ")") depth--;
+    cursor++;
+  }
+  const parts = splitTopLevel(image.slice(open + 1, cursor - 1));
+  let angle = 180; // padrão CSS: to bottom
+  let stopIndex = 0;
+  const head = (parts[0] ?? "").trim().toLowerCase();
+  const angleMatch = head.match(/^(-?[\d.]+)deg$/);
+  const directionMatch = head.match(
+    /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?$/,
+  );
+  if (angleMatch) {
+    angle = Number(angleMatch[1]);
+    stopIndex = 1;
+  } else if (directionMatch) {
+    const words = [directionMatch[1], directionMatch[2]];
+    const vertical = words.find((w) => w === "top" || w === "bottom");
+    const horizontal = words.find((w) => w === "left" || w === "right");
+    const dx = horizontal === "right" ? 1 : horizontal === "left" ? -1 : 0;
+    const dy = vertical === "bottom" ? 1 : vertical === "top" ? -1 : 0;
+    angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    stopIndex = 1;
+  } else if (
+    kind === "radial" &&
+    /^(circle|ellipse|closest|farthest|at\s)/.test(head)
+  ) {
+    stopIndex = 1;
+  }
+  const rawStops = parts.slice(stopIndex);
+  if (rawStops.length < 2) return null;
+  const stops: GradientStop[] = [];
+  for (const rawStop of rawStops) {
+    const match = rawStop
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+(-?[\d.]+)(%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
+      );
+    if (!match?.[1]) return null;
+    const color = styleColor(ctx, match[1].trim());
+    if (!color) return null;
+    // Posição absoluta (px/rem) sem o tamanho da caixa vira fração
+    // de 100px — aproximação do padrão de pontinhos e afins.
+    const position =
+      match[2] === undefined
+        ? null
+        : match[3] === "%"
+          ? Number(match[2]) / 100
+          : Math.min(
+              1,
+              (Number(match[2]) * (match[3] === "px" ? 1 : 16)) / 100,
+            );
+    stops.push({ color, raw: match[1].trim(), position });
+  }
+  // Posições ausentes distribuem entre as vizinhas (regra CSS).
+  const firstStop = stops[0];
+  if (firstStop && firstStop.position === null) firstStop.position = 0;
+  const lastStop = stops.at(-1);
+  if (lastStop && lastStop.position === null) lastStop.position = 1;
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i]?.position !== null) continue;
+    let end = i;
+    while (end < stops.length && stops[end]?.position === null) end++;
+    const from = stops[i - 1]?.position ?? 0;
+    const to = stops[end]?.position ?? 1;
+    for (let k = i; k < end; k++) {
+      const stop = stops[k];
+      if (stop)
+        stop.position = from + ((to - from) * (k - i + 1)) / (end - i + 1);
+    }
+    i = end - 1;
+  }
+  let transform: Obj;
+  if (kind === "linear") {
+    const radians = (angle * Math.PI) / 180;
+    const dx = Math.sin(radians);
+    const dy = -Math.cos(radians);
+    // u ao longo da direção, v perpendicular (conferido no .fig
+    // real: to top = [[0,-1,1],[1,0,0]]).
+    transform = {
+      m00: dx,
+      m01: dy,
+      m02: 0.5 - 0.5 * (dx + dy),
+      m10: -dy,
+      m11: dx,
+      m12: 0.5 - 0.5 * (-dy + dx),
+    };
+  } else {
+    transform = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+  }
+  return {
+    type: kind === "linear" ? "GRADIENT_LINEAR" : "GRADIENT_RADIAL",
+    opacity: 1,
+    visible: true,
+    blendMode: "NORMAL",
+    stops: stops.map((stop) => ({
+      color: stop.color,
+      position: stop.position ?? 0,
+    })),
+    // stopsVar espelha stops com o vínculo de variável de cada parada.
+    stopsVar: stops.map((stop) => {
+      const ref = variableForPaint(ctx, stop.raw, stop.color, "background");
+      return {
+        color: stop.color,
+        ...(ref ? { colorVar: variableBinding(ref) } : {}),
+        position: stop.position ?? 0,
+      };
+    }),
+    transform,
+  };
+}
+
+// ---------------------------------------------------------------------
+// Geometria SVG -> comandos de blob (0 fecha, 1 move, 2 linha,
+// 3 quadrática, 4 cúbica), pontos f32 little-endian
+// ---------------------------------------------------------------------
+
+type Point = [number, number];
+type PathCommand = [number, Point[]];
+
+const BEZIER_K = 0.5522847498;
+
+function polylineCommands(points: Point[], close: boolean): PathCommand[] {
+  if (!points.length) return [];
+  const commands: PathCommand[] = [[1, [points[0] ?? [0, 0]]]];
+  for (const point of points.slice(1)) commands.push([2, [point]]);
+  if (close) commands.push([0, []]);
+  return commands;
+}
+
+function ellipseCommands(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+): PathCommand[] {
+  // Quatro quadrantes a partir dos pontos cardeais, com a tangente
+  // escalada por k em cada controle.
+  const cardinals: Point[] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ];
+  const at = (cardinal: Point): Point => [
+    cx + cardinal[0] * rx,
+    cy + cardinal[1] * ry,
+  ];
+  const tangent = (cardinal: Point): Point => [
+    -rx * cardinal[1],
+    ry * cardinal[0],
+  ];
+  const commands: PathCommand[] = [[1, [at(cardinals[0] ?? [1, 0])]]];
+  for (let i = 0; i < 4; i++) {
+    const from = cardinals[i] ?? [1, 0];
+    const to = cardinals[(i + 1) % 4] ?? [1, 0];
+    const fromPoint = at(from);
+    const toPoint = at(to);
+    const fromTangent = tangent(from);
+    const toTangent = tangent(to);
+    commands.push([
+      4,
+      [
+        [
+          fromPoint[0] + BEZIER_K * fromTangent[0],
+          fromPoint[1] + BEZIER_K * fromTangent[1],
+        ],
+        [
+          toPoint[0] - BEZIER_K * toTangent[0],
+          toPoint[1] - BEZIER_K * toTangent[1],
+        ],
+        toPoint,
+      ],
+    ]);
+  }
+  commands.push([0, []]);
+  return commands;
+}
+
+function roundedRectCommands(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): PathCommand[] {
+  if (radius === 0)
+    return polylineCommands(
+      [
+        [x, y],
+        [x + width, y],
+        [x + width, y + height],
+        [x, y + height],
+      ],
+      true,
+    );
+  const k = BEZIER_K * radius;
+  const right = x + width;
+  const bottom = y + height;
+  return [
+    [1, [[x + radius, y]]],
+    [2, [[right - radius, y]]],
+    [
+      4,
+      [
+        [right - radius + k, y],
+        [right, y + radius - k],
+        [right, y + radius],
+      ],
+    ],
+    [2, [[right, bottom - radius]]],
+    [
+      4,
+      [
+        [right, bottom - radius + k],
+        [right - radius + k, bottom],
+        [right - radius, bottom],
+      ],
+    ],
+    [2, [[x + radius, bottom]]],
+    [
+      4,
+      [
+        [x + radius - k, bottom],
+        [x, bottom - radius + k],
+        [x, bottom - radius],
+      ],
+    ],
+    [2, [[x, y + radius]]],
+    [
+      4,
+      [
+        [x, y + radius - k],
+        [x + radius - k, y],
+        [x + radius, y],
+      ],
+    ],
+    [0, []],
+  ];
+}
+
+// Arco SVG (endpoint parametrization) aproximado por cúbicas, sem
+// rotação de eixo.
+function arcCommands(
+  from: Point,
+  to: Point,
+  radiusXRaw: number,
+  radiusYRaw: number,
+  largeArc: boolean,
+  sweep: boolean,
+): PathCommand[] {
+  let rx = radiusXRaw;
+  let ry = radiusYRaw;
+  if (rx === 0 || ry === 0) return [[2, [to]]];
+  const halfDx = (from[0] - to[0]) / 2;
+  const halfDy = (from[1] - to[1]) / 2;
+  const lambda = (halfDx * halfDx) / (rx * rx) + (halfDy * halfDy) / (ry * ry);
+  if (lambda > 1) {
+    rx *= Math.sqrt(lambda);
+    ry *= Math.sqrt(lambda);
+  }
+  const sign = largeArc === sweep ? -1 : 1;
+  const numerator = Math.max(
+    0,
+    rx * rx * ry * ry - rx * rx * halfDy * halfDy - ry * ry * halfDx * halfDx,
+  );
+  const denominator = rx * rx * halfDy * halfDy + ry * ry * halfDx * halfDx;
+  const factor =
+    sign * Math.sqrt(denominator === 0 ? 0 : numerator / denominator);
+  const centerX = factor * ((rx * halfDy) / ry) + (from[0] + to[0]) / 2;
+  const centerY = factor * ((-ry * halfDx) / rx) + (from[1] + to[1]) / 2;
+  const angleBetween = (ux: number, uy: number, vx: number, vy: number) => {
+    const dot = ux * vx + uy * vy;
+    const norms = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    let angle = Math.acos(Math.max(-1, Math.min(1, dot / (norms || 1))));
+    if (ux * vy - uy * vx < 0) angle = -angle;
+    return angle;
+  };
+  const startAngle = angleBetween(
+    1,
+    0,
+    (from[0] - centerX) / rx,
+    (from[1] - centerY) / ry,
+  );
+  let sweepAngle = angleBetween(
+    (from[0] - centerX) / rx,
+    (from[1] - centerY) / ry,
+    (to[0] - centerX) / rx,
+    (to[1] - centerY) / ry,
+  );
+  if (!sweep && sweepAngle > 0) sweepAngle -= 2 * Math.PI;
+  if (sweep && sweepAngle < 0) sweepAngle += 2 * Math.PI;
+  const segments = Math.max(1, Math.ceil(Math.abs(sweepAngle) / (Math.PI / 2)));
+  const step = sweepAngle / segments;
+  const k = (4 / 3) * Math.tan(step / 4);
+  const commands: PathCommand[] = [];
+  let theta = startAngle;
+  let current = from;
+  for (let segment = 0; segment < segments; segment++) {
+    const nextTheta = theta + step;
+    const end: Point = [
+      centerX + rx * Math.cos(nextTheta),
+      centerY + ry * Math.sin(nextTheta),
+    ];
+    commands.push([
+      4,
+      [
+        [
+          current[0] - k * rx * Math.sin(theta),
+          current[1] + k * ry * Math.cos(theta),
+        ],
+        [
+          end[0] + k * rx * Math.sin(nextTheta),
+          end[1] - k * ry * Math.cos(nextTheta),
+        ],
+        end,
+      ],
+    ]);
+    theta = nextTheta;
+    current = end;
+  }
+  return commands;
+}
+
+// Parser de path SVG (M/L/H/V/C/S/Q/T/A/Z, absoluto e relativo).
+// Quadrática e arco viram cúbicas; o resto é direto.
+function pathCommands(data: string): PathCommand[] {
+  // ".5.5" são dois números em path data (raios de arco colados);
+  // token [\d.]+ engolia os dois em NaN e o glifo sumia.
+  const tokens =
+    data.match(/[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ??
+    [];
+  const commands: PathCommand[] = [];
+  const state = {
+    index: 0,
+    current: [0, 0] as Point,
+    subpathStart: [0, 0] as Point,
+    previousControl: null as Point | null,
+    previousCommand: "",
+  };
+  const readNumber = (): number => Number(tokens[state.index++] ?? 0);
+  const readPoint = (relative: boolean): Point => {
+    const x = readNumber();
+    const y = readNumber();
+    return relative ? [state.current[0] + x, state.current[1] + y] : [x, y];
+  };
+  const reflectedControl = (): Point =>
+    state.previousControl
+      ? [
+          2 * state.current[0] - state.previousControl[0],
+          2 * state.current[1] - state.previousControl[1],
+        ]
+      : state.current;
+  const quadAsCubic = (control: Point, end: Point): PathCommand => {
+    const from = state.current;
+    return [
+      4,
+      [
+        [
+          from[0] + (2 / 3) * (control[0] - from[0]),
+          from[1] + (2 / 3) * (control[1] - from[1]),
+        ],
+        [
+          end[0] + (2 / 3) * (control[0] - end[0]),
+          end[1] + (2 / 3) * (control[1] - end[1]),
+        ],
+        end,
+      ],
+    ];
+  };
+
+  while (state.index < tokens.length) {
+    let command = tokens[state.index] ?? "";
+    if (/[A-Za-z]/.test(command)) state.index++;
+    else
+      command =
+        state.previousCommand === "M"
+          ? "L"
+          : state.previousCommand === "m"
+            ? "l"
+            : state.previousCommand;
+    if (!command) break;
+    const relative = command === command.toLowerCase();
+    // Curvas mantêm o controle anterior pro próximo S/T; os demais
+    // comandos o apagam no fim do laço.
+    let keepControl = false;
+    switch (command.toUpperCase()) {
+      case "M": {
+        state.current = readPoint(relative);
+        state.subpathStart = state.current;
+        commands.push([1, [state.current]]);
+        state.previousCommand = relative ? "l" : "L";
+        continue;
+      }
+      case "L":
+        state.current = readPoint(relative);
+        commands.push([2, [state.current]]);
+        break;
+      case "H": {
+        const x = readNumber();
+        state.current = [relative ? state.current[0] + x : x, state.current[1]];
+        commands.push([2, [state.current]]);
+        break;
+      }
+      case "V": {
+        const y = readNumber();
+        state.current = [state.current[0], relative ? state.current[1] + y : y];
+        commands.push([2, [state.current]]);
+        break;
+      }
+      case "C": {
+        const control1 = readPoint(relative);
+        const control2 = readPoint(relative);
+        state.current = readPoint(relative);
+        commands.push([4, [control1, control2, state.current]]);
+        state.previousControl = control2;
+        keepControl = true;
+        break;
+      }
+      case "S": {
+        const control1 = reflectedControl();
+        const control2 = readPoint(relative);
+        state.current = readPoint(relative);
+        commands.push([4, [control1, control2, state.current]]);
+        state.previousControl = control2;
+        keepControl = true;
+        break;
+      }
+      case "Q": {
+        const control = readPoint(relative);
+        const end = readPoint(relative);
+        commands.push(quadAsCubic(control, end));
+        state.current = end;
+        state.previousControl = control;
+        keepControl = true;
+        break;
+      }
+      case "T": {
+        const control = reflectedControl();
+        const end = readPoint(relative);
+        commands.push(quadAsCubic(control, end));
+        state.current = end;
+        state.previousControl = control;
+        keepControl = true;
+        break;
+      }
+      case "A": {
+        const rx = Math.abs(readNumber());
+        const ry = Math.abs(readNumber());
+        readNumber(); // rotação do eixo: aproximação sem rotação
+        const largeArc = readNumber() !== 0;
+        const sweep = readNumber() !== 0;
+        const end = readPoint(relative);
+        commands.push(
+          ...arcCommands(state.current, end, rx, ry, largeArc, sweep),
+        );
+        state.current = end;
+        break;
+      }
+      case "Z":
+        commands.push([0, []]);
+        state.current = state.subpathStart;
+        break;
+      default:
+        state.index++;
+        continue;
+    }
+    if (!keepControl) state.previousControl = null;
+    state.previousCommand = command;
+  }
+  return commands;
+}
+
+function commandsBlob(commands: PathCommand[], scale: number): Uint8Array {
+  const bytes: number[] = [];
+  const view = new DataView(new ArrayBuffer(4));
+  const pushFloat = (value: number): void => {
+    view.setFloat32(0, clampFinite(value * scale), true);
+    bytes.push(...new Uint8Array(view.buffer));
+  };
+  for (const [command, points] of commands) {
+    bytes.push(command);
+    for (const [x, y] of points) {
+      pushFloat(x);
+      pushFloat(y);
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
+function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
+  const attrs = node.atributos ?? {};
+  const num = (value: string | undefined, fallback = 0): number =>
+    value === undefined ? fallback : Number(value) || 0;
+  switch (node.tag) {
+    case "path":
+      return attrs.d ? pathCommands(attrs.d) : null;
+    case "circle":
+      return ellipseCommands(
+        num(attrs.cx),
+        num(attrs.cy),
+        num(attrs.r),
+        num(attrs.r),
+      );
+    case "ellipse":
+      return ellipseCommands(
+        num(attrs.cx),
+        num(attrs.cy),
+        num(attrs.rx),
+        num(attrs.ry),
+      );
+    case "rect": {
+      const x = num(attrs.x);
+      const y = num(attrs.y);
+      const width = num(attrs.width);
+      const height = num(attrs.height);
+      const radius = Math.min(
+        num(attrs.rx, num(attrs.ry)),
+        width / 2,
+        height / 2,
+      );
+      return roundedRectCommands(x, y, width, height, radius > 0 ? radius : 0);
+    }
+    case "line":
+      return polylineCommands(
+        [
+          [num(attrs.x1), num(attrs.y1)],
+          [num(attrs.x2), num(attrs.y2)],
+        ],
+        false,
+      );
+    case "polyline":
+    case "polygon": {
+      const numbers =
+        (attrs.points ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+      const points: Point[] = [];
+      for (let i = 0; i + 1 < numbers.length; i += 2)
+        points.push([numbers[i] ?? 0, numbers[i + 1] ?? 0]);
+      return polylineCommands(points, node.tag === "polygon");
+    }
+    default:
+      return null;
+  }
+}
+
+// A captura guarda a caixa real do atributo ("viewBox"); ler só
+// "viewbox" fazia todo ícone escalar 1 e o glifo pousava deslocado
+// no tamanho do viewBox dentro de uma caixa menor.
+function viewBoxOf(node: CaptureNode): number[] {
+  return (node.atributos?.viewBox ?? node.atributos?.viewbox ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+}
+
+const SVG_SHAPE_TAGS = new Set([
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+  "use",
+]);
+
+interface Subpath {
+  points: Point[];
+  closed: boolean;
+}
+
+// Achata comandos em polilinhas (cúbica em 12 passos, quadrática
+// em 16) pra bounds e expansão de stroke.
+function flattenCommands(commands: PathCommand[]): Subpath[] {
+  const subpaths: Subpath[] = [];
+  let current: Point[] = [];
+  let cursor: Point = [0, 0];
+  let start: Point = [0, 0];
+  const flush = (closed: boolean): void => {
+    if (current.length > 1) subpaths.push({ points: current, closed });
+    current = [];
+  };
+  const sampleCurve = (controls: Point[], end: Point, steps: number): void => {
+    const from = cursor;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const u = 1 - t;
+      if (controls.length === 2) {
+        const [c1, c2] = controls as [Point, Point];
+        current.push([
+          u * u * u * from[0] +
+            3 * u * u * t * c1[0] +
+            3 * u * t * t * c2[0] +
+            t * t * t * end[0],
+          u * u * u * from[1] +
+            3 * u * u * t * c1[1] +
+            3 * u * t * t * c2[1] +
+            t * t * t * end[1],
+        ]);
+      } else {
+        const [control] = controls as [Point];
+        current.push([
+          u * u * from[0] + 2 * u * t * control[0] + t * t * end[0],
+          u * u * from[1] + 2 * u * t * control[1] + t * t * end[1],
+        ]);
+      }
+    }
+    cursor = end;
+  };
+  for (const [command, points] of commands) {
+    if (command === 1) {
+      flush(false);
+      cursor = points[0] ?? [0, 0];
+      start = cursor;
+      current = [cursor];
+    } else if (command === 2) {
+      cursor = points[0] ?? cursor;
+      current.push(cursor);
+    } else if (command === 4) {
+      const [c1, c2, end] = points as [Point, Point, Point];
+      sampleCurve([c1, c2], end, 12);
+    } else if (command === 3) {
+      const [control, end] = points as [Point, Point];
+      sampleCurve([control], end, 16);
+    } else if (command === 0) {
+      if (
+        current.length &&
+        (Math.abs(cursor[0] - start[0]) > 1e-9 ||
+          Math.abs(cursor[1] - start[1]) > 1e-9)
+      )
+        current.push(start);
+      flush(true);
+      cursor = start;
+    }
+  }
+  flush(false);
+  return subpaths;
+}
+
+function commandsBounds(commands: PathCommand[]): {
+  minX: number;
+  minY: number;
+  width: number;
+  height: number;
+} | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const subpath of flattenCommands(commands))
+    for (const [x, y] of subpath.points) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, width: maxX - minX, height: maxY - minY };
+}
+
+function transformCommands(
+  commands: PathCommand[],
+  scale: number,
+  dx: number,
+  dy: number,
+): PathCommand[] {
+  return commands.map(([command, points]) => [
+    command,
+    points.map(([x, y]): Point => [x * scale + dx, y * scale + dy]),
+  ]);
+}
+
+// strokeGeometry no formato é o contorno expandido do stroke, não
+// a linha central: linha central ali renderizava quadrado vazio.
+// Expande aqui, com cap/join redondos por padrão como os conjuntos
+// de ícones usam.
+function strokeOutlineCommands(
+  commands: PathCommand[],
+  width: number,
+  lineCap: string,
+  lineJoin: string,
+): PathCommand[] {
+  const half = width / 2;
+  if (!(half > 0)) return [];
+  const outline: PathCommand[] = [];
+  const segmentNormal = (a: Point, b: Point): Point => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy) || 1;
+    return [-dy / length, dx / length];
+  };
+  const appendArc = (
+    center: Point,
+    fromNormal: Point,
+    toNormal: Point,
+    into: Point[],
+  ): void => {
+    const startAngle = Math.atan2(fromNormal[1], fromNormal[0]);
+    let delta = Math.atan2(toNormal[1], toNormal[0]) - startAngle;
+    while (delta > Math.PI) delta -= 2 * Math.PI;
+    while (delta < -Math.PI) delta += 2 * Math.PI;
+    const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 6)));
+    for (let i = 1; i <= steps; i++) {
+      const angle = startAngle + (delta * i) / steps;
+      into.push([
+        center[0] + half * Math.cos(angle),
+        center[1] + half * Math.sin(angle),
+      ]);
+    }
+  };
+  // Um lado do contorno: desloca cada vértice pela normal média
+  // dos segmentos vizinhos, com join miter/bevel/redondo.
+  const offsetSide = (
+    points: Point[],
+    closed: boolean,
+    side: 1 | -1,
+  ): Point[] => {
+    const result: Point[] = [];
+    const count = points.length;
+    const normalAt = (segment: number): Point => {
+      const a = points[segment] as Point;
+      const b = points[(segment + 1) % count] as Point;
+      const normal = segmentNormal(a, b);
+      return [normal[0] * side, normal[1] * side];
+    };
+    const vertexCount = closed ? count - 1 : count;
+    for (let i = 0; i < vertexCount; i++) {
+      const point = points[i] as Point;
+      const hasPrevious = closed || i > 0;
+      const hasNext = closed || i < count - 1;
+      if (hasPrevious && hasNext) {
+        const previousNormal = normalAt(
+          closed ? (i - 1 + vertexCount) % vertexCount : i - 1,
+        );
+        const nextNormal = normalAt(closed ? i % vertexCount : i);
+        if (lineJoin === "miter") {
+          const mx = previousNormal[0] + nextNormal[0];
+          const my = previousNormal[1] + nextNormal[1];
+          const denominator =
+            1 +
+            previousNormal[0] * nextNormal[0] +
+            previousNormal[1] * nextNormal[1];
+          if (Math.abs(denominator) > 0.2) {
+            result.push([
+              point[0] + (half * mx) / denominator,
+              point[1] + (half * my) / denominator,
+            ]);
+            continue;
+          }
+        }
+        result.push([
+          point[0] + half * previousNormal[0],
+          point[1] + half * previousNormal[1],
+        ]);
+        if (lineJoin !== "bevel")
+          appendArc(point, previousNormal, nextNormal, result);
+        else
+          result.push([
+            point[0] + half * nextNormal[0],
+            point[1] + half * nextNormal[1],
+          ]);
+      } else if (hasNext) {
+        const normal = normalAt(i);
+        result.push([point[0] + half * normal[0], point[1] + half * normal[1]]);
+      } else if (hasPrevious) {
+        const normal = normalAt(i - 1);
+        result.push([point[0] + half * normal[0], point[1] + half * normal[1]]);
+      }
+    }
+    return result;
+  };
+  const signedArea = (points: Point[]): number => {
+    let area = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i] as Point;
+      const [x2, y2] = points[(i + 1) % points.length] as Point;
+      area += x1 * y2 - x2 * y1;
+    }
+    return area / 2;
+  };
+  // Cap quadrado: estende as duas pontas do polígono na tangente.
+  const squareCap = (
+    polygon: Point[],
+    oppositePoint: Point,
+    tangent: Point,
+  ): void => {
+    const last = polygon[polygon.length - 1] as Point;
+    polygon.push([last[0] + half * tangent[0], last[1] + half * tangent[1]]);
+    polygon.push([
+      oppositePoint[0] + half * tangent[0],
+      oppositePoint[1] + half * tangent[1],
+    ]);
+  };
+
+  for (const subpath of flattenCommands(commands)) {
+    const points = subpath.points.filter(
+      (point, i) =>
+        i === 0 ||
+        Math.hypot(
+          point[0] - (subpath.points[i - 1]?.[0] ?? 0),
+          point[1] - (subpath.points[i - 1]?.[1] ?? 0),
+        ) > 1e-9,
+    );
+    if (points.length < 2) continue;
+    const left = offsetSide(points, subpath.closed, 1);
+    const right = offsetSide(points, subpath.closed, -1);
+    if (subpath.closed) {
+      // Anel externo e interno com winding oposto: o buraco segue
+      // buraco sob NONZERO.
+      const outer = signedArea(left) >= signedArea(right) ? left : right;
+      const inner = outer === left ? right : left;
+      outline.push(...polylineCommands(outer, true));
+      outline.push(...polylineCommands([...inner].reverse(), true));
+      continue;
+    }
+    const polygon: Point[] = [...left];
+    const startPoint = points[0] as Point;
+    const endPoint = points[points.length - 1] as Point;
+    if (lineCap === "round") {
+      const endNormal = segmentNormal(
+        points[points.length - 2] as Point,
+        endPoint,
+      );
+      appendArc(endPoint, endNormal, [-endNormal[0], -endNormal[1]], polygon);
+    } else if (lineCap === "square") {
+      const normal = segmentNormal(
+        points[points.length - 2] as Point,
+        endPoint,
+      );
+      squareCap(polygon, right[right.length - 1] as Point, [
+        normal[1],
+        -normal[0],
+      ]);
+    }
+    polygon.push(...[...right].reverse());
+    if (lineCap === "round") {
+      const startNormal = segmentNormal(startPoint, points[1] as Point);
+      appendArc(
+        startPoint,
+        [-startNormal[0], -startNormal[1]],
+        startNormal,
+        polygon,
+      );
+    } else if (lineCap === "square") {
+      const normal = segmentNormal(startPoint, points[1] as Point);
+      squareCap(polygon, left[0] as Point, [-normal[1], normal[0]]);
+    }
+    outline.push(...polylineCommands(polygon, true));
+  }
+  return outline;
+}
+
+// ---------------------------------------------------------------------
+// Primitivas de nó e de caixa
+// ---------------------------------------------------------------------
+
+function clampFinite(value: number, fallback = 0): number {
+  return Number.isFinite(value)
+    ? Math.max(-1e6, Math.min(1e6, value))
+    : fallback;
+}
+
+const guidOf = (sessionID: number, localID: number): Obj => ({
+  sessionID,
+  localID,
+});
+
+const translationMatrix = (x: number, y: number): Obj => ({
+  m00: 1,
+  m01: 0,
+  m02: clampFinite(x),
+  m10: 0,
+  m11: 1,
+  m12: clampFinite(y),
+});
+
+// Posição entre irmãos: string ordenável de largura fixa em base 94
+// a partir de '!'; ordena como o inteiro que representa.
+function siblingPosition(index: number): string {
+  const chars = [33, 33, 33, 33];
+  let remaining = index;
+  for (let slot = 3; slot >= 0; slot--) {
+    chars[slot] = 33 + (remaining % 94);
+    remaining = Math.floor(remaining / 94);
+  }
+  return String.fromCharCode(...chars);
+}
+
+function nodeName(node: CaptureNode): string {
+  const id = node.id ? `#${node.id}` : "";
+  const classes = node.classes.length ? `.${node.classes.join(".")}` : "";
+  return `${node.tag}${id}${classes}`;
+}
+
+// Divide por espaços no nível de topo (parênteses protegem o
+// conteúdo de calc()/minmax()/repeat()).
+function splitSpaces(text: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    if (/\s/.test(char) && depth === 0) {
+      if (current) parts.push(current);
+      current = "";
+    } else current += char;
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+// Expande shorthand de 1-4 valores na ordem topo/direita/baixo/esquerda.
+function expandShorthand<T>(values: T[]): (T | undefined)[] {
+  if (values.length === 1) return [values[0], values[0], values[0], values[0]];
+  if (values.length === 2) return [values[0], values[1], values[0], values[1]];
+  if (values.length === 3) return [values[0], values[1], values[2], values[1]];
+  return [values[0], values[1], values[2], values[3]];
+}
+
+const SIDES = ["top", "right", "bottom", "left"] as const;
+type Side = (typeof SIDES)[number];
+
+function paddingSide(node: CaptureNode, side: Side, base = 0): number {
+  const direct = px(node.estilos[`padding-${side}`], { base });
+  if (direct !== null) return direct;
+  const parts = splitSpaces(node.estilos.padding ?? "").map((part) =>
+    px(part, { base }),
+  );
+  if (parts.some((part) => part === null)) return 0;
+  if (!parts.length || parts.length > 4) return 0;
+  return expandShorthand(parts as number[])[SIDES.indexOf(side)] ?? 0;
+}
+
+interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  autoLeft: boolean;
+  autoRight: boolean;
+  autoTop: boolean;
+}
+
+// Margem dos 4 lados; auto vira flag (centra no block, empurra no flex).
+function marginsOf(node: CaptureNode, base: number): Margins {
+  const shorthand = expandShorthand(splitSpaces(node.estilos.margin ?? ""));
+  const raw = SIDES.map((side, index) => {
+    const direct = node.estilos[`margin-${side}`];
+    return direct !== undefined ? direct : shorthand[index];
+  });
+  const amount = (value: string | undefined): number =>
+    value === undefined || value.trim() === "auto"
+      ? 0
+      : (px(value, { base }) ?? 0);
+  return {
+    top: amount(raw[0]),
+    right: amount(raw[1]),
+    bottom: amount(raw[2]),
+    left: amount(raw[3]),
+    autoLeft: raw[3]?.trim() === "auto",
+    autoRight: raw[1]?.trim() === "auto",
+    autoTop: raw[0]?.trim() === "auto",
+  };
+}
+
+function borderTotals(node: CaptureNode): {
+  horizontal: number;
+  vertical: number;
+} {
+  const style = node.estilos["border-style"];
+  if (style === "none" || style === "hidden")
+    return { horizontal: 0, vertical: 0 };
+  const width = px(node.estilos["border-width"]) ?? 0;
+  return { horizontal: width * 2, vertical: width * 2 };
+}
+
+// ---------------------------------------------------------------------
+// Texto: folha, runs inline mesclados e fonte
+// ---------------------------------------------------------------------
+
+const TEXT_TAGS = new Set(
+  "p span a h1 h2 h3 h4 h5 h6 li td th label button summary strong em output figcaption small code".split(
+    " ",
+  ),
+);
+const NON_TEXT_TAGS = new Set(
+  "img input textarea select canvas svg path circle ellipse rect line polyline polygon br hr iframe video audio ::before ::after".split(
+    " ",
+  ),
+);
+
+function isTextLeaf(node: CaptureNode): boolean {
+  if (node.filhos.length !== 0 || !node.texto) return false;
+  if (TEXT_TAGS.has(node.tag)) return true;
+  // Folha com texto fora da lista (div de título, dd, option...)
+  // também é texto: virar FRAME apagava o conteúdo no .fig.
+  return !NON_TEXT_TAGS.has(node.tag);
+}
+
+// Texto inline misto (título com span colorido, parágrafo com
+// strong/a): um TEXT só com runs. Emitir cada span como TEXT
+// absoluto separado sobrepunha os pedaços no Figma real — o
+// retângulo de span inline multilinha é a união das linhas e a
+// métrica da fonte quebra diferente da do navegador. Um TEXT com
+// characterStyleIDs deixa o Figma quebrar como um parágrafo só.
+interface TextRun {
+  text: string;
+  node: CaptureNode;
+}
+
+const INLINE_RUN_TAGS = new Set(
+  "span a strong em code small b i u s mark sub sup time abbr cite label".split(
+    " ",
+  ),
+);
+const MERGED_TEXT_TAGS = new Set(
+  "h1 h2 h3 h4 h5 h6 p li td th label button a span div summary figcaption blockquote dt dd".split(
+    " ",
+  ),
+);
+
+function hasOwnBoxPaint(node: CaptureNode): boolean {
+  const background = node.estilos["background-color"]?.trim().toLowerCase();
+  if (
+    background &&
+    background !== "transparent" &&
+    background !== "rgba(0, 0, 0, 0)"
+  )
+    return true;
+  const borderWidth = Number.parseFloat(node.estilos["border-width"] ?? "0");
+  return borderWidth > 0 && node.estilos["border-style"] !== "none";
+}
+
+function collectTextRuns(node: CaptureNode): TextRun[] | null {
+  if (!MERGED_TEXT_TAGS.has(node.tag) || node.filhos.length === 0) return null;
+  if (node.componente) return null;
+  // Flex/grid com filhos block é layout, não parágrafo: fundir
+  // apagava o espaçamento e a caixa do pai.
+  if (/flex|grid/.test(node.estilos.display ?? "")) return null;
+  const runs: TextRun[] = [];
+  if (node.texto?.trim()) runs.push({ text: node.texto, node });
+  const walk = (child: CaptureNode): boolean => {
+    if (child.oculto) return true;
+    if (!INLINE_RUN_TAGS.has(child.tag) || hasOwnBoxPaint(child)) return false;
+    const display = child.estilos.display;
+    if (display && !/^(inline|inline-block|contents)$/.test(display))
+      return false;
+    if (child.texto) runs.push({ text: child.texto, node: child });
+    return child.filhos.every(walk);
+  };
+  if (!node.filhos.every(walk)) return null;
+  const visible = runs.filter((run) => run.text.trim().length > 0);
+  return visible.length > 1 ? visible : null;
+}
+
+interface JoinedRuns {
+  characters: string;
+  ranges: { start: number; end: number; run: TextRun }[];
+}
+
+function joinTextRuns(runs: TextRun[]): JoinedRuns {
+  let characters = "";
+  const ranges: JoinedRuns["ranges"] = [];
+  for (const run of runs) {
+    const text = run.text.replaceAll("\0", "");
+    if (!text) continue;
+    if (
+      characters &&
+      !/\s$/.test(characters) &&
+      !/^[\s.,;:!?%)\]]/.test(text)
+    ) {
+      // Espaço só quando a captura mostra separação: runs adjacentes
+      // (logo "bruno"+"srz") não ganham espaço.
+      const previous = ranges.at(-1)?.run.node.retangulo;
+      const current = run.node.retangulo;
+      const separated =
+        !previous ||
+        !current ||
+        current.x > previous.x + previous.largura + 2 ||
+        current.y > previous.y + 2;
+      if (separated) characters += " ";
+    }
+    const start = characters.length;
+    characters += text;
+    ranges.push({ start, end: characters.length, run });
+  }
+  return { characters, ranges };
+}
+
+// A pilha do CSS não é a fonte do Figma: nome genérico/de sistema
+// vira "fonte ausente" em quem abre. Pula genérica, de sistema e de
+// emoji, usa a primeira fonte real da pilha; se só há genérica/de
+// sistema, mapeia pra equivalente do Google Fonts, que o Figma tem.
+function fontTable(groups: Record<string, string[]>): Map<string, string> {
+  const table = new Map<string, string>();
+  for (const [replacement, names] of Object.entries(groups))
+    for (const name of names) table.set(name, replacement);
+  return table;
+}
+
+const GENERIC_FONTS = fontTable({
+  Inter: [
+    "sans-serif",
+    "system-ui",
+    "ui-sans-serif",
+    "ui-rounded",
+    "emoji",
+    "math",
+    "fangsong",
+  ],
+  Lora: ["serif", "ui-serif"],
+  "Roboto Mono": ["monospace", "ui-monospace"],
+  Caveat: ["cursive"],
+  "Archivo Black": ["fantasy"],
+});
+
+// Fonte de sistema nomeada não existe no Figma de outra máquina;
+// equivalente do Google, métrica quando existe. JetBrains Mono
+// também não está na biblioteca do Figma: Roboto Mono substitui.
+const SYSTEM_FONTS = fontTable({
+  Inter: [
+    "-apple-system",
+    "blinkmacsystemfont",
+    "segoe ui",
+    "segoe wpc",
+    "helvetica neue",
+    "helveticaneue-light",
+    "helvetica neue light",
+    "ubuntu",
+    "droid sans",
+    "helvetica",
+    "tahoma",
+    "verdana",
+    "trebuchet ms",
+    "apple color emoji",
+    "segoe ui emoji",
+    "segoe ui symbol",
+    "noto color emoji",
+    "dejavu sans",
+  ],
+  "Roboto Mono": [
+    "jetbrains mono",
+    "sfmono-regular",
+    "sf mono",
+    "menlo",
+    "monaco",
+    "consolas",
+    "dejavu sans mono",
+  ],
+  Arimo: ["arial", "arial narrow", "liberation sans"],
+  Tinos: ["times new roman", "times", "liberation serif"],
+  Lora: ["georgia", "dejavu serif"],
+  Cousine: ["courier new", "courier", "liberation mono"],
+});
+
+export function resolveFamily(stack: string | undefined): string {
+  let fallback: string | undefined;
+  for (const part of splitTopLevel(stack ?? "")) {
+    const name = part
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .trim();
+    if (!name || /^(var|env)\(/i.test(name)) continue;
+    const key = name.toLowerCase();
+    if (["inherit", "initial", "unset", "revert"].includes(key)) continue;
+    const replacement = GENERIC_FONTS.get(key) ?? SYSTEM_FONTS.get(key);
+    if (replacement) {
+      // Genérica/de sistema só vira a fonte se nenhuma real aparecer
+      // depois; a primeira reserva manda (ui-monospace antes de
+      // monospace = mono, não sans).
+      fallback ??= replacement;
+      continue;
+    }
+    return name;
+  }
+  return fallback ?? "Inter";
+}
+
+interface FontChoice {
+  family: string;
+  style: string;
+  size: number;
+}
+
+function fontOf(node: CaptureNode): FontChoice {
+  const family = resolveFamily(node.estilos["font-family"]);
+  const weight = node.estilos["font-weight"] ?? "";
+  let style =
+    weight === "bold" || Number(weight) >= 700
+      ? "Bold"
+      : Number(weight) >= 600
+        ? "Semi Bold"
+        : Number(weight) >= 500
+          ? "Medium"
+          : "Regular";
+  // Roboto Mono não tem Semi Bold no Figma: mandar o estilo gera
+  // fonte ausente com métrica de fallback. Bold mantém o avanço.
+  if (family === "Roboto Mono" && style === "Semi Bold") style = "Bold";
+  return { family, style, size: px(node.estilos["font-size"]) ?? 16 };
+}
+
+// Largura estimada do texto por caractere: decide quebra de linha
+// sem navegador e a folga de auto-width na emissão.
+function estimatedTextWidth(node: CaptureNode, text: string): number {
+  const font = fontOf(node);
+  const mono = /mono|code|courier/i.test(font.family);
+  const tracking =
+    px(node.estilos["letter-spacing"], { fontSize: font.size }) ?? 0;
+  let total = 0;
+  for (const char of text) {
+    let factor: number;
+    if (mono) factor = 0.6;
+    else if (char === " ") factor = 0.28;
+    else if ("ilj.,:;'|!()[]".includes(char)) factor = 0.3;
+    else if ("mwMW@".includes(char)) factor = 0.88;
+    else if (char >= "A" && char <= "Z") factor = 0.68;
+    else if (char >= "0" && char <= "9") factor = 0.56;
+    else if (char === "-") factor = 0.36;
+    else factor = 0.52;
+    total += factor * font.size + tracking;
+  }
+  if (font.style === "Bold" || font.style === "Semi Bold") total *= 1.03;
+  if (node.estilos["text-transform"] === "uppercase") total *= 1.08;
+  return total;
+}
+
+function lineHeightOf(node: CaptureNode): number {
+  const font = fontOf(node);
+  const declared = px(node.estilos["line-height"], { fontSize: font.size });
+  if (declared !== null && declared > 0)
+    return declared < 4 ? declared * font.size : declared;
+  return font.size * 1.4;
+}
+
+// Linhas do texto quebrando por palavra na largura dada.
+function wrappedLineCount(
+  node: CaptureNode,
+  text: string,
+  width: number,
+): number {
+  if (node.estilos["white-space"] === "nowrap") return 1;
+  let lines = 0;
+  for (const paragraph of text.split("\n")) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) {
+      lines++;
+      continue;
+    }
+    let currentWidth = 0;
+    lines++;
+    for (const word of words) {
+      const wordWidth = estimatedTextWidth(node, word);
+      const spaceWidth = currentWidth > 0 ? estimatedTextWidth(node, " ") : 0;
+      if (currentWidth > 0 && currentWidth + spaceWidth + wordWidth > width) {
+        lines++;
+        currentWidth = wordWidth;
+      } else currentWidth += spaceWidth + wordWidth;
+    }
+  }
+  return Math.max(1, lines);
+}
+
+// Filhos efetivos: texto direto de nó misto (label + input, botão +
+// svg) vira span sintético, senão some no .fig.
+function effectiveChildren(node: CaptureNode): CaptureNode[] {
+  const children = [...node.filhos];
+  // Gráfico/grafo reconhecido com bitmap capturado: o texto extraído
+  // é conteúdo do papel, não desenho — como span ele comprimia os
+  // rótulos sobre a caixa vazia. O bitmap já traz barras e rótulos.
+  const recognizedChart =
+    (node.atributos?.["data-briefing-reconhecido"] === "grafico" ||
+      node.atributos?.["data-briefing-reconhecido"] === "grafo") &&
+    Boolean(node.imagem);
+  if (!node.texto || node.tag === "img" || isTextLeaf(node) || recognizedChart)
+    return children;
+  const inherited: Record<string, string> = {};
+  for (const prop of [
+    "color",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "line-height",
+    "letter-spacing",
+    "text-align",
+    "text-transform",
+    "white-space",
+  ]) {
+    const value = node.estilos[prop];
+    if (value) inherited[prop] = value;
+  }
+  // Retângulo do texto direto: sem ele o span nascia no padding do
+  // pai e o ::before em fluxo pintava por cima do texto. Pseudo
+  // antes desloca pelo tamanho + gap; flex/grid centrado centra na
+  // caixa de conteúdo.
+  const parentRect = node.retangulo;
+  const pseudoBefore = children.find(
+    (child) => child.tag === "::before" && !child.oculto && child.retangulo,
+  );
+  const gapPx =
+    px(
+      node.estilos["column-gap"] ??
+        splitSpaces(node.estilos.gap ?? "")[1] ??
+        splitSpaces(node.estilos.gap ?? "")[0],
+    ) ?? 0;
+  const padLeft = paddingSide(node, "left", parentRect?.largura ?? 0);
+  const padRight = paddingSide(node, "right", parentRect?.largura ?? 0);
+  const padTop = paddingSide(node, "top", parentRect?.largura ?? 0);
+  const padBottom = paddingSide(node, "bottom", parentRect?.largura ?? 0);
+  const textWidth = estimatedTextWidth(node, node.texto);
+  const textHeight = lineHeightOf(node);
+  const flexRowParent =
+    /^(inline-)?flex$/.test(node.estilos.display ?? "") &&
+    node.estilos["flex-direction"] !== "column" &&
+    node.estilos["flex-direction"] !== "column-reverse";
+  const gridCenterParent =
+    /^(inline-)?grid$/.test(node.estilos.display ?? "") &&
+    (node.estilos["place-items"]?.includes("center") ||
+      (node.estilos["align-items"] === "center" &&
+        (node.estilos["justify-items"] === "center" ||
+          node.estilos["justify-content"] === "center")));
+  const syntheticRect = parentRect
+    ? {
+        x:
+          parentRect.x +
+          padLeft +
+          (pseudoBefore?.retangulo
+            ? pseudoBefore.retangulo.largura + gapPx
+            : gridCenterParent
+              ? Math.max(
+                  0,
+                  (parentRect.largura - padLeft - padRight - textWidth) / 2,
+                )
+              : 0),
+        y:
+          parentRect.y +
+          ((flexRowParent && node.estilos["align-items"] === "center") ||
+          gridCenterParent
+            ? Math.max(padTop, (parentRect.altura - textHeight) / 2)
+            : padTop),
+        largura: Math.min(
+          textWidth,
+          Math.max(1, parentRect.largura - padLeft - padRight),
+        ),
+        altura: Math.min(
+          textHeight,
+          Math.max(1, parentRect.altura - padTop - padBottom),
+        ),
+      }
+    : undefined;
+  const syntheticSpan: CaptureNode = {
+    tag: "span",
+    classes: [],
+    estilos: { ...inherited, display: "inline" },
+    ...(syntheticRect ? { retangulo: syntheticRect } : {}),
+    // A cor herdada carrega a evidência de constante entre temas:
+    // sem isso o span sintético ligava no token do outro modo e
+    // sumia no modo da tela.
+    ...(node.coresConstantes?.includes("color")
+      ? { coresConstantes: ["color"] }
+      : {}),
+    texto: node.texto,
+    filhos: [],
+  };
+  // ::before é o primeiro item em fluxo: o texto vem depois dele.
+  const pseudoIndex = pseudoBefore ? children.indexOf(pseudoBefore) : -1;
+  children.splice(pseudoIndex + 1, 0, syntheticSpan);
+  return children;
+}
+
+const INLINE_TAGS = new Set(
+  "span a strong em code small label abbr cite mark sub sup time b i u s".split(
+    " ",
+  ),
+);
+
+function isInline(node: CaptureNode): boolean {
+  const display = node.estilos.display;
+  if (display) return display.startsWith("inline");
+  return INLINE_TAGS.has(node.tag);
+}
+
+function isAbsolute(node: CaptureNode): boolean {
+  return (
+    node.estilos.position === "absolute" || node.estilos.position === "fixed"
+  );
+}
+
+// Ordem de pintura entre irmãos, simplificada: z-index explícito em
+// elemento posicionado vence; o resto mantém a ordem do DOM em 0.
+function paintOrderKey(node: CaptureNode): number {
+  const z = Number(node.estilos["z-index"]);
+  if (!Number.isFinite(z)) return 0;
+  const positioned =
+    node.estilos.position !== undefined && node.estilos.position !== "static";
+  return positioned ? z : 0;
+}
+
+// ---------------------------------------------------------------------
+// Layout: caixa de cada nó (largura, altura, posição dos filhos),
+// com ou sem retângulo do navegador. Com retângulo, ele manda. Sem,
+// block/flex/grid/inline de verdade, margem (auto centra),
+// padding/borda, oculto e absoluto fora do fluxo.
+// ---------------------------------------------------------------------
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+interface PlacedChild {
+  node: CaptureNode;
+  x: number;
+  y: number;
+  box: Box;
+}
+
+interface Box extends Size {
+  children: PlacedChild[];
+}
+
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+interface MeasureOptions {
+  ancestorRotation?: number;
+  fill?: boolean;
+  forcedWidth?: number;
+  forcedHeight?: number;
+}
+
+const SCALED_STYLE_PROPS = [
+  "font-size",
+  "line-height",
+  "letter-spacing",
+  "padding",
+  "padding-left",
+  "padding-right",
+  "padding-top",
+  "padding-bottom",
+  "border-radius",
+  "gap",
+  "row-gap",
+  "column-gap",
+  "width",
+  "height",
+];
+
+// Região com scroll horizontal não existe num frame estático: filho
+// único mais largo que o wrap overflow-x:auto (tabela de repos a
+// 420px) escala pra caber — geometria, fonte e padding juntos, como
+// zoom out. Trilha com vários filhos (carrossel) mantém o corte:
+// cada item cabe, a trilha rola por desenho.
+function scaleNodeStyles(node: CaptureNode, scale: number): CaptureNode {
+  const styles = { ...node.estilos };
+  for (const prop of SCALED_STYLE_PROPS) {
+    const value = styles[prop];
+    if (!value) continue;
+    styles[prop] = value.replace(
+      /(-?[\d.]+)px/g,
+      (_match, amount: string) => `${Number(amount) * scale}px`,
+    );
+  }
+  return {
+    ...node,
+    estilos: styles,
+    filhos: node.filhos.map((child) => scaleNodeStyles(child, scale)),
+  };
+}
+
+function scaleBox(box: Box, scale: number): Box {
+  return {
+    width: box.width * scale,
+    height: box.height * scale,
+    children: box.children.map((child) => ({
+      node: scaleNodeStyles(child.node, scale),
+      x: child.x * scale,
+      y: child.y * scale,
+      box: scaleBox(child.box, scale),
+    })),
+  };
+}
+
+function measureContextFor(base: number, viewport: Viewport): MeasureContext {
+  return {
+    base,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
+  };
+}
+
+// Largura intrínseca (shrink-to-fit), limitada ao teto quando o
+// conteúdo pode quebrar; nowrap/flex sem shrink estoura de verdade.
+function intrinsicWidth(
+  node: CaptureNode,
+  ceiling: number,
+  viewport: Viewport,
+  depth = 0,
+): number {
+  if (node.retangulo) return node.retangulo.largura;
+  const ctx = measureContextFor(ceiling, viewport);
+  const cssWidth = px(node.estilos.width, ctx);
+  const horizontalExtras =
+    paddingSide(node, "left", ceiling) +
+    paddingSide(node, "right", ceiling) +
+    borderTotals(node).horizontal;
+  if (cssWidth !== null)
+    return node.estilos["box-sizing"] === "content-box"
+      ? cssWidth + horizontalExtras
+      : cssWidth;
+  if (isTextLeaf(node))
+    return estimatedTextWidth(node, node.texto ?? "") + horizontalExtras;
+  if (node.tag === "img")
+    return Math.min(node.imagem?.largura ?? 300, Math.max(ceiling, 0)) || 300;
+  if (node.tag === "svg") {
+    const viewBox = viewBoxOf(node);
+    return viewBox[2] && viewBox[2] <= 64 ? viewBox[2] : 24;
+  }
+  if (node.tag === "input" || node.tag === "select")
+    return Math.max(
+      120,
+      estimatedTextWidth(node, node.texto ?? "") + horizontalExtras + 16,
+    );
+  if (depth > 12) return Math.min(ceiling, 200);
+  const children = effectiveChildren(node).filter(
+    (child) => !child.oculto && !isAbsolute(child),
+  );
+  if (!children.length)
+    return node.texto
+      ? estimatedTextWidth(node, node.texto) + horizontalExtras
+      : horizontalExtras;
+  const gap = px(node.estilos.gap ?? node.estilos["column-gap"], ctx) ?? 0;
+  const display = node.estilos.display;
+  const outerWidth = (child: CaptureNode): number => {
+    const margin = marginsOf(child, ceiling);
+    return (
+      intrinsicWidth(child, ceiling, viewport, depth + 1) +
+      margin.left +
+      margin.right
+    );
+  };
+  let content: number;
+  if (
+    (display === "flex" || display === "inline-flex") &&
+    node.estilos["flex-direction"] !== "column"
+  ) {
+    content =
+      children.reduce((sum, child) => sum + outerWidth(child), 0) +
+      gap * Math.max(0, children.length - 1);
+    if (node.estilos["flex-wrap"] === "wrap")
+      content = Math.min(content, ceiling);
+  } else if (display === "grid" || display === "inline-grid") {
+    const columns = gridColumns(node, ceiling, viewport, children.length);
+    content =
+      columns.reduce((sum, column) => sum + column, 0) +
+      gap * (columns.length - 1);
+  } else {
+    content = Math.max(...children.map(outerWidth));
+  }
+  const total = content + horizontalExtras;
+  const maxWidth = px(node.estilos["max-width"], ctx);
+  return maxWidth !== null ? Math.min(total, maxWidth) : total;
+}
+
+interface GridTrack {
+  fixed?: number;
+  fr?: number;
+  minimum: number;
+  auto?: boolean;
+}
+
+// Trilhas do grid-template-columns resolvidas em px.
+function gridColumns(
+  node: CaptureNode,
+  innerWidth: number,
+  viewport: Viewport,
+  itemCount: number,
+): number[] {
+  const ctx = measureContextFor(innerWidth, viewport);
+  const gap = px(node.estilos["column-gap"] ?? node.estilos.gap, ctx) ?? 0;
+  const template = node.estilos["grid-template-columns"]?.trim();
+  if (!template || template === "none") return [innerWidth];
+  const readTrack = (part: string): GridTrack => {
+    const minmax = part.match(/^minmax\(([\s\S]+)\)$/);
+    if (minmax?.[1]) {
+      const [minimumRaw = "0", maximumRaw = "1fr"] = splitTopLevel(minmax[1]);
+      const minimum = px(minimumRaw.trim(), ctx) ?? 0;
+      const fr = maximumRaw.trim().match(/^([\d.]+)fr$/);
+      if (fr) return { fr: Number(fr[1]), minimum };
+      const maximum = px(maximumRaw.trim(), ctx);
+      return {
+        fixed: Math.max(minimum, Math.min(maximum ?? minimum, innerWidth)),
+        minimum,
+      };
+    }
+    const fr = part.match(/^([\d.]+)fr$/);
+    if (fr) return { fr: Number(fr[1]), minimum: 0 };
+    if (part === "auto" || part === "max-content" || part === "min-content")
+      return { auto: true, minimum: 0 };
+    return { fixed: px(part, ctx) ?? 0, minimum: 0 };
+  };
+  const tracks: GridTrack[] = [];
+  for (const part of splitSpaces(template)) {
+    const repeat = part.match(/^repeat\(([\s\S]+)\)$/);
+    if (!repeat?.[1]) {
+      tracks.push(readTrack(part));
+      continue;
+    }
+    const [countRaw = "", ...rest] = splitTopLevel(repeat[1]);
+    const trackText = rest.join(",").trim();
+    const count = countRaw.trim();
+    if (count === "auto-fit" || count === "auto-fill") {
+      const track = readTrack(trackText);
+      const minimum = Math.max(1, track.minimum || track.fixed || 200);
+      let repetitions = Math.max(
+        1,
+        Math.floor((innerWidth + gap) / (minimum + gap)),
+      );
+      if (count === "auto-fit")
+        repetitions = Math.min(repetitions, Math.max(1, itemCount));
+      for (let i = 0; i < repetitions; i++) tracks.push({ ...track });
+    } else {
+      const repetitions = Math.max(1, Number(count) || 1);
+      for (const sub of splitSpaces(trackText))
+        for (let i = 0; i < repetitions; i++) tracks.push(readTrack(sub));
+    }
+  }
+  if (!tracks.length) return [innerWidth];
+  const children = effectiveChildren(node).filter(
+    (child) => !child.oculto && !isAbsolute(child),
+  );
+  const widths = tracks.map((track, index) => {
+    if (track.fixed !== undefined) return track.fixed;
+    if (track.auto) {
+      const items = children.filter(
+        (_child, childIndex) => childIndex % tracks.length === index,
+      );
+      return items.length
+        ? Math.max(
+            ...items.map((child) =>
+              intrinsicWidth(child, innerWidth, viewport),
+            ),
+          )
+        : 0;
+    }
+    return track.minimum;
+  });
+  const totalFr = tracks.reduce((sum, track) => sum + (track.fr ?? 0), 0);
+  if (totalFr > 0) {
+    const fixedTotal =
+      tracks.reduce(
+        (sum, track, index) => sum + (track.fr ? 0 : (widths[index] ?? 0)),
+        0,
+      ) +
+      gap * (tracks.length - 1);
+    // minmax(min, 1fr): min é piso da trilha, não base somada ao fr.
+    let remaining = Math.max(0, innerWidth - fixedTotal);
+    let remainingFr = totalFr;
+    const pending = tracks
+      .map((track, index) => ({ track, index }))
+      .filter(({ track }) => track.fr);
+    for (const { track, index } of pending) {
+      const proportional = (remaining * (track.fr ?? 0)) / remainingFr;
+      if (proportional < track.minimum) {
+        widths[index] = track.minimum;
+        remaining -= track.minimum;
+        remainingFr -= track.fr ?? 0;
+      }
+    }
+    for (const { track, index } of pending) {
+      if ((widths[index] ?? 0) <= track.minimum && remainingFr > 0)
+        widths[index] = Math.max(
+          track.minimum,
+          (remaining * (track.fr ?? 0)) / remainingFr,
+        );
+    }
+  }
+  return widths;
+}
+
+function gridSpan(node: CaptureNode): number {
+  const value = node.estilos["grid-column"] ?? "";
+  const span = value.match(/span\s+(\d+)/);
+  if (span) return Math.max(1, Number(span[1]));
+  const range = value.match(/^(\d+)\s*\/\s*(-?\d+)$/);
+  if (range && Number(range[2]) > 0)
+    return Math.max(1, Number(range[2]) - Number(range[1]));
+  return 1;
+}
+
+// Rotação CSS do nó (computed style vem como matrix(a,b,c,d,tx,ty)).
+// Retângulo capturado de elemento rotacionado é o AABB: emitir
+// filhos com coordenadas AABB dentro de frame rotacionado
+// sobrepunha as linhas no Figma real.
+function rotationOf(node: CaptureNode): number {
+  const transform = node.estilos.transform ?? "";
+  const matrix = transform.match(
+    /matrix\((-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),/,
+  );
+  if (matrix) return Math.atan2(Number(matrix[2]), Number(matrix[1]));
+  const rotate = transform.match(/rotate\((-?[\d.]+)deg\)/);
+  return rotate ? (Number(rotate[1]) * Math.PI) / 180 : 0;
+}
+
+function unrotatedSize(width: number, height: number, angle: number): Size {
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const determinant = cos * cos - sin * sin;
+  if (Math.abs(determinant) < 0.01) return { width, height };
+  return {
+    width: Math.max(0, (width * cos - height * sin) / determinant),
+    height: Math.max(0, (height * cos - width * sin) / determinant),
+  };
+}
+
+// Distribuição do espaço livre no eixo principal (justify-content).
+function justifyDistribution(
+  justify: string | undefined,
+  free: number,
+  itemCount: number,
+): { start: number; extraGap: number } {
+  if (justify === "center") return { start: free / 2, extraGap: 0 };
+  if (justify === "flex-end" || justify === "end")
+    return { start: free, extraGap: 0 };
+  if (justify === "space-between" && itemCount > 1)
+    return { start: 0, extraGap: free / (itemCount - 1) };
+  if (justify === "space-around" && itemCount) {
+    const extraGap = free / itemCount;
+    return { start: extraGap / 2, extraGap };
+  }
+  if (justify === "space-evenly" && itemCount) {
+    const extraGap = free / (itemCount + 1);
+    return { start: extraGap, extraGap };
+  }
+  return { start: 0, extraGap: 0 };
+}
+
+function measureNode(
+  node: CaptureNode,
+  availableWidth: number,
+  viewport: Viewport,
+  options: MeasureOptions = {},
+): Box {
+  const widthCtx = measureContextFor(availableWidth, viewport);
+  const heightCtx = { ...widthCtx, base: viewport.height };
+  const padLeft = paddingSide(node, "left", availableWidth);
+  const padRight = paddingSide(node, "right", availableWidth);
+  const padTop = paddingSide(node, "top", availableWidth);
+  const padBottom = paddingSide(node, "bottom", availableWidth);
+  const border = borderTotals(node);
+  const margin = marginsOf(node, availableWidth);
+  const borderBox = node.estilos["box-sizing"] !== "content-box";
+
+  // Retângulo do navegador manda: posição dos filhos é o retângulo
+  // deles menos o do pai (scroll em 0 na captura).
+  if (node.retangulo) {
+    const angle = rotationOf(node) || (options.ancestorRotation ?? 0);
+    const realSize = angle
+      ? unrotatedSize(node.retangulo.largura, node.retangulo.altura, angle)
+      : { width: node.retangulo.largura, height: node.retangulo.altura };
+    const rawChildren = effectiveChildren(node);
+    const visibleChildren = rawChildren.filter((child) => !child.oculto);
+    const scrollFitScale = (child: CaptureNode): number => {
+      const overflowX = `${node.estilos.overflow ?? ""} ${node.estilos["overflow-x"] ?? ""}`;
+      if (!/auto|scroll/.test(overflowX)) return 1;
+      if (visibleChildren.length !== 1 || visibleChildren[0] !== child)
+        return 1;
+      const childWidth = child.retangulo?.largura ?? 0;
+      const wrapWidth = node.retangulo?.largura ?? 0;
+      if (!childWidth || !wrapWidth || childWidth <= wrapWidth + 2) return 1;
+      const scale = wrapWidth / childWidth;
+      return scale >= 0.4 ? scale : 1;
+    };
+    const children = rawChildren.map((rawChild) => {
+      const scale = scrollFitScale(rawChild);
+      const child = scale < 1 ? scaleNodeStyles(rawChild, scale) : rawChild;
+      const measured = measureNode(
+        rawChild,
+        node.retangulo?.largura ?? availableWidth,
+        viewport,
+        {
+          fill: false,
+          ...(angle ? { ancestorRotation: angle } : {}),
+        },
+      );
+      const box = scale < 1 ? scaleBox(measured, scale) : measured;
+      let x = child.retangulo
+        ? child.retangulo.x - (node.retangulo?.x ?? 0)
+        : padLeft;
+      let y = child.retangulo
+        ? child.retangulo.y - (node.retangulo?.y ?? 0)
+        : padTop;
+      if (angle && child.retangulo && node.retangulo) {
+        // Centro do filho no AABB do pai -> espaço sem rotação.
+        const parentRect = node.retangulo;
+        const centerAabbX =
+          child.retangulo.x +
+          child.retangulo.largura / 2 -
+          (parentRect.x + parentRect.largura / 2);
+        const centerAabbY =
+          child.retangulo.y +
+          child.retangulo.altura / 2 -
+          (parentRect.y + parentRect.altura / 2);
+        const cos = Math.cos(-angle);
+        const sin = Math.sin(-angle);
+        const centerX = centerAabbX * cos - centerAabbY * sin;
+        const centerY = centerAabbX * sin + centerAabbY * cos;
+        x = centerX + realSize.width / 2 - box.width / 2;
+        y = centerY + realSize.height / 2 - box.height / 2;
+      }
+      return { node: child, x, y, box };
+    });
+    return {
+      width: Math.max(0, realSize.width),
+      height: Math.max(0, realSize.height),
+      children,
+    };
+  }
+
+  // --- largura ---
+  const cssWidthRaw = node.estilos.width?.trim();
+  const cssWidth =
+    cssWidthRaw &&
+    !/^(auto|fit-content|max-content|min-content)$/.test(cssWidthRaw)
+      ? px(cssWidthRaw, widthCtx)
+      : null;
+  let width: number;
+  if (options.forcedWidth !== undefined) width = options.forcedWidth;
+  else if (cssWidth !== null)
+    width = borderBox
+      ? cssWidth
+      : cssWidth + padLeft + padRight + border.horizontal;
+  else if (node.tag === "img" && node.imagem?.largura)
+    width = Math.min(node.imagem.largura, availableWidth);
+  else if (
+    options.fill &&
+    !isInline(node) &&
+    !/^(fit-content|max-content|min-content)$/.test(cssWidthRaw ?? "")
+  )
+    width = availableWidth - margin.left - margin.right;
+  else
+    width = Math.min(
+      intrinsicWidth(node, availableWidth, viewport),
+      Math.max(0, availableWidth - margin.left - margin.right),
+    );
+  const maxWidth = px(node.estilos["max-width"], widthCtx);
+  const minWidth = px(node.estilos["min-width"], widthCtx);
+  if (maxWidth !== null && options.forcedWidth === undefined)
+    width = Math.min(
+      width,
+      borderBox ? maxWidth : maxWidth + padLeft + padRight + border.horizontal,
+    );
+  if (minWidth !== null) width = Math.max(width, minWidth);
+  width = Math.max(0, width);
+  const innerWidth = Math.max(
+    0,
+    width - padLeft - padRight - border.horizontal,
+  );
+  const originX = padLeft + border.horizontal / 2;
+  const originY = padTop + border.vertical / 2;
+
+  // --- altura definida (antes dos filhos: justify distribui nela) ---
+  const cssHeightRaw = node.estilos.height?.trim();
+  let cssHeight =
+    cssHeightRaw && cssHeightRaw !== "auto"
+      ? px(cssHeightRaw, heightCtx)
+      : null;
+  if (cssHeight !== null && !borderBox)
+    cssHeight += padTop + padBottom + border.vertical;
+  if (options.forcedHeight !== undefined) cssHeight = options.forcedHeight;
+
+  // --- filhos / conteúdo ---
+  const children = effectiveChildren(node);
+  const placed: PlacedChild[] = [];
+  let contentHeight = 0;
+
+  const placeAbsolutes = (parentHeight: number): void => {
+    for (const child of children.filter(isAbsolute)) {
+      const childMargin = marginsOf(child, innerWidth);
+      const left = px(child.estilos.left, { ...widthCtx, base: width });
+      const right = px(child.estilos.right, { ...widthCtx, base: width });
+      const top = px(child.estilos.top, { ...heightCtx, base: parentHeight });
+      const bottom = px(child.estilos.bottom, {
+        ...heightCtx,
+        base: parentHeight,
+      });
+      const forcedWidth =
+        left !== null && right !== null && !child.estilos.width
+          ? Math.max(0, width - left - right)
+          : undefined;
+      const box = measureNode(child, width, viewport, {
+        fill: false,
+        ...(forcedWidth !== undefined ? { forcedWidth } : {}),
+      });
+      const x =
+        left !== null
+          ? left + childMargin.left
+          : right !== null
+            ? width - right - box.width - childMargin.right
+            : Math.max(0, (width - box.width) / 2);
+      const y =
+        top !== null
+          ? top + childMargin.top
+          : bottom !== null
+            ? parentHeight - bottom - box.height - childMargin.bottom
+            : Math.max(0, (parentHeight - box.height) / 2);
+      placed.push({ node: child, x, y, box });
+    }
+  };
+  const placeHidden = (child: CaptureNode, x: number, y: number): void => {
+    placed.push({
+      node: child,
+      x,
+      y,
+      box: measureNode(child, innerWidth, viewport, { fill: false }),
+    });
+  };
+
+  if (isTextLeaf(node)) {
+    const lines = wrappedLineCount(
+      node,
+      node.texto ?? "",
+      Math.max(8, innerWidth),
+    );
+    contentHeight = lines * lineHeightOf(node);
+  } else if (node.tag === "svg") {
+    const viewBox = viewBoxOf(node);
+    const scale = viewBox[2] && viewBox[2] > 0 ? width / viewBox[2] : 1;
+    for (const child of children) {
+      const box = measureNode(child, width, viewport, { fill: false });
+      const x = child.atributos?.x ? Number(child.atributos.x) * scale : 0;
+      const y = child.atributos?.y ? Number(child.atributos.y) * scale : 0;
+      placed.push({ node: child, x, y, box });
+    }
+    contentHeight =
+      viewBox[3] && viewBox[2] ? (width * viewBox[3]) / viewBox[2] : width;
+  } else if (children.length) {
+    const display = node.estilos.display;
+    const inFlow = children.filter((child) => !isAbsolute(child));
+    const gapParts = splitSpaces(node.estilos.gap ?? "");
+    const rowGap = px(node.estilos["row-gap"] ?? gapParts[0], widthCtx) ?? 0;
+    const columnGap =
+      px(node.estilos["column-gap"] ?? gapParts[1] ?? gapParts[0], widthCtx) ??
+      0;
+
+    if (display === "grid" || display === "inline-grid") {
+      const columns = gridColumns(
+        node,
+        innerWidth,
+        viewport,
+        inFlow.filter((child) => !child.oculto).length,
+      );
+      const columnX: number[] = [];
+      let accumulated = originX;
+      for (const column of columns) {
+        columnX.push(accumulated);
+        accumulated += column + columnGap;
+      }
+      for (const child of inFlow.filter((candidate) => candidate.oculto))
+        placeHidden(child, originX, originY);
+      const visible = inFlow.filter((child) => !child.oculto);
+      let y = originY;
+      let index = 0;
+      while (index < visible.length) {
+        const rowItems: {
+          node: CaptureNode;
+          x: number;
+          box: Box;
+          margin: Margins;
+        }[] = [];
+        let column = 0;
+        while (index < visible.length && column < columns.length) {
+          const child = visible[index];
+          if (!child) break;
+          const span = Math.min(gridSpan(child), columns.length - column);
+          const itemWidth =
+            columns
+              .slice(column, column + span)
+              .reduce((sum, c) => sum + c, 0) +
+            columnGap * (span - 1);
+          const childMargin = marginsOf(child, innerWidth);
+          const justifySelf =
+            child.estilos["justify-self"] ?? node.estilos["place-items"];
+          const box = measureNode(child, itemWidth, viewport, {
+            fill: !(
+              justifySelf === "center" ||
+              justifySelf === "start" ||
+              justifySelf === "end" ||
+              justifySelf === "flex-start" ||
+              justifySelf === "flex-end"
+            ),
+          });
+          let x = (columnX[column] ?? originX) + childMargin.left;
+          if (box.width < itemWidth) {
+            if (justifySelf === "center") x += (itemWidth - box.width) / 2;
+            else if (justifySelf === "end" || justifySelf === "flex-end")
+              x += itemWidth - box.width;
+          }
+          rowItems.push({ node: child, x, box, margin: childMargin });
+          column += span;
+          index++;
+        }
+        const rowHeight = Math.max(
+          0,
+          ...rowItems.map(
+            (item) => item.box.height + item.margin.top + item.margin.bottom,
+          ),
+        );
+        for (const item of rowItems) {
+          const align = node.estilos["align-items"];
+          if (
+            (!align || align === "stretch" || align === "normal") &&
+            !item.node.estilos.height &&
+            item.box.height < rowHeight
+          )
+            item.box.height = rowHeight - item.margin.top - item.margin.bottom;
+          let itemY = y + item.margin.top;
+          if (align === "center") itemY += (rowHeight - item.box.height) / 2;
+          else if (align === "end" || align === "flex-end")
+            itemY += rowHeight - item.box.height;
+          placed.push({ node: item.node, x: item.x, y: itemY, box: item.box });
+        }
+        y += rowHeight + rowGap;
+      }
+      contentHeight = Math.max(0, y - rowGap - originY);
+    } else if (
+      (display === "flex" || display === "inline-flex") &&
+      node.estilos["flex-direction"] !== "column" &&
+      node.estilos["flex-direction"] !== "column-reverse"
+    ) {
+      // Flex linha: base (basis/width/intrínseca), grow/shrink, wrap.
+      interface FlexItem {
+        node: CaptureNode;
+        box: Box;
+        margin: Margins;
+        base: number;
+      }
+      const items: FlexItem[] = [];
+      for (const child of inFlow) {
+        const childMargin = marginsOf(child, innerWidth);
+        if (child.oculto) {
+          placeHidden(child, originX, originY);
+          continue;
+        }
+        const basisRaw = child.estilos["flex-basis"]?.trim();
+        const basis =
+          basisRaw && basisRaw !== "auto" && basisRaw !== "content"
+            ? px(basisRaw, { ...widthCtx, base: innerWidth })
+            : null;
+        const base =
+          basis ??
+          px(child.estilos.width, { ...widthCtx, base: innerWidth }) ??
+          (node.tag === "tr"
+            ? innerWidth / Math.max(1, inFlow.filter((c) => !c.oculto).length)
+            : intrinsicWidth(child, innerWidth, viewport));
+        items.push({
+          node: child,
+          margin: childMargin,
+          base: Math.max(0, base),
+          box: { width: 0, height: 0, children: [] },
+        });
+      }
+      const lines: FlexItem[][] = [];
+      if (node.estilos["flex-wrap"] === "wrap") {
+        let currentLine: FlexItem[] = [];
+        let occupied = 0;
+        for (const item of items) {
+          const itemWidth = item.base + item.margin.left + item.margin.right;
+          if (
+            currentLine.length &&
+            occupied + columnGap + itemWidth > innerWidth
+          ) {
+            lines.push(currentLine);
+            currentLine = [];
+            occupied = 0;
+          }
+          occupied += (currentLine.length ? columnGap : 0) + itemWidth;
+          currentLine.push(item);
+        }
+        if (currentLine.length) lines.push(currentLine);
+      } else if (items.length) lines.push(items);
+
+      let y = originY;
+      for (const line of lines) {
+        const occupiedBase =
+          line.reduce(
+            (sum, item) =>
+              sum + item.base + item.margin.left + item.margin.right,
+            0,
+          ) +
+          columnGap * Math.max(0, line.length - 1);
+        const free = innerWidth - occupiedBase;
+        const totalGrow = line.reduce(
+          (sum, item) => sum + (Number(item.node.estilos["flex-grow"]) || 0),
+          0,
+        );
+        const totalShrink = line.reduce(
+          (sum, item) =>
+            sum +
+            (Number(item.node.estilos["flex-shrink"] ?? 1) || 0) * item.base,
+          0,
+        );
+        for (const item of line) {
+          let itemWidth = item.base;
+          const grow = Number(item.node.estilos["flex-grow"]) || 0;
+          const shrink = Number(item.node.estilos["flex-shrink"] ?? 1) || 0;
+          if (free > 0 && totalGrow > 0) itemWidth += (free * grow) / totalGrow;
+          else if (free < 0 && totalShrink > 0 && shrink > 0)
+            itemWidth = Math.max(
+              0,
+              itemWidth + (free * shrink * item.base) / totalShrink,
+            );
+          item.box = measureNode(item.node, innerWidth, viewport, {
+            forcedWidth: itemWidth,
+          });
+        }
+        const occupiedFinal =
+          line.reduce(
+            (sum, item) =>
+              sum + item.box.width + item.margin.left + item.margin.right,
+            0,
+          ) +
+          columnGap * Math.max(0, line.length - 1);
+        const leftover = Math.max(0, innerWidth - occupiedFinal);
+        const distribution = justifyDistribution(
+          node.estilos["justify-content"],
+          leftover,
+          line.length,
+        );
+        let x = originX + distribution.start;
+        const lineHeight = Math.max(
+          cssHeight !== null && lines.length === 1
+            ? cssHeight - padTop - padBottom - border.vertical
+            : 0,
+          ...line.map(
+            (item) => item.box.height + item.margin.top + item.margin.bottom,
+          ),
+        );
+        for (const item of line) {
+          const align =
+            item.node.estilos["align-self"] ?? node.estilos["align-items"];
+          if (
+            (!align || align === "stretch" || align === "normal") &&
+            !item.node.estilos.height &&
+            item.box.height < lineHeight
+          )
+            item.box.height = lineHeight - item.margin.top - item.margin.bottom;
+          let itemY = y + item.margin.top;
+          if (align === "center") itemY += (lineHeight - item.box.height) / 2;
+          else if (align === "flex-end" || align === "end")
+            itemY += lineHeight - item.box.height;
+          if (item.margin.autoTop && cssHeight !== null)
+            itemY = Math.max(itemY, cssHeight - padBottom - item.box.height);
+          placed.push({
+            node: item.node,
+            x: x + item.margin.left,
+            y: itemY,
+            box: item.box,
+          });
+          x +=
+            item.margin.left +
+            item.box.width +
+            item.margin.right +
+            columnGap +
+            distribution.extraGap;
+        }
+        y += lineHeight + rowGap;
+      }
+      contentHeight = Math.max(0, y - rowGap - originY);
+    } else if (display === "flex" || display === "inline-flex") {
+      // Flex coluna.
+      const align = node.estilos["align-items"];
+      const stretch = !align || align === "stretch" || align === "normal";
+      const items: { node: CaptureNode; box: Box; margin: Margins }[] = [];
+      for (const child of inFlow) {
+        const childMargin = marginsOf(child, innerWidth);
+        if (child.oculto) {
+          placeHidden(child, originX, originY);
+          continue;
+        }
+        const box = measureNode(child, innerWidth, viewport, { fill: stretch });
+        items.push({ node: child, box, margin: childMargin });
+      }
+      const occupied =
+        items.reduce(
+          (sum, item) =>
+            sum + item.box.height + item.margin.top + item.margin.bottom,
+          0,
+        ) +
+        rowGap * Math.max(0, items.length - 1);
+      const innerHeight =
+        cssHeight !== null
+          ? cssHeight - padTop - padBottom - border.vertical
+          : occupied;
+      const leftover = Math.max(0, innerHeight - occupied);
+      const distribution = justifyDistribution(
+        node.estilos["justify-content"],
+        leftover,
+        items.length,
+      );
+      let y = originY + distribution.start;
+      for (const item of items) {
+        let x = originX + item.margin.left;
+        if (item.box.width < innerWidth) {
+          if (
+            align === "center" ||
+            (item.margin.autoLeft && item.margin.autoRight)
+          )
+            x = originX + (innerWidth - item.box.width) / 2;
+          else if (align === "flex-end" || align === "end")
+            x = originX + innerWidth - item.box.width - item.margin.right;
+        }
+        placed.push({
+          node: item.node,
+          x,
+          y: y + item.margin.top,
+          box: item.box,
+        });
+        y +=
+          item.margin.top +
+          item.box.height +
+          item.margin.bottom +
+          rowGap +
+          distribution.extraGap;
+      }
+      contentHeight = occupied;
+    } else {
+      // Block + fluxo inline.
+      let y = originY;
+      let previousMarginBottom = 0;
+      let index = 0;
+      while (index < inFlow.length) {
+        const child = inFlow[index];
+        if (!child) break;
+        if (child.oculto) {
+          placeHidden(child, originX, y);
+          index++;
+          continue;
+        }
+        if (isInline(child) && child.tag !== "img") {
+          // Linha inline: itens lado a lado quebrando na largura.
+          let x = originX;
+          let inlineLineHeight = 0;
+          while (index < inFlow.length) {
+            const item = inFlow[index];
+            if (!item || item.oculto || !isInline(item) || item.tag === "img")
+              break;
+            const itemMargin = marginsOf(item, innerWidth);
+            const box = measureNode(item, innerWidth, viewport, {
+              fill: false,
+            });
+            const itemWidth = box.width + itemMargin.left + itemMargin.right;
+            if (x > originX && x + itemWidth > originX + innerWidth) {
+              y += inlineLineHeight;
+              x = originX;
+              inlineLineHeight = 0;
+            }
+            placed.push({
+              node: item,
+              x: x + itemMargin.left,
+              y: y + Math.max(previousMarginBottom, itemMargin.top),
+              box,
+            });
+            x += itemWidth + 4;
+            inlineLineHeight = Math.max(
+              inlineLineHeight,
+              box.height + itemMargin.top + itemMargin.bottom,
+            );
+            index++;
+          }
+          y += inlineLineHeight;
+          previousMarginBottom = 0;
+          continue;
+        }
+        const childMargin = marginsOf(child, innerWidth);
+        const box = measureNode(child, innerWidth, viewport, { fill: true });
+        let x = originX + childMargin.left;
+        if (
+          box.width < innerWidth &&
+          childMargin.autoLeft &&
+          childMargin.autoRight
+        )
+          x = originX + (innerWidth - box.width) / 2;
+        else if (box.width < innerWidth && childMargin.autoLeft)
+          x = originX + innerWidth - box.width;
+        const itemY = y + Math.max(previousMarginBottom, childMargin.top);
+        placed.push({ node: child, x, y: itemY, box });
+        y = itemY + box.height;
+        previousMarginBottom = childMargin.bottom;
+        index++;
+      }
+      contentHeight = Math.max(0, y + previousMarginBottom - originY);
+    }
+  } else if (node.texto) {
+    contentHeight =
+      wrappedLineCount(node, node.texto, Math.max(8, innerWidth)) *
+      lineHeightOf(node);
+  }
+
+  // --- altura final ---
+  const aspectRaw = node.estilos["aspect-ratio"]?.trim();
+  const aspect =
+    aspectRaw?.match(/^([\d.]+)\s*\/\s*([\d.]+)$/) ??
+    (aspectRaw && /^[\d.]+$/.test(aspectRaw)
+      ? [aspectRaw, aspectRaw, "1"]
+      : null);
+  let height: number;
+  if (cssHeight !== null) height = cssHeight;
+  else if (aspect?.[1] && aspect[2])
+    height = (width * Number(aspect[2])) / Number(aspect[1]);
+  else if (node.tag === "img" && node.imagem?.largura && node.imagem.altura)
+    height = (width * node.imagem.altura) / node.imagem.largura;
+  else if (
+    node.tag === "canvas" &&
+    node.atributos?.width &&
+    node.atributos.height
+  )
+    height =
+      (width * Number(node.atributos.height)) / Number(node.atributos.width);
+  else if (node.tag === "input" || node.tag === "select")
+    height = lineHeightOf(node) + padTop + padBottom + border.vertical;
+  else if (node.tag === "textarea")
+    height =
+      lineHeightOf(node) * (Number(node.atributos?.rows) || 3) +
+      padTop +
+      padBottom +
+      border.vertical;
+  else if (node.tag === "hr") height = Math.max(1, border.vertical);
+  else height = contentHeight + padTop + padBottom + border.vertical;
+  const minHeight = px(node.estilos["min-height"], heightCtx);
+  const maxHeight = px(node.estilos["max-height"], heightCtx);
+  if (minHeight !== null) height = Math.max(height, minHeight);
+  if (maxHeight !== null) height = Math.min(height, maxHeight);
+  height = Math.max(0, height);
+
+  placeAbsolutes(height);
+  // Ordem do documento preservada (absoluto não vai pro fim da
+  // pilha de camadas).
+  const documentOrder = new Map(children.map((child, index) => [child, index]));
+  placed.sort(
+    (a, b) =>
+      (documentOrder.get(a.node) ?? 0) - (documentOrder.get(b.node) ?? 0),
+  );
+  return { width, height, children: placed };
+}
+
+// ---------------------------------------------------------------------
+// Contexto de emissão e paints ligados ao tema
+// ---------------------------------------------------------------------
+
+interface SymbolText {
+  guid: Obj;
+  path: string;
+  characters: string;
+}
+interface SymbolImage {
+  guid: Obj;
+  path: string;
+  src: string;
+}
+interface SymbolNode {
+  guid: Obj;
+  path: string;
+  hidden: boolean;
+}
+interface SymbolInfo {
+  guid: Obj;
+  size: Size;
+  name: string;
+  texts: SymbolText[];
+  images: SymbolImage[];
+  nodes: SymbolNode[];
+}
+
+interface VariableRef {
+  guid: Obj;
+}
+
+interface ThemeToken {
+  name: string;
+  ref: VariableRef;
+  claro: string | null;
+  escuro: string | null;
+}
+
+interface EmitContext {
+  nodes: Obj[];
+  blobs: Uint8Array[];
+  blobIndex: Map<string, number>;
+  nextLocal: number;
+  symbols: Map<string, SymbolInfo>;
+  collectingTexts?: SymbolText[];
+  collectingImages?: SymbolImage[];
+  collectingNodes?: SymbolNode[];
+  currentPath?: string | undefined;
+  textPathQueue?: string[];
+  imagePathQueue?: string[];
+  viewport: Viewport;
+  images: Map<string, Uint8Array>;
+  currentSvgScale?: number;
+  // Variáveis do theme pré-alocadas (nome --x -> guid do nó
+  // VARIABLE) pra paint nascer ligado via colorVar.
+  variables: Map<string, VariableRef>;
+  // Valores por modo e tokens com o par claro/escuro: a captura de
+  // uma tela clara traz rgb do modo claro, e casar só por valor é
+  // ambíguo (#fafafa é --page no claro e --text no escuro). O
+  // casamento usa tema da tela/modelo + papel do paint + par de
+  // modos. currentTheme é o tema da tela/símbolo sendo emitido.
+  themeValues: Record<ThemeName, Map<string, string>>;
+  themeTokens: ThemeToken[];
+  currentTheme: ThemeName;
+}
+
+function registerBlob(ctx: EmitContext, bytes: Uint8Array): number {
+  const key = [...bytes].join(",");
+  const existing = ctx.blobIndex.get(key);
+  if (existing !== undefined) return existing;
+  const index = ctx.blobs.length;
+  ctx.blobs.push(bytes);
+  ctx.blobIndex.set(key, index);
+  return index;
+}
+
+function rectangleBlob(
+  width: number,
+  height: number,
+  radius: number,
+): Uint8Array {
+  const clamped = Math.max(0, Math.min(radius, width / 2, height / 2));
+  return commandsBlob(roundedRectCommands(0, 0, width, height, clamped), 1);
+}
+
+// Referência a um nó VARIABLE local: só o guid. key/assetRef são
+// endereço de asset publicado de biblioteca; variável local com key
+// some do painel de variáveis do arquivo.
+function variableBinding(ref: VariableRef): Obj {
+  return {
+    value: { alias: { guid: ref.guid } },
+    dataType: "ALIAS",
+    resolvedDataType: "COLOR",
+  };
+}
+
+function solidPaint(color: Rgba, ref?: VariableRef | null): Obj {
+  return {
+    type: "SOLID",
+    color: { ...color, a: 1 },
+    opacity: color.a,
+    visible: true,
+    blendMode: "NORMAL",
+    ...(ref ? { colorVar: variableBinding(ref) } : {}),
+  };
+}
+
+function colorKey(color: Record<string, unknown>): string {
+  const channel = (value: unknown): number =>
+    Math.round(Math.max(0, Math.min(1, Number(value ?? 0))) * 255);
+  return `${channel(color.r)},${channel(color.g)},${channel(color.b)},${channel(color.a ?? 1)}`;
+}
+
+// Papel do paint e papel do token pelo nome. Valor igual em tokens
+// diferentes é ambíguo: #18181b é --text no claro e --surface no
+// escuro. Sem origem var(--x) na captura (computed style entrega
+// rgb), quem desambigua é papel + par claro/escuro: paint de texto
+// nunca liga em token de fundo/borda, fundo nunca em token de
+// texto/borda. Token neutro (marca, estado) serve a qualquer papel.
+// Nome fora do vocabulário conhecido é neutro — na dúvida, literal
+// é mais honesto que vínculo invertido.
+type PaintRole = "text" | "background" | "border" | "svg";
+type TokenRole = "text" | "background" | "border" | "neutral";
+
+function tokenRole(name: string): TokenRole {
+  const bare = name.replace(/^--/, "").toLowerCase();
+  if (
+    /(^|-)(text|foreground|ink|muted|subtle|caption|placeholder|heading|body-text)(-|$)/.test(
+      bare,
+    )
+  )
+    return "text";
+  if (/(^|-)(line|border|divider|outline|separator|stroke)(-|$)/.test(bare))
+    return "border";
+  if (
+    /(^|-)(page|surface|background|bg|card|panel|overlay|canvas|base|sheet|popover)(-|$)/.test(
+      bare,
+    )
+  )
+    return "background";
+  return "neutral";
+}
+
+const COMPATIBLE_TOKEN_ROLES: Record<PaintRole, TokenRole[]> = {
+  text: ["text", "neutral"],
+  background: ["background", "neutral"],
+  // Borda/stroke de ícone costuma ser cor de texto; fundo não.
+  border: ["border", "text", "neutral"],
+  svg: ["text", "background", "neutral"],
+};
+
+// Qual variável liga este paint: var(--x) explícito manda. Cor
+// literal só liga token cujo valor NO TEMA DA TELA/MODELO é
+// exatamente a cor do paint — ligar pelo valor do outro modo
+// recolore o paint no modo da tela. Cor que só existe no outro
+// modo, ou sem candidato compatível com o papel, fica literal.
+// Só liga se o par claro/escuro for único; ambiguidade real fica
+// literal, nunca chute.
+function variableForPaint(
+  ctx: EmitContext,
+  rawValue: string | undefined,
+  resolvedColor: Rgba | null,
+  role: PaintRole = "background",
+  constant = false,
+): VariableRef | null {
+  const explicit = rawValue
+    ?.trim()
+    .match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
+  if (explicit?.[1]) return ctx.variables.get(explicit[1]) ?? null;
+  // Cor constante entre temas (evidência do par claro/escuro):
+  // literal nos dois modos, nunca token.
+  if (constant) return null;
+  if (!resolvedColor) return null;
+  const key = colorKey(resolvedColor);
+  const compatible = (token: ThemeToken): boolean =>
+    COMPATIBLE_TOKEN_ROLES[role].includes(tokenRole(token.name));
+  let candidates = ctx.themeTokens.filter(
+    (token) => token[ctx.currentTheme] === key && compatible(token),
+  );
+  // color-mix com var(--page) a 78% computa o rgb da página com
+  // alfa .78: liga o token, o alfa vai na opacidade do paint.
+  if (!candidates.length && resolvedColor.a < 1) {
+    const rgb = key.split(",").slice(0, 3).join(",");
+    candidates = ctx.themeTokens.filter(
+      (token) =>
+        (token[ctx.currentTheme] ?? "").split(",").slice(0, 3).join(",") ===
+          rgb && compatible(token),
+    );
+  }
+  if (!candidates.length) return null;
+  const pairs = new Set(
+    candidates.map((token) => `${token.claro}|${token.escuro}`),
+  );
+  return pairs.size === 1 ? (candidates[0]?.ref ?? null) : null;
+}
+
+// Tema do modelo de componente quando o bundle não traz temaModelo:
+// qual modo explica mais cores literais da subárvore. Empate ou sem
+// evidência = tema padrão.
+function inferModelTheme(
+  ctx: EmitContext,
+  model: CaptureNode,
+  fallback: ThemeName,
+): ThemeName {
+  const score: Record<ThemeName, number> = { claro: 0, escuro: 0 };
+  const visit = (node: CaptureNode): void => {
+    for (const prop of [
+      "color",
+      "background-color",
+      "border-color",
+      "fill",
+      "stroke",
+    ]) {
+      const raw = node.estilos[prop];
+      if (!raw || raw.includes("var(")) continue;
+      const color = parseCssColor(raw);
+      if (!color) continue;
+      const key = colorKey(color);
+      for (const mode of ["claro", "escuro"] as const)
+        if (ctx.themeTokens.some((token) => token[mode] === key)) score[mode]++;
+    }
+    for (const child of node.filhos) visit(child);
+  };
+  visit(model);
+  if (score.claro === score.escuro) return fallback;
+  return score.claro > score.escuro ? "claro" : "escuro";
+}
+
+// Cor de um estilo resolvendo var(--x) pelo valor do tema atual (a
+// captura via navegador entrega rgb literal; via fetch pode
+// entregar var()).
+function styleColor(
+  ctx: EmitContext,
+  rawValue: string | undefined,
+): Rgba | null {
+  if (!rawValue) return null;
+  const explicit = rawValue
+    .trim()
+    .match(/^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]*))?\)$/);
+  if (explicit?.[1]) {
+    const value =
+      ctx.themeValues[ctx.currentTheme].get(explicit[1]) ?? explicit[2];
+    return value ? parseCssColor(value) : null;
+  }
+  return parseCssColor(rawValue);
+}
+
+function commonFields(
+  ctx: EmitContext,
+  parent: Obj,
+  index: number,
+  type: string,
+  name: string,
+  size: Size,
+  x: number,
+  y: number,
+  visible: boolean,
+): Obj {
+  const local = ctx.nextLocal++;
+  return {
+    guid: guidOf(1, local),
+    phase: "CREATED",
+    parentIndex: { guid: parent, position: siblingPosition(index) },
+    type,
+    name,
+    visible,
+    locked: false,
+    opacity: 1,
+    blendMode: "NORMAL",
+    size: { x: clampFinite(size.width, 1), y: clampFinite(size.height, 1) },
+    transform: translationMatrix(x, y),
+    strokeWeight: 0,
+    strokeAlign: "INSIDE",
+    strokeJoin: "MITER",
+    horizontalConstraint: "MIN",
+    verticalConstraint: "MIN",
+  };
+}
+
+function svgScale(ctx: EmitContext, node: CaptureNode, size: Size): number {
+  if (node.tag !== "svg") return ctx.currentSvgScale ?? 1;
+  const viewBoxWidth = viewBoxOf(node)[2];
+  if (viewBoxWidth && viewBoxWidth > 0) return size.width / viewBoxWidth;
+  return 1;
+}
+
+// Paint IMAGE com os bytes em images/<sha1> no contêiner, como no
+// .fig real (hash de 20 bytes + nome + dimensões originais).
+function imagePaint(ctx: EmitContext, node: CaptureNode): Obj | null {
+  if (!node.imagem) return null;
+  const bytes = Uint8Array.from(atob(node.imagem.dados), (char) =>
+    char.charCodeAt(0),
+  );
+  const hash = createHash("sha1").update(bytes).digest();
+  const key = `images/${hash.toString("hex")}`;
+  if (!ctx.images.has(key)) ctx.images.set(key, bytes);
+  const name =
+    node.imagem.src
+      .split("/")
+      .at(-1)
+      ?.replace(/\.[^.]+$/, "") || "imagem";
+  return {
+    type: "IMAGE",
+    opacity: 1,
+    visible: true,
+    blendMode: "NORMAL",
+    transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+    image: { hash: [...hash], name },
+    imageScaleMode:
+      node.estilos["object-fit"] === "contain"
+        ? "FIT"
+        : node.estilos["object-fit"] === "fill"
+          ? "STRETCH"
+          : "FILL",
+    ...(node.imagem.largura
+      ? { originalImageWidth: Math.round(node.imagem.largura) }
+      : {}),
+    ...(node.imagem.altura
+      ? { originalImageHeight: Math.round(node.imagem.altura) }
+      : {}),
+    ...(node.atributos?.alt ? { altText: node.atributos.alt } : {}),
+  };
+}
+
+// Caminho estrutural de cada texto/imagem na árvore, na ordem em
+// que a emissão emite (texto mesclado consome uma entrada só). É a
+// chave que alinha símbolo e instância mesmo quando uma repetição
+// falta: alinhar por ordem deslocava todos os textos.
+function structuralPaths(
+  node: CaptureNode,
+  path: string,
+  texts: Map<string, string>,
+  images: Map<string, CaptureNode>,
+  hidden?: Map<string, boolean>,
+): void {
+  hidden?.set(path, !!node.oculto);
+  const runs = collectTextRuns(node);
+  if (runs) {
+    texts.set(path, joinTextRuns(runs).characters);
+    if (node.tag === "img" && node.imagem) images.set(path, node);
+    return;
+  }
+  if (isTextLeaf(node)) texts.set(path, node.texto ?? "");
+  else if (node.texto && node.tag !== "img")
+    texts.set(`${path}/#texto`, node.texto);
+  if (node.tag === "img" && node.imagem) images.set(path, node);
+  node.filhos.forEach((child, index) => {
+    structuralPaths(
+      child,
+      `${path}/${child.tag}.${child.classes[0] ?? ""}[${index}]`,
+      texts,
+      images,
+      hidden,
+    );
+  });
+}
+
+// Filho de Auto Layout: absoluto sai do fluxo e grow vira
+// stackChildPrimaryGrow. (A emissão atual não liga stackMode em
+// nenhum nó — posição capturada manda — então paiFlex só chega
+// aqui se um dia o layout automático voltar.)
+function applyFlexChild(
+  fields: Obj,
+  node: CaptureNode,
+  parentFlex: "row" | "column" | undefined,
+): void {
+  if (!parentFlex) return;
+  if (isAbsolute(node)) {
+    fields.stackPositioning = "ABSOLUTE";
+    return;
+  }
+  const grow = Number(node.estilos["flex-grow"]) || 0;
+  if (grow > 0) fields.stackChildPrimaryGrow = grow;
+}
+
+// ---------------------------------------------------------------------
+// Emissão de um nó (e da subárvore)
+// ---------------------------------------------------------------------
+
+function textLines(characters: string): Obj[] {
+  return characters.split("\n").map(() => ({
+    lineType: "PLAIN",
+    styleId: 0,
+    indentationLevel: 0,
+    sourceDirectionality: "AUTO",
+    listStartOffset: 0,
+    isFirstLineOfList: false,
+  }));
+}
+
+// Instância só quando o tamanho capturado bate com o símbolo:
+// modelo capturado no wide instanciado no mobile renderizava layout
+// de computador espremido em largura de celular. Tamanho diferente
+// expande com a geometria capturada daquela tela.
+function emitInstance(
+  ctx: EmitContext,
+  node: CaptureNode,
+  parent: Obj,
+  index: number,
+  x: number,
+  y: number,
+  box: Box,
+  expand: boolean,
+  parentFlex: "row" | "column" | undefined,
+): Size | null {
+  const symbol = node.componente ? ctx.symbols.get(node.componente) : undefined;
+  const faithful =
+    symbol &&
+    Math.abs(box.width - symbol.size.width) <= 8 &&
+    Math.abs(box.height - symbol.size.height) <= 8;
+  if (!symbol || !faithful || expand) return null;
+  const size = { width: box.width, height: box.height };
+  const fields = commonFields(
+    ctx,
+    parent,
+    index,
+    "INSTANCE",
+    symbol.name,
+    size,
+    x,
+    y,
+    !node.oculto,
+  );
+  // Overrides alinhados por caminho estrutural: texto, imagem e
+  // visibilidade da instância onde diferem do símbolo. O símbolo
+  // guarda o estado do modelo (menu fechado, painel inativo);
+  // instância em outro estado liga/desliga via override visible.
+  const instanceTexts = new Map<string, string>();
+  const instanceImages = new Map<string, CaptureNode>();
+  const instanceHidden = new Map<string, boolean>();
+  structuralPaths(
+    node,
+    `${node.tag}.${node.classes[0] ?? ""}`,
+    instanceTexts,
+    instanceImages,
+    instanceHidden,
+  );
+  const overridesByGuid = new Map<string, Obj>();
+  const overrideFor = (guid: Obj): Obj => {
+    const key = JSON.stringify(guid);
+    let existing = overridesByGuid.get(key);
+    if (!existing) {
+      existing = { guid, phase: "CREATED" };
+      overridesByGuid.set(key, existing);
+    }
+    return existing;
+  };
+  for (const symbolText of symbol.texts) {
+    const replacement = instanceTexts.get(symbolText.path);
+    if (replacement !== undefined && replacement !== symbolText.characters) {
+      overrideFor(symbolText.guid).textData = {
+        characters: replacement.replaceAll("\0", ""),
+        lines: textLines(replacement),
+      };
+    }
+  }
+  for (const symbolImage of symbol.images) {
+    const imageNode = instanceImages.get(symbolImage.path);
+    if (imageNode?.imagem && imageNode.imagem.src !== symbolImage.src) {
+      const paint = imagePaint(ctx, imageNode);
+      if (paint) overrideFor(symbolImage.guid).fillPaints = [paint];
+    }
+  }
+  for (const symbolNode of symbol.nodes) {
+    const hidden = instanceHidden.get(symbolNode.path);
+    if (hidden !== undefined && hidden !== symbolNode.hidden)
+      overrideFor(symbolNode.guid).visible = !hidden;
+  }
+  fields.symbolData = {
+    symbolID: symbol.guid,
+    symbolOverrides: [...overridesByGuid.values()],
+    uniformScaleFactor: 1,
+  };
+  fields.frameMaskDisabled = true;
+  applyFlexChild(fields, node, parentFlex);
+  if (ctx.collectingNodes && ctx.currentPath)
+    ctx.collectingNodes.push({
+      guid: fields.guid as Obj,
+      path: ctx.currentPath,
+      hidden: !!node.oculto,
+    });
+  ctx.nodes.push(fields);
+  return size;
+}
+
+// Transform CSS (rotate/scale/translate) vira matriz em volta do
+// centro da caixa — terminal inclinado do hero não sai reto.
+function applyCssTransform(
+  fields: Obj,
+  node: CaptureNode,
+  size: Size,
+  x: number,
+  y: number,
+): void {
+  const transformCss = node.estilos.transform;
+  if (!transformCss || transformCss === "none") return;
+  // x/y são o canto do AABB capturado; o centro do AABB é o centro
+  // da caixa sem rotação.
+  const offsetX = node.retangulo
+    ? (node.retangulo.largura - size.width) / 2
+    : 0;
+  const offsetY = node.retangulo
+    ? (node.retangulo.altura - size.height) / 2
+    : 0;
+  const centerX = size.width / 2;
+  const centerY = size.height / 2;
+  const place = (
+    m00: number,
+    m01: number,
+    m10: number,
+    m11: number,
+    tx: number,
+    ty: number,
+  ): void => {
+    fields.transform = {
+      m00,
+      m01,
+      m02: clampFinite(
+        x + offsetX + tx + centerX - (m00 * centerX + m01 * centerY),
+      ),
+      m10,
+      m11,
+      m12: clampFinite(
+        y + offsetY + ty + centerY - (m10 * centerX + m11 * centerY),
+      ),
+    };
+  };
+  const matrixCss = transformCss.match(/matrix(3d)?\(([^)]+)\)/);
+  if (matrixCss) {
+    // Computed transform: projeta a parte 2x2 como afim em volta do
+    // centro. matrix3d é column-major; anel rotateX(66deg) vira a
+    // elipse fina que o site mostra em vez de círculo escuro cheio.
+    const values = (matrixCss[2] ?? "").split(",").map(Number);
+    const is3d = matrixCss[1] === "3d";
+    const m00 = values[0] ?? 1;
+    const m10 = values[1] ?? 0;
+    const m01 = is3d ? (values[4] ?? 0) : (values[2] ?? 0);
+    const m11 = is3d ? (values[5] ?? 1) : (values[3] ?? 1);
+    // O retângulo capturado já inclui a translação (setas do
+    // carrossel com translate(-50%,-50%)); somar de novo deslocava
+    // exatamente o valor da translação.
+    const tx = node.retangulo ? 0 : is3d ? (values[12] ?? 0) : (values[4] ?? 0);
+    const ty = node.retangulo ? 0 : is3d ? (values[13] ?? 0) : (values[5] ?? 0);
+    place(m00, m01, m10, m11, tx, ty);
+    return;
+  }
+  const scaleCss = transformCss.match(/scale\(([\d.]+)(?:,\s*([\d.]+))?\)/);
+  const translate = transformCss.match(
+    /translate(?:3d)?\((-?[\d.]+)(px|%)?(?:,\s*(-?[\d.]+)(px|%)?)?/,
+  );
+  const translateY = transformCss.match(/translateY\((-?[\d.]+)(px|%)?\)/);
+  const translateX = transformCss.match(/translateX\((-?[\d.]+)(px|%)?\)/);
+  const angle = rotationOf(node);
+  const scaleX = scaleCss ? Number(scaleCss[1]) : 1;
+  const scaleY = scaleCss ? Number(scaleCss[2] ?? scaleCss[1]) : 1;
+  const resolveTranslate = (
+    match: RegExpMatchArray | null,
+    amountIndex: number,
+    unitIndex: number,
+    basis: number,
+  ): number =>
+    match
+      ? match[unitIndex] === "%"
+        ? (Number(match[amountIndex] ?? 0) / 100) * basis
+        : Number(match[amountIndex] ?? 0)
+      : 0;
+  const tx = translate
+    ? resolveTranslate(translate, 1, 2, size.width)
+    : resolveTranslate(translateX, 1, 2, size.width);
+  const ty = translate
+    ? resolveTranslate(translate, 3, 4, size.height)
+    : resolveTranslate(translateY, 1, 2, size.height);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  place(cos * scaleX, -sin * scaleY, sin * scaleX, cos * scaleY, tx, ty);
+}
+
+interface ResolvedPaints {
+  isSvgShape: boolean;
+  currentColor: Rgba | null;
+  currentRef: VariableRef | null;
+  background: Rgba | null;
+  backgroundRef: VariableRef | null;
+  svgFill: Rgba | null;
+  svgFillRef: VariableRef | null;
+  gradient: Obj | null;
+  image: Obj | null;
+  borderColor: Rgba | null;
+  borderRef: VariableRef | null;
+  borderWidth: number;
+}
+
+// Paints ligados às variáveis do theme (colorVar): var(--x)
+// explícito ou cor literal inequívoca NO MODO DA TELA. Texto,
+// fundo, fill de svg e borda/stroke seguem a mesma regra;
+// currentcolor herda o vínculo do color.
+//
+// A captura entrega o computed style inteiro, e fill/stroke existem
+// em TODO elemento HTML (fill preto e stroke-width 1px são padrão):
+// fill padrão sobrescrevia o background-color e stroke-width padrão
+// inventava borda. fill/stroke só valem em forma SVG (o <svg> raiz
+// e <g> são contêineres); fundo transparente não vira paint preto;
+// borda só com estilo e largura reais.
+function resolvePaints(
+  ctx: EmitContext,
+  node: CaptureNode,
+  size: Size,
+  fields: Obj,
+): ResolvedPaints {
+  const isSvgShape = SVG_SHAPE_TAGS.has(node.tag);
+  const visibleOnly = (color: Rgba | null): Rgba | null =>
+    color && color.a <= 0 ? null : color;
+  const isCurrentColor = (value: string | undefined): boolean =>
+    value?.trim().toLowerCase() === "currentcolor";
+  const constant = (prop: string): boolean =>
+    node.coresConstantes?.includes(prop) ?? false;
+
+  const currentColor = styleColor(ctx, node.estilos.color);
+  const currentRef = variableForPaint(
+    ctx,
+    node.estilos.color,
+    currentColor,
+    "text",
+    constant("color"),
+  );
+  const backgroundRaw = node.estilos["background-color"];
+  const background = visibleOnly(
+    isCurrentColor(backgroundRaw)
+      ? currentColor
+      : styleColor(ctx, backgroundRaw),
+  );
+  const backgroundRef = isCurrentColor(backgroundRaw)
+    ? currentRef
+    : variableForPaint(
+        ctx,
+        backgroundRaw,
+        background,
+        "background",
+        constant("background-color"),
+      );
+  const svgFill = !isSvgShape
+    ? null
+    : visibleOnly(
+        node.estilos.fill?.trim().toLowerCase() === "none"
+          ? null
+          : isCurrentColor(node.estilos.fill)
+            ? currentColor
+            : styleColor(ctx, node.estilos.fill),
+      );
+  const svgFillRef = isCurrentColor(node.estilos.fill)
+    ? currentRef
+    : variableForPaint(
+        ctx,
+        node.estilos.fill,
+        svgFill,
+        "svg",
+        constant("fill"),
+      );
+  const gradient = node.estilos["background-image"]
+    ? gradientPaint(ctx, node.estilos["background-image"])
+    : null;
+  const image = node.imagem ? imagePaint(ctx, node) : null;
+  if (image && ctx.collectingImages)
+    ctx.collectingImages.push({
+      guid: fields.guid as Obj,
+      path: ctx.imagePathQueue?.shift() ?? "",
+      src: node.imagem?.src ?? "",
+    });
+
+  // Borda HTML: estilo diferente de none/hidden E largura > 0
+  // (border-color computado sem borda é só currentColor repetido).
+  // Stroke SVG: stroke diferente de none E stroke-width > 0.
+  const borderStyle = node.estilos["border-style"]?.trim().toLowerCase();
+  const htmlBorderWidth = px(node.estilos["border-width"]) ?? 0;
+  const hasHtmlBorder =
+    !isSvgShape &&
+    htmlBorderWidth > 0 &&
+    borderStyle !== "none" &&
+    borderStyle !== "hidden" &&
+    borderStyle !== undefined;
+  const strokeRaw = node.estilos.stroke;
+  const strokeWidth = px(node.estilos["stroke-width"]) ?? 0;
+  const hasSvgStroke =
+    isSvgShape &&
+    strokeWidth > 0 &&
+    strokeRaw?.trim().toLowerCase() !== "none" &&
+    strokeRaw !== undefined;
+  const borderRaw = hasHtmlBorder
+    ? node.estilos["border-color"]
+    : hasSvgStroke
+      ? strokeRaw
+      : undefined;
+  const borderColor = visibleOnly(
+    isCurrentColor(borderRaw) ? currentColor : styleColor(ctx, borderRaw),
+  );
+  const borderRef = isCurrentColor(borderRaw)
+    ? currentRef
+    : variableForPaint(
+        ctx,
+        borderRaw,
+        borderColor,
+        "border",
+        constant("border-color") || constant("stroke"),
+      );
+  // stroke-width de SVG está em unidades do viewBox: escala junto
+  // com a geometria.
+  const borderWidth = hasHtmlBorder
+    ? htmlBorderWidth
+    : strokeWidth * svgScale(ctx, node, size);
+  return {
+    isSvgShape,
+    currentColor,
+    currentRef,
+    background,
+    backgroundRef,
+    svgFill,
+    svgFillRef,
+    gradient,
+    image,
+    borderColor,
+    borderRef,
+    borderWidth,
+  };
+}
+
+// Métrica de texto pra decidir auto-width: a caixa capturada é a
+// largura exata no navegador; no Figma a mesma fonte mede um pouco
+// mais larga e texto de uma linha (botão, pílula, tag) quebrava e
+// cortava. Sem alargar a caixa (vazava badge/td no frame): quem
+// absorve é o auto-resize WIDTH_AND_HEIGHT, que dimensiona pelo
+// glifo real. Título/parágrafo quebra dentro da caixa do pai com
+// auto-resize de altura, sem folga horizontal.
+interface TextMetrics {
+  fontPx: number;
+  glyphWidth: number;
+  singleLine: boolean;
+  autoWidth: boolean;
+}
+
+function textMetrics(
+  node: CaptureNode,
+  size: Size,
+  isText: boolean,
+  runs: TextRun[] | null,
+): TextMetrics {
+  const fontPx = px(node.estilos["font-size"]) ?? 16;
+  const estimatedWidth = (node.texto?.trim().length ?? 0) * fontPx * 0.54;
+  const tightBox = size.width > 0 && size.width < estimatedWidth * 1.18;
+  const lineHeightPx = px(node.estilos["line-height"]) ?? fontPx * 1.4;
+  const singleLine =
+    isText &&
+    !runs &&
+    (node.estilos["white-space"] === "nowrap" ||
+      // Uma linha capturada só: WIDTH_AND_HEIGHT num parágrafo de
+      // duas linhas faz o Figma expandi-lo pra uma linha mais larga
+      // que o frame. Rótulo/botão com padding vertical mantém
+      // auto-width quando os glifos cabem numa linha; a estimativa
+      // de um parágrafo passa longe. A permissão do rótulo com
+      // padding exige paint de caixa próprio (botão/pílula/tag):
+      // título de duas linhas sem paint é texto quebrado, não
+      // rótulo — auto-width o desenrolava pra fora do frame.
+      size.height <= lineHeightPx * 1.6 ||
+      (size.height <= lineHeightPx * 2.4 &&
+        estimatedWidth <= size.width * 1.3 &&
+        hasOwnBoxPaint(node)));
+  const glyphWidth = node.texto?.trim()
+    ? estimatedTextWidth(node, node.texto.trim())
+    : estimatedWidth;
+  const autoWidth =
+    singleLine &&
+    (tightBox ||
+      // Rótulo mono maiúsculo com letter-spacing senta exatamente na
+      // borda da caixa no navegador; a métrica do Figma quebra.
+      glyphWidth > size.width * 0.92 ||
+      node.estilos["white-space"] === "nowrap" ||
+      // Rótulo mono curto com tracking: caixa HEIGHT na largura
+      // capturada cortava o glifo mesmo com folga na estimativa —
+      // o Figma soma tracking depois do último glifo.
+      ((px(node.estilos["letter-spacing"], { fontSize: fontPx }) ?? 0) > 0 &&
+        (node.texto?.trim().length ?? 0) <= 12 &&
+        glyphWidth <= size.width * 1.3) ||
+      hasOwnBoxPaint(node));
+  return { fontPx, glyphWidth, singleLine, autoWidth };
+}
+
+function emitTextFields(
+  ctx: EmitContext,
+  node: CaptureNode,
+  fields: Obj,
+  runs: TextRun[] | null,
+  metrics: TextMetrics,
+  paints: ResolvedPaints,
+): void {
+  const font = fontOf(node);
+  const joined = runs ? joinTextRuns(runs) : null;
+  const characters = joined
+    ? joined.characters
+    : (node.texto ?? "").replaceAll("\0", "");
+  fields.fontName = { family: font.family, style: font.style, postscript: "" };
+  fields.fontSize = font.size;
+  const declaredLineHeight = px(node.estilos["line-height"], {
+    fontSize: font.size,
+  });
+  fields.lineHeight =
+    declaredLineHeight !== null && declaredLineHeight > 0
+      ? declaredLineHeight < 4
+        ? { value: declaredLineHeight * 100, units: "PERCENT" }
+        : { value: declaredLineHeight, units: "PIXELS" }
+      : { value: 140, units: "PERCENT" };
+  fields.letterSpacing = {
+    value: px(node.estilos["letter-spacing"], { fontSize: font.size }) ?? 0,
+    units: "PIXELS",
+  };
+  const alignment = node.estilos["text-align"];
+  fields.textAlignHorizontal =
+    alignment === "center"
+      ? "CENTER"
+      : alignment === "right" || alignment === "end"
+        ? "RIGHT"
+        : alignment === "justify"
+          ? "JUSTIFIED"
+          : "LEFT";
+  fields.textAlignVertical = "TOP";
+  // NONE cortava: caixa fixa com métrica diferente quebrava
+  // botão/pílula e truncava rodapé. Uma linha cresce pros lados;
+  // multilinha/título cresce pra baixo na largura do pai.
+  fields.textAutoResize = metrics.autoWidth ? "WIDTH_AND_HEIGHT" : "HEIGHT";
+  fields.textCase =
+    node.estilos["text-transform"] === "uppercase"
+      ? "UPPER"
+      : node.estilos["text-transform"] === "lowercase"
+        ? "LOWER"
+        : node.estilos["text-transform"] === "capitalize"
+          ? "TITLE"
+          : "ORIGINAL";
+  fields.textDecoration = node.estilos["text-decoration"]?.includes("underline")
+    ? "UNDERLINE"
+    : node.estilos["text-decoration"]?.includes("line-through")
+      ? "STRIKETHROUGH"
+      : "NONE";
+  fields.autoRename = false;
+  fields.fontVariantCommonLigatures = true;
+  fields.fontVariantContextualLigatures = true;
+  fields.fontVersion = "";
+  fields.textUserLayoutVersion = 5;
+  fields.textExplicitLayoutVersion = 1;
+  fields.textBidiVersion = 1;
+  fields.textTracking = 0;
+  fields.emojiImageSet = "APPLE";
+  fields.paragraphSpacing = 0;
+  fields.paragraphIndent = 0;
+  if (ctx.collectingTexts)
+    ctx.collectingTexts.push({
+      guid: fields.guid as Obj,
+      path: ctx.textPathQueue?.shift() ?? "",
+      characters,
+    });
+  const textData: Obj = {
+    characters,
+    lines: textLines(characters),
+  };
+  if (joined && joined.ranges.length > 1) {
+    // Runs coloridos: characterStyleIDs por unidade UTF-16, 0 =
+    // estilo da camada, N = entrada N da tabela de overrides.
+    const ids = new Array<number>(characters.length).fill(0);
+    const table: Obj[] = [];
+    const seen = new Map<string, number>();
+    for (const { start, end, run } of joined.ranges) {
+      const runColor = styleColor(ctx, run.node.estilos.color);
+      const runRef = variableForPaint(
+        ctx,
+        run.node.estilos.color,
+        runColor,
+        "text",
+        run.node.coresConstantes?.includes("color"),
+      );
+      const runFont = fontOf(run.node);
+      const sameAsBase =
+        colorKey(runColor ?? {}) === colorKey(paints.currentColor ?? {}) &&
+        runFont.family === font.family &&
+        runFont.style === font.style &&
+        runFont.size === font.size;
+      if (sameAsBase) continue;
+      const key = `${colorKey(runColor ?? {})}|${runFont.family}|${runFont.style}|${runFont.size}`;
+      let styleId = seen.get(key);
+      if (styleId === undefined) {
+        styleId = table.length + 1;
+        seen.set(key, styleId);
+        table.push({
+          styleID: styleId,
+          ...(runColor ? { fillPaints: [solidPaint(runColor, runRef)] } : {}),
+          fontName: {
+            family: runFont.family,
+            style: runFont.style,
+            postscript: "",
+          },
+          fontSize: runFont.size,
+        });
+      }
+      for (let i = start; i < end; i++) ids[i] = styleId;
+    }
+    if (table.length) {
+      textData.characterStyleIDs = ids;
+      textData.styleOverrideTable = table;
+    }
+  }
+  fields.textData = textData;
+}
+
+const TEXT_FIELD_NAMES = [
+  "fontName",
+  "fontSize",
+  "lineHeight",
+  "letterSpacing",
+  "textAlignHorizontal",
+  "textAlignVertical",
+  "textAutoResize",
+  "textCase",
+  "textDecoration",
+  "autoRename",
+  "fontVariantCommonLigatures",
+  "fontVariantContextualLigatures",
+  "fontVersion",
+  "textUserLayoutVersion",
+  "textExplicitLayoutVersion",
+  "textBidiVersion",
+  "textTracking",
+  "emojiImageSet",
+  "paragraphSpacing",
+  "paragraphIndent",
+  "textData",
+];
+
+function emitNode(
+  ctx: EmitContext,
+  node: CaptureNode,
+  parent: Obj,
+  index: number,
+  x: number,
+  y: number,
+  box: Box,
+  expand: boolean,
+  parentFlex?: "row" | "column",
+): Size {
+  const instanceSize = emitInstance(
+    ctx,
+    node,
+    parent,
+    index,
+    x,
+    y,
+    box,
+    expand,
+    parentFlex,
+  );
+  if (instanceSize) return instanceSize;
+
+  const size = { width: box.width, height: box.height };
+  const runs = collectTextRuns(node);
+  const isText = isTextLeaf(node) || runs !== null;
+  const metrics = textMetrics(node, size, isText, runs);
+  // Forma SVG com geometria real é VECTOR: como FRAME o paint de
+  // stroke virava borda do frame e o glifo sumia (quadrados vazios
+  // no Figma real: logo, tema, setas).
+  const svgGeometry = SVG_SHAPE_TAGS.has(node.tag)
+    ? svgShapeCommands(node)
+    : null;
+  const fields = commonFields(
+    ctx,
+    parent,
+    index,
+    isText ? "TEXT" : svgGeometry ? "VECTOR" : "FRAME",
+    nodeName(node),
+    size,
+    x,
+    y,
+    !node.oculto,
+  );
+  if (ctx.collectingNodes && ctx.currentPath)
+    ctx.collectingNodes.push({
+      guid: fields.guid as Obj,
+      path: ctx.currentPath,
+      hidden: !!node.oculto,
+    });
+  const opacity = Number(node.estilos.opacity);
+  if (Number.isFinite(opacity)) fields.opacity = opacity;
+  applyCssTransform(fields, node, size, x, y);
+
+  const paints = resolvePaints(ctx, node, size, fields);
+  // Bitmap capturado (img, gráfico/grafo reconhecido) pinta a caixa
+  // mesmo quando o nó carrega texto extraído do papel — senão o div
+  // do gráfico nascia só com a cor do texto.
+  if (paints.image) {
+    fields.fillPaints = [paints.image];
+  } else if (isText) {
+    fields.fillPaints = paints.currentColor
+      ? [solidPaint(paints.currentColor, paints.currentRef)]
+      : [];
+  } else if (paints.gradient) {
+    fields.fillPaints = [
+      paints.gradient,
+      ...(paints.background
+        ? [solidPaint(paints.background, paints.backgroundRef)]
+        : []),
+    ];
+  } else {
+    const paint = paints.svgFill ?? paints.background;
+    fields.fillPaints = paint
+      ? [
+          solidPaint(
+            paint,
+            paints.svgFill ? paints.svgFillRef : paints.backgroundRef,
+          ),
+        ]
+      : [];
+  }
+  if (paints.borderColor && paints.borderWidth > 0) {
+    fields.strokePaints = [solidPaint(paints.borderColor, paints.borderRef)];
+    fields.strokeWeight = paints.borderWidth;
+    fields.bordersTakeSpace = true;
+  } else {
+    fields.strokePaints = [];
+  }
+
+  const radius =
+    px(splitSpaces(node.estilos["border-radius"] ?? "")[0], {
+      base: Math.min(size.width, size.height),
+    }) ?? 0;
+  if (radius > 0) {
+    fields.cornerRadius = radius;
+    fields.rectangleTopLeftCornerRadius = radius;
+    fields.rectangleTopRightCornerRadius = radius;
+    fields.rectangleBottomRightCornerRadius = radius;
+    fields.rectangleBottomLeftCornerRadius = radius;
+  }
+
+  if (!isText) {
+    // Overflow hidden/clip/auto recorta no Figma igual ao navegador
+    // (carrossel não vaza, card não transborda); visible não recorta.
+    const overflow = `${node.estilos.overflow ?? ""} ${node.estilos["overflow-x"] ?? ""} ${node.estilos["overflow-y"] ?? ""}`;
+    if (!svgGeometry)
+      fields.frameMaskDisabled = !/hidden|clip|auto|scroll/.test(overflow);
+    if (svgGeometry) {
+      emitSvgGeometry(ctx, node, fields, size, svgGeometry, paints);
+    } else {
+      fields.fillGeometry = [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: registerBlob(
+            ctx,
+            rectangleBlob(size.width, size.height, radius),
+          ),
+          styleID: 0,
+        },
+      ];
+    }
+    // Sem Auto Layout: o Figma relayouta flex no import a partir de
+    // gap/padding/grow e descarta a geometria capturada. Fidelidade
+    // manda: posição absoluta capturada em todo nó.
+  } else {
+    emitTextFields(ctx, node, fields, runs, metrics, paints);
+  }
+
+  // Texto com fundo próprio (botão primário, aba selecionada): o nó
+  // TEXT só carrega a cor do texto e o fundo sumia. Vira FRAME com
+  // fundo/borda/raio do elemento e o TEXT como filho inset pelo
+  // padding. Mesmo wrapper quando a caixa tem padding ou centragem
+  // flex sem paint: link de navegação é TEXT cuja caixa inclui
+  // padding e cujo glifo é centrado por flex, então o Figma o
+  // desenhava no canto da caixa e o menu saía desalinhado.
+  const wrapped = wrapTextNode(
+    ctx,
+    node,
+    fields,
+    size,
+    isText,
+    runs,
+    metrics,
+    paints,
+    radius,
+    parentFlex,
+  );
+  if (wrapped) return size;
+
+  applyFlexChild(fields, node, parentFlex);
+  ctx.nodes.push(fields);
+  const ownGuid = fields.guid as Obj;
+
+  if (!isText) {
+    const previousSvgScale = ctx.currentSvgScale;
+    if (node.tag === "svg") ctx.currentSvgScale = svgScale(ctx, node, size);
+    const parentPath = ctx.currentPath;
+    // Ordem de pintura segue z-index, não a ordem do DOM: anéis e
+    // monograma decorativos têm z-index -1 e pintavam sobre o card
+    // quando emitidos por último. parentIndex.position é a ordem
+    // de pintura no Figma; a emissão continua na ordem do DOM.
+    const paintIndex = new Map<number, number>();
+    box.children
+      .map((child, childIndex) => ({
+        childIndex,
+        z: paintOrderKey(child.node),
+      }))
+      .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
+      .forEach((entry, order) => paintIndex.set(entry.childIndex, order));
+    box.children.forEach((child, childIndex) => {
+      ctx.currentPath = parentPath
+        ? `${parentPath}/${child.node.tag}.${child.node.classes[0] ?? ""}[${childIndex}]`
+        : undefined;
+      emitNode(
+        ctx,
+        child.node,
+        ownGuid,
+        paintIndex.get(childIndex) ?? childIndex,
+        child.x,
+        child.y,
+        child.box,
+        false,
+        undefined,
+      );
+    });
+    ctx.currentPath = parentPath;
+    if (previousSvgScale === undefined) delete ctx.currentSvgScale;
+    else ctx.currentSvgScale = previousSvgScale;
+  }
+  return size;
+}
+
+function emitSvgGeometry(
+  ctx: EmitContext,
+  node: CaptureNode,
+  fields: Obj,
+  size: Size,
+  geometry: PathCommand[],
+  paints: ResolvedPaints,
+): void {
+  // Geometria vive em coordenadas do viewBox; a caixa do nó é o
+  // bbox capturado (stroke incluído). Escala e centra a linha
+  // central na caixa em vez de largar coordenadas cruas na origem.
+  const scale = svgScale(ctx, node, size);
+  const bounds = commandsBounds(geometry);
+  const dx = bounds
+    ? (size.width - bounds.width * scale) / 2 - bounds.minX * scale
+    : 0;
+  const dy = bounds
+    ? (size.height - bounds.height * scale) / 2 - bounds.minY * scale
+    : 0;
+  const local = transformCommands(geometry, scale, dx, dy);
+  const windingRule =
+    node.atributos?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO";
+  fields.fillGeometry =
+    paints.svgFill || paints.background
+      ? [
+          {
+            windingRule,
+            commandsBlob: registerBlob(ctx, commandsBlob(local, 1)),
+            styleID: 0,
+          },
+        ]
+      : [];
+  if (!paints.borderColor || paints.borderWidth <= 0) return;
+  const lineCap =
+    node.estilos["stroke-linecap"] ??
+    node.atributos?.["stroke-linecap"] ??
+    "round";
+  const lineJoin =
+    node.estilos["stroke-linejoin"] ??
+    node.atributos?.["stroke-linejoin"] ??
+    "round";
+  const outlineBlob = registerBlob(
+    ctx,
+    commandsBlob(
+      strokeOutlineCommands(local, paints.borderWidth, lineCap, lineJoin),
+      1,
+    ),
+  );
+  if (!paints.svgFill && !paints.background) {
+    // Ícone só de stroke (lucide sol/lua, logo, chevron): o contorno
+    // expandido em strokeGeometry com paint de stroke renderizava
+    // quadrado vazio — o Figma preenche fillGeometry, não traça o
+    // blob de contorno. O contorno vai como fillGeometry pintado
+    // com a cor do stroke e sem stroke nenhum.
+    fields.fillGeometry = [
+      { windingRule: "NONZERO", commandsBlob: outlineBlob, styleID: 0 },
+    ];
+    fields.fillPaints = [solidPaint(paints.borderColor, paints.borderRef)];
+    fields.strokePaints = [];
+    fields.strokeWeight = 0;
+    delete fields.bordersTakeSpace;
+  } else {
+    fields.strokeGeometry = [
+      { windingRule: "NONZERO", commandsBlob: outlineBlob, styleID: 0 },
+    ];
+    fields.strokeJoin =
+      lineJoin === "miter" ? "MITER" : lineJoin === "bevel" ? "BEVEL" : "ROUND";
+  }
+}
+
+// Devolve true quando o texto ganhou wrapper FRAME (já empurrado
+// junto do TEXT); false quando o nó segue o fluxo normal.
+function wrapTextNode(
+  ctx: EmitContext,
+  node: CaptureNode,
+  fields: Obj,
+  size: Size,
+  isText: boolean,
+  runs: TextRun[] | null,
+  metrics: TextMetrics,
+  paints: ResolvedPaints,
+  radius: number,
+  parentFlex: "row" | "column" | undefined,
+): boolean {
+  const padLeft = paddingSide(node, "left", size.width);
+  const padTop = paddingSide(node, "top", size.width);
+  const padRight = paddingSide(node, "right", size.width);
+  const padBottom = paddingSide(node, "bottom", size.width);
+  const flexRow =
+    /^(inline-)?flex$/.test(node.estilos.display ?? "") &&
+    node.estilos["flex-direction"] !== "column" &&
+    node.estilos["flex-direction"] !== "column-reverse";
+  const flexColumn =
+    /^(inline-)?flex$/.test(node.estilos.display ?? "") && !flexRow;
+  // Grid place-items:center (botão de seta do carrossel): o glifo
+  // sentava no canto da caixa sobre a borda do card.
+  const gridCenter =
+    /^(inline-)?grid$/.test(node.estilos.display ?? "") &&
+    (node.estilos["place-items"]?.includes("center") ||
+      (node.estilos["align-items"] === "center" &&
+        (node.estilos["justify-items"] === "center" ||
+          node.estilos["justify-content"] === "center")));
+  const verticalCenter =
+    (flexRow && node.estilos["align-items"] === "center") ||
+    (flexColumn && node.estilos["justify-content"] === "center") ||
+    gridCenter;
+  const horizontalCenter =
+    (flexRow && node.estilos["justify-content"] === "center") ||
+    (flexColumn && node.estilos["align-items"] === "center") ||
+    gridCenter;
+  const textInset =
+    isText &&
+    !runs &&
+    (padLeft + padRight + padTop + padBottom > 0 ||
+      verticalCenter ||
+      horizontalCenter);
+  if (!isText || !(paints.background || paints.gradient || textInset))
+    return false;
+
+  const backgroundFields: Obj = {
+    ...fields,
+    guid: guidOf(1, ctx.nextLocal++),
+    type: "FRAME",
+    fillPaints: paints.gradient
+      ? [
+          paints.gradient,
+          ...(paints.background
+            ? [solidPaint(paints.background, paints.backgroundRef)]
+            : []),
+        ]
+      : paints.background
+        ? [solidPaint(paints.background, paints.backgroundRef)]
+        : [],
+    frameMaskDisabled: true,
+    fillGeometry: [
+      {
+        windingRule: "NONZERO",
+        commandsBlob: registerBlob(
+          ctx,
+          rectangleBlob(size.width, size.height, radius),
+        ),
+        styleID: 0,
+      },
+    ],
+  };
+  for (const fieldName of TEXT_FIELD_NAMES) delete backgroundFields[fieldName];
+  const rawLineHeight = px(node.estilos["line-height"], {
+    fontSize: metrics.fontPx,
+  });
+  const lineHeightPx =
+    rawLineHeight !== null && rawLineHeight > 0
+      ? rawLineHeight < 4
+        ? rawLineHeight * metrics.fontPx
+        : rawLineHeight
+      : metrics.fontPx * 1.4;
+  const contentWidth = Math.max(1, size.width - padLeft - padRight);
+  const contentHeight = Math.max(1, size.height - padTop - padBottom);
+  const textX =
+    padLeft +
+    (horizontalCenter && node.estilos["text-align"] !== "center"
+      ? Math.max(0, (contentWidth - metrics.glyphWidth) / 2)
+      : 0);
+  const textY =
+    padTop +
+    (verticalCenter &&
+    (metrics.singleLine || metrics.glyphWidth <= contentWidth * 1.2)
+      ? Math.max(0, (contentHeight - lineHeightPx) / 2)
+      : 0);
+  fields.parentIndex = {
+    guid: backgroundFields.guid as Obj,
+    position: siblingPosition(0),
+  };
+  fields.transform = {
+    m00: 1,
+    m01: 0,
+    m02: textX,
+    m10: 0,
+    m11: 1,
+    m12: textY,
+  };
+  fields.size = {
+    x: clampFinite(Math.max(1, size.width - padLeft - padRight), 1),
+    y: clampFinite(Math.max(1, size.height - padTop - padBottom), 1),
+  };
+  // O inset encolhe a caixa do texto pelo padding: rótulo de uma
+  // linha que cabia na caixa cheia quebra na caixa de conteúdo sob
+  // a métrica do Figma. Auto-width dimensiona pelo glifo.
+  if (
+    metrics.singleLine ||
+    contentHeight <= lineHeightPx * 1.6 ||
+    ((verticalCenter || horizontalCenter) &&
+      metrics.glyphWidth <= contentWidth * 1.2)
+  )
+    fields.textAutoResize = "WIDTH_AND_HEIGHT";
+  fields.strokePaints = [];
+  applyFlexChild(backgroundFields, node, parentFlex);
+  ctx.nodes.push(backgroundFields);
+  ctx.nodes.push(fields);
+  return true;
+}
+
+// ---------------------------------------------------------------------
+// Bundle -> mensagem NODE_CHANGES
+// ---------------------------------------------------------------------
+
+function rootFields(name: string, type: string): Obj {
+  return {
+    guid: guidOf(0, 0),
+    phase: "CREATED",
+    type,
+    name,
+    visible: true,
+    opacity: 1,
+    transform: translationMatrix(0, 0),
+    strokeWeight: 0,
+    strokeAlign: "CENTER",
+    strokeJoin: "BEVEL",
+  };
+}
+
+// Só a raiz desoculta (definição do componente). Filho oculto no
+// modelo (menu fechado, painel inativo, clone do carrossel) nasce
+// oculto no símbolo; instância liga via override visible. Só o
+// retângulo 0×0 do oculto sai: largura 0 com altura real é
+// geometria legítima (path vertical, divisor em pé).
+function unhideModel(node: CaptureNode, isRoot = true): CaptureNode {
+  const clone: CaptureNode = {
+    ...node,
+    filhos: node.filhos.map((child) => unhideModel(child, false)),
+  };
+  if (isRoot) delete clone.oculto;
+  if (
+    clone.retangulo &&
+    clone.retangulo.largura === 0 &&
+    clone.retangulo.altura === 0
+  )
+    delete clone.retangulo;
+  return clone;
+}
+
+// Só variável de projeto vira variável do .fig: biblioteca separada
+// na captura (bibliotecaVars) e namespace de biblioteca ficam fora.
+function themeVariableNames(bundle: CaptureBundle): string[] {
+  return [
+    ...new Set([
+      ...Object.keys(bundle.theme.claro),
+      ...Object.keys(bundle.theme.escuro),
+    ]),
+  ]
+    .filter(
+      (name) =>
+        !bundle.theme.bibliotecaVars?.includes(name) &&
+        !/^--(tw|vscode|monaco|radix)-/.test(name),
+    )
+    .sort();
+}
+
+function defaultTheme(bundle: CaptureBundle): ThemeName {
+  return bundle.theme.padrao === "claro" ? "claro" : "escuro";
+}
+
+function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
+  return {
+    entries: [
+      {
+        variableSetID: { guid: guidOf(1, collectionLocal) },
+        variableModeID: guidOf(2, theme === "claro" ? 1 : 2),
+      },
+    ],
+  };
+}
+
+// Contexto da última conversão: generateFig e mergeFigPages
+// precisam dos bytes das imagens coletados na conversão.
+let lastContext: EmitContext | null = null;
+
+export function bundleToMessage(
+  bundle: CaptureBundle,
+): Record<string, unknown> {
+  const ctx: EmitContext = {
+    nodes: [],
+    blobs: [],
+    blobIndex: new Map(),
+    nextLocal: 1,
+    symbols: new Map(),
+    viewport: { width: 1440, height: 900 },
+    images: new Map(),
+    variables: new Map(),
+    themeValues: { claro: new Map(), escuro: new Map() },
+    themeTokens: [],
+    currentTheme: defaultTheme(bundle),
+  };
+  lastContext = ctx;
+
+  // Variáveis pré-alocadas antes de qualquer paint: paint nasce
+  // ligado (colorVar -> guid do VARIABLE) e o nó VARIABLE é emitido
+  // depois com o mesmo guid.
+  const variableNames = themeVariableNames(bundle);
+  const collectionLocal = variableNames.length ? ctx.nextLocal++ : 0;
+  for (const name of variableNames)
+    ctx.variables.set(name, { guid: guidOf(1, ctx.nextLocal++) });
+  for (const theme of ["claro", "escuro"] as const) {
+    const other: ThemeName = theme === "claro" ? "escuro" : "claro";
+    for (const name of variableNames) {
+      const value = bundle.theme[theme][name] ?? bundle.theme[other][name];
+      if (value) ctx.themeValues[theme].set(name, value);
+    }
+  }
+  // Par claro/escuro de cada token pro casamento por papel: valor
+  // ausente num modo herda o outro (token de modo único).
+  for (const name of variableNames) {
+    const ref = ctx.variables.get(name);
+    if (!ref) continue;
+    const modeKey = (theme: ThemeName): string | null => {
+      const other: ThemeName = theme === "claro" ? "escuro" : "claro";
+      const value = bundle.theme[theme][name] ?? bundle.theme[other][name];
+      const color = value ? parseCssColor(value) : null;
+      return color ? colorKey(color) : null;
+    };
+    ctx.themeTokens.push({
+      name,
+      ref,
+      claro: modeKey("claro"),
+      escuro: modeKey("escuro"),
+    });
+  }
+
+  const document = rootFields("Document", "DOCUMENT");
+  document.documentColorProfile = "SRGB";
+  ctx.nodes.push(document);
+
+  const pageBackground = basicColor(
+    bundle.theme.padrao === "claro"
+      ? bundle.theme.claro["--page"]
+      : bundle.theme.escuro["--page"],
+  ) ?? {
+    r: 0.11764705926179886,
+    g: 0.11764705926179886,
+    b: 0.11764705926179886,
+    a: 1,
+  };
+  const pageGuid = guidOf(0, 1);
+  ctx.nodes.push({
+    ...rootFields("Página 1", "CANVAS"),
+    guid: pageGuid,
+    parentIndex: { guid: guidOf(0, 0), position: "!" },
+    // Canvas neutro claro, como o do próprio Figma — nunca a cor da
+    // página do site: com canvas escuro, frame claro cujo fill
+    // falha na importação mostra preto sobre preto.
+    backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
+    backgroundOpacity: 1,
+    backgroundEnabled: true,
+  });
+
+  // Layout das telas primeiro: a largura real das instâncias decide
+  // a largura do símbolo.
+  const screenBoxes = bundle.telas.map((screen) =>
+    measureNode(
+      screen.raiz,
+      screen.tamanho.largura,
+      { width: screen.tamanho.largura, height: screen.tamanho.altura },
+      { fill: true },
+    ),
+  );
+  const instanceWidths = new Map<string, number[]>();
+  const collectInstanceWidths = (box: Box): void => {
+    for (const child of box.children) {
+      if (child.node.componente) {
+        const widths = instanceWidths.get(child.node.componente) ?? [];
+        widths.push(child.box.width);
+        instanceWidths.set(child.node.componente, widths);
+      }
+      collectInstanceWidths(child.box);
+    }
+  };
+  // Maior tela primeiro: é onde o layout está completo.
+  [...screenBoxes]
+    .sort((a, b) => b.width - a.width)
+    .forEach(collectInstanceWidths);
+  const symbolWidth = (id: string): number => {
+    // Instância oculta mede 0: fora da mediana, senão o símbolo
+    // nasce 0×0.
+    const widths = [...(instanceWidths.get(id) ?? [])]
+      .filter((width) => width > 0)
+      .sort((a, b) => a - b);
+    if (!widths.length) return 360;
+    return widths[Math.floor(widths.length / 2)] ?? 360;
+  };
+
+  // Coleção Theme com modos Claro/Escuro na página interna, emitida
+  // ANTES de símbolos/telas que usam as variáveis: conjunto definido
+  // só no fim do arquivo fez o Figma real renderizar frame claro
+  // preto com Theme=Claro.
+  if (variableNames.length) {
+    const internalGuid = guidOf(1, ctx.nextLocal++);
+    ctx.nodes.push({
+      ...rootFields("Internal Only Canvas", "CANVAS"),
+      guid: internalGuid,
+      parentIndex: { guid: guidOf(0, 0), position: siblingPosition(1) },
+      visible: false,
+      internalOnly: true,
+    });
+    const lightMode = guidOf(2, 1);
+    const darkMode = guidOf(2, 2);
+    ctx.nodes.push({
+      guid: guidOf(1, collectionLocal),
+      phase: "CREATED",
+      parentIndex: { guid: internalGuid, position: siblingPosition(0) },
+      type: "VARIABLE_SET",
+      name: "Theme",
+      sortPosition: siblingPosition(0),
+      variableSetModes: [
+        { id: lightMode, name: "Claro", sortPosition: siblingPosition(0) },
+        { id: darkMode, name: "Escuro", sortPosition: siblingPosition(1) },
+      ],
+    });
+    variableNames.forEach((name, index) => {
+      const lightValue = bundle.theme.claro[name] ?? "";
+      const darkValue = bundle.theme.escuro[name] ?? "";
+      const lightColor = basicColor(lightValue);
+      const darkColor = basicColor(darkValue);
+      const isColor = lightColor !== null || darkColor !== null;
+      const dataFor = (value: string, color: Rgba | null): Obj =>
+        isColor
+          ? {
+              value: { colorValue: color ?? { r: 0, g: 0, b: 0, a: 1 } },
+              dataType: "COLOR",
+              resolvedDataType: "COLOR",
+            }
+          : {
+              value: { textValue: value },
+              dataType: "STRING",
+              resolvedDataType: "STRING",
+            };
+      ctx.nodes.push({
+        guid: ctx.variables.get(name)?.guid ?? guidOf(1, ctx.nextLocal++),
+        phase: "CREATED",
+        parentIndex: {
+          guid: internalGuid,
+          position: siblingPosition(index + 1),
+        },
+        type: "VARIABLE",
+        name: name.replace(/^--/, ""),
+        sortPosition: siblingPosition(index + 1),
+        variableSetID: { guid: guidOf(1, collectionLocal) },
+        variableResolvedType: isColor ? "COLOR" : "STRING",
+        variableDataValues: {
+          entries: [
+            {
+              modeID: lightMode,
+              variableData: dataFor(lightValue, lightColor),
+            },
+            { modeID: darkMode, variableData: dataFor(darkValue, darkColor) },
+          ],
+        },
+        variableScopes: ["ALL_SCOPES"],
+      });
+    });
+  }
+
+  // Componentes primeiro (SYMBOL); instâncias apontam pra eles.
+  let pageIndex = 0;
+  let componentY = 0;
+  let widestSymbol = 0;
+  for (const component of bundle.componentes) {
+    // Símbolo nasce dos paints do modelo, capturado numa tela de um
+    // tema só: emitir assumindo o padrão casava título claro com
+    // token escuro e invertia os dois modos. Tema do modelo manda;
+    // bundle antigo sem proveniência infere pelas cores.
+    ctx.currentTheme =
+      component.temaModelo ??
+      inferModelTheme(ctx, component.modelo, defaultTheme(bundle));
+    const nodesBefore = ctx.nodes.length;
+    ctx.collectingTexts = [];
+    ctx.collectingImages = [];
+    ctx.collectingNodes = [];
+    const modelPath = `${component.modelo.tag}.${component.modelo.classes[0] ?? ""}`;
+    ctx.currentPath = modelPath;
+    const modelTexts = new Map<string, string>();
+    const modelImages = new Map<string, CaptureNode>();
+    structuralPaths(component.modelo, modelPath, modelTexts, modelImages);
+    ctx.textPathQueue = [...modelTexts.keys()];
+    ctx.imagePathQueue = [...modelImages.keys()];
+    ctx.viewport = { width: 1366, height: 768 };
+    const width = symbolWidth(component.id);
+    widestSymbol = Math.max(widestSymbol, width);
+    // Modelo cujas ocorrências nascem ocultas mediria 0×0: o símbolo
+    // é a definição, então desoculta o clone antes de medir/emitir.
+    const model = unhideModel(component.modelo);
+    const modelBox = measureNode(model, width, ctx.viewport, {
+      forcedWidth: width,
+    });
+    const size = emitNode(
+      ctx,
+      model,
+      pageGuid,
+      pageIndex++,
+      0,
+      componentY,
+      modelBox,
+      true,
+    );
+    const symbol = ctx.nodes[nodesBefore];
+    if (symbol) {
+      symbol.type = "SYMBOL";
+      symbol.name = component.nome;
+      symbol.isSymbolPublishable = true;
+      symbol.isPublishable = true;
+      ctx.symbols.set(component.id, {
+        guid: symbol.guid as Obj,
+        size,
+        name: component.nome,
+        texts: ctx.collectingTexts ?? [],
+        images: ctx.collectingImages ?? [],
+        nodes: ctx.collectingNodes ?? [],
+      });
+    }
+    delete ctx.collectingTexts;
+    delete ctx.collectingImages;
+    delete ctx.collectingNodes;
+    delete ctx.currentPath;
+    delete ctx.textPathQueue;
+    delete ctx.imagePathQueue;
+    componentY += size.height + 80;
+  }
+
+  let screenX = widestSymbol + 160;
+  bundle.telas.forEach((screen, screenIndex) => {
+    ctx.viewport = {
+      width: screen.tamanho.largura,
+      height: screen.tamanho.altura,
+    };
+    const rootBox = screenBoxes[screenIndex] ?? {
+      width: screen.tamanho.largura,
+      height: screen.tamanho.altura,
+      children: [],
+    };
+    // Frame com a altura da página inteira, não do viewport: o
+    // conteúdo não transborda pra baixo do frame.
+    const frameHeight = Math.max(screen.tamanho.altura, rootBox.height);
+    // Tema da tela manda no modo explícito do frame e no fundo
+    // literal: frame claro nasce claro, não escuro esperando o modo
+    // padrão da coleção.
+    const screenTheme: ThemeName | null =
+      screen.tema === "claro" || screen.tema === "escuro"
+        ? screen.tema
+        : screen.tamanho.nome.includes("claro")
+          ? "claro"
+          : screen.tamanho.nome.includes("escuro")
+            ? "escuro"
+            : null;
+    ctx.currentTheme = screenTheme ?? defaultTheme(bundle);
+    const screenBackground =
+      (screenTheme ? basicColor(bundle.theme[screenTheme]["--page"]) : null) ??
+      pageBackground;
+    const frame: Obj = {
+      ...commonFields(
+        ctx,
+        pageGuid,
+        pageIndex++,
+        "FRAME",
+        `${screen.rota} · ${screen.tamanho.nome}`,
+        { width: screen.tamanho.largura, height: frameHeight },
+        screenX,
+        0,
+        true,
+      ),
+      // Fundo da tela literal, nunca ligado em --page: o Figma real
+      // renderizou frame claro preto mesmo com modo ancorado e
+      // fallback literal corretos. Tela temática já é a variante do
+      // tema; o fundo dela é esse tema no próprio arquivo, sem
+      // resolução de variável pra confiar.
+      fillPaints: [solidPaint(screenBackground)],
+      strokePaints: [],
+      frameMaskDisabled: false,
+      ...(variableNames.length && screenTheme
+        ? { variableModeBySetMap: modeMapFor(collectionLocal, screenTheme) }
+        : {}),
+      fillGeometry: [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: registerBlob(
+            ctx,
+            rectangleBlob(screen.tamanho.largura, frameHeight, 0),
+          ),
+          styleID: 0,
+        },
+      ],
+    };
+    ctx.nodes.push(frame);
+    // Retângulo de fundo literal atrás da raiz: fill do frame, este
+    // retângulo e fill da raiz são camadas literais independentes
+    // da cor do tema, então nenhuma resolução única de paint na
+    // importação inverte a tela.
+    ctx.nodes.push({
+      ...commonFields(
+        ctx,
+        frame.guid as Obj,
+        0,
+        "RECTANGLE",
+        "screen-background",
+        { width: screen.tamanho.largura, height: frameHeight },
+        0,
+        0,
+        true,
+      ),
+      fillPaints: [solidPaint(screenBackground)],
+      strokePaints: [],
+      fillGeometry: [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: registerBlob(
+            ctx,
+            rectangleBlob(screen.tamanho.largura, frameHeight, 0),
+          ),
+          styleID: 0,
+        },
+      ],
+    });
+    const rootMargin = marginsOf(screen.raiz, screen.tamanho.largura);
+    const nodesBeforeRoot = ctx.nodes.length;
+    // Frame e raiz nunca nascem ocultos: a tela base é o estado
+    // visível, o que quer que a captura tenha marcado na raiz.
+    // Filhos mantêm a visibilidade capturada.
+    emitNode(
+      ctx,
+      { ...screen.raiz, oculto: false },
+      frame.guid as Obj,
+      1,
+      rootMargin.left,
+      rootMargin.top,
+      rootBox,
+      false,
+    );
+    // A raiz cobre o frame inteiro, então fill da raiz ligado em
+    // --page é a pilha de fundo visível: literaliza com a cor do
+    // tema da tela. Outros paints da raiz ficam como capturados.
+    const rootNode = ctx.nodes[nodesBeforeRoot];
+    const pageRef = ctx.variables.get("--page");
+    if (rootNode && pageRef && Array.isArray(rootNode.fillPaints)) {
+      rootNode.fillPaints = (rootNode.fillPaints as Obj[]).map((paint) => {
+        const colorVar = paint.colorVar as Obj | undefined;
+        const value = colorVar?.value as Obj | undefined;
+        const alias = value?.alias as Obj | undefined;
+        const aliasGuid = alias?.guid as Obj | undefined;
+        const boundToPage =
+          aliasGuid?.sessionID === pageRef.guid.sessionID &&
+          aliasGuid?.localID === pageRef.guid.localID;
+        return paint.type === "SOLID" && boundToPage
+          ? solidPaint(screenBackground)
+          : paint;
+      });
+    }
+    // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
+    // herança de modo dos ancestrais não é honrada na importação, e
+    // frame escuro já renderizou com conteúdo claro. Instâncias
+    // também: o modo da instância governa o conteúdo do símbolo.
+    // Símbolos ficam sem âncora (são o modelo).
+    if (variableNames.length && screenTheme)
+      for (const emitted of ctx.nodes.slice(nodesBeforeRoot))
+        emitted.variableModeBySetMap = modeMapFor(collectionLocal, screenTheme);
+    screenX += screen.tamanho.largura + 120;
+  });
+
+  return {
+    type: "NODE_CHANGES",
+    sessionID: 0,
+    nodeChanges: ctx.nodes,
+    blobs: ctx.blobs.map((bytes) => ({ bytes })),
+  };
+}
+
+export function generateFig(bundle: CaptureBundle): Uint8Array {
+  const message = bundleToMessage(bundle);
+  return writeFig(
+    FIG_SCHEMA,
+    "Message",
+    message as Obj,
+    101,
+    lastContext?.images,
+    bundle.projeto.nome,
+  );
+}
+
+// ---------------------------------------------------------------------
+// .fig unido: várias páginas num arquivo só. Cada bundle vira sua
+// página (CANVAS) com GUIDs remapeados pra sessão própria, blobs
+// deslocados, imagens unidas e uma página interna só pras
+// variáveis. Coleção única quando os tokens (nome + valores
+// claro/escuro) são os mesmos entre páginas; quando diferem, cada
+// página mantém a sua, renomeada "Theme (página)".
+// ---------------------------------------------------------------------
+
+export interface FigPage {
+  /** Nome da página no Figma (ex.: "lab-html"). */
+  name: string;
+  bundle: CaptureBundle;
+}
+
+export interface MergedFig {
+  bytes: Uint8Array;
+  pages: string[];
+  /** Coleções de variáveis no arquivo final. */
+  collections: string[];
+  warnings: string[];
+}
+
+const FREE_PAGE_LIMIT = 3;
+
+type GuidValue = { sessionID: number; localID: number };
+
+function isGuidValue(value: unknown): value is GuidValue {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as Obj).sessionID === "number" &&
+    typeof (value as Obj).localID === "number" &&
+    Object.keys(value as Obj).length === 2
+  );
+}
+
+const guidKey = (guid: GuidValue): string =>
+  `${guid.sessionID}:${guid.localID}`;
+
+// Assinatura dos tokens de um bundle (nome + par claro/escuro).
+function themeSignature(bundle: CaptureBundle): string {
+  return themeVariableNames(bundle)
+    .map(
+      (name) =>
+        `${name}=${bundle.theme.claro[name] ?? ""}|${bundle.theme.escuro[name] ?? ""}`,
+    )
+    .join(";");
+}
+
+interface SharedCollection {
+  setGuid: GuidValue;
+  vars: Map<string, GuidValue>;
+  modes: Map<string, GuidValue>;
+}
+
+export function mergeFigPages(
+  pages: FigPage[],
+  options: { fileName?: string; pageLimit?: number } = {},
+): MergedFig {
+  if (!pages.length) throw new Error("mergeFigPages: nenhuma página pra unir");
+  const limit = options.pageLimit ?? FREE_PAGE_LIMIT;
+  const warnings: string[] = [];
+  if (pages.length > limit)
+    warnings.push(
+      `${pages.length} páginas num arquivo só passa do limite de ${limit} páginas do plano gratuito do Figma: o arquivo é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limit} páginas`,
+    );
+  const seenNames = new Set<string>();
+  for (const page of pages) {
+    if (seenNames.has(page.name))
+      warnings.push(
+        `página duplicada "${page.name}": names iguais confundem no painel de páginas do Figma`,
+      );
+    seenNames.add(page.name);
+  }
+
+  // Mensagem de cada página capturando as imagens dela (o contexto
+  // da última conversão é sobrescrito a cada bundleToMessage).
+  const sources = pages.map((page) => {
+    const message = bundleToMessage(page.bundle);
+    return {
+      ...page,
+      message,
+      images: new Map(lastContext?.images ?? []),
+      signature: themeSignature(page.bundle),
+    };
+  });
+
+  const nodes: Obj[] = [];
+  const blobs: { bytes: Uint8Array }[] = [];
+  const images = new Map<string, Uint8Array>();
+  const collections: string[] = [];
+  // Coleção compartilhada por assinatura: a primeira página com
+  // aqueles tokens é a dona; as seguintes reaproveitam.
+  const collectionBySignature = new Map<string, SharedCollection>();
+  let internalGuid: GuidValue | null = null;
+  let internalPosition = 0;
+
+  sources.forEach((source, index) => {
+    // Sessões próprias por página: nós 10+2i, modos 11+2i.
+    // Documento 0:0 é um só; página vira 0:(1+índice).
+    const nodeSession = 10 + index * 2;
+    const modeSession = 11 + index * 2;
+    const remapped = new Map<string, GuidValue>();
+    const remap = (guid: GuidValue): GuidValue => {
+      const key = guidKey(guid);
+      const existing = remapped.get(key);
+      if (existing) return existing;
+      let next: GuidValue;
+      if (guid.sessionID === 0 && guid.localID === 0)
+        next = { sessionID: 0, localID: 0 };
+      else if (guid.sessionID === 0)
+        next = { sessionID: 0, localID: 1 + index };
+      else if (guid.sessionID === 2)
+        next = { sessionID: modeSession, localID: guid.localID };
+      else next = { sessionID: nodeSession, localID: guid.localID };
+      remapped.set(key, next);
+      return next;
+    };
+
+    const changes = (source.message.nodeChanges as Obj[]) ?? [];
+    const setNode = changes.find((node) => node.type === "VARIABLE_SET");
+    const varNodes = changes.filter((node) => node.type === "VARIABLE");
+    const shared =
+      source.signature && setNode
+        ? collectionBySignature.get(source.signature)
+        : undefined;
+    const reuses = Boolean(shared && setNode);
+    if (reuses && shared && setNode) {
+      // Paints/modos desta página apontam pra coleção dona.
+      remapped.set(guidKey(setNode.guid as GuidValue), shared.setGuid);
+      for (const varNode of varNodes) {
+        const owner = shared.vars.get(String(varNode.name));
+        if (owner) remapped.set(guidKey(varNode.guid as GuidValue), owner);
+      }
+      const modes = Array.isArray(setNode.variableSetModes)
+        ? (setNode.variableSetModes as Obj[])
+        : [];
+      for (const mode of modes) {
+        const owner = shared.modes.get(String(mode.name));
+        if (owner && isGuidValue(mode.id))
+          remapped.set(guidKey(mode.id), owner);
+      }
+    }
+
+    const blobOffset = blobs.length;
+    for (const blob of (source.message.blobs as { bytes: Uint8Array }[]) ?? [])
+      blobs.push(blob);
+    for (const [key, bytes] of source.images) images.set(key, bytes);
+
+    const cloneValue = (value: unknown): KiwiValue => {
+      if (Array.isArray(value)) return value.map(cloneValue);
+      if (isGuidValue(value)) return { ...remap(value) };
+      if (typeof value === "object" && value !== null) {
+        const output: Obj = {};
+        for (const [key, entry] of Object.entries(value as Obj))
+          output[key] =
+            key === "commandsBlob" && typeof entry === "number"
+              ? entry + blobOffset
+              : cloneValue(entry);
+        return output;
+      }
+      return value as KiwiValue;
+    };
+
+    for (const change of changes) {
+      if (change.type === "DOCUMENT") {
+        if (index === 0) nodes.push(cloneValue(change) as Obj);
+        continue;
+      }
+      if (change.type === "CANVAS" && change.internalOnly) {
+        // Uma página interna só: a primeira fica, as outras somem e
+        // as variáveis delas são reparentadas pra ela.
+        if (!internalGuid) {
+          const internal = cloneValue(change) as Obj;
+          internalGuid = internal.guid as GuidValue;
+          internal.parentIndex = {
+            guid: guidOf(0, 0),
+            position: siblingPosition(sources.length),
+          };
+          nodes.push(internal);
+        } else {
+          remapped.set(guidKey(change.guid as GuidValue), internalGuid);
+        }
+        continue;
+      }
+      if (
+        reuses &&
+        (change.type === "VARIABLE_SET" || change.type === "VARIABLE")
+      )
+        continue;
+      const node = cloneValue(change) as Obj;
+      if (node.type === "CANVAS") {
+        node.name = source.name;
+        node.parentIndex = {
+          guid: guidOf(0, 0),
+          position: siblingPosition(index),
+        };
+      }
+      if (node.type === "VARIABLE_SET") {
+        const collectionName =
+          sources.filter((candidate) => candidate.signature).length > 1 &&
+          new Set(sources.map((candidate) => candidate.signature)).size > 1
+            ? `Theme (${source.name})`
+            : "Theme";
+        node.name = collectionName;
+        collections.push(collectionName);
+        if (internalGuid)
+          node.parentIndex = {
+            guid: { ...internalGuid },
+            position: siblingPosition(internalPosition++),
+          };
+        if (source.signature && !collectionBySignature.has(source.signature)) {
+          const vars = new Map<string, GuidValue>();
+          for (const varNode of varNodes)
+            vars.set(String(varNode.name), remap(varNode.guid as GuidValue));
+          const modes = new Map<string, GuidValue>();
+          const sourceModes = Array.isArray(setNode?.variableSetModes)
+            ? (setNode.variableSetModes as Obj[])
+            : [];
+          for (const mode of sourceModes)
+            if (isGuidValue(mode.id))
+              modes.set(String(mode.name), remap(mode.id));
+          collectionBySignature.set(source.signature, {
+            setGuid: node.guid as GuidValue,
+            vars,
+            modes,
+          });
+        }
+      }
+      if (node.type === "VARIABLE" && internalGuid)
+        node.parentIndex = {
+          guid: { ...internalGuid },
+          position: siblingPosition(internalPosition++),
+        };
+      nodes.push(node);
+    }
+  });
+
+  const message: Obj = {
+    type: "NODE_CHANGES",
+    sessionID: 0,
+    nodeChanges: nodes,
+    blobs,
+  };
+  return {
+    bytes: writeFig(
+      FIG_SCHEMA,
+      "Message",
+      message,
+      101,
+      images,
+      options.fileName ?? "briefingjs-merged",
+    ),
+    pages: pages.map((page) => page.name),
+    collections,
+    warnings,
+  };
+}

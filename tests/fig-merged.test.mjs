@@ -5,8 +5,8 @@
 // (limite do plano gratuito do Figma) e conferência do arquivo
 // relido página a página.
 import { describe, expect, test } from "bun:test";
-import { mergeFigPages } from "../old/builder/src/fig-bundle.ts";
-import { lerFig } from "../old/builder/src/fig.ts";
+import { mergeFigPages } from "../src/emit/fig-bundle.ts";
+import { readFig } from "../src/emit/fig-file.ts";
 import { verifyMergedFig, emitMergedFig } from "../src/emit/merged.ts";
 
 const node = (tag, extra = {}) => ({
@@ -67,7 +67,7 @@ const themeB = {
   padrao: "escuro",
 };
 
-const nodesOf = (bytes) => lerFig(bytes, "Message").mensagem.nodeChanges;
+const nodesOf = (bytes) => readFig(bytes, "Message").mensagem.nodeChanges;
 
 describe("merged multi-page .fig", () => {
   test("two labs, same tokens: 2 pages and a single collection", async () => {

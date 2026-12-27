@@ -2,8 +2,8 @@
 // Escolha: bun test importando o TypeScript direto de src/ —
 //   bun test tests/briefingjs.test.mjs
 // Motivo: não há dist compilado do src novo (package.json/SConstruct
-// fora do escopo desta metade) e a base antiga old/builder/src usa
-// specifiers .js que o bun resolve pra .ts; node --test sobre .mjs
+// fora do escopo desta metade) e o src usa specifiers .js que o
+// bun resolve pra .ts; node --test sobre .mjs
 // não importaria o TS sem etapa de build. bun:test roda os mesmos
 // asserts; quando houver dist, trocar os imports pra dist/ e rodar
 // com node --test sem mudar os casos.

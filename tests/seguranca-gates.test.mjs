@@ -28,7 +28,7 @@ import {
   SecurityBlockedError,
 } from "../src/emit/emit.ts";
 import { buildFigNodeMap } from "../src/emit/fig-nodes.ts";
-import { gerarFig } from "../old/builder/src/fig-bundle.ts";
+import { generateFig } from "../src/emit/fig-bundle.ts";
 import { collectAssets } from "../src/emit/assets.ts";
 import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
 import { checkProva, parseProva } from "../src/compare/prova.ts";
@@ -740,7 +740,7 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
         },
       ],
     });
-    const paints = await inspectFigPaints(gerarFig(bundle));
+    const paints = await inspectFigPaints(generateFig(bundle));
     expect(paints.error).toBeNull();
     expect(paints.contrastFailures).toEqual([]);
   });
@@ -775,7 +775,7 @@ describe("geometria svg degenerada", () => {
         },
       ],
     });
-    const nodes = await decodeFigNodes(gerarFig(bundle));
+    const nodes = await decodeFigNodes(generateFig(bundle));
     const path = nodes.find((n) => n.name === "path");
     expect(path).toBeTruthy();
     expect(path.height).toBeCloseTo(8.75, 3);

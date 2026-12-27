@@ -1,4 +1,4 @@
-// Bundle antigo (old/builder) -> BundleGraph com identidade estável.
+// Bundle de captura -> BundleGraph com identidade estável.
 //
 // Identidade: hash determinístico de rota + tamanho + caminho DOM
 // (índices dos filhos desde a raiz). Mesma página, mesmo nó, mesmo
@@ -8,14 +8,8 @@
 // caminho muda e o id muda junto, declaradamente.
 
 import { createHash } from "node:crypto";
-import {
-  ehNomeGenerico,
-  nomearComponente,
-} from "../../old/builder/src/components.js";
-import type {
-  Bundle as BundleAntigo,
-  No,
-} from "../../old/builder/src/types.js";
+import { isGenericName, nameComponent } from "./components.js";
+import type { CaptureBundle, CaptureNode } from "./model.js";
 import type {
   BuilderId,
   BundleGraph,
@@ -55,7 +49,7 @@ const VAR_RE = /var\(\s*(--[\w-]+)/g;
  * contém/instância-de/usa-token/usa-asset, proveniência em tudo.
  */
 export function bundleToGraph(
-  bundle: BundleAntigo,
+  bundle: CaptureBundle,
   options: BundleToGraphOptions = {},
 ): BundleGraph {
   const builder: BuilderId =
@@ -121,12 +115,12 @@ export function bundleToGraph(
   bundle.componentes.forEach((componente, indice) => {
     const id = entityId("componente", componente.id);
     componenteIds.set(componente.id, id);
-    const derivado = ehNomeGenerico(componente.nome)
-      ? nomearComponente(componente.modelo, [componente.modelo], [], indice)
+    const derivado = isGenericName(componente.nome)
+      ? nameComponent(componente.modelo, [componente.modelo], [], indice)
       : null;
-    const nome = derivado?.nome ?? componente.nome;
+    const nome = derivado?.name ?? componente.nome;
     const nomeProveniencia =
-      derivado?.proveniencia ?? componente.nomeProveniencia;
+      derivado?.provenance ?? componente.nomeProveniencia;
     componenteNomes.set(id, nome);
     adicionar({
       id,
@@ -155,7 +149,7 @@ export function bundleToGraph(
   });
 
   const assetIds = new Map<string, string>();
-  const assetDe = (no: No, provenance: Provenance): string | undefined => {
+  const assetDe = (no: CaptureNode, provenance: Provenance): string | undefined => {
     if (!no.imagem) return undefined;
     const existente = assetIds.get(no.imagem.src);
     if (existente) return existente;
@@ -200,7 +194,7 @@ export function bundleToGraph(
       payload: { largura: tela.tamanho.largura, altura: tela.tamanho.altura },
     });
 
-    const visitar = (no: No, caminho: string, paiId: string): void => {
+    const visitar = (no: CaptureNode, caminho: string, paiId: string): void => {
       const id = nodeId(tela.rota, tamanho, caminho);
       const provenance: Provenance = { source: fonte, builder, route: tela.rota };
       const componenteId = no.componente
@@ -346,7 +340,7 @@ export function bundleToGraph(
 // Theme com evidência de origem; o cast é porque ThemeModel
 // (contracts.ts) ainda não declara origens/bibliotecaVars — os
 // campos viajam no JSON e buildTheme os lê.
-function themeDoBundle(bundle: BundleAntigo): BundleGraph["theme"] {
+function themeDoBundle(bundle: CaptureBundle): BundleGraph["theme"] {
   return {
     claro: bundle.theme.claro,
     escuro: bundle.theme.escuro,
@@ -358,7 +352,7 @@ function themeDoBundle(bundle: BundleAntigo): BundleGraph["theme"] {
   } as BundleGraph["theme"];
 }
 
-function nomeDoNo(no: No): string {
+function nomeDoNo(no: CaptureNode): string {
   const rotulo =
     no.atributos?.["data-component"] ??
     no.atributos?.["data-testid"] ??
@@ -374,13 +368,13 @@ function nomeDoNo(no: No): string {
  * emissão para o comparador conferir bundle/prova/.fig contra ela.
  */
 export function gabaritoFromBundle(
-  bundle: BundleAntigo,
+  bundle: CaptureBundle,
   options: { builder: BuilderId; site: string; baseUrl: string },
 ): Gabarito {
   // Clone anotado: cada nó ganha o id estável do grafo (o id do DOM
   // vai pra atributos), pra o comparador casar gabarito × grafo nó
   // a nó sem chute.
-  const anotar = (no: No, rota: string, tamanho: string, caminho: string): No => ({
+  const anotar = (no: CaptureNode, rota: string, tamanho: string, caminho: string): CaptureNode => ({
     ...no,
     id: nodeId(rota, tamanho, caminho),
     ...(no.id
@@ -425,8 +419,8 @@ export function gabaritoFromBundle(
     telas,
     componentes: bundle.componentes.map((componente, indice) => ({
       id: entityId("componente", componente.id),
-      nome: ehNomeGenerico(componente.nome)
-        ? nomearComponente(componente.modelo, [componente.modelo], [], indice).nome
+      nome: isGenericName(componente.nome)
+        ? nameComponent(componente.modelo, [componente.modelo], [], indice).name
         : componente.nome,
       modelo: componente.modelo,
     })),

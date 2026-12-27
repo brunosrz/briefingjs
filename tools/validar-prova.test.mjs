@@ -73,7 +73,7 @@ test("sem componentes reprova", () => {
 // Regressão do layout antigo: validar-prova chamava a CLI e o
 // codec num caminho que não existe mais e o build-check quebrava
 // na máquina do Bruno sem nenhum teste pegar. Varre o código e a
-// config (fora de old/, labs/ e docs históricos) atrás de
+// config (fora de labs/ e docs históricos) atrás de
 // referência morta e fixa os caminhos atuais do validador.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -123,10 +123,8 @@ test("sem referência ao layout antigo no código e na config", () => {
 
 test("validador aponta pro layout atual (CLI, codec, saída do lab)", () => {
   assert.ok(CLI_COMPILADA.endsWith(join("dist/src/cli/index.js")));
-  assert.ok(CODEC_FIG.endsWith(join("dist/old/builder/src/fig.js")));
-  assert.ok(
-    CODEC_FIG_BUNDLE.endsWith(join("dist/old/builder/src/fig-bundle.js")),
-  );
+  assert.ok(CODEC_FIG.endsWith(join("dist/src/emit/fig-file.js")));
+  assert.ok(CODEC_FIG_BUNDLE.endsWith(join("dist/src/emit/fig-bundle.js")));
   assert.ok(saidaDoLab("html").endsWith(join("export/html")));
   assert.ok(saidaDoLab("tanstack").endsWith(join("export/tanstack")));
 });

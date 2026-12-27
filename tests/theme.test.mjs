@@ -6,10 +6,10 @@ import { describe, expect, test } from "bun:test";
 import { buildTheme } from "../src/core/theme.ts";
 import { bundleToGraph } from "../src/core/graph.ts";
 import { inspectFigPaints } from "../src/emit/emit.ts";
-import { detectarComponentes, ehNomeGenerico } from "../old/builder/src/components.ts";
-import { extrairTheme, parseCss } from "../old/builder/src/css.ts";
-import { gerarFig } from "../old/builder/src/fig-bundle.ts";
-import { lerFig } from "../old/builder/src/fig.ts";
+import { detectComponents, isGenericName } from "../src/core/components.ts";
+import { extractTheme, parseCss } from "../src/core/css.ts";
+import { generateFig } from "../src/emit/fig-bundle.ts";
+import { readFig } from "../src/emit/fig-file.ts";
 
 const no = (tag, extra = {}) => ({ tag, classes: [], estilos: {}, filhos: [], ...extra });
 const tela = (raiz) => [{ rota: "/", titulo: "t", tamanho: { nome: "wide", largura: 1366, altura: 768 }, raiz }];
@@ -26,10 +26,10 @@ describe("componente semântico", () => {
         }),
       ],
     });
-    const componentes = detectarComponentes(tela(raiz));
+    const componentes = detectComponents(tela(raiz));
     expect(componentes.length).toBeGreaterThan(0);
     for (const c of componentes) {
-      expect(ehNomeGenerico(c.nome)).toBe(false);
+      expect(isGenericName(c.nome)).toBe(false);
       expect(c.nomeProveniencia).toBeTruthy();
     }
     expect(componentes.some((c) => c.nome.startsWith("Projetos"))).toBe(true);
@@ -49,19 +49,19 @@ describe("componente semântico", () => {
     const raiz = no("body", {
       filhos: [card("Um"), card("Dois"), no("nav", { filhos: [link("Início"), link("Sobre")] })],
     });
-    const nomes = detectarComponentes(tela(raiz)).map((c) => c.nome);
+    const nomes = detectComponents(tela(raiz)).map((c) => c.nome);
     expect(nomes).toContain("CardProduto");
     expect(nomes.some((n) => n.startsWith("NavLink"))).toBe(true);
-    for (const n of nomes) expect(ehNomeGenerico(n)).toBe(false);
+    for (const n of nomes) expect(isGenericName(n)).toBe(false);
   });
 
   test("svg/h2/campo repetidos sem marcador caem no fallback descritivo único", () => {
     const campo = () =>
       no("label", { filhos: [no("span", { texto: "Nome" }), no("input")] });
     const raiz = no("body", { filhos: [no("form", { filhos: [campo(), campo()] })] });
-    const componentes = detectarComponentes(tela(raiz));
+    const componentes = detectComponents(tela(raiz));
     for (const c of componentes) {
-      expect(ehNomeGenerico(c.nome)).toBe(false);
+      expect(isGenericName(c.nome)).toBe(false);
       expect(c.nome).not.toBe("Campo");
     }
   });
@@ -83,21 +83,21 @@ describe("componente semântico", () => {
     const graph = bundleToGraph(bundle);
     const comp = graph.entities.find((e) => e.kind === "componente");
     expect(comp.name).not.toBe("Li");
-    expect(ehNomeGenerico(comp.name)).toBe(false);
+    expect(isGenericName(comp.name)).toBe(false);
     expect(comp.payload.nomeProveniencia).toBeTruthy();
     expect(comp.payload.nomeOriginalGenerico).toBe("Li");
   });
 });
 
 describe("theme sem contaminação", () => {
-  test("extrairTheme separa @layer theme/properties e --tw-* do projeto", () => {
+  test("extractTheme separa @layer theme/properties e --tw-* do projeto", () => {
     const css = `
       @layer theme { :root, :host { --color-red-500: oklch(0.6 0.2 25); --font-sans: -apple-system, sans-serif; } }
       @layer properties { *, :before { --tw-rotate-x: initial; } }
       :root { --page: #111113; --text: #fafafa; --font-sans: "Inter", sans-serif; }
       html[data-tema="claro"] { --page: #fafafa; --text: #18181b; }
     `;
-    const theme = extrairTheme(parseCss(css));
+    const theme = extractTheme(parseCss(css));
     expect(Object.keys(theme.escuro).sort()).toEqual(["--font-sans", "--page", "--text"]);
     expect(theme.escuro["--font-sans"]).toContain("Inter");
     expect(theme.claro["--page"]).toBe("#fafafa");
@@ -185,7 +185,7 @@ describe("paints ligados a variável no .fig", () => {
   };
 
   test("relendo o .fig: colorVar aponta pro VARIABLE certo, modos Claro/Escuro", async () => {
-    const bytes = gerarFig(bundle);
+    const bytes = generateFig(bundle);
     const paints = await inspectFigPaints(bytes);
     expect(paints.error).toBeNull();
     expect(paints.variables).toBe(3);
@@ -198,7 +198,7 @@ describe("paints ligados a variável no .fig", () => {
     expect(paints.boundToVariable).toBeGreaterThanOrEqual(2);
     expect(paints.literal).toBeGreaterThanOrEqual(3);
 
-    const { mensagem } = lerFig(bytes, "Message");
+    const { mensagem } = readFig(bytes, "Message");
     const nodes = mensagem.nodeChanges;
     const variaveis = new Map(
       nodes.filter((n) => n.type === "VARIABLE").map((n) => [n.name, n]),
@@ -323,7 +323,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     ["escuro", "rgb(17, 17, 19)", "rgb(250, 250, 250)", 17 / 255],
   ]) {
     test(`body ${tema}: fundo literal do tema, sem preto fixo nem borda inventada`, () => {
-      const { mensagem } = lerFig(gerarFig(bundleTema(tema, fundo, texto)), "Message");
+      const { mensagem } = readFig(generateFig(bundleTema(tema, fundo, texto)), "Message");
       const nodes = mensagem.nodeChanges;
       const body = nodes.find((n) => n.name === "body");
       const frame = nodes.find(
@@ -443,8 +443,8 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
     ["bundle antigo sem temaModelo (infere pelas cores)", { id: "componente-1", nome: "Inicio", ocorrencias: 2, modelo: modeloClaro }],
   ]) {
     test(`modelo claro ${rotulo}: titulo em text, card em surface, input em page`, async () => {
-      const bytes = gerarFig(bundle(componente));
-      const { mensagem } = lerFig(bytes, "Message");
+      const bytes = generateFig(bundle(componente));
+      const { mensagem } = readFig(bytes, "Message");
       const nodes = mensagem.nodeChanges;
       const titulo = nodes.find(
         (n) => n.type === "TEXT" && n.textData?.characters?.includes("Transformo ideias"),
@@ -473,7 +473,7 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
       ...theme,
       claro: { ...theme.claro, "--page": "#18181b" },
     };
-    const paints = await inspectFigPaints(gerarFig(quebrado));
+    const paints = await inspectFigPaints(generateFig(quebrado));
     expect(paints.contrastFailures.length).toBeGreaterThan(0);
     expect(paints.contrastFailures.some((f) => f.mode === "Claro")).toBe(true);
   });
@@ -513,8 +513,8 @@ describe("texto com fundo proprio (botao primario)", () => {
         }),
       }],
     };
-    const bytes = gerarFig(bundle);
-    const { mensagem } = lerFig(bytes, "Message");
+    const bytes = generateFig(bundle);
+    const { mensagem } = readFig(bytes, "Message");
     const nodes = mensagem.nodeChanges;
     const texto = nodes.find(
       (n) => n.type === "TEXT" && n.textData?.characters === "Meu GitHub",

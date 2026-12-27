@@ -43,27 +43,23 @@ import {
   normalize,
   resolve,
 } from "node:path";
+import { findBrowser } from "../capture/browser.js";
 import {
-  anotarBiblioteca,
-  reconhecerBiblioteca,
-} from "../../old/builder/src/biblioteca.js";
-import { acharNavegador } from "../../old/builder/src/browser.js";
-import {
-  aplicarImagensDaArvore,
-  type CapturaRota,
-} from "../../old/builder/src/capture.js";
-import {
-  aplicarComponentes,
-  detectarComponentes,
-} from "../../old/builder/src/components.js";
-import { PROPRIEDADES } from "../../old/builder/src/css.js";
-import { detectarProjeto } from "../../old/builder/src/detect.js";
-import { portaLivre } from "../../old/builder/src/server.js";
+  applyTreeImages,
+  type RouteCapture,
+} from "../capture/capture.js";
+import { applyComponents, detectComponents } from "../core/components.js";
+import { CSS_PROPERTIES } from "../core/css.js";
+import { annotateLibrary, recognizeLibrary } from "../core/library.js";
 import type {
-  Bundle as BundleAntigo,
-  Tela,
-  Theme,
-} from "../../old/builder/src/types.js";
+  CaptureBundle,
+  Screen,
+  ThemeTokens,
+} from "../core/model.js";
+import {
+  detectProject,
+  discoverRoutes as discoverSourceRoutes,
+} from "../core/project.js";
 import { compareAll } from "../compare/compare.js";
 import {
   type Breakpoint,
@@ -80,7 +76,6 @@ import {
 } from "../core/contracts.js";
 import { bundleToGraph, gabaritoFromBundle } from "../core/graph.js";
 import { decodePng } from "../core/png.js";
-import { descobrirRotas } from "../../old/builder/src/routes.js";
 import {
   BUILDER_LIMITATIONS,
   captureDoSite,
@@ -831,8 +826,8 @@ export async function discoverRoutes(
 
   const avisosFonte: string[] = [];
   try {
-    for (const rota of descobrirRotas(
-      detectarProjeto(site.root),
+    for (const rota of discoverSourceRoutes(
+      detectProject(site.root),
       avisosFonte,
     )) {
       const normalizada = normalizeRoute(rota, baseUrl);
@@ -1127,7 +1122,7 @@ export interface AnimationMeta {
 }
 
 /** Tela do bundle + variante/limitações (campos aditivos no JSON). */
-export type TelaCapturada = Tela & {
+export type TelaCapturada = Screen & {
   tema?: string;
   idioma?: string;
   estado?: string;
@@ -1194,7 +1189,7 @@ export interface CaptureSummary {
 }
 
 export interface CaptureResult {
-  bundle: BundleAntigo;
+  bundle: CaptureBundle;
   gabarito: Gabarito;
   graph: BundleGraph;
   captura: CaptureSummary;
@@ -1641,7 +1636,7 @@ function scriptAcoes(estado: CaptureState): string {
 // mask/filter/blend: capturado/aproximado/limitação).
 function scriptExtrator(): string {
   const props = [
-    ...PROPRIEDADES,
+    ...CSS_PROPERTIES,
     "clip-path",
     "mask-image",
     "-webkit-mask-image",
@@ -2422,7 +2417,7 @@ function scriptExtrator(): string {
   })()`;
 }
 
-type CapturaComLimitacoes = CapturaRota & {
+type CapturaComLimitacoes = RouteCapture & {
   limitacoes?: NodeLimitation[];
   limitacoesTotal?: number;
   limitacoesTruncadas?: number;
@@ -2571,7 +2566,7 @@ interface ChartRaster {
 
 async function applyChartImages(
   page: PaginaCaptura,
-  root: CapturaRota["raiz"],
+  root: RouteCapture["raiz"],
 ): Promise<void> {
   let charts: ChartRaster[] = [];
   try {
@@ -2581,7 +2576,7 @@ async function applyChartImages(
   }
   if (!charts.length) return;
   let index = 0;
-  const walk = (node: CapturaRota["raiz"]): void => {
+  const walk = (node: RouteCapture["raiz"]): void => {
     const role = node.atributos?.["data-briefing-reconhecido"];
     if (role === "grafico" || role === "grafo") {
       const chart = charts[index++];
@@ -2761,7 +2756,7 @@ async function abrirPlaywright(): Promise<DriverCaptura> {
 // tela (removido depois). Storage não é isolado entre variantes —
 // limitação declarada quando esse driver é o usado.
 async function abrirCdp(binario: string): Promise<DriverCaptura> {
-  const porta = await portaLivre();
+  const porta = await freePort();
   const processo = spawn(
     binario,
     [
@@ -3001,7 +2996,7 @@ async function abrirDriver(avisos: string[]): Promise<DriverCaptura> {
   } catch (erroPlaywright) {
     erros.push(describeError(erroPlaywright));
   }
-  const binario = acharNavegador();
+  const binario = findBrowser();
   if (binario) {
     try {
       const driver = await abrirCdp(binario);
@@ -3063,7 +3058,7 @@ export async function captureProduction(
 ): Promise<CaptureResult> {
   const capture = captureDoSite(site);
   const avisos: string[] = [...capture.axesSource];
-  const projeto = detectarProjeto(site.root);
+  const projeto = detectProject(site.root);
 
   const descobertas = await discoverRoutes(
     site,
@@ -3185,8 +3180,8 @@ export async function captureProduction(
   const animacoesTotais = { total: 0, infinite: 0 };
   const repeatDivergencias: string[] = [];
   let repeatChecadas = 0;
-  let theme: Theme = { claro: {}, escuro: {} };
-  let analise: BundleAntigo["analise"];
+  let theme: ThemeTokens = { claro: {}, escuro: {} };
+  let analise: CaptureBundle["analise"];
   // Referências pra verificar eixo com efeito: tema muda fundo/cor
   // da raiz; idioma muda o texto. Sem efeito = limitação declarada,
   // nunca página duplicada fingindo variante.
@@ -3313,7 +3308,7 @@ export async function captureProduction(
             "CAPTURE_FAILED",
             `captura vazia em ${url} (${tela.variantName})`,
           );
-        await aplicarImagensDaArvore(captura.raiz, new URL(url), pageRasterizer(pagina));
+        await applyTreeImages(captura.raiz, new URL(url), pageRasterizer(pagina));
         await applyChartImages(pagina, captura.raiz);
         theme = mesclarTheme(theme, captura.theme);
         analise ??= captura.analise;
@@ -3397,7 +3392,7 @@ export async function captureProduction(
           await esperarEstabilidade(pagina, captureEfetiva);
           const repetida =
             await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());
-          await aplicarImagensDaArvore(repetida.raiz, new URL(url), pageRasterizer(pagina));
+          await applyTreeImages(repetida.raiz, new URL(url), pageRasterizer(pagina));
           await applyChartImages(pagina, repetida.raiz);
           const assinaturaRepetida = screenSignature(repetida.raiz);
           if (assinaturaRepetida.hash !== assinatura.hash) {
@@ -3515,7 +3510,7 @@ export async function captureProduction(
       lista.push(tela);
       byKey.set(pairKey(tela), lista);
     }
-    const annotate = (a: Tela["raiz"], b: Tela["raiz"]): void => {
+    const annotate = (a: Screen["raiz"], b: Screen["raiz"]): void => {
       for (const prop of [
         "color", "background-color", "border-color", "fill", "stroke",
       ]) {
@@ -3541,10 +3536,10 @@ export async function captureProduction(
       if (claro && escuro) annotate(claro.raiz, escuro.raiz);
     }
   }
-  const biblioteca = reconhecerBiblioteca(site.root);
-  anotarBiblioteca(telas, biblioteca);
-  const componentes = detectarComponentes(telas);
-  aplicarComponentes(telas, componentes);
+  const biblioteca = recognizeLibrary(site.root);
+  annotateLibrary(telas, biblioteca);
+  const componentes = detectComponents(telas);
+  applyComponents(telas, componentes);
 
   const limitationCounts: Record<string, number> = {};
   for (const tela of telas)
@@ -3589,7 +3584,7 @@ export async function captureProduction(
         : ""),
   );
 
-  const bundle: BundleAntigo = {
+  const bundle: CaptureBundle = {
     versao: 1,
     // Timestamp canônico: com relógio determinístico declarado, o
     // bundle/gabarito/grafo não carregam a hora da rodada.
@@ -3799,7 +3794,7 @@ export async function captureProduction(
   return { bundle, gabarito, graph, captura, screenshots, screenshotArtifacts };
 }
 
-function mesclarTheme(atual: Theme, novo: Theme): Theme {
+function mesclarTheme(atual: ThemeTokens, novo: ThemeTokens): ThemeTokens {
   const padrao = atual.padrao ?? novo.padrao;
   return {
     claro: { ...novo.claro, ...atual.claro },

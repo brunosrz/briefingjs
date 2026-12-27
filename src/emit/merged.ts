@@ -2,15 +2,15 @@
 // lab/rota/stack (insight do Bruno, 2026-12-26 — o plano
 // gratuito do Figma aceita 3 páginas por arquivo, então dois
 // labs cabem num arquivo publicado em vez de dois rascunhos).
-// A fusão mora em old/builder/src/fig-bundle.ts (mergeFigPages);
+// A fusão mora em ./fig-bundle.ts (mergeFigPages);
 // aqui fica a conferência do arquivo unido página a página:
 // relê o .fig emitido e prova páginas, frames por página,
 // coleções de variáveis sem conflito e contraste por modo.
 
-import { dirname, join, resolve } from "node:path";
-import { existsSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import type { CaptureBundle } from "../core/model.js";
 import { inspectFigPaints, type PaintInspection } from "./emit.js";
+import { mergeFigPages } from "./fig-bundle.js";
+import { readFig } from "./fig-file.js";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj =>
@@ -31,53 +31,6 @@ export interface MergedReport {
   failures: string[];
 }
 
-interface LegacyMerged {
-  mergeFigPages: (
-    pages: { name: string; bundle: never }[],
-    options?: { fileName?: string; pageLimit?: number },
-  ) => {
-    bytes: Uint8Array;
-    pages: string[];
-    collections: string[];
-    warnings: string[];
-  };
-  readFig: (data: Uint8Array, rootType?: string) => { mensagem: unknown };
-}
-
-let legacyCache: LegacyMerged | null = null;
-async function loadLegacyMerged(): Promise<LegacyMerged> {
-  if (legacyCache) return legacyCache;
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    resolve(here, "../../old/builder/src"),
-    resolve(here, "../old/builder/src"),
-    resolve(process.cwd(), "old/builder/src"),
-    resolve(process.cwd(), "dist/old/builder/src"),
-  ];
-  const found = candidates
-    .map((c) => ({
-      dir: c,
-      ext: existsSync(join(c, "fig-bundle.js"))
-        ? "js"
-        : existsSync(join(c, "fig-bundle.ts"))
-          ? "ts"
-          : null,
-    }))
-    .find((c) => c.ext);
-  if (!found?.ext)
-    throw new Error("base antiga não encontrada (old/builder/src)");
-  const imp = async (name: string) =>
-    (await import(
-      pathToFileURL(join(found.dir, `${name}.${found.ext}`)).href
-    )) as Record<string, unknown>;
-  const [figBundle, fig] = await Promise.all([imp("fig-bundle"), imp("fig")]);
-  legacyCache = {
-    mergeFigPages: figBundle.mergeFigPages as LegacyMerged["mergeFigPages"],
-    readFig: fig.lerFig as LegacyMerged["readFig"],
-  };
-  return legacyCache;
-}
-
 const guidKey = (g: unknown): string =>
   isObj(g) ? `${g.sessionID}:${g.localID}` : "";
 
@@ -93,7 +46,6 @@ export async function verifyMergedFig(
   expectedPages: string[],
   pageLimit = 3,
 ): Promise<MergedReport> {
-  const { readFig } = await loadLegacyMerged();
   const { mensagem: message } = readFig(bytes, "Message");
   const nodes =
     isObj(message) && Array.isArray(message.nodeChanges)
@@ -194,9 +146,8 @@ export async function emitMergedFig(
   pages: MergedPage[],
   options: { fileName?: string; pageLimit?: number } = {},
 ): Promise<{ bytes: Uint8Array; report: MergedReport }> {
-  const { mergeFigPages } = await loadLegacyMerged();
   const merged = mergeFigPages(
-    pages.map((p) => ({ name: p.name, bundle: p.bundle as never })),
+    pages.map((p) => ({ name: p.name, bundle: p.bundle as CaptureBundle })),
     options,
   );
   const report = await verifyMergedFig(

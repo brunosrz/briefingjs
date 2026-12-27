@@ -18,15 +18,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
-// Layout atual: pacote único na raiz, CLI compilada em
-// dist/src/cli/ e o codec .fig da base old compilado junto
-// (tsconfig da raiz inclui src + old/builder/src, rootDir ".").
+// Layout atual: pacote único na raiz, CLI e codec .fig compilados
+// de src/ em dist/src/ (tsconfig da raiz, rootDir ".").
 export const CLI_COMPILADA = join(RAIZ, "dist/src/cli/index.js");
-export const CODEC_FIG = join(RAIZ, "dist/old/builder/src/fig.js");
-export const CODEC_FIG_BUNDLE = join(
-  RAIZ,
-  "dist/old/builder/src/fig-bundle.js",
-);
+export const CODEC_FIG = join(RAIZ, "dist/src/emit/fig-file.js");
+export const CODEC_FIG_BUNDLE = join(RAIZ, "dist/src/emit/fig-bundle.js");
 
 // Pasta de saída do lab, do mesmo jeito que resolveSites
 // (src/detect/detect.ts) monta: `output` do briefingjs.json
@@ -153,11 +149,9 @@ export function validarProva(txt, lab = "html") {
 }
 
 export async function validarFig(caminhoFig) {
-  const { lerFig } = await import(pathToFileURL(CODEC_FIG).href);
-  const { resolverFamilia } = await import(
-    pathToFileURL(CODEC_FIG_BUNDLE).href
-  );
-  const lido = lerFig(readFileSync(caminhoFig), "Message");
+  const { readFig } = await import(pathToFileURL(CODEC_FIG).href);
+  const { resolveFamily } = await import(pathToFileURL(CODEC_FIG_BUNDLE).href);
+  const lido = readFig(readFileSync(caminhoFig), "Message");
   const mensagem = lido.mensagem;
   const falhas = [];
   // Fonte genérica/de sistema no .fig = "fonte ausente" no Figma
@@ -172,7 +166,7 @@ export async function validarFig(caminhoFig) {
     ),
   ].sort();
   for (const familia of fontes) {
-    if (resolverFamilia(familia) !== familia)
+    if (resolveFamily(familia) !== familia)
       falhas.push(`fonte genérica/de sistema no .fig: ${familia}`);
   }
   // nodeChanges é lista plana (parentIndex), como no .fig real.

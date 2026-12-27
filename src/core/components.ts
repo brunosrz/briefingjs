@@ -1,0 +1,752 @@
+// Componente nasce de repetição: subárvores com a mesma forma
+// (tag, classe principal e forma dos filhos) aparecendo duas ou
+// mais vezes viram um mestre só, e cada ocorrência vira instância.
+//
+// O nome é identidade semântica, nunca a tag genérica (Li, Div,
+// Link, Campo...). Ele vem da captura, nesta ordem de evidência:
+// biblioteca reconhecida, atributo de identidade (data-component,
+// data-testid, data-slot, aria-label), id, classe semântica do
+// projeto, heading/rótulo comum às ocorrências, seção ancestral,
+// role — e, sem nada disso, um fallback descritivo que declara a
+// própria limitação na proveniência.
+
+import type { CaptureNode, ComponentModel, Screen } from "./model.js";
+
+// --- forma da subárvore ---------------------------------------------
+
+// Assinatura estrutural com memo por nó: a mesma subárvore é
+// consultada na detecção e de novo ao marcar as outras telas.
+// Só a primeira classe define a forma — classe extra (um badge
+// amber) é variante do mesmo componente, não outro componente.
+// Filho repetido em sequência colapsa (card com um ou dois badges
+// é o mesmo card) e pseudo-elemento não define forma.
+type SignatureCache = Map<CaptureNode, string>;
+
+function signature(node: CaptureNode, cache: SignatureCache): string {
+  const known = cache.get(node);
+  if (known !== undefined) return known;
+  const childForms: string[] = [];
+  for (const child of node.filhos) {
+    if (child.tag === "::before" || child.tag === "::after") continue;
+    const form = signature(child, cache);
+    if (childForms[childForms.length - 1] !== form) childForms.push(form);
+  }
+  const result = `${node.tag}|${node.classes[0] ?? ""}|[${childForms.join(";")}]`;
+  cache.set(node, result);
+  return result;
+}
+
+function subtreeSize(
+  node: CaptureNode,
+  cache: Map<CaptureNode, number>,
+): number {
+  const known = cache.get(node);
+  if (known !== undefined) return known;
+  let size = 1;
+  for (const child of node.filhos) size += subtreeSize(child, cache);
+  cache.set(node, size);
+  return size;
+}
+
+function collectClasses(
+  node: CaptureNode,
+  into = new Set<string>(),
+): Set<string> {
+  for (const name of node.classes) into.add(name);
+  for (const child of node.filhos) collectClasses(child, into);
+  return into;
+}
+
+// --- nome semântico ---------------------------------------------------
+
+export const GENERIC_NAMES = new Set([
+  "Li",
+  "Div",
+  "Link",
+  "Campo",
+  "Svg",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "Span",
+  "P",
+  "A",
+  "Ul",
+  "Ol",
+  "Section",
+  "Header",
+  "Footer",
+  "Main",
+  "Nav",
+  "Img",
+  "Button",
+  "Input",
+  "Form",
+  "Table",
+  "Tr",
+  "Td",
+  "Label",
+  "Item",
+  "Card",
+  "Box",
+  "Container",
+  "Wrapper",
+  "Content",
+  "Inner",
+  "Text",
+  "Icon",
+  "Image",
+  "Group",
+  "Frame",
+]);
+
+export function isGenericName(name: string): boolean {
+  // Além da lista, nome de uma ou duas letras (A, Ab) não identifica
+  // componente nenhum.
+  return GENERIC_NAMES.has(name) || /^[A-Z][a-z]?$/.test(name);
+}
+
+function pascalCase(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-zA-Z0-9]+/)
+    .filter((part) => part !== "")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+}
+
+// Papel do nó: entra como sufixo de um nome com contexto, nunca
+// sozinho — é o que separa "Li" de "ProjetosItem".
+const ROLE_BY_TAG: Record<string, string> = {
+  li: "Item",
+  a: "Link",
+  button: "Botao",
+  input: "Campo",
+  select: "Campo",
+  textarea: "Campo",
+  label: "Rotulo",
+  svg: "Icone",
+  img: "Imagem",
+  tr: "Linha",
+  td: "Celula",
+  th: "Celula",
+  details: "Accordion",
+  article: "Artigo",
+  section: "Secao",
+  nav: "Navegacao",
+  header: "Cabecalho",
+  footer: "Rodape",
+  form: "Formulario",
+  ul: "Lista",
+  ol: "Lista",
+  table: "Tabela",
+  figure: "Figura",
+  dialog: "Dialogo",
+  h1: "Titulo",
+  h2: "Titulo",
+  h3: "Titulo",
+  h4: "Titulo",
+  h5: "Titulo",
+  h6: "Titulo",
+  p: "Texto",
+  span: "Texto",
+  div: "Bloco",
+};
+
+const MEANINGLESS_ROLES = new Set(["presentation", "none", "generic"]);
+
+function declaredRole(node: CaptureNode): string | null {
+  const role = node.atributos?.role?.trim().toLowerCase();
+  return role && !MEANINGLESS_ROLES.has(role) ? role : null;
+}
+
+function roleSuffix(node: CaptureNode): string {
+  const role = declaredRole(node);
+  if (role) return pascalCase(role);
+  return ROLE_BY_TAG[node.tag] ?? "Bloco";
+}
+
+// Classe utilitária (Tailwind e afins: bg-zinc-900, flex, p-4,
+// hover:underline, w-[320px]) descreve aparência, não identidade.
+// Classe semântica do projeto (pg-card, nav-link, hero-titulo) é
+// nome esperando pra ser usado.
+const UTILITY_PREFIXES = [
+  "bg",
+  "text",
+  "font",
+  "leading",
+  "tracking",
+  "border",
+  "rounded",
+  "shadow",
+  "ring",
+  "outline",
+  "divide",
+  "space",
+  "gap",
+  "p",
+  "px",
+  "py",
+  "pt",
+  "pb",
+  "pl",
+  "pr",
+  "m",
+  "mx",
+  "my",
+  "mt",
+  "mb",
+  "ml",
+  "mr",
+  "w",
+  "h",
+  "min-w",
+  "max-w",
+  "min-h",
+  "max-h",
+  "flex",
+  "grid",
+  "col",
+  "row",
+  "items",
+  "justify",
+  "content",
+  "self",
+  "place",
+  "order",
+  "grow",
+  "shrink",
+  "basis",
+  "overflow",
+  "object",
+  "inset",
+  "top",
+  "bottom",
+  "left",
+  "right",
+  "z",
+  "opacity",
+  "cursor",
+  "select",
+  "pointer-events",
+  "transition",
+  "duration",
+  "ease",
+  "delay",
+  "animate",
+  "transform",
+  "translate",
+  "rotate",
+  "scale",
+  "origin",
+  "fill",
+  "stroke",
+  "list",
+  "align",
+  "whitespace",
+  "break",
+  "truncate",
+  "sr",
+  "not-sr",
+  "visible",
+  "invisible",
+  "static",
+  "fixed",
+  "absolute",
+  "relative",
+  "sticky",
+  "block",
+  "inline",
+  "hidden",
+  "table",
+  "float",
+  "clear",
+  "box",
+  "aspect",
+  "columns",
+  "backdrop",
+  "blur",
+  "brightness",
+  "contrast",
+  "grayscale",
+  "invert",
+  "sepia",
+  "saturate",
+  "hue",
+  "drop-shadow",
+  "mix-blend",
+  "bg-blend",
+  "decoration",
+  "underline",
+  "overline",
+  "line-through",
+  "uppercase",
+  "lowercase",
+  "capitalize",
+  "italic",
+  "antialiased",
+  "subpixel",
+  "container",
+  "prose",
+];
+
+const UTILITY_CLASSES = new Set([
+  "flex",
+  "grid",
+  "block",
+  "inline",
+  "inline-block",
+  "inline-flex",
+  "hidden",
+  "relative",
+  "absolute",
+  "fixed",
+  "sticky",
+  "static",
+  "container",
+  "sr-only",
+  "truncate",
+  "uppercase",
+  "lowercase",
+  "capitalize",
+  "italic",
+  "underline",
+  "border",
+  "rounded",
+  "shadow",
+  "transition",
+  "transform",
+  "grow",
+  "shrink",
+  "basis-auto",
+  "w-full",
+  "h-full",
+  "text-left",
+  "text-center",
+  "text-right",
+  "font-bold",
+  "font-medium",
+  "font-semibold",
+  "font-normal",
+  "items-center",
+  "justify-center",
+  "justify-between",
+  "flex-col",
+  "flex-row",
+  "flex-wrap",
+  "overflow-hidden",
+  "overflow-auto",
+  "pointer-events-none",
+  "select-none",
+  "cursor-pointer",
+  "active",
+  "open",
+  "closed",
+  "selected",
+  "disabled",
+  "visible",
+  "invisible",
+]);
+
+function isUtilityClass(name: string): boolean {
+  if (
+    name.includes(":") ||
+    name.includes("[") ||
+    name.includes("/") ||
+    name.length < 3 ||
+    UTILITY_CLASSES.has(name) ||
+    /^-?\d/.test(name) ||
+    /^[a-f0-9]{6,}$/i.test(name)
+  ) {
+    return true;
+  }
+  return UTILITY_PREFIXES.some((prefix) => name.startsWith(`${prefix}-`));
+}
+
+// A melhor classe semântica: nome composto (nav-link,
+// pg-card-projeto) vale mais que palavra solta, e palavra longa
+// vale mais que curta.
+function semanticClassName(classes: string[]): string | null {
+  let best: string | null = null;
+  let bestScore = -1;
+  for (const name of classes) {
+    if (isUtilityClass(name)) continue;
+    const candidate = pascalCase(name);
+    if (!candidate || isGenericName(candidate)) continue;
+    const parts = name.split(/[-_]/).filter((part) => part.length > 1);
+    const score = parts.length * 10 + Math.min(name.length, 24);
+    if (score > bestScore) {
+      bestScore = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+// Primeiro texto curto da subárvore nas tags pedidas, em ordem de
+// leitura. Texto longo é conteúdo, não nome.
+function shortText(
+  node: CaptureNode,
+  tags: Set<string>,
+  maxWords: number,
+): string | null {
+  if (tags.has(node.tag) && node.texto?.trim()) {
+    const text = node.texto.trim().replace(/\s+/g, " ");
+    if (text.split(" ").length <= maxWords && /[a-zA-ZÀ-ÿ]/.test(text)) {
+      return text;
+    }
+  }
+  for (const child of node.filhos) {
+    const found = shortText(child, tags, maxWords);
+    if (found) return found;
+  }
+  return null;
+}
+
+const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+const LABEL_TAGS = new Set(["button", "a", "strong", "summary", "label", "th"]);
+const SECTION_TAGS = new Set([
+  "section",
+  "article",
+  "aside",
+  "nav",
+  "header",
+  "footer",
+  "main",
+  "form",
+]);
+
+interface NameEvidence {
+  name: string;
+  provenance: string;
+}
+
+// Contexto da seção ancestral, da mais próxima pra mais distante:
+// rótulo, id, classe semântica ou heading da seção nomeiam o que
+// se repete dentro dela.
+function ancestorContext(ancestors: CaptureNode[]): NameEvidence | null {
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const ancestor = ancestors[i];
+    if (!ancestor || ancestor.tag === "body" || ancestor.tag === "html") {
+      continue;
+    }
+    const label =
+      ancestor.atributos?.["aria-label"] ??
+      ancestor.atributos?.["data-component"] ??
+      ancestor.atributos?.["data-testid"];
+    if (label) {
+      const name = pascalCase(label);
+      if (name && !isGenericName(name)) {
+        return {
+          name,
+          provenance: `seção ancestral <${ancestor.tag}> rotulada`,
+        };
+      }
+    }
+    if (ancestor.id && !/^\d+$/.test(ancestor.id)) {
+      const name = pascalCase(ancestor.id);
+      if (name) {
+        return { name, provenance: `seção ancestral #${ancestor.id}` };
+      }
+    }
+    const className = semanticClassName(ancestor.classes);
+    if (className) {
+      return {
+        name: className,
+        provenance: `classe da seção ancestral <${ancestor.tag}>`,
+      };
+    }
+    if (SECTION_TAGS.has(ancestor.tag)) {
+      const heading = shortText(ancestor, HEADING_TAGS, 4);
+      if (heading && pascalCase(heading)) {
+        return {
+          name: pascalCase(heading),
+          provenance: `heading da seção ancestral <${ancestor.tag}>`,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+export interface ComponentName {
+  name: string;
+  provenance: string;
+}
+
+// Atributos que o próprio projeto usa pra identificar o pedaço, em
+// ordem de força de identidade.
+const IDENTITY_ATTRIBUTES = [
+  "data-component",
+  "data-testid",
+  "data-test",
+  "data-slot",
+  "data-name",
+  "aria-label",
+];
+
+/**
+ * Nome semântico de um componente detectado. `occurrences` são as
+ * instâncias do grupo (texto igual em todas é identidade; texto
+ * que varia é conteúdo) e `ancestors` a cadeia do modelo até a
+ * raiz. Nunca devolve nome genérico puro — biblioteca reconhecida
+ * é a única exceção, porque ali o nome é o da biblioteca.
+ */
+export function nameComponent(
+  node: CaptureNode,
+  occurrences: CaptureNode[] = [node],
+  ancestors: CaptureNode[] = [],
+  index = 0,
+): ComponentName {
+  if (node.biblioteca) {
+    return {
+      name: node.biblioteca.nome,
+      provenance: `biblioteca reconhecida (${node.biblioteca.origem})`,
+    };
+  }
+
+  const attributes = node.atributos ?? {};
+  for (const key of IDENTITY_ATTRIBUTES) {
+    const value = attributes[key]?.trim();
+    if (!value) continue;
+    const name = pascalCase(value);
+    if (name && !isGenericName(name)) {
+      return { name, provenance: `atributo ${key}="${value}"` };
+    }
+  }
+  if (node.id && !/^\d+$/.test(node.id)) {
+    const name = pascalCase(node.id);
+    if (name && !isGenericName(name)) {
+      return { name, provenance: `id #${node.id}` };
+    }
+  }
+
+  const className = semanticClassName(node.classes);
+  if (className) {
+    return {
+      name: className,
+      provenance: `classe semântica do projeto (.${node.classes.join(".")})`,
+    };
+  }
+
+  const commonText = (tags: Set<string>): string | null => {
+    const texts = occurrences.map((occurrence) =>
+      shortText(occurrence, tags, 4),
+    );
+    const first = texts[0];
+    return first && texts.every((text) => text === first) ? first : null;
+  };
+  const heading = commonText(HEADING_TAGS) ?? commonText(LABEL_TAGS);
+  const suffix = roleSuffix(node);
+  if (heading) {
+    const base = pascalCase(heading);
+    if (base && !isGenericName(base)) {
+      return {
+        name: base.endsWith(suffix) ? base : `${base}${suffix}`,
+        provenance: `heading/rótulo comum da subárvore ("${heading}")`,
+      };
+    }
+  }
+
+  const context = ancestorContext(ancestors);
+  if (context) {
+    const name = context.name.endsWith(suffix)
+      ? context.name
+      : `${context.name}${suffix}`;
+    if (!isGenericName(name)) {
+      return { name, provenance: context.provenance };
+    }
+  }
+
+  const role = declaredRole(node);
+  if (role) {
+    return {
+      name: `${pascalCase(role)}Bloco`,
+      provenance: `role="${attributes.role?.trim()}" sem outro marcador`,
+    };
+  }
+
+  // Sem evidência nenhuma: papel + forma dos filhos + índice do
+  // grupo, com a limitação declarada em vez de fingir identidade.
+  const childRoles = [...new Set(node.filhos.map(roleSuffix))]
+    .slice(0, 2)
+    .join("");
+  return {
+    name: `${suffix}${childRoles ? `Com${childRoles}` : ""}${index + 1}`,
+    provenance:
+      "fallback descritivo: captura sem data-component/aria-label/classe semântica/heading/seção rotulada",
+  };
+}
+
+// --- detecção ---------------------------------------------------------
+
+// Marca instâncias nas demais telas (outros tamanhos, temas e
+// idiomas da mesma rota) pela assinatura do mestre de cada
+// componente. Quem já é instância continua sendo.
+export function applyComponents(
+  screens: Screen[],
+  components: ComponentModel[],
+): void {
+  const cache: SignatureCache = new Map();
+  const idBySignature = new Map<string, string>();
+  for (const component of components) {
+    idBySignature.set(signature(component.modelo, cache), component.id);
+  }
+  const visit = (node: CaptureNode): void => {
+    const id = idBySignature.get(signature(node, cache));
+    if (id && !node.componente) node.componente = id;
+    for (const child of node.filhos) visit(child);
+  };
+  for (const screen of screens) visit(screen.raiz);
+}
+
+interface Occurrence {
+  node: CaptureNode;
+  ancestors: CaptureNode[];
+  theme?: "claro" | "escuro";
+}
+
+const COLOR_PROPERTIES = [
+  "color",
+  "background-color",
+  "border-color",
+  "fill",
+  "stroke",
+];
+
+// Cor com o mesmo valor literal nos dois temas é cor constante,
+// não token: ligar num token inverteria no outro modo (fundo
+// branco de textarea/input é o caso clássico). Anota no mestre
+// comparando com a ocorrência do outro tema, filho a filho.
+function markConstantColors(master: CaptureNode, other: CaptureNode): void {
+  const constant = new Set(master.coresConstantes ?? []);
+  for (const property of COLOR_PROPERTIES) {
+    const mine = master.estilos[property];
+    if (mine && mine === other.estilos[property] && !mine.includes("var(")) {
+      constant.add(property);
+    }
+  }
+  if (constant.size > 0) master.coresConstantes = [...constant];
+  master.filhos.forEach((child, i) => {
+    const counterpart = other.filhos[i];
+    if (counterpart) markConstantColors(child, counterpart);
+  });
+}
+
+export function detectComponents(screens: Screen[]): ComponentModel[] {
+  const signatures: SignatureCache = new Map();
+  const sizes = new Map<CaptureNode, number>();
+  const groups = new Map<string, Occurrence[]>();
+
+  const visit = (
+    node: CaptureNode,
+    ancestors: CaptureNode[],
+    theme: Occurrence["theme"],
+  ): void => {
+    // Subárvore de um ou dois nós é folha, não componente; body e
+    // html são a tela, não um pedaço dela.
+    if (
+      subtreeSize(node, sizes) >= 3 &&
+      node.tag !== "body" &&
+      node.tag !== "html"
+    ) {
+      const key = signature(node, signatures);
+      const group = groups.get(key) ?? [];
+      group.push({ node, ancestors, ...(theme ? { theme } : {}) });
+      groups.set(key, group);
+    }
+    for (const child of node.filhos) {
+      visit(child, [...ancestors, node], theme);
+    }
+  };
+  for (const screen of screens) {
+    visit(
+      screen.raiz,
+      [],
+      screen.tema === "claro" || screen.tema === "escuro"
+        ? screen.tema
+        : undefined,
+    );
+  }
+
+  // Maior primeiro: o pedaço grande vira componente e o que já está
+  // dentro dele não vira outro por cima.
+  const candidates = [...groups.values()]
+    .filter((group) => group.length >= 2)
+    .sort(
+      (a, b) =>
+        subtreeSize(b[0]?.node as CaptureNode, sizes) -
+        subtreeSize(a[0]?.node as CaptureNode, sizes),
+    );
+
+  const insideAccepted = new Set<CaptureNode>();
+  const markInside = (node: CaptureNode): void => {
+    insideAccepted.add(node);
+    for (const child of node.filhos) markInside(child);
+  };
+
+  const components: ComponentModel[] = [];
+  for (const group of candidates) {
+    if (group.some(({ node }) => insideAccepted.has(node))) continue;
+
+    const id = `componente-${components.length + 1}`;
+    for (const { node } of group) {
+      node.componente = id;
+      for (const child of node.filhos) markInside(child);
+    }
+
+    // Mestre na mediana das larguras reais: a primeira ocorrência
+    // pode ser o breakpoint maior e fingir um sistema fixo que as
+    // outras instâncias não têm.
+    const byWidth = [...group].sort(
+      (a, b) =>
+        (a.node.retangulo?.largura ?? 0) - (b.node.retangulo?.largura ?? 0),
+    );
+    const master = byWidth[Math.floor(byWidth.length / 2)] as Occurrence;
+
+    const named = nameComponent(
+      master.node,
+      group.map(({ node }) => node),
+      master.ancestors,
+      components.length,
+    );
+    let name = named.name;
+    if (components.some((component) => component.nome === name)) {
+      const alreadyUsed = components.filter((component) =>
+        component.nome.startsWith(named.name),
+      ).length;
+      name = `${named.name}${alreadyUsed + 1}`;
+    }
+
+    // Classe que aparece numa ocorrência e não no mestre é variante
+    // declarada do componente, não ruído.
+    const masterClasses = collectClasses(master.node);
+    const variants = new Set<string>();
+    for (const { node } of group) {
+      for (const className of collectClasses(node)) {
+        if (!masterClasses.has(className)) variants.add(className);
+      }
+    }
+
+    const otherTheme = group.find(
+      (occurrence) =>
+        occurrence.theme && master.theme && occurrence.theme !== master.theme,
+    );
+    if (otherTheme) markConstantColors(master.node, otherTheme.node);
+
+    components.push({
+      id,
+      nome: name,
+      nomeProveniencia: named.provenance,
+      ocorrencias: group.length,
+      ...(master.theme ? { temaModelo: master.theme } : {}),
+      ...(variants.size > 0 ? { variantes: [...variants].sort() } : {}),
+      modelo: master.node,
+    });
+  }
+  return components;
+}

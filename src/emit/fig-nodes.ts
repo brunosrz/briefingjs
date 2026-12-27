@@ -1,4 +1,4 @@
-// .fig nó a nó estrutural: decodifica (lerFig, em emit.ts), casa
+// .fig nó a nó estrutural: decodifica (readFig, em emit.ts), casa
 // cada nó do .fig com o nó do grafo/gabarito pela estrutura —
 // frame da tela, símbolo do componente, filhos na ordem, nome
 // seletor, texto, tipo e tamanho — e grava fig-node-map.json
@@ -206,7 +206,7 @@ export function guidKey(guid: unknown): string {
   return String(guid ?? "?");
 }
 
-/** Nós planos do .fig decodificado (mensagem.nodeChanges do lerFig). */
+/** Nós planos do .fig decodificado (mensagem.nodeChanges do readFig). */
 export function figNodesOf(mensagem: unknown): FigNode[] {
   const lista =
     isObj(mensagem) && Array.isArray(mensagem.nodeChanges)

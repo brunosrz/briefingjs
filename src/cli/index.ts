@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { acharNavegador } from "../../old/builder/src/browser.js";
+import { findBrowser } from "../capture/browser.js";
 import { buildProduction as buildNext } from "../builders/next.js";
 import {
   buildFigmaArtifacts,
@@ -639,7 +639,7 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
   } catch {
     linha(null, "playwright não resolvível a partir do briefingjs");
   }
-  const sistema = acharNavegador();
+  const sistema = findBrowser();
   if (sistema) {
     linha(true, `chromium/chrome do sistema via CDP (${sistema})`);
     navegadorOk = true;

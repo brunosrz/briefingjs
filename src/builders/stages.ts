@@ -17,9 +17,9 @@
 // etapas, automatizado — Chromium nunca é a fonte primária.
 
 import {
-  capturarViaFetch,
-  cssDoFonte,
-} from "../../old/builder/src/capture.js";
+  captureViaFetch,
+  cssFromSource,
+} from "../capture/capture.js";
 import type { Breakpoint, ResolvedSite } from "../core/contracts.js";
 
 export interface StageOneScreen {
@@ -67,13 +67,13 @@ export async function runStageOneParserBuild(
   let themeTokens = { light: 0, dark: 0 };
   let cssSource = "";
   try {
-    cssSource = cssDoFonte(site.root);
+    cssSource = cssFromSource(site.root);
   } catch {
     limitations.push("etapa 1: CSS do fonte não lido; parser segue com o CSS da página");
   }
   for (const route of routes.length ? routes : ["/"]) {
     try {
-      const captures = await capturarViaFetch(
+      const captures = await captureViaFetch(
         baseUrl,
         route,
         cssSource,

@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { acharNavegador } from "../../old/builder/src/browser.js";
+import { findBrowser } from "../capture/browser.js";
 import type { BuilderId, ResolvedSite } from "../core/contracts.js";
 import { readPackageJson } from "../detect/detect.js";
 
@@ -655,7 +655,7 @@ export async function captureDoctor(
     playwright.limitation = `playwright não lançou: ${erro instanceof Error ? erro.message : String(erro)}`;
   }
 
-  const binario = acharNavegador();
+  const binario = findBrowser();
   const cdp: DriverDoctor["cdp"] = {
     ok: false, binary: binario, version: null, limitation: null,
   };

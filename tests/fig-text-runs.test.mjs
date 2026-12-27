@@ -3,8 +3,8 @@
 // uma linha ganha folga + auto-resize e fonte ausente no Figma
 // (JetBrains Mono, Segoe WPC) mapeia pra equivalente disponível.
 import { describe, expect, test } from "bun:test";
-import { gerarFig, resolverFamilia } from "../old/builder/src/fig-bundle.ts";
-import { lerFig } from "../old/builder/src/fig.ts";
+import { generateFig, resolveFamily } from "../src/emit/fig-bundle.ts";
+import { readFig } from "../src/emit/fig-file.ts";
 
 const no = (tag, extra = {}) => ({ tag, classes: [], estilos: {}, filhos: [], ...extra });
 
@@ -30,7 +30,7 @@ function bundleWith(raiz) {
 }
 
 function textNodes(bundle) {
-  const { mensagem } = lerFig(gerarFig(bundle), "Message");
+  const { mensagem } = readFig(generateFig(bundle), "Message");
   return mensagem.nodeChanges.filter((n) => n.type === "TEXT");
 }
 
@@ -112,7 +112,7 @@ describe("text runs", () => {
     });
     const bundle = bundleWith(raiz);
     bundle.telas[0].tamanho = { nome: "mobile·claro·pt-BR", largura: 420, altura: 840 };
-    const { mensagem } = lerFig(gerarFig(bundle), "Message");
+    const { mensagem } = readFig(generateFig(bundle), "Message");
     const frame = mensagem.nodeChanges.find(
       (n) => n.type === "FRAME" && n.name.includes("mobile"),
     );
@@ -127,11 +127,11 @@ describe("text runs", () => {
   });
 
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {
-    expect(resolverFamilia('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
-    expect(resolverFamilia('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
-    expect(resolverFamilia("Inter, sans-serif")).toBe("Inter");
+    expect(resolveFamily('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
+    expect(resolveFamily('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
+    expect(resolveFamily("Inter, sans-serif")).toBe("Inter");
     expect(
-      resolverFamilia(
+      resolveFamily(
         '-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", HelveticaNeue-Light, system-ui, Ubuntu, "Droid Sans", sans-serif',
       ),
     ).toBe("Inter");

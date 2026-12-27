@@ -313,7 +313,7 @@ export type Bundle = BundleGraph;
 
 /**
  * Nó da captura renderizada, no formato da captura antiga
- * (old/builder No): tag, classes, texto, computed styles e
+ * (CaptureNode): tag, classes, texto, computed styles e
  * retângulo real quando há navegador.
  */
 export interface GabaritoNode {

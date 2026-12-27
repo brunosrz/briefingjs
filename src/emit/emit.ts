@@ -5,9 +5,8 @@
 // emite, ao lado, os artefatos Figma (.fig, bundle-grafo, gabarito
 // separado, prova, paleta, relatório) e um manifesto que registra
 // os dois lados: artefato do motor + artefatos Figma.
-// A base de emissão é a real de old/builder/src (gerarFig, lerFig,
-// gerarProva, exportarPaleta, gerarRelatorio/Pdf), carregada por
-// import dinâmico pra não acoplar tipos com contracts.ts (paralelo).
+// A emissão mora no próprio src (fig-bundle, fig-file, proof,
+// colors, report), refazendo o comportamento da base antiga.
 
 import { createHash } from "node:crypto";
 import {
@@ -44,7 +43,13 @@ import {
   FIGMA_REAL_NOT_PROVED,
   type CompareReport,
 } from "../compare/compare.js";
+import { exportPalette } from "../core/colors.js";
+import type { CaptureBundle } from "../core/model.js";
 import { collectAssets } from "./assets.js";
+import { generateFig } from "./fig-bundle.js";
+import { readFig } from "./fig-file.js";
+import { generateProof } from "./proof.js";
+import { generateReport, generateReportPdf } from "./report.js";
 import {
   buildFigNodeMap,
   extractFigStrings,
@@ -218,76 +223,8 @@ export interface EmitResult {
   avisos: string[];
 }
 
-// --- base antiga (old/builder/src), import dinâmico ----------------
-
-interface OldBuilder {
-  gerarFig: (bundle: never) => Uint8Array;
-  lerFig: (
-    dados: Uint8Array,
-    tipoRaiz?: string,
-  ) => { mensagem: unknown; entradas?: Map<string, Uint8Array> };
-  gerarProva: (bundle: never) => string;
-  exportarPaleta: (
-    bundle: never,
-    pasta: string,
-    fonte: string,
-    opcoes?: { jpg?: boolean },
-  ) => Promise<{ arquivos: string[]; avisos: string[] }>;
-  gerarRelatorio: (bundle: never, fonte: string) => string;
-  gerarRelatorioPdf: (bundle: never, fonte: string) => Uint8Array;
-}
-
-let oldCache: OldBuilder | null = null;
-
-async function loadOldBuilder(): Promise<OldBuilder> {
-  if (oldCache) return oldCache;
-  const here = dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    resolve(here, "../../old/builder/src"),
-    resolve(here, "../old/builder/src"),
-    resolve(here, "../../old/builder/src"),
-    resolve(process.cwd(), "old/builder/src"),
-    resolve(process.cwd(), "dist/old/builder/src"),
-  ];
-  const found = candidates
-    .map((c) => ({
-      dir: c,
-      ext: existsSync(join(c, "fig-bundle.js"))
-        ? "js"
-        : existsSync(join(c, "fig-bundle.ts"))
-          ? "ts"
-          : null,
-    }))
-    .find((c) => c.ext);
-  if (!found?.ext)
-    throw new Error(
-      "base antiga não encontrada (old/builder/src): emissão .fig/prova/paleta depende dela nesta rodada",
-    );
-  const imp = async (name: string) =>
-    (await import(
-      pathToFileURL(join(found.dir, `${name}.${found.ext}`)).href
-    )) as Record<string, unknown>;
-  const [figBundle, fig, prova, cores, relatorio] = await Promise.all([
-    imp("fig-bundle"),
-    imp("fig"),
-    imp("prova"),
-    imp("cores"),
-    imp("relatorio"),
-  ]);
-  oldCache = {
-    gerarFig: figBundle.gerarFig as OldBuilder["gerarFig"],
-    lerFig: fig.lerFig as OldBuilder["lerFig"],
-    gerarProva: prova.gerarProva as OldBuilder["gerarProva"],
-    exportarPaleta: cores.exportarPaleta as OldBuilder["exportarPaleta"],
-    gerarRelatorio: relatorio.gerarRelatorio as OldBuilder["gerarRelatorio"],
-    gerarRelatorioPdf:
-      relatorio.gerarRelatorioPdf as OldBuilder["gerarRelatorioPdf"],
-  };
-  return oldCache;
-}
-
 /**
- * Decodifica o .fig (lerFig) e conta paints ligados a variável
+ * Decodifica o .fig (readFig) e conta paints ligados a variável
  * (Paint.colorVar/stopsVar com alias pro nó VARIABLE) vs cor
  * literal sem vínculo. Relê também variáveis e modos da coleção:
  * a prova é o .fig emitido, não a intenção do emissor.
@@ -310,8 +247,7 @@ export async function inspectFigPaints(
     error: null,
   };
   try {
-    const { lerFig } = await loadOldBuilder();
-    const { mensagem } = lerFig(figBytes, "Message");
+    const { mensagem } = readFig(figBytes, "Message");
     const nodes =
       isObj(mensagem) && Array.isArray(mensagem.nodeChanges)
         ? mensagem.nodeChanges
@@ -545,10 +481,9 @@ export async function inspectFigPaints(
   }
 }
 
-/** Nós do .fig decodificado via lerFig (casamento estrutural). */
+/** Nós do .fig decodificado via readFig (casamento estrutural). */
 export async function decodeFigNodes(figBytes: Uint8Array): Promise<FigNode[]> {
-  const { lerFig } = await loadOldBuilder();
-  const { mensagem } = lerFig(figBytes, "Message");
+  const { mensagem } = readFig(figBytes, "Message");
   return figNodesOf(mensagem);
 }
 
@@ -560,8 +495,7 @@ export async function decodeFigNodes(figBytes: Uint8Array): Promise<FigNode[]> {
 export async function decodeFigImageFormats(
   figBytes: Uint8Array,
 ): Promise<Map<string, string>> {
-  const { lerFig } = await loadOldBuilder();
-  const { entradas } = lerFig(figBytes, "Message");
+  const { entradas } = readFig(figBytes, "Message");
   const formats = new Map<string, string>();
   for (const [name, bytes] of entradas ?? []) {
     if (!name.startsWith("images/")) continue;
@@ -585,12 +519,11 @@ export async function decodeFigImageFormats(
   return formats;
 }
 
-/** Strings do .fig decodificado via lerFig (varredura de segredo). */
+/** Strings do .fig decodificado via readFig (varredura de segredo). */
 export async function decodeFigStrings(
   figBytes: Uint8Array,
 ): Promise<string[]> {
-  const { lerFig } = await loadOldBuilder();
-  const { mensagem } = lerFig(figBytes, "Message");
+  const { mensagem } = readFig(figBytes, "Message");
   return extractFigStrings(mensagem);
 }
 
@@ -790,7 +723,7 @@ const KNOWN_ARTIFACTS = [
  * gabarito) e briefingjs-manifest.json. A varredura de segurança
  * cobre o conjunto completo emitido — manifesto, bundle, gabarito
  * e compare-report inclusos, binário decodificado (.fig via
- * lerFig, .aco UTF-16BE, PDF Tj, JPG fonte+metadado) — e achado
+ * readFig, .aco UTF-16BE, PDF Tj, JPG fonte+metadado) — e achado
  * bloqueante (padrão) descarta a quarentena sem deixar artefato
  * novo no destino. Nunca escreve dentro da saída do motor.
  */
@@ -815,10 +748,9 @@ export async function emitAll(
     join(dirname(destino), ".briefingjs-quarentena-"),
   );
   try {
-    const old = await loadOldBuilder();
-    const oldBundle = isOldBundle(bundle)
-      ? bundle
-      : graphToOldBundle(graph ?? bundle);
+    const captureBundle = (
+      isOldBundle(bundle) ? bundle : graphToOldBundle(graph ?? bundle)
+    ) as unknown as CaptureBundle;
     const fonte = opts.fonte ?? "build normal + briefingjs";
     const theme = buildTheme(bundle ?? graph, opts.cssSources);
     const failOnSecret = opts.failOnSecret ?? true;
@@ -842,9 +774,9 @@ export async function emitAll(
     if (gabarito != null)
       write("gabarito.json", `${JSON.stringify(gabarito, null, 2)}\n`);
     write("theme.json", `${JSON.stringify(theme, null, 2)}\n`);
-    const prova = old.gerarProva(oldBundle as never);
+    const prova = generateProof(captureBundle);
     write("prova.txt", prova);
-    const figBytes = old.gerarFig(oldBundle as never);
+    const figBytes = generateFig(captureBundle);
     const figStrings = await decodeFigStrings(figBytes).catch(
       () => [] as string[],
     );
@@ -855,13 +787,13 @@ export async function emitAll(
     const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, gabarito);
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
-    const paleta = await old.exportarPaleta(
-      oldBundle as never,
+    const paleta = await exportPalette(
+      captureBundle,
       join(quarentena, "paleta"),
       fonte,
       { jpg: paletteJpg },
     );
-    const avisos: string[] = [...paleta.avisos];
+    const avisos: string[] = [...paleta.warnings];
     if (!paletteJpg)
       avisos.push(
         "palette.jpg fora da emissão (opt-in fora do núcleo: paletteJpg/--paleta-jpg pra gerar)",
@@ -869,7 +801,7 @@ export async function emitAll(
     const svgPaleta = existsSync(join(quarentena, "paleta", "palette.svg"))
       ? readFileSync(join(quarentena, "paleta", "palette.svg"), "utf8")
       : null;
-    for (const nome of paleta.arquivos) {
+    for (const nome of paleta.files) {
       const full = join(quarentena, "paleta", nome);
       if (!existsSync(full)) continue;
       written.push({
@@ -884,8 +816,8 @@ export async function emitAll(
     }
     for (const shot of opts.screenshotArtifacts ?? [])
       write(shot.path, shot.png);
-    write("relatorio.md", old.gerarRelatorio(oldBundle as never, fonte));
-    write("relatorio.pdf", old.gerarRelatorioPdf(oldBundle as never, fonte));
+    write("relatorio.md", generateReport(captureBundle, fonte));
+    write("relatorio.pdf", generateReportPdf(captureBundle, fonte));
 
     const paints = await inspectFigPaints(figBytes);
     const report =
@@ -924,8 +856,8 @@ export async function emitAll(
     ];
     const limitations = [
       ...(opts.limitations ?? []),
-      ...(Array.isArray(oldBundle.avisos)
-        ? (oldBundle.avisos as unknown[]).filter(
+      ...(Array.isArray(captureBundle.avisos)
+        ? (captureBundle.avisos as unknown[]).filter(
             (a): a is string => typeof a === "string",
           )
         : []),
@@ -950,7 +882,7 @@ export async function emitAll(
       avisos: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,
-        jpgGenerated: paleta.arquivos.includes("palette.jpg"),
+        jpgGenerated: paleta.files.includes("palette.jpg"),
       },
       screenshots: {
         pairs: (opts.screenshots ?? []).map((pair) => ({
@@ -1012,9 +944,9 @@ export async function emitAll(
             : "gabarito ausente nesta emissão: comparação fica sem verdade renderizada do build",
       },
       counts: {
-        telas: Array.isArray(oldBundle.telas) ? oldBundle.telas.length : 0,
-        componentes: Array.isArray(oldBundle.componentes)
-          ? oldBundle.componentes.length
+        telas: Array.isArray(captureBundle.telas) ? captureBundle.telas.length : 0,
+        componentes: Array.isArray(captureBundle.componentes)
+          ? captureBundle.componentes.length
           : 0,
       },
     });

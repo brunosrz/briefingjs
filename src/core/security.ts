@@ -31,7 +31,7 @@ export interface SecurityFinding {
   redacted: string;
   /**
    * Onde o padrão foi enxergado: bytes crus, texto decodificado do
-   * formato (.fig via lerFig, .aco UTF-16BE, PDF Tj, metadado JPG)
+   * formato (.fig via readFig, .aco UTF-16BE, PDF Tj, metadado JPG)
    * ou fonte anterior à rasterização (SVG da paleta -> JPG).
    */
   via?: "raw" | "decoded" | "source";
@@ -42,7 +42,7 @@ export interface ArtifactInput {
   content: string | Uint8Array;
   /**
    * Textos já decodificados por quem conhece o formato (ex.: strings
-   * do .fig relido com lerFig). A varredura soma os decodificados
+   * do .fig relido com readFig). A varredura soma os decodificados
    * que ela mesma sabe extrair (.aco/.pdf/.jpg) — segredo que só
    * aparece depois de decodificar não escapa.
    */
@@ -212,7 +212,7 @@ function isPlaceholder(value: string): boolean {
 // crus e existir no texto que o formato carrega — nome de cor em
 // UTF-16BE no .aco, string escapada/quebrada em operadores Tj/TJ no
 // PDF, metadado APPn/COM no JPG, strings do .fig relido (quem emite
-// passa via decodedTexts, com lerFig). Varredura que só olha byte
+// passa via decodedTexts, com readFig). Varredura que só olha byte
 // cru chama isso de limpo; aqui não.
 // ---------------------------------------------------------------------------
 

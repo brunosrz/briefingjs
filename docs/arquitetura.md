@@ -38,7 +38,7 @@ briefingjs/                     pacote npm único, instalação global
     compare/    comparador com gabarito + mutação (metade B)
   briefingjs.schema.json        schema público da config
   labs/         régua multi-stack (html e tanstack prontos)
-  old/          base antiga aproveitável (captura, codec, emissão)
+  src/capture/  captura (navegador, fetch, HTML, CSS)
 ```
 
 Produto é **um pacote só** (`briefingjs`), global, fora do projeto
@@ -299,7 +299,7 @@ fixture com evidência (célula sem prova recente desce de nível):
 - `doctor`/`init`/`validate` exercitados: diagnóstico com exit
   code, descoberta de monorepo (`apps/*`), config inválida com
   todos os problemas listados.
-- `tsc --noEmit` limpo sobre `src` + `old/builder/src` (strict,
+- `tsc --noEmit` limpo sobre `src` (strict,
   `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`).
 
 ## Limitações honestas
