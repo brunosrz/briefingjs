@@ -4,11 +4,23 @@
 
 import type { CaptureNode } from "../core/model.js";
 import type { LibKind, LibState } from "../vtypes/libs.js";
+import { canvasHandler } from "./canvas.js";
+import { carouselHandler } from "./carousel.js";
+import { graphHandler } from "./graph.js";
+import { markdownHandler } from "./markdown.js";
 import { type LibHandler, monacoHandler } from "./monaco.js";
+import { pdfHandler } from "./pdf.js";
+import { rechartsHandler } from "./recharts.js";
 import { xtermHandler } from "./xterm.js";
 
+export { canvasHandler } from "./canvas.js";
+export { carouselHandler } from "./carousel.js";
+export { graphHandler } from "./graph.js";
+export { markdownHandler } from "./markdown.js";
 export type { LibHandler } from "./monaco.js";
 export { monacoHandler } from "./monaco.js";
+export { pdfHandler } from "./pdf.js";
+export { rechartsHandler } from "./recharts.js";
 export { xtermHandler } from "./xterm.js";
 
 export interface AnyLibHandler {
@@ -38,9 +50,16 @@ function adapt<State extends LibState>(
 }
 
 export const LIB_HANDLERS: readonly AnyLibHandler[] = Object.freeze(
-  [adapt(monacoHandler), adapt(xtermHandler)].sort(
-    (a, b) => a.priority - b.priority,
-  ),
+  [
+    adapt(monacoHandler),
+    adapt(xtermHandler),
+    adapt(rechartsHandler),
+    adapt(graphHandler),
+    adapt(pdfHandler),
+    adapt(markdownHandler),
+    adapt(carouselHandler),
+    adapt(canvasHandler),
+  ].sort((a, b) => a.priority - b.priority),
 );
 
 export function handlerFor(node: CaptureNode): AnyLibHandler | null {

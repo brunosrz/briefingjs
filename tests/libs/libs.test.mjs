@@ -107,6 +107,12 @@ describe("registry", () => {
     expect(LIB_HANDLERS.map((handler) => handler.kind)).toEqual([
       "monaco",
       "xterm",
+      "recharts",
+      "graph",
+      "pdf",
+      "markdown",
+      "carousel",
+      "canvas",
     ]);
     const both = node({ classes: ["monaco-editor", "xterm"] });
     expect(handlerFor(both)?.kind).toBe("monaco");

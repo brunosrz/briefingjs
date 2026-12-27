@@ -1783,6 +1783,9 @@ function scriptExtrator(): string {
           (kind === "application/pdf" || /\\.pdf(?:[?#]|$)/i.test(src))) return "pdf";
       if (el.classList?.contains("react-pdf__Document") ||
           el.classList?.contains("pdfViewer") || el.hasAttribute?.("data-pdf")) return "pdf";
+      // pdfjs dos labs: canvas nu dentro de .pdf-corpo, sem
+      // text layer — papel pdf, estado gravado nos atributos.
+      if (el.classList?.contains("pdf-corpo")) return "pdf";
       return null;
     }
     function textoReconhecido(el, kind) {
@@ -2279,6 +2282,89 @@ function scriptExtrator(): string {
       if (reconhecido === "xterm") {
         const linhas = el.querySelectorAll(".xterm-rows > div").length;
         if (linhas) attributes["data-briefing-lib-cursor-row"] = String(linhas - 1);
+      }
+      // Lib state for chart/graph/pdf handlers: real series,
+      // counts, focus, zoom and page, not sorted label tokens.
+      if (reconhecido === "grafico") {
+        try {
+          const textos = [...el.querySelectorAll("text")].map((n) => ({
+            texto: (n.textContent || "").trim(),
+            x: parseFloat(n.getAttribute("x") || "NaN"),
+          })).filter((t) => t.texto);
+          const valores = textos.filter((t) => /^\\d+(\\.\\d+)?$/.test(t.texto));
+          const rotulos = textos.filter((t) => !/^\\d+(\\.\\d+)?$/.test(t.texto));
+          const serie = rotulos.map((rotulo) => {
+            let melhor = null;
+            for (const valor of valores) {
+              const distancia = Math.abs(valor.x - rotulo.x);
+              if (!melhor || distancia < melhor.distancia)
+                melhor = { distancia, value: parseFloat(valor.texto) };
+            }
+            return { label: rotulo.texto, value: melhor ? melhor.value : 0 };
+          }).filter((d) => d.value > 0);
+          if (serie.length)
+            attributes["data-briefing-lib-series"] = JSON.stringify(serie).slice(0, 4000);
+        } catch {}
+      }
+      if (reconhecido === "grafo") {
+        try {
+          const nos = el.querySelectorAll("g.no, circle").length;
+          const arestas = el.querySelectorAll("#grafo-arestas > *, g.arestas > *, line").length;
+          if (nos) attributes["data-briefing-lib-node-count"] = String(nos);
+          if (arestas) attributes["data-briefing-lib-edge-count"] = String(arestas);
+          const rotulos = [...el.querySelectorAll("text")]
+            .map((n) => (n.textContent || "").trim()).filter(Boolean);
+          if (rotulos.length)
+            attributes["data-briefing-lib-labels"] =
+              JSON.stringify(rotulos.slice(0, 200)).slice(0, 8000);
+          const foco = el.querySelector(".selecionado text, .atual")?.textContent?.trim();
+          if (foco) attributes["data-briefing-lib-focused"] = foco.slice(0, 200);
+          const mundo = el.querySelector("#grafo-mundo, g");
+          const escala = /scale\\(([\\d.]+)\\)/.exec(mundo?.getAttribute("transform") || "");
+          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+        } catch {}
+      }
+      if (reconhecido === "pdf") {
+        try {
+          const indicador = /^(\\d+)\\s*\\/\\s*(\\d+)$/.exec(
+            (el.parentElement?.textContent || "").match(/\\d+\\s*\\/\\s*\\d+/)?.[0] || "");
+          if (indicador) {
+            attributes["data-briefing-lib-page"] = indicador[1];
+            attributes["data-briefing-lib-total-pages"] = indicador[2];
+          }
+          const canvasPdf = el.querySelector("canvas");
+          const transform = canvasPdf?.style?.transform || "";
+          const escala = /scale\\(([\\d.]+)\\)/.exec(transform);
+          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+        } catch {}
+      }
+      // Markdown/carousel/canvas keep their DOM (no collapse);
+      // role + state ride in attributes for src/libs handlers.
+      if (!reconhecido && (el.classList?.contains("markdown-saida") ||
+          el.classList?.contains("markdown-body")))
+        attributes["data-briefing-reconhecido"] = "markdown";
+      if (!reconhecido && (el.classList?.contains("carrossel-trilho") ||
+          el.classList?.contains("embla__container") || el.id === "carrossel-trilho")) {
+        attributes["data-briefing-reconhecido"] = "carrossel";
+        try {
+          const itens = [...el.querySelectorAll(".carrossel-item, .embla__slide")];
+          const caixa = el.getBoundingClientRect();
+          const ativo = itens.findIndex((item) => {
+            const r = item.getBoundingClientRect();
+            return r.right > caixa.left + 1 && r.left < caixa.right - 1;
+          });
+          if (ativo >= 0)
+            attributes["data-briefing-lib-active-index"] = String(ativo);
+        } catch {}
+      }
+      if (tag === "canvas" && !reconhecido) {
+        attributes["data-briefing-reconhecido"] = "canvas";
+        try {
+          const painel = el.closest?.("[data-painel]");
+          const pontos = painel?.querySelector("#jogo-pontos")?.textContent?.trim();
+          if (pontos && /^\\d+$/.test(pontos))
+            attributes["data-briefing-lib-score"] = pontos;
+        } catch {}
       }
       // Recortado pelo overflow do ancestral (item do carrossel
       // fora do trilho, tabela larga no wrap): continua no bundle
