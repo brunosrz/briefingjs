@@ -312,7 +312,7 @@ export function Pagina() {
           <div className="carrossel" aria-label={t(idioma, "Projetos em destaque")}>
             <button className="carrossel-seta esq" aria-label={t(idioma, "Anterior")} onClick={() => embla?.scrollPrev()}>‹</button>
             <div ref={emblaRef} style={{ overflow: "hidden" }}>
-              <div className="carrossel-trilho" id="carrossel-trilho" style={{ overflow: "visible" }}>
+              <div className="carrossel-trilho" id="carrossel-trilho">
                 {projetos.map((p) => (
                   <article className="carrossel-item" key={p.nome}>
                     <span className="badges">{p.badges.map((b) => <span className="badge" key={b}>{b}</span>)}</span>

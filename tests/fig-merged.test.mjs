@@ -35,14 +35,14 @@ const bundle = (name, theme, text) => ({
     {
       rota: "/",
       titulo: name,
-      tamanho: { nome: "laptop·claro·pt-BR", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide·claro·pt-BR", largura: 1366, altura: 768 },
       tema: "claro",
       raiz: node("body", {
         estilos: {
           "background-color": theme.claro["--page"],
           color: theme.claro["--text"],
         },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           node("h1", {
             texto: text,

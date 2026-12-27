@@ -121,7 +121,7 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
   na saída Figma e manifesto adicional ao lado do artefato no
   modo plugin; módulo virtual no `nitro.vfs` não usado.
 - [~] "Figma" como alvo: `.output/figma/` — emite na pasta de
-  saída configurada (`briefing/` por padrão) ao lado do artefato
+  saída configurada (`export/<nome>/` por padrão) na raiz
   intacto, não dentro de `.output/`.
 - [ ] Hook `build:config` (sourcemap nó→fonte) — não usado.
 - [ ] Dev watch/`dev:reload` re-export incremental — não feito.

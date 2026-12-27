@@ -12,7 +12,7 @@ import { gerarFig } from "../old/builder/src/fig-bundle.ts";
 import { lerFig } from "../old/builder/src/fig.ts";
 
 const no = (tag, extra = {}) => ({ tag, classes: [], estilos: {}, filhos: [], ...extra });
-const tela = (raiz) => [{ rota: "/", titulo: "t", tamanho: { nome: "laptop", largura: 1440, altura: 900 }, raiz }];
+const tela = (raiz) => [{ rota: "/", titulo: "t", tamanho: { nome: "wide", largura: 1366, altura: 768 }, raiz }];
 
 describe("componente semântico", () => {
   test("li repetido sem classe ganha nome da seção ancestral, não Li", () => {
@@ -157,10 +157,10 @@ describe("paints ligados a variável no .fig", () => {
     componentes: [], biblioteca: [],
     telas: [{
       rota: "/", titulo: "Probe", tema: "claro",
-      tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide", largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: { "background-color": "rgb(250, 250, 250)" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           no("div", {
             classes: ["card"], texto: "Ola",
@@ -190,10 +190,13 @@ describe("paints ligados a variável no .fig", () => {
     expect(paints.error).toBeNull();
     expect(paints.variables).toBe(3);
     expect(paints.modes).toEqual(["Claro", "Escuro"]);
-    // fundo do frame (--page), fundo var(--page), texto rgb=--text,
-    // borda rgb=--line ligados; #ff0000 literal fica sem vínculo.
-    expect(paints.boundToVariable).toBeGreaterThanOrEqual(4);
-    expect(paints.literal).toBe(1);
+    // Fundo do frame e do root são literais do tema da tela
+    // (tablet claro renderizou preto no Figma real com o fundo
+    // ligado em --page, modo Claro e literal claro); texto
+    // rgb=--text e borda rgb=--line seguem ligados, e o
+    // #ff0000 literal fica sem vínculo.
+    expect(paints.boundToVariable).toBeGreaterThanOrEqual(2);
+    expect(paints.literal).toBeGreaterThanOrEqual(3);
 
     const { mensagem } = lerFig(bytes, "Message");
     const nodes = mensagem.nodeChanges;
@@ -244,13 +247,16 @@ describe("paints ligados a variável no .fig", () => {
       expect(alias.value.alias.assetRef).toBeUndefined();
       expect(porGuid.get(JSON.stringify(alias.value.alias.guid))).toBeDefined();
     }
-    // Frame claro: modo explícito Claro na coleção e fundo literal
-    // claro (#fafafa) — sem isso ele renderiza no modo padrão.
+    // Frame claro: modo explícito Claro na coleção e fundo
+    // literal claro (#fafafa) SEM colorVar — fundo ligado em
+    // --page renderizou preto no tablet claro do Figma real
+    // mesmo com modo e literal certos.
     const frame = nodes.find((n) => n.type === "FRAME");
     expect(frame.variableModeBySetMap.entries).toEqual([
       { variableSetID: { guid: colecao.guid }, variableModeID: modos[0].id },
     ]);
     expect(frame.fillPaints[0].color.r).toBeCloseTo(250 / 255, 3);
+    expect(frame.fillPaints[0].colorVar).toBeUndefined();
     // Valores por modo na variável: page claro #fafafa / escuro #111113.
     const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
     const valores = page.variableDataValues.entries.map(
@@ -277,7 +283,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     componentes: [], biblioteca: [],
     telas: [{
       rota: "/", titulo: "Probe", tema,
-      tamanho: { nome: `laptop·${tema}`, largura: 1440, altura: 900 },
+      tamanho: { nome: `wide·${tema}`, largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: {
           "background-color": fundo, color: texto,
@@ -285,7 +291,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
           "border-width": "0px", "border-style": "none",
           "border-color": texto,
         },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           no("section", {
             classes: ["hero"],
@@ -294,7 +300,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
               fill: "rgb(0, 0, 0)", "stroke-width": "1px",
               "border-width": "0px", "border-style": "none",
             },
-            retangulo: { x: 0, y: 0, largura: 1440, altura: 800 },
+            retangulo: { x: 0, y: 0, largura: 1366, altura: 800 },
             filhos: [no("p", { texto: "Ola", estilos: { color: texto } })],
           }),
           no("svg", {
@@ -316,17 +322,23 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     ["claro", "rgb(250, 250, 250)", "rgb(24, 24, 27)", 250 / 255],
     ["escuro", "rgb(17, 17, 19)", "rgb(250, 250, 250)", 17 / 255],
   ]) {
-    test(`body ${tema}: fundo ligado em --page, sem preto fixo nem borda inventada`, () => {
+    test(`body ${tema}: fundo literal do tema, sem preto fixo nem borda inventada`, () => {
       const { mensagem } = lerFig(gerarFig(bundleTema(tema, fundo, texto)), "Message");
       const nodes = mensagem.nodeChanges;
-      const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
       const body = nodes.find((n) => n.name === "body");
-      // Fundo visível do tema capturado, ligado na variável certa
-      // (no claro, #fafafa NÃO pode casar com --text do escuro).
+      const frame = nodes.find(
+        (n) => n.type === "FRAME" && n.name.includes(tema),
+      );
+      // Fundo visível do tema capturado como literal, sem
+      // colorVar: frame+root são a pilha de fundo da tela e o
+      // tablet claro renderizou preto no Figma real com esse
+      // fundo ligado em --page (modo Claro, literal claro).
       expect(body.fillPaints).toHaveLength(1);
       expect(body.fillPaints[0].color.r).toBeCloseTo(esperado, 3);
       expect(body.fillPaints[0].opacity).toBe(1);
-      expect(body.fillPaints[0].colorVar.value.alias.guid).toEqual(page.guid);
+      expect(body.fillPaints[0].colorVar).toBeUndefined();
+      expect(frame.fillPaints[0].color.r).toBeCloseTo(esperado, 3);
+      expect(frame.fillPaints[0].colorVar).toBeUndefined();
       expect(body.strokePaints).toEqual([]);
       // Section transparente full-frame: nenhum paint, nunca preto.
       const hero = nodes.find((n) => n.name === "section.hero");
@@ -334,7 +346,7 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
       expect(hero.strokePaints).toEqual([]);
       // Nenhum nó full-frame com fill literal preto opaco.
       for (const n of nodes) {
-        if ((n.size?.x ?? 0) < 1440) continue;
+        if ((n.size?.x ?? 0) < 1366) continue;
         for (const paint of n.fillPaints ?? []) {
           const pretoLiteral =
             paint.type === "SOLID" && !paint.colorVar &&
@@ -374,7 +386,7 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
   const modeloClaro = no("section", {
     classes: ["hero"],
     estilos: { "background-color": "rgba(0, 0, 0, 0)", color: "rgb(24, 24, 27)" },
-    retangulo: { x: 0, y: 0, largura: 1440, altura: 600 },
+    retangulo: { x: 0, y: 0, largura: 1366, altura: 600 },
     filhos: [
       no("h1", {
         texto: "Transformo ideias complexas",
@@ -411,10 +423,10 @@ describe("tema invertido no Figma real (flagra do Bruno)", () => {
     componentes: [componente],
     telas: [{
       rota: "/", titulo: "Probe", tema: "claro",
-      tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide·claro", largura: 1366, altura: 768 },
       raiz: no("body", {
         estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [{ ...modeloClaro, componente: "componente-1" }],
       }),
     }],
@@ -481,10 +493,10 @@ describe("texto com fundo proprio (botao primario)", () => {
       componentes: [], biblioteca: [], avisos: [],
       telas: [{
         rota: "/", titulo: "Probe", tema: "claro",
-        tamanho: { nome: "laptop·claro", largura: 1440, altura: 900 },
+        tamanho: { nome: "wide·claro", largura: 1366, altura: 768 },
         raiz: no("body", {
           estilos: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-          retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+          retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
           filhos: [
             no("a", {
               classes: ["btn", "btn-primario"], texto: "Meu GitHub",

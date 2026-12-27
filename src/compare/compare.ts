@@ -15,7 +15,12 @@ import {
   type ScreenshotRegion,
   type ScreenshotRender,
 } from "../core/contracts.js";
-import { buildFigNodeMap, type FigNodeMap } from "../emit/fig-nodes.js";
+import {
+  buildFigNodeMap,
+  figNodesOf,
+  type FigNodeMap,
+  type FigStructuralFinding,
+} from "../emit/fig-nodes.js";
 import { checkProva } from "./prova.js";
 
 export { checkProva, parseProva } from "./prova.js";
@@ -1422,9 +1427,9 @@ export const COMPARE_TOLERANCES: Record<
   },
   "fig-decodificado": {
     tolerance:
-      "nó a nó estrutural (frame/símbolo/filhos/nome/texto/tamanho ±max(8px,10%)); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
+      "nó a nó estrutural (frame/símbolo/filhos/nome/texto/tamanho ±2px, posição ±2px); layout renderizado: texto estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao gabarito, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
     justification:
-      "round-trip com casamento estrutural prova consistência interna, não importação fiel",
+      "round-trip com casamento estrutural prova consistência interna, não importação fiel; os checks de layout pegam o que o olho viu no Figma real (run sobreposto, pill quebrando, carrossel vazando, rodapé cortado, frame vazio, menu aberto, fonte ausente) sem provar a reimportação",
   },
   "prova-txt": {
     tolerance:
@@ -1519,7 +1524,7 @@ export async function compareAll(
     );
   if (figBytes) {
     try {
-      const { inspectFigPaints, decodeFigNodes } =
+      const { inspectFigPaints, decodeFigNodes, decodeFigImageFormats } =
         await import("../emit/emit.js");
       const paints = await inspectFigPaints(figBytes);
       if (paints.error)
@@ -1573,10 +1578,14 @@ export async function compareAll(
         // Nó a nó estrutural: casado divergente reprova; não-casado
         // é limitação (gate só passa com tudo casado e igual).
         const figNodes = await decodeFigNodes(figBytes);
+        const imageFormats = await decodeFigImageFormats(figBytes).catch(
+          () => undefined,
+        );
         const { nodeMap, findings: estruturais } = buildFigNodeMap(
           figNodes,
           graph,
           gabarito,
+          imageFormats,
         );
         for (const achado of estruturais) {
           const f = finding(
@@ -1786,20 +1795,20 @@ function golden(): { gabarito: Obj; graph: Obj } {
   };
   const nodes = (): Obj[] => [
     {
-      id: "frame:/@laptop",
-      name: "/ · laptop",
+      id: "frame:/@wide",
+      name: "/ · wide",
       kind: "frame",
       route: "/",
-      breakpoint: "laptop",
-      rect: { x: 0, y: 0, width: 1440, height: 1200 },
+      breakpoint: "wide",
+      rect: { x: 0, y: 0, width: 1366, height: 1200 },
     },
     {
       id: "card-master",
       name: "ProductCard",
       kind: "component-master",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 0, y: 0, width: 340, height: 200 },
       component: { name: "ProductCard", isMaster: true },
     },
@@ -1808,8 +1817,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 40, y: 40, width: 320, height: 200 },
       token: "--token-0",
       style: { "background-color": "var(--token-0)", display: "flex" },
@@ -1820,8 +1829,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 400, y: 40, width: 340, height: 200 },
       token: "--token-0",
       style: { display: "flex" },
@@ -1832,8 +1841,8 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "ProductCard",
       kind: "instance",
       route: "/",
-      breakpoint: "laptop",
-      parentId: "frame:/@laptop",
+      breakpoint: "wide",
+      parentId: "frame:/@wide",
       rect: { x: 780, y: 40, width: 360, height: 200 },
       token: "--token-0",
       style: { display: "flex" },
@@ -1844,7 +1853,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "Titulo",
       kind: "text",
       route: "/",
-      breakpoint: "laptop",
+      breakpoint: "wide",
       parentId: "card-1",
       text: "Produto em destaque",
       rect: { x: 56, y: 56, width: 280, height: 28 },
@@ -1855,7 +1864,7 @@ function golden(): { gabarito: Obj; graph: Obj } {
       name: "FotoProduto",
       kind: "img",
       route: "/",
-      breakpoint: "laptop",
+      breakpoint: "wide",
       parentId: "card-1",
       rect: { x: 56, y: 100, width: 280, height: 120 },
       image: {
@@ -2344,8 +2353,7 @@ function normalizeBreakpoint(bp: string | null): string {
   if (Number.isFinite(width) && width > 0) {
     if (width <= 480) return "mobile";
     if (width <= 900) return "tablet";
-    if (width <= 1600) return "laptop";
-    return "widescreen";
+    return "wide";
   }
   return bp.toLowerCase();
 }
@@ -3031,8 +3039,15 @@ export function compareStacks(
     return {
       semanticNodes: entries.length,
       texts: visiveis.filter((x) => x.text).length,
+      // Bitmap de gráfico/grafo reconhecido conta em recognizers,
+      // não como imagem de conteúdo — senão o div do recharts
+      // (tanstack) infla a conta contra o svg do html.
       images: visiveis.filter(
-        (x) => x.image && x.tag !== "svg" && x.tag !== "canvas",
+        (x) =>
+          x.image &&
+          x.tag !== "svg" &&
+          x.tag !== "canvas" &&
+          !recognizerRole(x),
       ).length,
       svgs: visiveis.filter((x) => x.tag === "svg" && !recognizerRole(x)).length,
       instances: visiveis.filter((x) => x.component && !x.component.isMaster)
@@ -3243,8 +3258,8 @@ export function extraMutations(): MutationFixture[] {
     make("sobreposicao-indevida", "card sobrepõe o irmão", "card-2", (g) => {
       (nodeOf(g, "card-2").rect as Obj).x = 100;
     }),
-    make("secao-inflada", "frame com altura inflada", "frame:/@laptop", (g) => {
-      (nodeOf(g, "frame:/@laptop").rect as Obj).height = 2400;
+    make("secao-inflada", "frame com altura inflada", "frame:/@wide", (g) => {
+      (nodeOf(g, "frame:/@wide").rect as Obj).height = 2400;
     }),
   ];
 }
@@ -3260,6 +3275,1052 @@ export async function runExtraMutations(): Promise<MutationResult[]> {
     results.push({ id: fixture.id, caught, nodeId: fixture.nodeId, failures });
   }
   return results;
+}
+
+// ------------------------------------------------------------------
+// Fig layout mutations: decoded-.fig defects the eye caught in
+// real Figma (run overlap, pill wrap, carousel spill, truncated
+// footer, empty frame, menu open in the base frame, collapsed
+// stats, missing font). Each fixture plants one defect in an
+// otherwise faithful decoded .fig; if it passes, the comparator
+// failed. field=null means the fixture must pass with no failure.
+// ------------------------------------------------------------------
+
+export interface FigLayoutMutation {
+  id: string;
+  description: string;
+  /** Finding field that must fire, or null for a faithful fixture. */
+  field: string | null;
+  nodeChanges: Obj[];
+  /** mensagem.blobs (Blob{bytes}[]) for commandsBlob geometry. */
+  blobs: Obj[];
+  gabarito: unknown;
+  graph: unknown;
+  /** .fig zip image formats by hash hex, when the fixture has paints. */
+  imageFormats?: Map<string, string>;
+}
+
+export interface FigLayoutMutationResult {
+  id: string;
+  caught: boolean;
+  field: string | null;
+  findings: FigStructuralFinding[];
+}
+
+/** Encode a path command stream as a Blob{bytes} (f32 LE points). */
+function pathBlob(commands: [number, ...number[]][]): Obj {
+  const bytes: number[] = [];
+  const scratch = new DataView(new ArrayBuffer(4));
+  for (const [command, ...coords] of commands) {
+    bytes.push(command);
+    for (const coord of coords) {
+      scratch.setFloat32(0, coord, true);
+      bytes.push(
+        scratch.getUint8(0),
+        scratch.getUint8(1),
+        scratch.getUint8(2),
+        scratch.getUint8(3),
+      );
+    }
+  }
+  return { bytes: Uint8Array.from(bytes) };
+}
+
+function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } {
+  const guid = (localID: number) => ({ sessionID: 1, localID });
+  const node = (
+    localID: number,
+    type: string,
+    name: string,
+    parent: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    extra: Obj = {},
+  ): Obj => ({
+    guid: guid(localID),
+    type,
+    name,
+    parentIndex: {
+      guid: guid(parent),
+      position: String(localID).padStart(4, "0"),
+    },
+    transform: { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y },
+    size: { x: width, y: height },
+    visible: true,
+    ...extra,
+  });
+  const text = (
+    characters: string,
+    fontSize: number,
+    lineHeight: number,
+    family = "Inter",
+  ): Obj => ({
+    textData: { characters },
+    fontName: { family, style: "Regular", postscript: "" },
+    fontSize,
+    lineHeight: { value: lineHeight, units: "PIXELS" },
+    letterSpacing: { value: 0, units: "PIXELS" },
+  });
+  const nodeChanges: Obj[] = [
+    node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+    node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+    node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
+      frameMaskDisabled: false,
+      // Literal screen background: a themed variant carries its
+      // theme in the file, never a page-variable binding.
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+          visible: true,
+        },
+      ],
+      variableModeBySetMap: {
+        entries: [
+          {
+            variableSetID: { guid: guid(100) },
+            variableModeID: { sessionID: 2, localID: 1 },
+          },
+        ],
+      },
+    }),
+    node(3, "FRAME", "body", 2, 0, 0, 1000, 800, {
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+          visible: true,
+        },
+      ],
+    }),
+    node(4, "TEXT", "h1", 3, 40, 40, 600, 48, {
+      ...text("Title", 40, 48),
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+          visible: true,
+          colorVar: {
+            value: { alias: { guid: guid(102) } },
+            dataType: "ALIAS",
+            resolvedDataType: "COLOR",
+          },
+        },
+      ],
+    }),
+    node(5, "TEXT", "p", 3, 40, 110, 600, 24, text("Subtitle text", 16, 24)),
+    node(6, "TEXT", "button.pill", 3, 40, 160, 90, 24, text("Open", 14, 20)),
+    node(7, "FRAME", "div.carousel", 3, 40, 220, 600, 200),
+    node(8, "FRAME", "article.card", 7, 20, 10, 200, 180),
+    node(9, "TEXT", "h3", 8, 20, 20, 160, 24, text("Card", 16, 24)),
+    node(10, "FRAME", "nav.menu", 3, 700, 40, 200, 120, { visible: false }),
+    node(11, "TEXT", "a", 10, 16, 16, 160, 24, {
+      ...text("Menu item", 16, 24),
+      visible: false,
+    }),
+    node(12, "FRAME", "div.stats", 3, 40, 460, 600, 80),
+    node(13, "TEXT", "dd", 12, 16, 16, 120, 24, text("42 items", 16, 24)),
+    node(14, "FRAME", "footer", 3, 40, 700, 920, 60),
+    node(15, "TEXT", "p", 14, 16, 16, 300, 24, text("Footer text", 16, 24)),
+    // Hero: terminal first in DOM, decorative circle second with
+    // z-index:-1 — paint order (position) puts the circle behind.
+    node(20, "FRAME", "div.hero", 3, 40, 590, 600, 100),
+    node(21, "FRAME", "div.terminal", 20, 0, 40, 600, 40, {
+      parentIndex: { guid: guid(20), position: "0022" },
+    }),
+    node(22, "FRAME", "div.decor", 20, 520, 0, 80, 80, {
+      parentIndex: { guid: guid(20), position: "0021" },
+    }),
+    // Icon: svg frame with the path shipped as a VECTOR glyph
+    // (real geometry in blobs[0], visible fill paint).
+    node(23, "FRAME", "svg.icon", 3, 700, 590, 24, 24),
+    node(24, "VECTOR", "path", 23, 0, 0, 24, 24, {
+      fillGeometry: [{ windingRule: "NONZERO", commandsBlob: 0 }],
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+          visible: true,
+        },
+      ],
+    }),
+    node(100, "VARIABLE_SET", "Theme", 1, 0, 0, 0, 0, {
+      variableSetModes: [
+        { id: { sessionID: 2, localID: 1 }, name: "Claro" },
+        { id: { sessionID: 2, localID: 2 }, name: "Escuro" },
+      ],
+    }),
+    node(101, "VARIABLE", "page", 1, 0, 0, 0, 0, {
+      variableDataValues: {
+        entries: [
+          {
+            modeID: { sessionID: 2, localID: 1 },
+            variableData: {
+              value: { colorValue: { r: 0.98, g: 0.98, b: 0.98, a: 1 } },
+            },
+          },
+          {
+            modeID: { sessionID: 2, localID: 2 },
+            variableData: {
+              value: { colorValue: { r: 0.07, g: 0.07, b: 0.08, a: 1 } },
+            },
+          },
+        ],
+      },
+    }),
+    node(102, "VARIABLE", "text", 1, 0, 0, 0, 0, {
+      variableDataValues: {
+        entries: [
+          {
+            modeID: { sessionID: 2, localID: 1 },
+            variableData: {
+              value: { colorValue: { r: 0.09, g: 0.09, b: 0.1, a: 1 } },
+            },
+          },
+          {
+            modeID: { sessionID: 2, localID: 2 },
+            variableData: {
+              value: { colorValue: { r: 0.98, g: 0.98, b: 0.98, a: 1 } },
+            },
+          },
+        ],
+      },
+    }),
+  ];
+  const leaf = (
+    tag: string,
+    classes: string[],
+    texto: string | null,
+    x: number,
+    y: number,
+    largura: number,
+    altura: number,
+    extra: Obj = {},
+  ): Obj => ({
+    id: `no:${tag}.${classes.join(".")}`,
+    tag,
+    classes,
+    ...(texto ? { texto } : {}),
+    retangulo: { x, y, largura, altura },
+    filhos: [],
+    ...extra,
+  });
+  const gabarito: Obj = {
+    telas: [
+      {
+        rota: "/",
+        tamanho: { nome: "wide", largura: 1000, altura: 600 },
+        raiz: {
+          id: "no:body",
+          tag: "body",
+          classes: [],
+          retangulo: { x: 0, y: 0, largura: 1000, altura: 800 },
+          filhos: [
+            leaf("h1", [], "Title", 40, 40, 600, 48),
+            leaf("p", [], "Subtitle text", 40, 110, 600, 24),
+            leaf("button", ["pill"], "Open", 40, 160, 90, 24),
+            leaf("div", ["carousel"], null, 40, 220, 600, 200, {
+              filhos: [
+                leaf("article", ["card"], null, 60, 230, 200, 180, {
+                  filhos: [leaf("h3", [], "Card", 80, 250, 160, 24)],
+                }),
+              ],
+            }),
+            leaf("nav", ["menu"], null, 700, 40, 200, 120, {
+              oculto: true,
+              filhos: [leaf("a", [], "Menu item", 716, 56, 160, 24)],
+            }),
+            leaf("div", ["stats"], null, 40, 460, 600, 80, {
+              filhos: [leaf("dd", [], "42 items", 56, 476, 120, 24)],
+            }),
+            leaf("footer", [], null, 40, 700, 920, 60, {
+              filhos: [leaf("p", [], "Footer text", 56, 716, 300, 24)],
+            }),
+            leaf("div", ["hero"], null, 40, 590, 600, 100, {
+              filhos: [
+                leaf("div", ["terminal"], null, 40, 630, 600, 40, {
+                  estilos: { position: "relative", "z-index": "auto" },
+                }),
+                leaf("div", ["decor"], null, 560, 590, 80, 80, {
+                  estilos: { position: "absolute", "z-index": "-1" },
+                }),
+              ],
+            }),
+            leaf("svg", ["icon"], null, 700, 590, 24, 24, {
+              filhos: [leaf("path", [], null, 700, 590, 24, 24)],
+            }),
+          ],
+        },
+      },
+    ],
+    componentes: [],
+  };
+  // blobs[0]: the icon glyph (triangle outline inside the 24 box).
+  const blobs: Obj[] = [
+    pathBlob([
+      [1, 4, 20],
+      [2, 12, 4],
+      [2, 20, 20],
+      [0],
+    ]),
+  ];
+  return { nodeChanges, blobs, gabarito };
+}
+
+export function figLayoutMutations(): FigLayoutMutation[] {
+  const make = (
+    id: string,
+    description: string,
+    field: string | null,
+    mutate: (nodeChanges: Obj[], gabarito: Obj, blobs: Obj[]) => void,
+    imageFormats?: Map<string, string>,
+  ): FigLayoutMutation => {
+    const { nodeChanges, blobs, gabarito } = figLayoutGolden();
+    mutate(nodeChanges, gabarito, blobs);
+    return {
+      id,
+      description,
+      field,
+      nodeChanges,
+      blobs,
+      gabarito,
+      graph: null,
+      ...(imageFormats ? { imageFormats } : {}),
+    };
+  };
+  const at = (nodes: Obj[], localID: number): Obj => {
+    const found = nodes[localID];
+    if (!found) throw new Error(`fig fixture without node ${localID}`);
+    return found;
+  };
+  const byId = (nodes: Obj[], localID: number): Obj => {
+    const found = nodes.find(
+      (candidate) => (candidate.guid as Obj).localID === localID,
+    );
+    if (!found) throw new Error(`fig fixture without node ${localID}`);
+    return found;
+  };
+  const gabaritoFilhos = (gabarito: Obj): Obj[] =>
+    (((gabarito.telas as Obj[])[0] as Obj).raiz as Obj).filhos as Obj[];
+  // Dark-screen fixtures carry the dark literal background
+  // stack, so only the planted anchor defect is under test.
+  const darkBackground = (nodes: Obj[]): void => {
+    for (const localID of [2, 3]) {
+      const paint = (at(nodes, localID).fillPaints as Obj[])[0] as Obj;
+      paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+    }
+  };
+  return [
+    make("faithful-passes", "decoded .fig fiel ao gabarito", null, () => {}),
+    make(
+      "text-overflow-pill-wrap",
+      "fonte maior que a caixa do pill: texto quebra em 2 linhas",
+      "fig.textOverflow",
+      (nodes) => {
+        at(nodes, 6).fontSize = 48;
+      },
+    ),
+    make(
+      "text-overflow-collapsed-stats",
+      "caixa de stats colapsada abaixo do lineHeight",
+      "fig.textOverflow",
+      (nodes) => {
+        (at(nodes, 13).size as Obj).y = 8;
+      },
+    ),
+    make(
+      "merged-runs-title-overlap",
+      "spans inline do título como TEXTs irmãos sobrepostos no gabarito",
+      "fig.mergedRuns",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const title = at(nodes, 4);
+        title.type = "FRAME";
+        (title.size as Obj).y = 96;
+        delete title.textData;
+        delete title.fontName;
+        const span = (
+          localID: number,
+          y: number,
+          width: number,
+          height: number,
+          characters: string,
+        ): Obj => ({
+          guid: guid(localID),
+          type: "TEXT",
+          name: "span",
+          parentIndex: {
+            guid: guid(4),
+            position: String(localID).padStart(4, "0"),
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: y },
+          size: { x: width, y: height },
+          visible: true,
+          textData: { characters },
+          fontName: { family: "Inter", style: "Regular", postscript: "" },
+          fontSize: 40,
+          lineHeight: { value: 48, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        nodes.push(
+          span(16, 0, 500, 70, "Transformo ideias"),
+          span(17, 40, 420, 48, "software util."),
+        );
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const raiz = tela.raiz as Obj;
+        const filhos = raiz.filhos as Obj[];
+        filhos[0] = {
+          id: "no:h1",
+          tag: "h1",
+          classes: [],
+          retangulo: { x: 40, y: 40, largura: 600, altura: 96 },
+          filhos: [
+            {
+              id: "no:span-a",
+              tag: "span",
+              classes: [],
+              texto: "Transformo ideias",
+              retangulo: { x: 40, y: 40, largura: 500, altura: 70 },
+              filhos: [],
+            },
+            {
+              id: "no:span-b",
+              tag: "span",
+              classes: [],
+              texto: "software util.",
+              retangulo: { x: 40, y: 80, largura: 420, altura: 48 },
+              filhos: [],
+            },
+          ],
+        };
+      },
+    ),
+    make(
+      "clip-bounds-carousel-spill",
+      "card vazando da borda do carrossel sem clipsContent",
+      "fig.clipBounds",
+      (nodes) => {
+        (at(nodes, 8).transform as Obj).m02 = 520;
+      },
+    ),
+    make(
+      "clip-bounds-ancestor-clips-passes",
+      "mesmo vazamento com clipsContent no carrossel recorta",
+      null,
+      (nodes, gabarito) => {
+        (at(nodes, 8).transform as Obj).m02 = 520;
+        at(nodes, 7).frameMaskDisabled = false;
+        // Expected geometry follows the planted position so only
+        // the clip question is under test.
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        const carousel = filhos[3] as Obj;
+        const card = (carousel.filhos as Obj[])[0] as Obj;
+        (card.retangulo as Obj).x = 560;
+        const heading = (card.filhos as Obj[])[0] as Obj;
+        (heading.retangulo as Obj).x = 580;
+      },
+    ),
+    make(
+      "footer-truncation",
+      "rodapé abaixo do fundo do frame",
+      "fig.footerTruncation",
+      (nodes) => {
+        (at(nodes, 14).transform as Obj).m12 = 770;
+      },
+    ),
+    make(
+      "empty-frame-hidden-layer",
+      "camada de conteúdo escondida: frame sem texto visível",
+      "fig.emptyFrame",
+      (nodes) => {
+        at(nodes, 3).visible = false;
+      },
+    ),
+    make(
+      "missing-font-jetbrains-mono",
+      "JetBrains Mono shipped no .fig",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "JetBrains Mono";
+      },
+    ),
+    make(
+      "missing-font-segoe-wpc",
+      "Segoe WPC shipped no .fig",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "Segoe WPC";
+      },
+    ),
+    make(
+      "missing-font-roboto-mono-semi-bold",
+      "Roboto Mono Semi Bold shipped no .fig (estilo inexistente)",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "Roboto Mono";
+        (at(nodes, 5).fontName as Obj).style = "Semi Bold";
+      },
+    ),
+    make(
+      "theme-mode-flipped-light-frame",
+      "frame claro com modo Escuro: fundo preto, título invisível",
+      "fig.themeMode",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-bound-light-frame",
+      "frame claro com fundo ligado em page e modo Claro: tablet renderizou preto no Figma real",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        paint.colorVar = {
+          value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+          dataType: "ALIAS",
+          resolvedDataType: "COLOR",
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-bound-root-light-frame",
+      "root cobrindo o frame claro com fundo ligado em page: fundo preto sobre o frame literal",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 3).fillPaints as Obj[])[0] as Obj;
+        paint.colorVar = {
+          value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+          dataType: "ALIAS",
+          resolvedDataType: "COLOR",
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-dark-literal-light-frame",
+      "frame claro com fundo literal escuro",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-deep-cover-dark-light-frame",
+      "camada profunda cobrindo o frame claro com fundo escuro: defeito migrou de frame no Figma real",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push({
+          guid: { sessionID: 1, localID: 50 },
+          type: "RECTANGLE",
+          name: "screen-background",
+          parentIndex: {
+            guid: { sessionID: 1, localID: 3 },
+            position: "0050",
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+          size: { x: 1000, y: 800 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 0.07, g: 0.07, b: 0.08, a: 1 },
+              visible: true,
+            },
+          ],
+        });
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-dark-canvas-light-frame",
+      "canvas escuro atrás do frame claro: vaza e apaga o título",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        at(nodes, 1).backgroundColor = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+        at(nodes, 1).backgroundEnabled = true;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-cover-instance-bound-light-frame",
+      "instância cobrindo o frame claro com fundo ligado em page",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push({
+          guid: { sessionID: 1, localID: 51 },
+          type: "INSTANCE",
+          name: "Inicio",
+          parentIndex: {
+            guid: { sessionID: 1, localID: 3 },
+            position: "0051",
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+          size: { x: 1000, y: 800 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+              visible: true,
+              colorVar: {
+                value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+                dataType: "ALIAS",
+                resolvedDataType: "COLOR",
+              },
+            },
+          ],
+        });
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-anchor-missing-dark-frame",
+      "frame escuro com modo só no frame/raiz: título sem âncora própria renderiza claro no Figma real",
+      "fig.themeMode",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        darkBackground(nodes);
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        // Root anchored, title not: inheritance alone is the defect.
+        at(nodes, 3).variableModeBySetMap = {
+          entries: [
+            {
+              variableSetID: { guid: { sessionID: 1, localID: 100 } },
+              variableModeID: { sessionID: 2, localID: 2 },
+            },
+          ],
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+      },
+    ),
+    make(
+      "theme-anchor-flipped-dark-title",
+      "título com âncora Claro dentro do frame escuro: preto sobre preto",
+      "fig.themeContrast",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        darkBackground(nodes);
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        const anchor = (localID: number): Obj => ({
+          entries: [
+            {
+              variableSetID: { guid: { sessionID: 1, localID: 100 } },
+              variableModeID: { sessionID: 2, localID },
+            },
+          ],
+        });
+        at(nodes, 3).variableModeBySetMap = anchor(2);
+        at(nodes, 4).variableModeBySetMap = anchor(1);
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+      },
+    ),
+    make(
+      "frame-leak-x-mobile-content",
+      "conteúdo mais largo que o frame, cortado na borda direita",
+      "fig.frameLeakX",
+      (nodes, gabarito) => {
+        (at(nodes, 12).size as Obj).x = 1100;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        ((filhos[5] as Obj).retangulo as Obj).largura = 1100;
+      },
+    ),
+    make(
+      "visibility-menu-open-in-base-frame",
+      "menu aberto no frame base (oculto no gabarito)",
+      "fig.visibility",
+      (nodes) => {
+        at(nodes, 10).visible = true;
+        at(nodes, 11).visible = true;
+      },
+    ),
+    make(
+      "visibility-hidden-layer",
+      "título visível no gabarito escondido no .fig",
+      "fig.visibility",
+      (nodes) => {
+        at(nodes, 4).visible = false;
+      },
+    ),
+    make(
+      "screen-visibility-hidden-frame",
+      "frame de tela oculto (tablet claro com olho riscado no Figma)",
+      "fig.screenVisibility",
+      (nodes) => {
+        at(nodes, 2).visible = false;
+      },
+    ),
+    make(
+      "screen-visibility-hidden-root",
+      "raiz cobrindo o frame inteiro oculta",
+      "fig.screenVisibility",
+      (nodes) => {
+        at(nodes, 3).visible = false;
+      },
+    ),
+    make(
+      "auto-width-multiline-title",
+      "título de duas linhas com WIDTH_AND_HEIGHT desenrola e corta na borda",
+      "fig.autoWidthMultiline",
+      (nodes, gabarito) => {
+        const title = at(nodes, 4);
+        title.textAutoResize = "WIDTH_AND_HEIGHT";
+        (title.size as Obj).x = 386;
+        (title.size as Obj).y = 96;
+        (title.textData as Obj).characters =
+          "Frentes em paralelo, desde 2020.";
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        ((filhos[0] as Obj).retangulo as Obj).largura = 386;
+        ((filhos[0] as Obj).retangulo as Obj).altura = 96;
+        (filhos[0] as Obj).texto = "Frentes em paralelo, desde 2020.";
+      },
+    ),
+    make(
+      "icon-glyph-frame-fallback",
+      "path do svg como FRAME com stroke de borda: quadradinho vazio no Figma real",
+      "fig.iconGlyph",
+      (nodes) => {
+        const glyph = byId(nodes, 24);
+        glyph.type = "FRAME";
+        delete glyph.fillGeometry;
+        glyph.strokePaints = [
+          {
+            type: "SOLID",
+            color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+            visible: true,
+          },
+        ];
+      },
+    ),
+    make(
+      "icon-glyph-empty-geometry",
+      "VECTOR com commandsBlob vazio: glifo sem desenho",
+      "fig.iconGlyph",
+      (nodes, _gabarito, blobs) => {
+        blobs[0] = { bytes: new Uint8Array(0) };
+      },
+    ),
+    make(
+      "icon-glyph-rectangle-fallback",
+      "VECTOR com geometria retângulo da caixa inteira em vez do path",
+      "fig.iconGlyph",
+      (nodes, _gabarito, blobs) => {
+        blobs[0] = pathBlob([
+          [1, 0, 0],
+          [2, 24, 0],
+          [2, 24, 24],
+          [2, 0, 24],
+          [0],
+        ]);
+      },
+    ),
+    make(
+      "icon-glyph-no-paint",
+      "VECTOR com geometria real mas sem paint visível",
+      "fig.iconGlyph",
+      (nodes) => {
+        byId(nodes, 24).fillPaints = [];
+      },
+    ),
+    make(
+      "icon-glyph-rect-shape-passes",
+      "rect do svg com geometria retângulo é o glifo certo, não fallback",
+      null,
+      (nodes, gabarito, blobs) => {
+        byId(nodes, 24).name = "rect";
+        blobs[0] = pathBlob([
+          [1, 0, 0],
+          [2, 24, 0],
+          [2, 24, 24],
+          [2, 0, 24],
+          [0],
+        ]);
+        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
+        const shape = (svg.filhos as Obj[])[0] as Obj;
+        shape.tag = "rect";
+        shape.id = "no:rect";
+      },
+    ),
+    make(
+      "icon-glyph-hidden-shape-passes",
+      "forma oculta do svg não precisa de glifo visível",
+      null,
+      (nodes, gabarito) => {
+        const glyph = byId(nodes, 24);
+        glyph.type = "FRAME";
+        glyph.visible = false;
+        delete glyph.fillGeometry;
+        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
+        ((svg.filhos as Obj[])[0] as Obj).oculto = true;
+      },
+    ),
+    make(
+      "icon-glyph-oversized",
+      "VECTOR do ícone maior que o gabarito: fig.size reprova",
+      "fig.size.width",
+      (nodes) => {
+        (byId(nodes, 24).size as Obj).x = 40;
+      },
+    ),
+    make(
+      "paint-order-negative-z-on-top",
+      "círculo decorativo z-index:-1 com position depois do terminal: pinta por cima",
+      "fig.paintOrder",
+      (nodes) => {
+        (byId(nodes, 22).parentIndex as Obj).position = "0023";
+      },
+    ),
+    make(
+      "paint-order-positive-z-behind",
+      "decorativo z-index:2 com position antes do terminal: fica atrás devendo ficar por cima",
+      "fig.paintOrder",
+      (nodes, gabarito) => {
+        const hero = gabaritoFilhos(gabarito).at(-2) as Obj;
+        const decor = (hero.filhos as Obj[])[1] as Obj;
+        (decor.estilos as Obj)["z-index"] = "2";
+      },
+    ),
+    make(
+      "icon-glyph-stroke-outline-only",
+      "ícone stroke com outline em strokeGeometry e sem fillGeometry: botão de tema vazio",
+      "fig.iconGlyph",
+      (nodes) => {
+        const glyph = byId(nodes, 24);
+        glyph.strokeGeometry = glyph.fillGeometry;
+        delete glyph.fillGeometry;
+        glyph.strokePaints = glyph.fillPaints;
+        glyph.fillPaints = [];
+      },
+    ),
+    make(
+      "pseudo-overlap-run-button",
+      "::before centrado sobre o texto Rodar do botão",
+      "fig.pseudoOverlap",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(60), type: "FRAME", name: "button.pg-acao",
+            parentIndex: { guid: guid(3), position: "0060" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 75, y: 28 }, visible: true,
+          },
+          {
+            guid: guid(61), type: "FRAME", name: "::before",
+            parentIndex: { guid: guid(60), position: "0061" },
+            transform: { m00: 1, m01: 0, m02: 34, m10: 0, m11: 1, m12: 8 },
+            size: { x: 6, y: 11 }, visible: true,
+            fillPaints: [{ type: "SOLID", color: { r: 0, g: 0.44, b: 0.95, a: 1 }, visible: true }],
+          },
+          {
+            guid: guid(62), type: "TEXT", name: "span",
+            parentIndex: { guid: guid(60), position: "0062" },
+            transform: { m00: 1, m01: 0, m02: 12, m10: 0, m11: 1, m12: 6 },
+            size: { x: 51, y: 16 }, visible: true,
+            textData: { characters: "Rodar" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 12,
+            lineHeight: { value: 16, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        gabaritoFilhos(gabarito).push({
+          id: "no:button.pg-acao", tag: "button", classes: ["pg-acao"],
+          texto: "Rodar",
+          retangulo: { x: 40, y: 540, largura: 75, altura: 28 },
+          filhos: [{
+            id: "no:::before", tag: "::before", classes: [], texto: "▶",
+            retangulo: { x: 74, y: 548, largura: 6, altura: 11 }, filhos: [],
+          }],
+        });
+      },
+    ),
+    make(
+      "pseudo-outside-frame",
+      "bolinhas de painel oculto vazando pra fora do frame mobile",
+      "fig.pseudoOutside",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(63), type: "FRAME", name: "::before",
+          parentIndex: { guid: guid(3), position: "0063" },
+          transform: { m00: 1, m01: 0, m02: -60, m10: 0, m11: 1, m12: 540 },
+          size: { x: 44, y: 10 }, visible: true,
+          fillPaints: [{ type: "SOLID", color: { r: 1, g: 0.4, b: 0.4, a: 1 }, visible: true }],
+        });
+        gabaritoFilhos(gabarito).push({
+          id: "no:::before-fora", tag: "::before", classes: [],
+          retangulo: { x: -60, y: 540, largura: 44, altura: 10 }, filhos: [],
+        });
+      },
+    ),
+    make(
+      "scroll-clip-table-topics",
+      "tabela mais larga que o wrap com clip: coluna Topics cortada no mobile",
+      "fig.scrollClip",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(64), type: "FRAME", name: "div.tabela-wrap",
+            parentIndex: { guid: guid(3), position: "0064" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 386, y: 200 }, visible: true, frameMaskDisabled: false,
+          },
+          {
+            guid: guid(65), type: "FRAME", name: "table#tabela-repos",
+            parentIndex: { guid: guid(64), position: "0065" },
+            transform: { m00: 1, m01: 0, m02: 1, m10: 0, m11: 1, m12: 1 },
+            size: { x: 594, y: 198 }, visible: true,
+          },
+        );
+        gabaritoFilhos(gabarito).push({
+          id: "no:div.tabela-wrap", tag: "div", classes: ["tabela-wrap"],
+          estilos: { "overflow-x": "auto" },
+          retangulo: { x: 40, y: 540, largura: 386, altura: 200 },
+          filhos: [{
+            id: "no:table", tag: "table", classes: [],
+            atributos: { "data-dom-id": "tabela-repos" },
+            retangulo: { x: 41, y: 541, largura: 594, altura: 198 }, filhos: [],
+          }],
+        });
+      },
+    ),
+    make(
+      "label-auto-width-contato-numero",
+      "01 com letter-spacing em caixa HEIGHT: número cortado",
+      "fig.labelAutoWidth",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(66), type: "TEXT", name: "span.contato-marca",
+          parentIndex: { guid: guid(3), position: "0066" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 24, y: 14 }, visible: true,
+          textData: { characters: "01" },
+          fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+          fontSize: 9,
+          lineHeight: { value: 14, units: "PIXELS" },
+          letterSpacing: { value: 0.9, units: "PIXELS" },
+          textAutoResize: "HEIGHT",
+        });
+        gabaritoFilhos(gabarito).push({
+          id: "no:span.contato-marca", tag: "span", classes: ["contato-marca"],
+          texto: "01",
+          retangulo: { x: 40, y: 540, largura: 24, altura: 14 }, filhos: [],
+        });
+      },
+    ),
+    make(
+      "chart-geometry-compressed-labels",
+      "gráfico reconhecido só com rótulos ordenados comprimidos na caixa",
+      "fig.chartGeometry",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(67), type: "FRAME", name: "svg#grafico-svg",
+            parentIndex: { guid: guid(3), position: "0067" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 344, y: 215 }, visible: true, frameMaskDisabled: false,
+          },
+          {
+            guid: guid(68), type: "TEXT", name: "span",
+            parentIndex: { guid: guid(67), position: "0068" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+            size: { x: 344, y: 51 }, visible: true,
+            textData: { characters: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 16,
+            lineHeight: { value: 24, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        gabaritoFilhos(gabarito).push({
+          id: "no:svg#grafico-svg", tag: "svg", classes: [],
+          atributos: {
+            "data-dom-id": "grafico-svg",
+            "data-briefing-reconhecido": "grafico",
+          },
+          texto: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
+          retangulo: { x: 40, y: 540, largura: 344, altura: 215 }, filhos: [],
+        });
+      },
+    ),
+    make(
+      "image-paint-raw-svg",
+      "ícone de projeto com SVG cru como paint IMAGE: quadrado vazio",
+      "fig.imagePaint",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(69), type: "FRAME", name: "img",
+          parentIndex: { guid: guid(3), position: "0069" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 56, y: 56 }, visible: true,
+          fillPaints: [{
+            type: "IMAGE", visible: true,
+            image: { hash: { 0: 0xab, 1: 0xcd }, name: "vectora" },
+          }],
+        });
+        gabaritoFilhos(gabarito).push({
+          id: "no:img", tag: "img", classes: [], texto: "Logo do Vectora",
+          retangulo: { x: 40, y: 540, largura: 56, altura: 56 }, filhos: [],
+        });
+      },
+      new Map([["abcd", "svg"]]),
+    ),
+  ];
+}
+
+export function runFigLayoutMutations(): FigLayoutMutationResult[] {
+  return figLayoutMutations().map((fixture) => {
+    const { findings } = buildFigNodeMap(
+      figNodesOf({ nodeChanges: fixture.nodeChanges, blobs: fixture.blobs }),
+      fixture.graph,
+      fixture.gabarito,
+      fixture.imageFormats,
+    );
+    const failures = findings.filter((finding) => finding.severity === "fail");
+    return {
+      id: fixture.id,
+      caught: fixture.field
+        ? failures.some((finding) => finding.field === fixture.field)
+        : failures.length === 0,
+      field: fixture.field,
+      findings,
+    };
+  });
 }
 
 export interface EquivalenceMutation {
@@ -3301,7 +4362,7 @@ function solidRender(
   paint?.(pixels);
   return {
     route: "/",
-    breakpoint: "laptop",
+    breakpoint: "wide",
     section: "projetos",
     width,
     height,
@@ -3391,7 +4452,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       () => {},
       [
         {
-          label: "projetos@laptop",
+          label: "projetos@wide",
           expected: solidRender(400, 300),
           obtained: solidRender(400, 300, (px) => {
             for (let y = 40; y < 240; y++)
@@ -3412,7 +4473,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       () => {},
       [
         {
-          label: "projetos@laptop",
+          label: "projetos@wide",
           expected: solidRender(400, 300),
           obtained: solidRender(400, 300),
         },

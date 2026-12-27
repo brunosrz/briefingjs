@@ -35,7 +35,7 @@ const render = (paint) => {
   const pixels = new Uint8Array(width * height * 4).fill(255);
   paint?.(pixels, width);
   return {
-    route: "/", breakpoint: "laptop", section: "projetos",
+    route: "/", breakpoint: "wide", section: "projetos",
     width, height, pixels,
     nodes: [{ id: "card-1", name: "ProductCard", rect: { x: 40, y: 40, width: 320, height: 200 } }],
   };
@@ -59,7 +59,7 @@ describe("screenshot/diff por seção e breakpoint", () => {
     const region = diff.findings.find((f) => f.field === "screenshot.region");
     expect(region.nodeId).toBe("card-1");
     expect(region.section).toBe("projetos");
-    expect(region.breakpoint).toBe("laptop");
+    expect(region.breakpoint).toBe("wide");
   });
 
   test("render igual passa; dimensão divergente reprova; sem render é limitação", async () => {
@@ -203,7 +203,7 @@ describe("matriz de compatibilidade gerada de fixture", () => {
 
 const noBase = (extra = {}) => ({
   id: "n1", tag: "div", classes: ["card"], route: "/",
-  breakpoint: "laptop", section: "projetos",
+  breakpoint: "wide", section: "projetos",
   rect: { x: 40, y: 40, width: 320, height: 200 },
   style: { display: "flex", "background-color": "#3399ff" },
   ...extra,
@@ -215,7 +215,7 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     const g = normalizeGraph({
       nodes: [{
         id: "sec", tag: "section", classes: ["secao"], route: "/",
-        breakpoint: "laptop", atributos: { id: "projetos" },
+        breakpoint: "wide", atributos: { id: "projetos" },
         filhos: [{
           id: "filho", tag: "button", classes: ["btn", "flex", "px-4"],
           texto: "Abrir", oculto: true,
@@ -243,7 +243,7 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
 
   test("instância sem tag/classe/texto tem identidade (não some da equivalência)", () => {
     const g = normalizeGraph(grafo({
-      id: "card-1", kind: "instance", route: "/", breakpoint: "laptop",
+      id: "card-1", kind: "instance", route: "/", breakpoint: "wide",
       rect: { x: 40, y: 40, width: 320, height: 200 },
       token: "--token-0",
       component: { name: "ProductCard", masterId: "card-master" },

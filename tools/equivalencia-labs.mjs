@@ -107,7 +107,7 @@ async function main() {
   mkdirSync(pastaRelatorio, { recursive: true });
   writeFileSync(
     join(pastaRelatorio, "equivalencia.json"),
-    JSON.stringify({ resumo, report }, null, 2) + "\n",
+    `${JSON.stringify({ resumo, report }, null, 2)}\n`,
   );
   const md = [
     renderStackEquivalenceMarkdown(report),

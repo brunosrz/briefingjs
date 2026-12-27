@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "output": "briefing",
+  "output": "../../export/tanstack",
   "sites": [
     {
       "name": "lab-tanstack",
@@ -14,7 +14,7 @@
         "name": "playground-editor",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -37,7 +37,7 @@
         "name": "playground-terminal",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -60,7 +60,7 @@
         "name": "playground-grafo",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -87,7 +87,7 @@
         "name": "playground-markdown",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -110,7 +110,7 @@
         "name": "playground-pdf",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -133,7 +133,7 @@
         "name": "playground-jogo",
         "breakpoints": [
           "mobile",
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -155,7 +155,7 @@
       {
         "name": "menu-labs",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -199,7 +199,7 @@
       {
         "name": "dialog-contato",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -221,7 +221,7 @@
       {
         "name": "contato-invalido",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -243,7 +243,7 @@
       {
         "name": "contato-valido",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -285,7 +285,7 @@
       {
         "name": "trajetoria-sistemas",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -307,7 +307,7 @@
       {
         "name": "trajetoria-jogos",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -329,7 +329,7 @@
       {
         "name": "trajetoria-web",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -351,7 +351,7 @@
       {
         "name": "trajetoria-briefing",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -373,7 +373,7 @@
       {
         "name": "tabela-ordenada",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"
@@ -395,7 +395,7 @@
       {
         "name": "arquivo-vectora",
         "breakpoints": [
-          "laptop"
+          "wide"
         ],
         "themes": [
           "claro"

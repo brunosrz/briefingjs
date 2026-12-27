@@ -573,9 +573,10 @@ export function classifyAsset(asset: AssetInput): ClassifiedAsset {
     if (declared) {
       classification = "declared";
       evidence ||= `declarado: ${[asset.origin, asset.license, asset.source].filter(knownValue).join(" · ")}`;
-    } else if (/^canvas:/i.test(src)) {
+    } else if (/^(canvas|chart):/i.test(src)) {
       classification = "generated";
-      evidence ||= "canvas renderizado pela própria página capturada";
+      evidence ||=
+        "renderizado na captura a partir do SVG/canvas da própria página";
     } else if (/^data:/i.test(src)) {
       classification = "embedded";
       evidence ||= "data: embutido no código/artefato do projeto";

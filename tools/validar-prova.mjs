@@ -8,7 +8,7 @@
 //   lab padrão: html. Roda a CLI compilada do pacote único
 //   (dist/src/cli/index.js build labs/<lab>) e valida os
 //   artefatos onde o briefingjs emite: a pasta `output` do
-//   briefingjs.json do lab (briefing/ nos labs), com prova.txt,
+//   briefingjs.json do lab (export/<lab>/ na raiz), com prova.txt,
 //   briefing.fig, relatorio.md/.pdf e paleta/. --sem-build
 //   valida os artefatos já gerados nessa pasta.
 
@@ -30,17 +30,16 @@ export const CODEC_FIG_BUNDLE = join(
 
 // Pasta de saída do lab, do mesmo jeito que resolveSites
 // (src/detect/detect.ts) monta: `output` do briefingjs.json
-// (padrão "briefing") direto com um site só, output/<nome>/
-// em monorepo.
+// (padrão "export") sempre com subpasta por site: export/<nome>/.
 export function saidaDoLab(lab) {
   const pastaLab = join(RAIZ, "labs", lab);
   const configPath = join(pastaLab, "briefingjs.json");
   const config = existsSync(configPath)
     ? JSON.parse(readFileSync(configPath, "utf8"))
     : {};
-  const saida = join(pastaLab, config.output ?? "briefing");
   const sites = config.sites ?? [];
-  return sites.length > 1 ? join(saida, sites[0].name) : saida;
+  if (config.output) return join(pastaLab, config.output);
+  return join(pastaLab, "export", sites[0]?.name ?? lab);
 }
 
 // Seções que a régua exige na página (docs/SITE-DE-REFERENCIA.md).
@@ -190,16 +189,15 @@ export async function validarFig(caminhoFig) {
   // página inteira (não do viewport, com conteúdo transbordando),
   // e card de grid com largura de coluna, não esticado.
   // Nome atual do frame de tela: "<rota> · <tamanho>·<tema>·
-  // <idioma>[·<estado>]" (ex.: "/ · laptop·claro·pt-BR").
+  // <idioma>[·<estado>]" (ex.: "/ · wide·claro·pt-BR").
   const telas = (mensagem.nodeChanges ?? []).filter((no) =>
-    / · (mobile|tablet|laptop|widescreen)(·|$)/.test(String(no.name)),
+    / · (mobile|tablet|wide)(·|$)/.test(String(no.name)),
   );
   if (telas.length === 0) falhas.push(".fig sem frames de tela");
   const alturasViewport = {
-    mobile: 844,
+    mobile: 840,
     tablet: 1024,
-    laptop: 900,
-    widescreen: 1080,
+    wide: 768,
   };
   for (const tela of telas) {
     const tamanho = String(tela.name).split(" · ")[1]?.split("·")[0];

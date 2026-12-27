@@ -69,7 +69,7 @@ Uso:
   briefingjs build [pasta]      build normal intacto + artefatos Figma na mesma rodada
   briefingjs validate [pasta]   comparador com gabarito sobre artefatos existentes
   briefingjs merge name=folder…   um .fig só com uma página por lab/rota/stack
-                                (bundle.json da pasta ou pasta/briefing/);
+                                (bundle.json da pasta ou export/<nome>/);
                                 --output file.fig (padrão briefingjs-merged.fig);
                                 avisa ao passar de 3 páginas (plano gratuito)
 
@@ -357,7 +357,8 @@ async function runMerge(options: Opcoes): Promise<number> {
   const bundles = pages.map(({ name, folder }) => {
     const candidates = [
       join(folder, "bundle.json"),
-      join(folder, "briefing", "bundle.json"),
+      join(folder, "export", name, "bundle.json"),
+      join(folder, "..", "..", "export", name.replace(/^lab-/, ""), "bundle.json"),
       folder,
     ];
     const bundlePath = candidates.find(
@@ -466,7 +467,7 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
       const esperado = lerPng(declaracao.expected);
       const obtido = lerPng(declaracao.obtained);
       const rota = declaracao.route ?? "/";
-      const breakpoint = declaracao.breakpoint ?? "laptop";
+      const breakpoint = declaracao.breakpoint ?? "wide";
       const nodes = graph.entities
         .filter((e) => e.kind === "no" && e.route === rota && e.rect)
         .map((e) => ({

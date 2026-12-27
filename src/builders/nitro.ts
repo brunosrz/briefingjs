@@ -99,6 +99,11 @@ import {
 } from "../detect/detect.js";
 import { emitAll } from "../emit/emit.js";
 import {
+  countTreeNodes,
+  polishAgainstGabarito,
+  runStageOneParserBuild,
+} from "./stages.js";
+import {
   buildInteractionGraph,
   canonicalizeUrl,
   captureDoctor,
@@ -810,10 +815,13 @@ export async function discoverRoutes(
     };
   }
 
+  const engineDeclared = new Set<string>(["/"]);
   for (const rota of rotasDoMotor) {
     const normalizada = normalizeRoute(rota, baseUrl);
-    if (normalizada)
+    if (normalizada) {
+      engineDeclared.add(normalizada);
       registrar(normalizada, "nitro prerender:routes (hook do motor)");
+    }
   }
   const doDisco = routesFromEngineOutput(site, {
     sitemap: capture.sitemapRoutes,
@@ -874,9 +882,16 @@ export async function discoverRoutes(
           if (!tipo.includes("text/html")) continue;
           html = await resposta.text();
         } catch (erro) {
+          // Rota que o crawl não leu não entra na captura às
+          // cegas: sob carga o fetch estoura o teto e a rota
+          // fantasma (ex.: /labs/html do canonical, 404 no
+          // servido) derrubava a captura como recurso crítico.
+          // Só rota declarada pelo motor (ou a raiz) fica.
+          const kept = engineDeclared.has(rota);
           limitations.push(
-            `crawl não leu ${rota}: ${describeError(erro)} (rota mantida se veio do motor)`,
+            `crawl não leu ${rota}: ${describeError(erro)} (${kept ? "rota do motor mantida" : "fora da captura"})`,
           );
+          if (!kept) sources.delete(rota);
           continue;
         }
         const links = extractLinksFromHtml(html, new URL(rota, baseUrl).href);
@@ -895,6 +910,17 @@ export async function discoverRoutes(
       limitations.push(
         `crawl cortado no teto capture.routes.maxRoutes=${capture.maxRoutes}: ${cortadas} rota(s) não visitada(s)`,
       );
+    // Descoberta mas nunca visitada (profundidade/teto) não foi
+    // validada no servido: capturar às cegas transforma 404 em
+    // falha crítica. Fora, com limitação nomeada — motor/raiz ficam.
+    for (const rota of [...sources.keys()]) {
+      if (visitadas.has(rota) || engineDeclared.has(rota) || fora(rota))
+        continue;
+      sources.delete(rota);
+      limitations.push(
+        `rota descoberta ${rota} não visitada pelo crawl (profundidade/teto): fora da captura`,
+      );
+    }
   } else {
     limitations.push(
       "descoberta de rotas desligada (capture.routes.discover=false): só motor/fonte",
@@ -1020,7 +1046,7 @@ export function planScreens(entrada: {
     );
   }
   // Variante no nome só quando há mais de uma por rota+breakpoint:
-  // captura simples mantém "laptop" (compatível com grafo/.fig
+  // captura simples mantém "wide" (compatível com grafo/.fig
   // atuais); multi-eixo ganha nome único por combinação, que é o
   // que separa página/frame/nó no gabarito, bundle e grafo.
   const multiplas =
@@ -1334,6 +1360,40 @@ const ASSENTAR_PAGINA = `(async () => {
 })()`;
 
 /**
+ * Isolamento da tela base: menu/popover aberto (persistido em
+ * storage, driver CDP sem contexto isolado, foco/hover residual)
+ * não vaza pra captura sem estado — menu de labs aberto sobre o
+ * hero no frame base era esse vazamento. Escape primeiro (handler
+ * do próprio site fecha menu/nav), popover transitório fecha pela
+ * API, gatilho aria-haspopup ainda expandido recebe o clique de
+ * fechar. Dialog/details/accordion abertos são conteúdo da tela
+ * base e ficam. Estado declarado nunca passa por aqui.
+ */
+const RESET_BASE_STATE = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const target of [document.activeElement, document.body, document.documentElement]) {
+    if (!target) continue;
+    for (const type of ["keydown", "keyup"])
+      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
+  }
+  document.documentElement.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  await wait(60);
+  for (const el of document.querySelectorAll("[popover]")) {
+    try { if (el.matches(":popover-open")) el.hidePopover(); } catch {}
+  }
+  for (const trigger of document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')) {
+    try { trigger.click(); } catch {}
+  }
+  await wait(60);
+  try { document.activeElement?.blur?.(); } catch {}
+  window.scrollTo(0, 0);
+  await wait(60);
+  return {
+    stillExpanded: document.querySelectorAll('[aria-haspopup][aria-expanded="true"]').length,
+  };
+})()`;
+
+/**
  * Less no navegador (less.js): espera compilar antes de capturar.
  * Sem Less, resolve na hora. Com link stylesheet/less sem o style
  * gerado (ou pageLoadFinished pendente), espera até o teto e
@@ -1341,17 +1401,41 @@ const ASSENTAR_PAGINA = `(async () => {
  * CSS pela metade em silêncio.
  */
 const ESPERAR_LESS = `(async () => {
-  const links = [...document.querySelectorAll('link[rel~="stylesheet/less"], link[type="text/less"]')];
-  const temLess = typeof window.less !== "undefined" || links.length > 0;
-  if (!temLess) return { presente: false, compilado: true, pendentes: 0 };
+  // Reconsulta o DOM a cada checagem: less.js pode compilar e
+  // remover/substituir o link durante a espera, e link que saiu
+  // do documento não é pendência — capturar a lista uma vez só
+  // prendia a espera num link fantasma até o teto (build-check
+  // do lab html caindo na primeira tela tablet sob carga).
+  const currentLinks = () => [
+    ...document.querySelectorAll(
+      'link[rel~="stylesheet/less"], link[type="text/less"]',
+    ),
+  ];
+  const temLess =
+    typeof window.less !== "undefined" || currentLinks().length > 0;
+  if (!temLess)
+    return { presente: false, compilado: true, pendentes: 0, pendingHrefs: [] };
   const fim = performance.now() + 8000;
-  const pendentes = () => links.filter((link) => {
-    const id = link.id ? "less:" + link.id : null;
-    const gerado = id
-      ? document.getElementById(id)
-      : document.querySelector('style[id^="less:"]');
-    return !gerado;
-  }).length;
+  const pendingList = () =>
+    currentLinks().filter((link) => {
+      if (!link.isConnected || link.disabled) return false;
+      // less.js nomeia o style gerado pelo id do link ou pelo
+      // nome do arquivo do href (com ou sem extensão).
+      const fileName = (link.getAttribute("href") ?? "")
+        .split(/[?#]/)[0]
+        .split("/")
+        .pop();
+      const candidates = [
+        link.id ? "less:" + link.id : null,
+        fileName ? "less:" + fileName : null,
+        fileName ? "less:" + fileName.replace(/\.[^.]+$/, "") : null,
+      ].filter(Boolean);
+      const gerado = candidates.length
+        ? candidates.some((id) => document.getElementById(id))
+        : document.querySelector('style[id^="less:"]');
+      return !gerado;
+    });
+  const pendentes = () => pendingList().length;
   try {
     if (window.less?.pageLoadFinished)
       await Promise.race([
@@ -1361,7 +1445,14 @@ const ESPERAR_LESS = `(async () => {
   } catch {}
   while (pendentes() > 0 && performance.now() < fim)
     await new Promise((r) => setTimeout(r, 100));
-  return { presente: true, compilado: pendentes() === 0, pendentes: pendentes() };
+  return {
+    presente: true,
+    compilado: pendentes() === 0,
+    pendentes: pendentes(),
+    pendingHrefs: pendingList().map(
+      (link) => link.getAttribute("href") ?? link.href ?? "(sem href)",
+    ),
+  };
 })()`;
 
 /**
@@ -1565,12 +1656,40 @@ function scriptExtrator(): string {
     "animation-iteration-count",
     "animation-play-state",
     "transition-delay",
+    // Layout/texto que a lista base não cobre: grade implícita e
+    // alinhamento (stats/footer colapsavam sem), quebra de texto e
+    // recorte de conteúdo (carrossel/tabela).
+    "justify-items",
+    "align-content",
+    "grid-auto-flow",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "overflow-wrap",
+    "word-break",
+    "text-overflow",
+    "object-position",
   ];
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
     const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
+    // Valor com cara de default mas semântico: overflow-x:auto do
+    // trilho/tabela era descartado como "auto" e o Figma vazava o
+    // carrossel; idem white-space/visibility/min-*/z-index/opacity.
+    const keepAlways = new Set([
+      "display", "position", "overflow", "overflow-x", "overflow-y",
+      "white-space", "visibility", "opacity", "z-index",
+      "min-width", "min-height", "max-width", "max-height",
+      "flex-basis", "flex-shrink", "width", "height",
+      "top", "right", "bottom", "left",
+      "grid-template-columns", "grid-template-rows",
+      "grid-auto-columns", "grid-auto-rows",
+      "align-items", "align-self", "align-content",
+      "justify-content", "justify-self", "justify-items", "place-items",
+      "text-transform", "letter-spacing", "line-height", "transform",
+      "overflow-wrap", "word-break", "text-overflow",
+    ]);
     const limitacoes = [];
     const MAX_LIMITACOES = 1000;
     let limitacoesTotal = 0;
@@ -1708,7 +1827,7 @@ function scriptExtrator(): string {
       for (const p of props) {
         const v = cs.getPropertyValue(p).trim();
         if (!v) continue;
-        if (defaults.has(v) && p !== "display" && p !== "position") continue;
+        if (defaults.has(v) && !keepAlways.has(p)) continue;
         estilos[p] = v;
       }
       return estilos;
@@ -1762,27 +1881,237 @@ function scriptExtrator(): string {
       if (texto && texto !== '""') no.texto = texto;
       return no;
     }
-    function converter(el, caminho, deslocX, deslocY) {
+    // Pseudo-elemento não tem getBoundingClientRect: a posição sai
+    // do layout do pai. Centralizar no pai (estimativa antiga)
+    // punha o ponto do monograma no centro do terminal, o cursor
+    // no meio do texto, as bolinhas da janela sobre o título e o
+    // ▶ sobre "Rodar" no Figma real. Absoluto usa left/right/
+    // top/bottom; em fluxo, ::before é o primeiro item e ::after
+    // o último (flex linha/coluna, bloco, inline), com margem,
+    // gap, padding e alinhamento do pai.
+    function placePseudo(node, which, el, parentStyle, parentRect, siblings) {
+      if (!node) return;
+      let style;
+      try { style = getComputedStyle(el, "::" + which); } catch { return; }
+      const width = node.retangulo.largura;
+      const height = node.retangulo.altura;
+      if (parentRect.largura === 0 && parentRect.altura === 0) {
+        node.retangulo = { x: 0, y: 0, largura: width, altura: height };
+        return;
+      }
+      const pxOf = (value) => {
+        const parsed = parseFloat(value);
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const margin = {
+        left: pxOf(style.marginLeft), right: pxOf(style.marginRight),
+        top: pxOf(style.marginTop), bottom: pxOf(style.marginBottom),
+      };
+      const pad = {
+        left: pxOf(parentStyle.paddingLeft), right: pxOf(parentStyle.paddingRight),
+        top: pxOf(parentStyle.paddingTop), bottom: pxOf(parentStyle.paddingBottom),
+      };
+      const border = {
+        left: pxOf(parentStyle.borderLeftWidth), right: pxOf(parentStyle.borderRightWidth),
+        top: pxOf(parentStyle.borderTopWidth), bottom: pxOf(parentStyle.borderBottomWidth),
+      };
+      const content = {
+        x: parentRect.x + border.left + pad.left,
+        y: parentRect.y + border.top + pad.top,
+        width: Math.max(0, parentRect.largura - border.left - border.right - pad.left - pad.right),
+        height: Math.max(0, parentRect.altura - border.top - border.bottom - pad.top - pad.bottom),
+      };
+      const display = parentStyle.display;
+      const isFlex = display === "flex" || display === "inline-flex";
+      const isGrid = display === "grid" || display === "inline-grid";
+      const rowDirection = parentStyle.flexDirection !== "column" &&
+        parentStyle.flexDirection !== "column-reverse";
+      const align = parentStyle.alignItems;
+      const justify = parentStyle.justifyContent;
+      const placeItems = parentStyle.placeItems || "";
+      const centeredCross = align === "center" || placeItems.includes("center");
+      const endCross = align === "flex-end" || align === "end";
+      // Texto direto do pai (botão "Rodar" sem elemento filho):
+      // o Range dá o retângulo real do glifo.
+      let textRect = null;
+      for (const child of el.childNodes) {
+        if (child.nodeType !== 3 || !child.textContent.trim()) continue;
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(child);
+          const rect = range.getBoundingClientRect();
+          if (rect.width > 0) {
+            textRect = {
+              x: rect.x + window.scrollX, y: rect.y + window.scrollY,
+              largura: rect.width, altura: rect.height,
+            };
+          }
+        } catch {}
+        break;
+      }
+      const visibleSiblings = siblings.filter((sibling) =>
+        !sibling.oculto && sibling.retangulo &&
+        (sibling.retangulo.largura > 0 || sibling.retangulo.altura > 0));
+      const siblingRects = visibleSiblings.map((sibling) => sibling.retangulo);
+      if (textRect && siblingRects.length === 0) siblingRects.push(textRect);
+      const rightEdge = siblingRects.length
+        ? Math.max(...siblingRects.map((rect) => rect.x + rect.largura)) : null;
+      const bottomEdge = siblingRects.length
+        ? Math.max(...siblingRects.map((rect) => rect.y + rect.altura)) : null;
+      const gapX = pxOf(parentStyle.columnGap);
+      const gapY = pxOf(parentStyle.rowGap);
+      let x = null;
+      let y = null;
+      if (style.position === "absolute" || style.position === "fixed") {
+        const left = parseFloat(style.left);
+        const right = parseFloat(style.right);
+        const top = parseFloat(style.top);
+        const bottom = parseFloat(style.bottom);
+        if (Number.isFinite(left)) x = parentRect.x + border.left + left + margin.left;
+        else if (Number.isFinite(right))
+          x = parentRect.x + parentRect.largura - border.right - right - width - margin.right;
+        if (Number.isFinite(top)) y = parentRect.y + border.top + top + margin.top;
+        else if (Number.isFinite(bottom))
+          y = parentRect.y + parentRect.altura - border.bottom - bottom - height - margin.bottom;
+        // Sem left/right (anel do hero): o grid/flex do pai centra.
+        if (x === null)
+          x = justify === "center" || placeItems.includes("center") || isGrid
+            ? parentRect.x + (parentRect.largura - width) / 2
+            : content.x + margin.left;
+        if (y === null)
+          y = centeredCross || isGrid
+            ? parentRect.y + (parentRect.altura - height) / 2
+            : content.y + margin.top;
+      } else if (isFlex && rowDirection) {
+        if (which === "before") {
+          x = content.x + margin.left;
+          if (justify === "center" && rightEdge !== null) {
+            const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
+            x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
+          } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
+            x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
+          }
+        } else {
+          x = rightEdge !== null
+            ? rightEdge + gapX + margin.left
+            : content.x + margin.left;
+          if (justify === "center" && rightEdge === null)
+            x = content.x + (content.width - width) / 2;
+        }
+        y = centeredCross
+          ? content.y + (content.height - height) / 2
+          : endCross
+            ? content.y + content.height - height - margin.bottom
+            : content.y + margin.top;
+      } else if (isFlex && !rowDirection) {
+        y = which === "before"
+          ? content.y + margin.top
+          : bottomEdge !== null
+            ? bottomEdge + gapY + margin.top
+            : content.y + margin.top;
+        x = centeredCross
+          ? content.x + (content.width - width) / 2
+          : endCross
+            ? content.x + content.width - width - margin.right
+            : content.x + margin.left;
+      } else if (isGrid) {
+        x = placeItems.includes("center") || justify === "center"
+          ? content.x + (content.width - width) / 2
+          : content.x + margin.left;
+        y = centeredCross
+          ? content.y + (content.height - height) / 2
+          : content.y + margin.top;
+      } else if (style.display === "block" || style.display === "list-item") {
+        // Bloco em fluxo (cursor do terminal): depois do conteúdo.
+        x = content.x + margin.left;
+        y = which === "before"
+          ? content.y + margin.top
+          : bottomEdge !== null
+            ? bottomEdge + margin.top
+            : content.y + margin.top;
+      } else {
+        // Inline: ::before antes do texto, ::after depois dele.
+        if (which === "before") {
+          x = content.x + margin.left;
+          y = siblingRects.length
+            ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+            : content.y + margin.top;
+        } else {
+          x = rightEdge !== null ? rightEdge + margin.left : content.x + margin.left;
+          y = siblingRects.length
+            ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
+            : content.y + margin.top;
+        }
+      }
+      node.retangulo = { x, y, largura: width, altura: height };
+    }
+    // context.hidden: ancestral display:none/clone — filho não
+    // volta a ser visível (visibility, ao contrário, pode ser
+    // reaberta pelo filho e vale pelo computed de cada nó).
+    // context.clip: caixa de recorte dos ancestrais com overflow
+    // hidden/clip/auto/scroll, pra marcar quem o navegador recorta.
+    function converter(el, caminho, deslocX, deslocY, context) {
+      const ctx = context ?? { hidden: false, clip: null };
       const tag = el.tagName.toLowerCase();
       if (ignorar.has(tag)) return null;
       const cs = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      const retangulo = {
-        x: r.x + window.scrollX + deslocX,
-        y: r.y + window.scrollY + deslocY,
-        largura: r.width, altura: r.height,
-      };
+      const displayNone = cs.display === "none";
+      // display:none não tem caixa: retângulo 0,0,0,0 sempre.
+      // Somar o scroll inventava y=scrollY pro menu fechado e a
+      // geometria do oculto mudava conforme o estado capturado.
+      const retangulo = displayNone || (ctx.hidden && r.width === 0 && r.height === 0)
+        ? { x: 0, y: 0, largura: 0, altura: 0 }
+        : {
+            x: r.x + window.scrollX + deslocX,
+            y: r.y + window.scrollY + deslocY,
+            largura: r.width, altura: r.height,
+          };
+      const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
+      const hardHidden = ctx.hidden || displayNone || isClone ||
+        (tag === "dialog" && !el.open);
+      const offDocument = !hardHidden &&
+        (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0);
+      // Caixa de recorte pros filhos: overflow que recorta/rola
+      // limita o eixo; visible não limita (o pai pode limitar).
+      const clipsAxis = (v) => v === "hidden" || v === "clip" || v === "auto" || v === "scroll";
+      let clip = ctx.clip;
+      if (!hardHidden && (clipsAxis(cs.overflowX) || clipsAxis(cs.overflowY))) {
+        clip = {
+          x1: clipsAxis(cs.overflowX)
+            ? Math.max(ctx.clip?.x1 ?? -Infinity, retangulo.x)
+            : (ctx.clip?.x1 ?? -Infinity),
+          x2: clipsAxis(cs.overflowX)
+            ? Math.min(ctx.clip?.x2 ?? Infinity, retangulo.x + retangulo.largura)
+            : (ctx.clip?.x2 ?? Infinity),
+          y1: clipsAxis(cs.overflowY)
+            ? Math.max(ctx.clip?.y1 ?? -Infinity, retangulo.y)
+            : (ctx.clip?.y1 ?? -Infinity),
+          y2: clipsAxis(cs.overflowY)
+            ? Math.min(ctx.clip?.y2 ?? Infinity, retangulo.y + retangulo.altura)
+            : (ctx.clip?.y2 ?? Infinity),
+        };
+      }
+      const childCtx = { hidden: hardHidden, clip };
       const filhos = [];
       const caminhoFilho = () =>
         caminho === "" ? String(filhos.length) : caminho + "." + filhos.length;
       const antes = pseudo(el, "before", retangulo, caminhoFilho());
-      if (antes) filhos.push(antes);
+      if (antes) {
+        if (hardHidden) antes.oculto = true;
+        filhos.push(antes);
+      }
       const temElemento = el.children.length > 0;
-      const converterFilhos = (raiz, dx, dy) => {
+      // Shadow sem <slot>: o light DOM não é renderizado (texto de
+      // reserva do bruno-status sobrepunha o texto do shadow no
+      // rodapé). Com slot, light DOM entra como filho achatado.
+      const shadow = el.shadowRoot ?? null;
+      const shadowHasSlot = shadow ? Boolean(shadow.querySelector("slot")) : false;
+      const converterFilhos = (raiz, dx, dy, textAsSpan) => {
         for (const filho of raiz.childNodes) {
           if (filho.nodeType === 3) {
             const texto = filho.textContent.replace(/\\s+/g, " ").trim();
-            if (texto && temElemento) {
+            if (texto && (temElemento || textAsSpan)) {
               // Range sem o espaço das pontas: "<span>01</span> visão"
               // no HTML e o mesmo texto via JSX têm o espaço em nós
               // diferentes; incluir o espaço inicial no retângulo
@@ -1794,25 +2123,33 @@ function scriptExtrator(): string {
               faixa.setStart(filho, inicio);
               faixa.setEnd(filho, fim);
               const fr = faixa.getBoundingClientRect();
-              filhos.push({
+              const spanTexto = {
                 tag: "span", classes: [],
                 estilos: {
                   color: cs.color, "font-family": cs.fontFamily,
                   "font-size": cs.fontSize, "font-weight": cs.fontWeight,
                   "line-height": cs.lineHeight, "letter-spacing": cs.letterSpacing,
+                  "white-space": cs.whiteSpace, visibility: cs.visibility,
+                  "text-transform": cs.textTransform,
+                  "overflow-wrap": cs.overflowWrap, "word-break": cs.wordBreak,
                   display: "inline",
                 },
-                retangulo: {
-                  x: fr.x + window.scrollX + dx, y: fr.y + window.scrollY + dy,
-                  largura: fr.width, altura: fr.height,
-                },
+                retangulo: hardHidden || (fr.width === 0 && fr.height === 0)
+                  ? { x: 0, y: 0, largura: 0, altura: 0 }
+                  : {
+                      x: fr.x + window.scrollX + dx, y: fr.y + window.scrollY + dy,
+                      largura: fr.width, altura: fr.height,
+                    },
                 texto, filhos: [],
-              });
+              };
+              if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+                spanTexto.oculto = true;
+              filhos.push(spanTexto);
             }
             continue;
           }
           if (filho.nodeType !== 1) continue;
-          const convertido = converter(filho, caminhoFilho(), dx, dy);
+          const convertido = converter(filho, caminhoFilho(), dx, dy, childCtx);
           if (convertido) filhos.push(convertido);
         }
       };
@@ -1848,45 +2185,52 @@ function scriptExtrator(): string {
         if (doc?.body) {
           registrar(caminho, tag, "iframe", "capturado",
             "iframe mesma origem atravessado com deslocamento do retângulo");
-          const antesFilhos = filhos.length;
-          converterFilhos(doc.body, retangulo.x - window.scrollX, retangulo.y - window.scrollY);
-          void antesFilhos;
+          converterFilhos(doc.body, retangulo.x - window.scrollX, retangulo.y - window.scrollY, false);
         } else {
           registrar(caminho, tag, "iframe", "limitacao",
             "iframe cross-origin ou sem documento acessível: só o retângulo foi capturado");
         }
       } else {
-        converterFilhos(el, deslocX, deslocY);
-        if (el.shadowRoot) {
+        if (!shadow || shadowHasSlot)
+          converterFilhos(el, deslocX, deslocY, Boolean(shadow));
+        if (shadow) {
           registrar(caminho, tag, "shadow-dom", "capturado",
             "shadow DOM aberto atravessado; estilos herdados do host");
-          converterFilhos(el.shadowRoot, deslocX, deslocY);
+          converterFilhos(shadow, deslocX, deslocY, false);
         } else if (tag.includes("-") && el.children.length === 0 && !el.textContent?.trim()) {
           registrar(caminho, tag, "shadow-dom", "limitacao",
             "custom element sem filhos visíveis: shadow fechado (ou vazio) não é inspecionável");
         }
       }
       const depois = pseudo(el, "after", retangulo, caminhoFilho());
-      if (depois) filhos.push(depois);
+      if (depois) {
+        if (hardHidden) depois.oculto = true;
+        filhos.push(depois);
+      }
+      // Posição do pseudo pelo layout do pai, agora que os irmãos
+      // reais já têm retângulo (antes era o centro do pai).
+      const irmaosReais = filhos.filter((filho) => filho !== antes && filho !== depois);
+      placePseudo(antes, "before", el, cs, retangulo, irmaosReais);
+      placePseudo(depois, "after", el, cs, retangulo, irmaosReais);
       const textoDireto = [...el.childNodes]
         .filter((n) => n.nodeType === 3)
         .map((n) => n.textContent)
         .join(" ").replace(/\\s+/g, " ").trim();
       const no = { tag, classes: [...el.classList], estilos: estilosDe(cs), retangulo, filhos };
       if (el.id) no.id = el.id;
-      if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) no.oculto = true;
-      if (tag === "dialog" && !el.open) no.oculto = true;
-      // Clone declarado de loop (carrossel triplicado): duplicação de
-      // implementação, não conteúdo novo — oculto contado à parte,
-      // nunca front visível duplicado na equivalência.
-      if (el.hasAttribute?.("data-briefing-clone")) no.oculto = true;
+      // [hidden] com display forçado por CSS está visível no
+      // navegador: quem manda é o computed, não o atributo.
+      if (hardHidden || cs.visibility === "hidden" || cs.visibility === "collapse")
+        no.oculto = true;
       // Fora do documento (medição de biblioteca, aria-container do
       // monaco em x=-15985, span de medição do recharts em y=-20000):
-      // não é front visível em nenhuma tela.
-      if (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0)
-        no.oculto = true;
+      // não é front visível em nenhuma tela. Não propaga: filho
+      // absoluto pode voltar pra página.
+      if (offDocument) no.oculto = true;
       if (textoColapsado) no.texto = textoColapsado;
-      else if (textoDireto && !temElemento) no.texto = textoDireto;
+      // Host com shadow: texto do light DOM é reserva/slot, nunca
+      // texto direto do host (senão duplica sobre o shadow).
+      else if (textoDireto && !temElemento && !shadow) no.texto = textoDireto;
       const metasAnimacao = metadadosAnimacao(el, caminho, tag);
       if (metasAnimacao) no.animacoes = metasAnimacao;
       if (tag === "img") no.texto = el.alt || el.getAttribute("src") || "";
@@ -1899,6 +2243,25 @@ function scriptExtrator(): string {
         if (a.name.startsWith("data-") || uteis.includes(a.name)) atributos[a.name] = a.value;
       }
       if (reconhecido) atributos["data-briefing-reconhecido"] = reconhecido;
+      // Recortado pelo overflow do ancestral (item do carrossel
+      // fora do trilho, tabela larga no wrap): continua no bundle
+      // como conteúdo rolável, marcado — quem emite recorta pelo
+      // overflow capturado, não vaza nem some com o nó.
+      if (!hardHidden && ctx.clip && retangulo.largura > 0 && retangulo.altura > 0) {
+        // Tolerancia de 1px: scroll fracionario do trilho
+        // marcava partial o item inteiro visivel por 0,4px.
+        const eps = 1;
+        const fora = retangulo.x + retangulo.largura <= ctx.clip.x1 + eps ||
+          retangulo.x >= ctx.clip.x2 - eps ||
+          retangulo.y + retangulo.altura <= ctx.clip.y1 + eps ||
+          retangulo.y >= ctx.clip.y2 - eps;
+        const cruza = retangulo.x < ctx.clip.x1 - eps ||
+          retangulo.x + retangulo.largura > ctx.clip.x2 + eps ||
+          retangulo.y < ctx.clip.y1 - eps ||
+          retangulo.y + retangulo.altura > ctx.clip.y2 + eps;
+        if (fora) atributos["data-briefing-clipped"] = "true";
+        else if (cruza) atributos["data-briefing-clipped"] = "partial";
+      }
       if (Object.keys(atributos).length) no.atributos = atributos;
       if (imagemCanvas) no.imagem = imagemCanvas;
       marcarLimitacoes(el, cs, caminho, tag, no);
@@ -2021,7 +2384,17 @@ function scriptExtrator(): string {
     for (const folha of document.styleSheets) {
       try { contarRegras(folha.cssRules); } catch { /* cross-origin */ }
     }
-    const raiz = converter(document.body, "", 0, 0);
+    const raiz = converter(document.body, "", 0, 0, { hidden: false, clip: null });
+    // Fundo declarado só no <html>: o body transparente herdava
+    // preto/vazio no frame. A cor efetiva da página é a do html.
+    if (raiz) {
+      const fundoBody = raiz.estilos?.["background-color"];
+      if (!fundoBody || fundoBody === "transparent" || fundoBody === "rgba(0, 0, 0, 0)") {
+        const fundoHtml = getComputedStyle(document.documentElement).backgroundColor;
+        if (fundoHtml && fundoHtml !== "transparent" && fundoHtml !== "rgba(0, 0, 0, 0)")
+          raiz.estilos["background-color"] = fundoHtml;
+      }
+    }
     let fontes = [];
     try {
       fontes = [...document.fonts].map((f) => f.family + ":" + f.status).sort();
@@ -2063,10 +2436,167 @@ interface PaginaCaptura {
   evaluate<T>(script: string): Promise<T>;
   setViewport(width: number, height: number): Promise<void>;
   /** PNG do viewport atual (diff de screenshot/determinismo). */
-  screenshot(): Promise<Uint8Array>;
+  screenshot(options?: {
+    animations?: "disabled" | "allow";
+  }): Promise<Uint8Array>;
   /** Eventos requestfailed/response/console/pageerror desde a abertura. */
   eventos(): CaptureEvent[];
   close(): Promise<void>;
+}
+
+// Rasterize an image the Figma IMAGE paint rejects (SVG/WebP/
+// AVIF) in the capture page itself: draw to canvas, PNG out.
+// Chromium is already here for the capture, so this does not
+// depend on ffmpeg existing on the machine (CI has none, and the
+// project icons shipped as raw SVG = empty squares in Figma).
+const rasterCache = new Map<string, Uint8Array | null>();
+
+function pageRasterizer(page: PaginaCaptura) {
+  return async (input: {
+    src: string;
+    bytes: Uint8Array;
+    contentType: string;
+  }): Promise<Uint8Array | null> => {
+    const cacheKey = `${input.src}|${input.bytes.length}`;
+    const cached = rasterCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+    let result: Uint8Array | null = null;
+    try {
+      const base64 = Buffer.from(input.bytes).toString("base64");
+      const mime = input.contentType.split(";")[0] ||
+        (input.src.endsWith(".svg") ? "image/svg+xml" : "image/webp");
+      const dataUrl = await page.evaluate<string | null>(
+        `(async () => {
+          const image = new Image();
+          image.src = ${JSON.stringify(`data:${mime};base64,${base64}`)};
+          try { await image.decode(); } catch { return null; }
+          const naturalWidth = image.naturalWidth || 256;
+          const naturalHeight = image.naturalHeight || 256;
+          // Small SVG icons upscale so the Figma paint stays crisp;
+          // the long side caps at 256 so the same icon repeated in
+          // every screen does not inflate the bundle.
+          let scale = Math.min(256 / Math.max(naturalWidth, naturalHeight), 4);
+          if (Math.max(naturalWidth, naturalHeight) * scale < 192)
+            scale = 192 / Math.max(naturalWidth, naturalHeight);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+          const context = canvas.getContext("2d");
+          if (!context) return null;
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/png");
+        })()`,
+      );
+      if (dataUrl?.startsWith("data:image/png;base64,"))
+        result = Uint8Array.from(
+          Buffer.from(dataUrl.split(",")[1] ?? "", "base64"),
+        );
+    } catch {
+      result = null;
+    }
+    rasterCache.set(cacheKey, result);
+    return result;
+  };
+}
+
+// Recognized chart/graph: collapse kept the sorted label text and
+// dropped the bars — the .fig showed compressed text in an empty
+// box. Rasterize the chart SVG in the page (computed fills
+// inlined, var(--blue) does not resolve in an isolated image) and
+// ship it as the node bitmap; the extracted text stays as the
+// recognizer content for equivalence.
+const CHART_RASTER_SCRIPT = `(async () => {
+  const roots = [...document.querySelectorAll(
+    "[data-briefing-reconhecido='grafico'], [data-briefing-reconhecido='grafo'], .recharts-wrapper",
+  )];
+  const out = [];
+  for (const root of roots) {
+    const role = root.getAttribute("data-briefing-reconhecido") || "grafico";
+    const svg = root.tagName.toLowerCase() === "svg" ? root : root.querySelector("svg");
+    const rect = (svg || root).getBoundingClientRect();
+    if (!svg || rect.width === 0 || rect.height === 0) {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    const clone = svg.cloneNode(true);
+    const originals = [svg, ...svg.querySelectorAll("*")];
+    const copies = [clone, ...clone.querySelectorAll("*")];
+    originals.forEach((original, index) => {
+      const copy = copies[index];
+      if (!copy) return;
+      const computed = getComputedStyle(original);
+      for (const prop of ["fill", "stroke", "stroke-width", "opacity", "visibility", "font-family", "font-size", "font-weight"]) {
+        const value = computed.getPropertyValue(prop);
+        if (value) copy.setAttribute(prop, value);
+      }
+      copy.removeAttribute("class");
+      copy.removeAttribute("style");
+    });
+    const scale = Math.min(2, 760 / Math.max(1, rect.width));
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", String(Math.round(rect.width * scale)));
+    clone.setAttribute("height", String(Math.round(rect.height * scale)));
+    const markup = new XMLSerializer().serializeToString(clone);
+    const image = new Image();
+    image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+    try { await image.decode(); } catch {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(rect.width * scale));
+    canvas.height = Math.max(1, Math.round(rect.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) {
+      out.push({ role, dataUrl: null, width: 0, height: 0 });
+      continue;
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    out.push({
+      role,
+      dataUrl: canvas.toDataURL("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+    });
+  }
+  return out;
+})()`;
+
+interface ChartRaster {
+  role: string;
+  dataUrl: string | null;
+  width: number;
+  height: number;
+}
+
+async function applyChartImages(
+  page: PaginaCaptura,
+  root: CapturaRota["raiz"],
+): Promise<void> {
+  let charts: ChartRaster[] = [];
+  try {
+    charts = await page.evaluate<ChartRaster[]>(CHART_RASTER_SCRIPT);
+  } catch {
+    return;
+  }
+  if (!charts.length) return;
+  let index = 0;
+  const walk = (node: CapturaRota["raiz"]): void => {
+    const role = node.atributos?.["data-briefing-reconhecido"];
+    if (role === "grafico" || role === "grafo") {
+      const chart = charts[index++];
+      if (chart?.dataUrl?.startsWith("data:image/png;base64,"))
+        node.imagem = {
+          src: `chart:${role}:${index}`,
+          tipo: "png",
+          largura: chart.width,
+          altura: chart.height,
+          dados: chart.dataUrl.split(",")[1] ?? "",
+        };
+    }
+    for (const child of node.filhos) walk(child);
+  };
+  walk(root);
 }
 
 interface DriverCaptura {
@@ -2098,7 +2628,10 @@ async function abrirPlaywright(): Promise<DriverCaptura> {
               opcoes: { waitUntil: string; timeout: number },
             ): Promise<unknown>;
             evaluate(script: string): Promise<unknown>;
-            screenshot(opcoes: { type: "png" }): Promise<Uint8Array>;
+            screenshot(opcoes: {
+              type: "png";
+              animations?: "disabled" | "allow";
+            }): Promise<Uint8Array>;
             addInitScript(script: string): Promise<void>;
             on(evento: string, fn: (arg: never) => void): void;
             close(): Promise<void>;
@@ -2199,8 +2732,15 @@ async function abrirPlaywright(): Promise<DriverCaptura> {
         setViewport: async (width, height) => {
           await pagina.setViewportSize({ width, height });
         },
-        screenshot: async () =>
-          new Uint8Array(await pagina.screenshot({ type: "png" })),
+        screenshot: async (options) =>
+          new Uint8Array(
+            await pagina.screenshot({
+              type: "png",
+              ...(options?.animations
+                ? { animations: options.animations }
+                : {}),
+            }),
+          ),
         close: async () => {
           await pagina.close().catch(() => undefined);
           contextosAbertos.delete(contexto);
@@ -2689,6 +3229,11 @@ export async function captureProduction(
           texto: string;
         }>(scriptAssert(setup));
 
+        if (!tela.state) {
+          // Tela base nasce fechada: menu/popover aberto é estado,
+          // e estado só entra onde declarado.
+          await pagina.evaluate(RESET_BASE_STATE);
+        }
         if (tela.state) {
           let resultado: { caminho: string };
           try {
@@ -2720,11 +3265,13 @@ export async function captureProduction(
           presente: boolean;
           compilado: boolean;
           pendentes: number;
+          pendingHrefs?: string[];
         }>(ESPERAR_LESS);
         if (less.presente && !less.compilado) {
           const mensagem =
             `Less não compilou em ${tela.route} (${tela.variantName}): ` +
-            `${less.pendentes} stylesheet/less sem style gerado após espera — ` +
+            `${less.pendentes} stylesheet/less sem style gerado após espera ` +
+            `(${(less.pendingHrefs ?? []).join(", ") || "href não nomeado"}) — ` +
             "captura pode estar sem esse CSS, limitação nomeada";
           if (captureEfetiva.resourcesStrict)
             throw new BriefingError("CAPTURE_FAILED", mensagem, {
@@ -2766,7 +3313,8 @@ export async function captureProduction(
             "CAPTURE_FAILED",
             `captura vazia em ${url} (${tela.variantName})`,
           );
-        await aplicarImagensDaArvore(captura.raiz, new URL(url));
+        await aplicarImagensDaArvore(captura.raiz, new URL(url), pageRasterizer(pagina));
+        await applyChartImages(pagina, captura.raiz);
         theme = mesclarTheme(theme, captura.theme);
         analise ??= captura.analise;
 
@@ -2774,8 +3322,18 @@ export async function captureProduction(
         // determinismo rotulado pro diff — prova que o render
         // repete, não que o export é fiel. Falha vira limitação.
         try {
-          const png = await pagina.screenshot();
-          const pngRepetido = await pagina.screenshot();
+          // Reafirma o congelamento antes do par: estado/extrator
+          // podem reiniciar animação, e cursor/typing entre os
+          // dois shots reprovava o determinismo (arquivo-vectora,
+          // 0,309% de pixels) sem divergência real de layout.
+          if (setup.animation !== "live")
+            await pagina.evaluate(scriptAssert(setup));
+          const shotOptions =
+            setup.animation === "live"
+              ? undefined
+              : ({ animations: "disabled" } as const);
+          const png = await pagina.screenshot(shotOptions);
+          const pngRepetido = await pagina.screenshot(shotOptions);
           screenshotsCapturados.push({
             rota: tela.route,
             variante: tela.variantName,
@@ -2835,10 +3393,12 @@ export async function captureProduction(
           await pagina.evaluate(ASSENTAR_PAGINA);
           await pagina.evaluate(scriptAssert(setup));
           if (tela.state) await pagina.evaluate(scriptAcoes(tela.state));
+          else await pagina.evaluate(RESET_BASE_STATE);
           await esperarEstabilidade(pagina, captureEfetiva);
           const repetida =
             await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());
-          await aplicarImagensDaArvore(repetida.raiz, new URL(url));
+          await aplicarImagensDaArvore(repetida.raiz, new URL(url), pageRasterizer(pagina));
+          await applyChartImages(pagina, repetida.raiz);
           const assinaturaRepetida = screenSignature(repetida.raiz);
           if (assinaturaRepetida.hash !== assinatura.hash) {
             const divergencia =
@@ -2942,6 +3502,45 @@ export async function captureProduction(
     );
     return maior ? [maior] : [];
   });
+  // Cor constante entre temas em TODA tela (não só modelo de
+  // componente): painel escuro constante com texto claro nos dois
+  // modos não pode ligar em token de texto e inverter no claro —
+  // instância expandida por fidelidade expôs isso no comparador.
+  {
+    const pairKey = (t: TelaCapturada): string =>
+      `${t.rota}|${t.tamanho.nome.split("·")[0]}|${t.idioma ?? ""}|${t.estado ?? ""}`;
+    const byKey = new Map<string, TelaCapturada[]>();
+    for (const tela of telas) {
+      const lista = byKey.get(pairKey(tela)) ?? [];
+      lista.push(tela);
+      byKey.set(pairKey(tela), lista);
+    }
+    const annotate = (a: Tela["raiz"], b: Tela["raiz"]): void => {
+      for (const prop of [
+        "color", "background-color", "border-color", "fill", "stroke",
+      ]) {
+        const va = a.estilos[prop];
+        const vb = b.estilos[prop];
+        if (va && va === vb && !va.includes("var(")) {
+          a.coresConstantes = [
+            ...new Set([...(a.coresConstantes ?? []), prop]),
+          ];
+          b.coresConstantes = [
+            ...new Set([...(b.coresConstantes ?? []), prop]),
+          ];
+        }
+      }
+      a.filhos.forEach((filho, i) => {
+        const par = b.filhos[i];
+        if (par) annotate(filho, par);
+      });
+    };
+    for (const grupo of byKey.values()) {
+      const claro = grupo.find((t) => t.tema === "claro");
+      const escuro = grupo.find((t) => t.tema === "escuro");
+      if (claro && escuro) annotate(claro.raiz, escuro.raiz);
+    }
+  }
   const biblioteca = reconhecerBiblioteca(site.root);
   anotarBiblioteca(telas, biblioteca);
   const componentes = detectarComponentes(telas);
@@ -3234,7 +3833,7 @@ export function collectCssSources(
     ".next",
     "dist",
     "build",
-    "briefing",
+    "export",
     "coverage",
     ".turbo",
   ]);
@@ -3347,11 +3946,36 @@ export async function buildFigmaArtifacts(
   } = {},
 ): Promise<FigmaArtifactsResult> {
   const outDir = options.outDir ?? site.outputDir;
+  // Etapa 1 (parser/build, sem Chromium): primeira versão deduzida
+  // do código — media queries por dispositivo incluídas. Etapa 2
+  // (Chromium): gabarito + polimento corrigindo a geometria.
+  const stageOne = await runStageOneParserBuild(
+    site,
+    servidor.url,
+    site.routes?.length ? site.routes : ["/"],
+    site.breakpoints,
+  );
+  console.log(
+    `[briefingjs] etapa 1 (parser, sem Chromium): ${stageOne.screens.length} tela(s) deduzidas ` +
+      `(${stageOne.screens.map((s) => `${s.breakpoint} ${s.width}×${s.height}/${s.nodeCount} nós`).join(", ")}); ` +
+      `theme ${stageOne.themeTokens.light} claro/${stageOne.themeTokens.dark} escuro`,
+  );
   const { bundle, gabarito, graph, captura, screenshots, screenshotArtifacts } =
     await captureProduction(site, servidor.url, {
       rotasDoMotor: options.rotasDoMotor ?? [],
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
+  const polish = polishAgainstGabarito(
+    stageOne,
+    bundle.telas.map((tela) => ({
+      breakpoint: tela.tamanho.nome.split("·")[0] ?? tela.tamanho.nome,
+      nodeCount: countTreeNodes(tela.raiz),
+    })),
+  );
+  console.log(
+    `[briefingjs] etapa 2 (Chromium gabarito+polimento): ${polish.gabaritoScreens} tela(s), ` +
+      `${polish.corrections.length} correção(ões) nomeadas`,
+  );
   const cssSources = collectCssSources(site);
   enrichThemeFromCss(graph, cssSources);
 
@@ -3376,7 +4000,7 @@ export async function buildFigmaArtifacts(
     const esperado = lerPng(declaracao.expected);
     const obtido = lerPng(declaracao.obtained);
     const rota = declaracao.route ?? "/";
-    const breakpoint = declaracao.breakpoint ?? "laptop";
+    const breakpoint = declaracao.breakpoint ?? "wide";
     const nodes = graph.entities
       .filter((e) => e.kind === "no" && e.route === rota && e.rect)
       .map((e) => ({
@@ -3413,9 +4037,11 @@ export async function buildFigmaArtifacts(
     outDir === servidor.artifact || outDir.startsWith(`${servidor.artifact}/`);
   const limitations = [
     ...servidor.limitations,
+    ...stageOne.limitations,
+    ...polish.corrections.map((c) => `polimento etapa 2: ${c}`),
     ...(saidaDentroDoArtefato
       ? [
-          "saída Figma dentro da pasta do site vanilla (briefing/): artefato servido intacto, Figma em subpasta própria",
+          "saída Figma dentro da pasta do site vanilla: artefato servido intacto, Figma em subpasta própria",
         ]
       : []),
   ];
@@ -3537,7 +4163,7 @@ export interface NitroLike {
 }
 
 export interface BriefingPluginOptions {
-  /** Pasta de saída Figma (relativa à raiz). Padrão: config ou "briefing". */
+  /** Pasta de saída Figma (relativa à raiz). Padrão: config ou "export/<nome>". */
   output?: string;
   /** Override de rotas. Omitido = descoberta do motor + crawl. */
   routes?: string[];
@@ -3615,14 +4241,13 @@ function siteDoPlugin(
     builder: detectBuilder(root),
     routes: options.routes ?? [],
     breakpoints: options.breakpoints ?? [
-      { name: "mobile", width: 390, height: 844 },
+      { name: "mobile", width: 420, height: 840 },
       { name: "tablet", width: 768, height: 1024 },
-      { name: "laptop", width: 1440, height: 900 },
-      { name: "widescreen", width: 1920, height: 1080 },
+      { name: "wide", width: 1366, height: 768 },
     ],
     themes: capture.themes.map((t) => t.name),
     locales: capture.locales.map((l) => l.name),
-    outputDir: resolve(root, options.output ?? "briefing"),
+    outputDir: resolve(root, options.output ?? "export"),
     assets: options.assets ?? [],
     paletteJpg: options.paletteJpg ?? false,
     screenshotRenders: options.screenshotRenders ?? [],
@@ -3795,10 +4420,10 @@ export function briefingjsDevReload(options: {
         root,
         builder: detectBuilder(root),
         routes: [],
-        breakpoints: [{ name: "laptop", width: 1440, height: 900 }],
+        breakpoints: [{ name: "wide", width: 1366, height: 768 }],
         themes: capture.themes.map((tema) => tema.name),
         locales: capture.locales.map((idioma) => idioma.name),
-        outputDir: resolve(root, options.output ?? "briefing"),
+        outputDir: resolve(root, options.output ?? join("export", "site")),
         capture,
       } as ResolvedSite;
       const { captura } = await captureProduction(site, options.url, {

@@ -222,7 +222,10 @@ export interface EmitResult {
 
 interface OldBuilder {
   gerarFig: (bundle: never) => Uint8Array;
-  lerFig: (dados: Uint8Array, tipoRaiz?: string) => { mensagem: unknown };
+  lerFig: (
+    dados: Uint8Array,
+    tipoRaiz?: string,
+  ) => { mensagem: unknown; entradas?: Map<string, Uint8Array> };
   gerarProva: (bundle: never) => string;
   exportarPaleta: (
     bundle: never,
@@ -462,6 +465,29 @@ export async function inspectFigPaints(
       return isObj(pagina) ? valorVariavel(pagina, modo) : null;
     };
     const modos = base.modes.length ? base.modes : ["(sem modo)"];
+    // A themed screen is a theme variant with a literal
+    // background stack: its text is judged in that screen's
+    // mode only (judging a light variant in Escuro against its
+    // literal light background invents invisible text). Symbol
+    // model text has no themed screen ancestor — the instance
+    // mode governs it — so it is still judged in every mode,
+    // which is what catches text bound to a background token.
+    const screenModeOf = (node: Obj): string | null => {
+      let atual: Obj | undefined = node;
+      for (let i = 0; i < 40 && atual; i++) {
+        const pai: Obj | undefined = isObj(atual.parentIndex)
+          ? porGuid.get(JSON.stringify(atual.parentIndex.guid))
+          : undefined;
+        if (!pai) break;
+        if (pai.type === "SYMBOL") return null;
+        if (pai.type === "FRAME" && typeof pai.name === "string") {
+          if (/claro/.test(pai.name)) return "Claro";
+          if (/escuro/.test(pai.name)) return "Escuro";
+        }
+        atual = pai;
+      }
+      return null;
+    };
     const falhasVistas = new Set<string>();
     for (const node of nodes) {
       if (!isObj(node) || node.type !== "TEXT" || node.visible === false)
@@ -485,7 +511,8 @@ export async function inspectFigPaints(
         (p) => p.type === "SOLID" && p.visible !== false,
       );
       if (!solido) continue;
-      for (const modo of modos) {
+      const screenMode = screenModeOf(node);
+      for (const modo of screenMode ? [screenMode] : modos) {
         const corTexto = corDoPaint(solido, modo);
         const fundo = fundoDoPai(node, modo);
         if (!corTexto || !fundo || (corTexto.a ?? 1) <= 0.5) continue;
@@ -523,6 +550,39 @@ export async function decodeFigNodes(figBytes: Uint8Array): Promise<FigNode[]> {
   const { lerFig } = await loadOldBuilder();
   const { mensagem } = lerFig(figBytes, "Message");
   return figNodesOf(mensagem);
+}
+
+/**
+ * Image entry formats from the .fig zip (hash -> png/jpeg/gif/
+ * svg/webp/...): raw SVG/WebP as IMAGE paint renders empty in
+ * Figma, so the comparator gates on the actual bytes.
+ */
+export async function decodeFigImageFormats(
+  figBytes: Uint8Array,
+): Promise<Map<string, string>> {
+  const { lerFig } = await loadOldBuilder();
+  const { entradas } = lerFig(figBytes, "Message");
+  const formats = new Map<string, string>();
+  for (const [name, bytes] of entradas ?? []) {
+    if (!name.startsWith("images/")) continue;
+    const hash = name.slice("images/".length);
+    const head = bytes.subarray(0, 16);
+    const text = new TextDecoder().decode(head).trimStart();
+    const format =
+      head[0] === 0x89 && head[1] === 0x50
+        ? "png"
+        : head[0] === 0xff && head[1] === 0xd8
+          ? "jpeg"
+          : text.startsWith("GIF8")
+            ? "gif"
+            : text.startsWith("<svg") || text.startsWith("<?xml")
+              ? "svg"
+              : text.startsWith("RIFF")
+                ? "webp"
+                : "unknown";
+    formats.set(hash, format);
+  }
+  return formats;
 }
 
 /** Strings do .fig decodificado via lerFig (varredura de segredo). */
@@ -650,7 +710,7 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
       {
         rota: typeof root.route === "string" ? root.route : "/",
         titulo: nome,
-        tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+        tamanho: { nome: "wide", largura: 1366, altura: 768 },
         raiz:
           roots.length === 1 && roots[0]
             ? toNo(roots[0])
@@ -658,7 +718,7 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
                 tag: "body",
                 classes: [],
                 estilos: {},
-                retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+                retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
                 filhos: roots.map(toNo),
               },
       },

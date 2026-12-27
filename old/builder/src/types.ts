@@ -151,9 +151,9 @@ export interface OpcoesBuild {
   saida?: string;
 }
 
+// Bruno's frame pattern: mobile 420×840 (18:9), tablet, wide.
 export const TAMANHOS_PADRAO = [
-  { nome: "mobile", largura: 390, altura: 844 },
+  { nome: "mobile", largura: 420, altura: 840 },
   { nome: "tablet", largura: 768, altura: 1024 },
-  { nome: "laptop", largura: 1440, altura: 900 },
-  { nome: "widescreen", largura: 1920, altura: 1080 },
+  { nome: "wide", largura: 1366, altura: 768 },
 ];

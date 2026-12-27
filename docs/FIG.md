@@ -168,7 +168,7 @@ interna, não importação fiel no Figma.
 - **Reescrita equivalente**: decodificar o real e regravar com o
   schema dele produz arquivo que relê com os mesmos 2.683 nós,
   1.251 blobs e nomes/tipos idênticos.
-- **Lab HTML**: `scons build-check` gera `labs/html/briefing/briefing.fig` com 1.495 nós
+- **Lab HTML**: `scons build-check` gera `export/html/briefing.fig` com 1.495 nós
   planos (DOCUMENT, CANVAS, SYMBOL, INSTANCE, TEXT, VARIABLE),
   gradientes e imagens embutidas, round-trip válido. A captura
   que alimenta o bundle foi conferida contra o lab servido:
@@ -253,7 +253,7 @@ tokens diferentes mantêm coleções separadas renomeadas
 emite mesmo assim, com aviso explícito do limite do plano
 gratuito. CLI: `briefingjs merge lab-html=labs/html
 lab-tanstack=labs/tanstack --output briefingjs-merged.fig`
-(lê `bundle.json` da pasta ou de `pasta/briefing/`).
+(lê `bundle.json` da pasta ou de `export/<nome>/`).
 Conferência página a página em `src/emit/merged.ts`
 (`verifyMergedFig`): páginas na ordem, frames/componentes por
 página, coleções sem nome repetido, GUID sem duplicata, pai

@@ -57,12 +57,12 @@ const bundleAntigo = (extra = {}) => ({
     {
       rota: "/",
       titulo: "Probe",
-      tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+      tamanho: { nome: "wide", largura: 1366, altura: 768 },
       raiz: {
         tag: "body",
         classes: [],
         estilos: { "background-color": "#ffffff" },
-        retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
         filhos: [
           {
             tag: "div",
@@ -426,7 +426,7 @@ describe("gate prova-txt e .fig nó a nó", () => {
     const mapa = JSON.parse(
       readFileSync(join(dir, "fig-node-map.json"), "utf8"),
     );
-    expect(Object.values(mapa.map)).toContain("frame:/@laptop");
+    expect(Object.values(mapa.map)).toContain("frame:/@wide");
     expect(mapa.counts.matched).toBeGreaterThanOrEqual(3);
     expect(mapa.unmatchedFig).toHaveLength(0);
     expect(mapa.unmatchedExpected).toHaveLength(0);
@@ -449,7 +449,7 @@ describe("screenshot PNG no pipeline", () => {
     expect([...decodificado.pixels.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
     const base = {
       route: "/",
-      breakpoint: "laptop",
+      breakpoint: "wide",
       width: 32,
       height: 32,
       origin: "determinism",
@@ -532,7 +532,7 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       telas: [
         {
           rota: "/",
-          tamanho: { nome: "laptop", largura: 1440, altura: 900 },
+          tamanho: { nome: "wide", largura: 1366, altura: 768 },
           limitacoes: [
             { caminho: "0", tag: "header", feature: "filter", status: "aproximado" },
           ],
@@ -542,14 +542,14 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
             tag: "body",
             classes: [],
             id: "no:body",
-            retangulo: { x: 0, y: 0, largura: 1440, altura: 900 },
+            retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
             filhos: [
               {
                 tag: "header",
                 classes: ["topo"],
                 id: "no:topo",
                 componente: "componente-2",
-                retangulo: { x: 0, y: 0, largura: 1440, altura: 73 },
+                retangulo: { x: 0, y: 0, largura: 1366, altura: 73 },
                 filhos: [],
               },
             ],
@@ -564,7 +564,7 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
             tag: "header",
             classes: ["topo"],
             componente: "componente-2",
-            retangulo: { x: 0, y: 0, largura: 1440, altura: 73 },
+            retangulo: { x: 0, y: 0, largura: 1366, altura: 73 },
             filhos: [
               {
                 tag: "section",
@@ -604,7 +604,7 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
     const doc = figNo("DOCUMENT", "Document", null, 0);
     const canvas = figNo("CANVAS", "Página 1", doc.guid, 0);
     const simbolo = figNo("SYMBOL", "Topo", canvas.guid, 0, {
-      width: 1440,
+      width: 1366,
       height: 73,
     });
     const secao = figNo("FRAME", "section#projetos.secao", simbolo.guid, 0, {
@@ -627,16 +627,16 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       });
       nodes.push(artigo, h3);
     });
-    const frame = figNo("FRAME", "/ · laptop", canvas.guid, 1, {
-      width: 1440,
-      height: 900,
+    const frame = figNo("FRAME", "/ · wide", canvas.guid, 1, {
+      width: 1366,
+      height: 768,
     });
     const body = figNo("FRAME", "body", frame.guid, 0, {
-      width: 1440,
-      height: 900,
+      width: 1366,
+      height: 768,
     });
     const instancia = figNo("INSTANCE", "Topo", body.guid, 0, {
-      width: 1440,
+      width: 1366,
       height: 73,
     });
     nodes.push(frame, body, instancia);

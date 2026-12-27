@@ -410,6 +410,7 @@ def fazer_test(target, source, env):
             "tests/detect.test.mjs",
             "tests/seguranca-gates.test.mjs",
             "tests/fig-merged.test.mjs",
+            "tests/fig-geometry.test.mjs",
         ],
         ["node", "--test", "tests/bin-compilado.test.mjs"],
     ]
