@@ -19,6 +19,7 @@
 import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
+import { applyLibHandlers } from "../libs/index.js";
 import { writeFig } from "./fig-file.js";
 import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 
@@ -4342,8 +4343,22 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
 let lastContext: EmitContext | null = null;
 
 export function bundleToMessage(
-  bundle: CaptureBundle,
+  rawBundle: CaptureBundle,
 ): Record<string, unknown> {
+  // Lib-specific frames (Monaco/xterm) before the generic path:
+  // registry handlers rewrite collapsed lib nodes into faithful
+  // editor/terminal frames with selectable text.
+  const bundle: CaptureBundle = {
+    ...rawBundle,
+    screens: rawBundle.screens.map((screen) => ({
+      ...screen,
+      root: applyLibHandlers(screen.root),
+    })),
+    components: rawBundle.components.map((component) => ({
+      ...component,
+      model: applyLibHandlers(component.model),
+    })),
+  };
   const ctx: EmitContext = {
     nodes: [],
     blobs: [],

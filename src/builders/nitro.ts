@@ -2248,6 +2248,32 @@ function scriptExtrator(): string {
         if (a.name.startsWith("data-") || uteis.includes(a.name)) attributes[a.name] = a.value;
       }
       if (reconhecido) attributes["data-briefing-reconhecido"] = reconhecido;
+      // Lib state for src/libs handlers: Monaco language/theme/
+      // selection from the live editor, xterm cursor from the
+      // cursor layer; absence stays absent (handler defaults).
+      if (reconhecido === "monaco") {
+        try {
+          const editores = window.monaco?.editor?.getEditors?.() || [];
+          for (const editor of editores) {
+            const dom = editor.getDomNode?.();
+            if (dom && (dom === el || el.contains(dom) || dom.contains(el))) {
+              const idioma = editor.getModel?.()?.getLanguageId?.();
+              if (idioma) attributes["data-briefing-lib-language"] = idioma;
+              const selecao = editor.getSelection?.();
+              if (selecao) attributes["data-briefing-lib-selection"] =
+                [selecao.startLineNumber, selecao.startColumn,
+                 selecao.endLineNumber, selecao.endColumn].join(",");
+            }
+          }
+        } catch {}
+        for (const tema of ["vs-dark", "vs", "hc-black", "hc-light"])
+          if (el.classList?.contains(tema))
+            attributes["data-briefing-lib-theme"] = tema;
+      }
+      if (reconhecido === "xterm") {
+        const linhas = el.querySelectorAll(".xterm-rows > div").length;
+        if (linhas) attributes["data-briefing-lib-cursor-row"] = String(linhas - 1);
+      }
       // Recortado pelo overflow do ancestral (item do carrossel
       // fora do trilho, tabela larga no wrap): continua no bundle
       // como conteúdo rolável, marcado — quem emite recorta pelo
