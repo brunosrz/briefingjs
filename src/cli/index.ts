@@ -57,6 +57,7 @@ import {
   resolveCapture,
   resolveSites,
 } from "../detect/detect.js";
+import { detectRegistries } from "../detect/registries.js";
 import { collectAssets } from "../emit/assets.js";
 import { decodeFigStrings } from "../emit/emit.js";
 import { emitMergedFig } from "../emit/merged.js";
@@ -601,6 +602,10 @@ function comandoInit(options: Opcoes): number {
         (deteccao.evidence.length ? ` (${deteccao.evidence.join("; ")})` : "") +
         `, root ${site.root}, saída ${site.outputDir}`,
     );
+    const registros = detectRegistries(site.root);
+    console.log(
+      `    framework ${registros.framework ?? "não detectado"}, builder(registro) ${registros.builder ?? "não detectado"}`,
+    );
     for (const limitacao of deteccao.limitations)
       console.log(`    limitação: ${limitacao}`);
     for (const fonte of site.capture.axesSource)
@@ -692,6 +697,15 @@ async function comandoDoctor(options: Opcoes): Promise<number> {
   }
 
   const deteccao = detectSite(root);
+  const registros = detectRegistries(root);
+  linha(
+    registros.framework !== null,
+    `framework detectado: ${registros.framework ?? "nenhum"} (registro src/frameworks)`,
+  );
+  linha(
+    registros.builder !== null,
+    `builder do registro: ${registros.builder ?? "nenhum"} (registro src/builders)`,
+  );
   linha(
     deteccao.builder !== "unknown",
     deteccao.builder !== "unknown"

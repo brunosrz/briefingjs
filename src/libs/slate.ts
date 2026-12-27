@@ -15,7 +15,7 @@ export const slateHandler: LibHandler<SlateState> = {
   kind: "slate",
   priority: 162,
   detect: (node) =>
-    detectedAs(node, "slate") || hasClassPrefix(node, ["slate"]),
+    detectedAs(node, "slate") || hasClassPrefix(node, ["slate-editor"]),
   extract: (node) => ({ kind: "slate", ...editorLibState(node) }),
   emit: (node, state) =>
     categoryFrame(node, "slate", [state.title, state.language], state.text),

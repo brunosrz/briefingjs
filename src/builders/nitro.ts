@@ -1116,6 +1116,7 @@ export interface NodeLimitation {
     | "xterm"
     | "pdf"
     | "grafico"
+    | "grafo"
     | "resource"
     | "console";
   status: LimitationStatus;
@@ -2188,7 +2189,8 @@ function scriptExtrator(): string {
         textoColapsado = textoReconhecido(el, reconhecido);
         register(path, tag, reconhecido, "aproximado",
           reconhecido + " reconhecido e colapsado: text extraído (" +
-          textoColapsado.length + " chars, teto 20000), árvore interna não vira nós; render fiel é limitação");
+          textoColapsado.length + " chars, teto 20000), árvore interna não vira nós; " +
+          "handler src/libs emite frame fiel do conteúdo extraído, render interno (highlight/ANSI/layout) segue aproximado");
       } else if (tag === "canvas") {
         try {
           const data = el.toDataURL("image/png");

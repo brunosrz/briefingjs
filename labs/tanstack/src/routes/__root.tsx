@@ -5,9 +5,10 @@ import {
   Outlet,
   Scripts,
 } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 // Tipos do paraglide gerado: ver src/paraglide.d.ts.
 import { m } from "../paraglide/messages.js";
+import { useLab } from "../store";
 import "../styles.css";
 import geralCss from "../geral.css?url";
 import playgroundCss from "../playground.css?url";
@@ -40,6 +41,11 @@ export const Route = createRootRoute({
 
 function Root() {
   const [queryClient] = useState(() => new QueryClient());
+  // Estado salvo/?lang= só pós-hidratação: primeiro render do
+  // cliente = SSR, sem mismatch de texto (React #418).
+  useEffect(() => {
+    void useLab.persist.rehydrate();
+  }, []);
   return (
     <html lang="pt-BR" data-tema="escuro">
       <head>

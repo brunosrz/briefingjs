@@ -9,9 +9,7 @@ import type { LibHandler } from "./monaco.js";
 export const primengHandler: LibHandler<PrimengState> = {
   kind: "primeng",
   priority: 120,
-  detect: (node) =>
-    detectedAs(node, "primeng") ||
-    node.classes.some((name) => /^p-[a-z][a-z-]+$/.test(name)),
+  detect: (node) => detectedAs(node, "primeng"),
   extract: (node) => ({ kind: "primeng", ...componentLibState(node) }),
   emit: (node, state) =>
     categoryFrame(

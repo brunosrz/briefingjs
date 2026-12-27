@@ -424,7 +424,11 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
-      idioma: idiomaDaUrl() ?? "pt",
+      // SSR e primeiro render do cliente idênticos (pt): ler
+      // ?lang= da window aqui divergia todo texto na hidratação
+      // (React #418). URL/persist entram pós-mount (skipHydration
+      // + rehydrate na raiz), com idiomaDaUrl vencendo no merge.
+      idioma: "pt",
       tema: "escuro",
       aba: "editor",
       arquivo: "briefing",
@@ -445,6 +449,7 @@ export const useLab = create<EstadoLab>()(
     })),
     {
       name: "brunosrz-lab-tanstack-v1",
+      skipHydration: true,
       // Estado salvo antigo (sem musica/partida) migra sem perder
       // recorde/opções; o resto mantém o merge raso de antes.
       merge: (persistido, atual) => {

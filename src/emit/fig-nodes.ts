@@ -839,7 +839,13 @@ function score(fig: FigNode, exp: ExpectedNode): number {
   // instead of the pair dissolving into unmatched.
   if (fig.type === "VECTOR" && isSvgShape(exp)) pontos += 2;
   if (fig.type === "TEXT" && exp.text && exp.children.length === 0) pontos += 1;
+  // Width is a tie-break bonus only on top of an identity signal
+  // (name/tag/text/type). Width alone paired a synthetic "span"
+  // TEXT with an expected svg "path" and cascaded fig.name +
+  // fig.iconGlyph + fig.size findings instead of unmatched both
+  // sides, which is the honest failure.
   if (
+    pontos > 0 &&
     fig.width !== null &&
     exp.width !== null &&
     Math.abs(fig.width - exp.width) <= Math.max(8, exp.width * 0.1)

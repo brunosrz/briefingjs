@@ -361,10 +361,46 @@ export function libKindOf(node: CaptureNode): LibKind | null {
  * (detect -> extract -> emit); other nodes recurse into children.
  * Already-emitted lib frames are left untouched (idempotent).
  */
+// Handlers with a dedicated reconstruction of a collapsed node
+// (editor, terminal, chart, graph, pdf, markdown, carousel,
+// canvas, echarts): their synthetic children ARE the faithful
+// frame, replacing a collapsed/internal tree capture kept.
+const RECONSTRUCTING_KINDS = new Set<string>([
+  "monaco",
+  "xterm",
+  "recharts",
+  "graph",
+  "pdf",
+  "markdown",
+  "carousel",
+  "canvas",
+  "echarts",
+]);
+
+const isSyntheticChild = (child: CaptureNode): boolean =>
+  child.classes.some((name) => name.startsWith("lib-"));
+
 export function applyLibHandlers(node: CaptureNode): CaptureNode {
   if (node.attributes?.["data-briefing-lib"]) return node;
   const handler = handlerFor(node);
-  if (handler) return handler.emit(node, handler.extract(node));
+  if (handler) {
+    const emitted = handler.emit(node, handler.extract(node));
+    // Meta handlers (iconify, tailwind, motion, gsap, vuetify,
+    // primevue, swiper...) must never flatten structured captured
+    // children into synthetic text: an <svg> icon inside a
+    // tailwind button shipped as a "span" TEXT and the decoded
+    // .fig comparator rightly failed 839 findings. Structured
+    // children ship as captured (recursively handled); synthetic
+    // meta is only for collapsed nodes with no children.
+    if (
+      !RECONSTRUCTING_KINDS.has(handler.kind) &&
+      node.children.length > 0 &&
+      emitted.children.length > 0 &&
+      emitted.children.every(isSyntheticChild)
+    )
+      return { ...emitted, children: node.children.map(applyLibHandlers) };
+    return emitted;
+  }
   if (!node.children.length) return node;
   return { ...node, children: node.children.map(applyLibHandlers) };
 }

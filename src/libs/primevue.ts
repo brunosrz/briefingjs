@@ -23,7 +23,28 @@ export const primeVueHandler: LibHandler<PrimeVueState> = {
   priority: 82,
   detect: (node) =>
     detectedAs(node, "primevue") ||
-    node.classes.some((name) => /^p-[a-z][a-z-]+$/.test(name)),
+    node.classes.some((name) =>
+      [
+        "p-button",
+        "p-dialog",
+        "p-dropdown",
+        "p-inputtext",
+        "p-datatable",
+        "p-card",
+        "p-menu",
+        "p-tabview",
+        "p-accordion",
+        "p-checkbox",
+        "p-radiobutton",
+        "p-calendar",
+        "p-toast",
+        "p-toolbar",
+        "p-panel",
+        "p-splitter",
+        "p-tree",
+        "p-paginator",
+      ].includes(name),
+    ),
   extract: (node) => ({
     kind: "primevue",
     component: componentOf(node.classes),

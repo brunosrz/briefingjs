@@ -9,9 +9,7 @@ import type { LibHandler } from "./monaco.js";
 export const primereactHandler: LibHandler<PrimereactState> = {
   kind: "primereact",
   priority: 118,
-  detect: (node) =>
-    detectedAs(node, "primereact") ||
-    node.classes.some((name) => /^p-[a-z][a-z-]+$/.test(name)),
+  detect: (node) => detectedAs(node, "primereact"),
   extract: (node) => ({ kind: "primereact", ...componentLibState(node) }),
   emit: (node, state) =>
     categoryFrame(

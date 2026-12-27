@@ -111,8 +111,19 @@ export function hasClassPrefix(
   node: CaptureNode,
   prefixes: readonly string[],
 ): boolean {
+  // Boundary required: "rive" must not steal "river", "slate"
+  // must not steal the Tailwind color "slate-gray" (exact or
+  // slate-editor only, declared by the handler), "d3" must not
+  // steal "d3x". Continuation allowed: - _ or an uppercase/digit
+  // camel hump (MuiButton, BaseUI, maplibregl is declared whole).
   return node.classes.some((name) =>
-    prefixes.some((prefix) => name === prefix || name.startsWith(prefix)),
+    prefixes.some((prefix) => {
+      if (name === prefix) return true;
+      if (!name.startsWith(prefix)) return false;
+      if (prefix.endsWith("-") || prefix.endsWith("_")) return true;
+      const next = name.charAt(prefix.length);
+      return next === "-" || next === "_" || /[A-Z0-9]/.test(next);
+    }),
   );
 }
 function listAttr(node: CaptureNode, name: string): string[] {

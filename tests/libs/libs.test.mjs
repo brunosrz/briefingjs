@@ -235,3 +235,75 @@ describe("fig emission integration", () => {
     ).toEqual([]);
   });
 });
+
+describe("meta handlers preserve structured children (icon glyph regression)", () => {
+  const iconPath = () =>
+    node({
+      tag: "path",
+      rect: { x: 3, y: 3, width: 14, height: 14 },
+      attributes: { d: "M3 12h14M12 3v14" },
+      styles: { stroke: "currentColor", fill: "none" },
+    });
+  test("iconify svg keeps its path, no synthetic span", () => {
+    const svg = node({
+      tag: "svg",
+      classes: ["iconify"],
+      attributes: { "data-icon": "lucide:home", viewBox: "0 0 24 24" },
+      rect: { x: 0, y: 0, width: 20, height: 20 },
+      children: [iconPath()],
+    });
+    const emitted = applyLibHandlers(svg);
+    expect(emitted.children.map((c) => c.tag)).toEqual(["path"]);
+  });
+  test("tailwind button keeps svg icon and text structure", () => {
+    const button = node({
+      tag: "button",
+      classes: ["flex", "items-center", "gap-2", "rounded-full"],
+      rect: { x: 0, y: 0, width: 120, height: 40 },
+      children: [
+        node({
+          tag: "svg",
+          classes: ["lucide", "lucide-home"],
+          attributes: { viewBox: "0 0 24 24" },
+          rect: { x: 8, y: 10, width: 20, height: 20 },
+          children: [iconPath()],
+        }),
+        node({ tag: "span", text: "Home", children: [] }),
+      ],
+    });
+    const emitted = applyLibHandlers(button);
+    expect(emitted.children.map((c) => c.tag)).toEqual(["svg", "span"]);
+    expect(emitted.children[0].children.map((c) => c.tag)).toEqual(["path"]);
+  });
+});
+
+describe("detect boundaries and declared-only handlers (audit)", () => {
+  const plain = (classes, extra = {}) =>
+    node({ classes, text: "hello", children: [], ...extra });
+  test("prefix without boundary does not steal nodes", () => {
+    expect(libKindOf(plain(["river"]))).not.toBe("rive");
+    expect(libKindOf(plain(["slate-gray", "bg-slate-500"]))).not.toBe("slate");
+    expect(libKindOf(plain(["v-custom-widget"]))).not.toBe("vuetify");
+    expect(libKindOf(plain(["q-custom-widget"]))).not.toBe("quasar");
+    expect(libKindOf(plain(["p-custom-widget"]))).not.toBe("primevue");
+    expect(libKindOf(plain(["p-custom-widget"]))).not.toBe("primereact");
+    expect(libKindOf(plain(["p-custom-widget"]))).not.toBe("primeng");
+  });
+  test("known component classes still detect", () => {
+    expect(libKindOf(plain(["v-btn"]))).toBe("vuetify");
+    expect(libKindOf(plain(["q-btn"]))).toBe("quasar");
+    expect(libKindOf(plain(["p-button"]))).toBe("primevue");
+  });
+  test("declared-only state libs: plain node untouched, declared keeps text", () => {
+    const untouched = plain(["card"]);
+    expect(applyLibHandlers(untouched)).toBe(untouched);
+    const declared = plain([], {
+      attributes: { "data-briefing-reconhecido": "zustand" },
+      children: [node({ tag: "span", text: "count 3", children: [] })],
+    });
+    const emitted = applyLibHandlers(declared);
+    expect(emitted.attributes["data-briefing-lib"]).toBe("zustand");
+    expect(emitted.children.map((c) => c.tag)).toEqual(["span"]);
+    expect(emitted.children[0].text).toBe("count 3");
+  });
+});

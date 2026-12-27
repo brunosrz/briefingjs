@@ -833,7 +833,9 @@ export function Pagina() {
           <a className="voltar-topo" href="#inicio">
             {t(idioma, "Voltar ao topo")} <ArrowUp size={15} />
           </a>
-          <span className="rodape-copy">© {format(new Date(), "yyyy")}</span>
+          <span className="rodape-copy" suppressHydrationWarning>
+            © {format(new Date(), "yyyy")}
+          </span>
         </div>
       </footer>
 

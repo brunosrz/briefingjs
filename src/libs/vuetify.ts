@@ -15,8 +15,11 @@ export const vuetifyHandler: LibHandler<VuetifyState> = {
   kind: "vuetify",
   priority: 84,
   detect: (node) =>
-    node.classes.some((name) => name.startsWith("v-") && name.length > 3) ||
-    attr(node, "data-briefing-reconhecido") === "vuetify",
+    node.classes.some((name) =>
+      /^v-(btn|card|dialog|menu|list|tabs|text-field|select|checkbox|switch|app|main|container|row|col|icon|chip|alert|toolbar|navigation-drawer)(-|$)/.test(
+        name,
+      ),
+    ) || attr(node, "data-briefing-reconhecido") === "vuetify",
   extract: (node) => ({
     kind: "vuetify",
     component: componentOf(node.classes),

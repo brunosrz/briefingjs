@@ -14,7 +14,7 @@ import type { LibHandler } from "./monaco.js";
 export const riveHandler: LibHandler<RiveState> = {
   kind: "rive",
   priority: 152,
-  detect: (node) => detectedAs(node, "rive") || hasClassPrefix(node, ["rive"]),
+  detect: (node) => detectedAs(node, "rive") || hasClassPrefix(node, ["rive-"]),
   extract: (node) => ({ kind: "rive", ...animationLibState(node) }),
   emit: (node, state) =>
     categoryFrame(
