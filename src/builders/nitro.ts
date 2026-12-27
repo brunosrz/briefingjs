@@ -2515,7 +2515,11 @@ async function esperarEstabilidade(
 export async function captureProduction(
   site: ResolvedSite,
   baseUrl: string,
-  options: { rotasDoMotor?: string[]; gabarito?: boolean } = {},
+  options: {
+    rotasDoMotor?: string[];
+    gabarito?: boolean;
+    onProgress?: (message: string) => void;
+  } = {},
 ): Promise<CaptureResult> {
   const capture = captureDoSite(site);
   const avisos: string[] = [...capture.axesSource];
@@ -2653,7 +2657,13 @@ export async function captureProduction(
   const referenciaIdioma = new Map<string, string>();
   const eixosSemEfeito = new Set<string>();
   try {
+    let screenIndex = 0;
     for (const tela of plano) {
+      screenIndex += 1;
+      const screenStartedAt = Date.now();
+      options.onProgress?.(
+        `capturing screen ${screenIndex}/${plano.length}: ${tela.route} (${tela.variantName})`,
+      );
       const localeIsDefault =
         !tela.locale || tela.locale.name === locales[0]?.name;
       const setup: VariantSetup = {
@@ -2913,6 +2923,9 @@ export async function captureProduction(
       } finally {
         await pagina.close();
       }
+      options.onProgress?.(
+        `screen ${screenIndex}/${plano.length} done in ${Math.round((Date.now() - screenStartedAt) / 1000)}s`,
+      );
     }
   } finally {
     await driver.fechar();
@@ -3327,12 +3340,17 @@ export interface FigmaArtifactsResult {
 export async function buildFigmaArtifacts(
   site: ResolvedSite,
   servidor: ProductionServer,
-  options: { outDir?: string; rotasDoMotor?: string[] } = {},
+  options: {
+    outDir?: string;
+    rotasDoMotor?: string[];
+    onProgress?: (message: string) => void;
+  } = {},
 ): Promise<FigmaArtifactsResult> {
   const outDir = options.outDir ?? site.outputDir;
   const { bundle, gabarito, graph, captura, screenshots, screenshotArtifacts } =
     await captureProduction(site, servidor.url, {
       rotasDoMotor: options.rotasDoMotor ?? [],
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
   const cssSources = collectCssSources(site);
   enrichThemeFromCss(graph, cssSources);

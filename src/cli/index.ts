@@ -288,9 +288,12 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
     const servidor = await buildDoSite(site, opcoes.semBuild);
     try {
       console.log(
-        `[briefingjs] artefato do motor servido intacto: ${servidor.artifact} em ${servidor.url}`,
+        `[briefingjs] artefato do motor servido intacto: ${servidor.artifact} em ${servidor.url}` +
+          " (servidor temporário de captura: sobe, captura tela a tela e desce sozinho no fim)",
       );
-      const resultado = await buildFigmaArtifacts(site, servidor);
+      const resultado = await buildFigmaArtifacts(site, servidor, {
+        onProgress: (message) => console.log(`[briefingjs] ${message}`),
+      });
       const captura = resultado.captura;
       console.log(
         `[briefingjs] captura: ${captura.screens} telas — rotas ${captura.routes.join(", ")}` +
