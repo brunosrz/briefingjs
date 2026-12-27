@@ -6,7 +6,7 @@
 
 import type { CaptureNode } from "../core/model.js";
 import type { MarkdownBlock, MarkdownState } from "../vtypes/libs.js";
-import { attr, collectText, libFrame, textNode } from "./common.js";
+import { attr, collectText, libFrame } from "./common.js";
 import type { LibHandler } from "./monaco.js";
 
 const HEADING = /^h([1-6])$/;
@@ -48,15 +48,6 @@ function blocksOf(node: CaptureNode): MarkdownBlock[] {
   return blocks.filter((block) => block.text.length > 0);
 }
 
-const HEADING_SIZE: Record<number, string> = {
-  1: "28px",
-  2: "22px",
-  3: "18px",
-  4: "16px",
-  5: "14px",
-  6: "13px",
-};
-
 export const markdownHandler: LibHandler<MarkdownState> = {
   kind: "markdown",
   priority: 60,
@@ -69,25 +60,13 @@ export const markdownHandler: LibHandler<MarkdownState> = {
     source: attr(node, "data-briefing-lib-source"),
     blocks: blocksOf(node),
   }),
+  // A árvore capturada já é a hierarquia fiel (h1/p/ul/blockquote
+  // com geometria real): emitir blocos sintéticos sem rect quebra
+  // o casamento estrutural com o grafo. O handler anota o frame e
+  // preserva os filhos capturados; os blocos tipados ficam no
+  // estado extraído.
   emit: (node, state) =>
-    libFrame(
-      node,
-      "markdown",
-      [],
-      state.blocks.map((block) =>
-        textNode(
-          block.block === "heading" ? `h${block.level}` : "p",
-          `lib-markdown-${block.block}`,
-          block.block === "list-item" ? `• ${block.text}` : block.text,
-          block.block === "heading"
-            ? {
-                "font-size": HEADING_SIZE[block.level] ?? "16px",
-                "font-weight": "700",
-              }
-            : block.block === "code"
-              ? { "font-family": "monospace", "white-space": "pre-wrap" }
-              : { "font-size": "14px", "line-height": "20px" },
-        ),
-      ),
-    ),
+    libFrame(node, "markdown", [], node.children, {
+      "data-briefing-lib-blocks": String(state.blocks.length),
+    }),
 };

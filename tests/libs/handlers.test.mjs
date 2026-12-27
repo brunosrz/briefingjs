@@ -158,7 +158,15 @@ describe("markdown handler", () => {
     ]);
     const emitted = applyLibHandlers(markdown());
     expect(emitted.children[0].tag).toBe("h1");
-    expect(JSON.stringify(emitted)).toContain("• Plugin pro Figma");
+    // Hierarquia capturada preservada na emissão (ul/li/blockquote
+    // com geometria real casam com o grafo; bloco sintético não).
+    expect(emitted.children.map((child) => child.tag)).toEqual([
+      "h1",
+      "p",
+      "ul",
+      "blockquote",
+    ]);
+    expect(JSON.stringify(emitted)).toContain("Plugin pro Figma");
   });
 });
 
