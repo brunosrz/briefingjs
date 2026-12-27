@@ -334,6 +334,11 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "sticky-header-floating",
       "range-without-track",
       "monaco-model-overflow",
+      "monaco-long-line-unicode",
+      "canvas-blank-bitmap",
+      "pill-low-contrast",
+      "clone-card-visible",
+      "carousel-arrow-half-out",
       "badge-text-growth-overflow",
     ]);
     for (const result of results) {

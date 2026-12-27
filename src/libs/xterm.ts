@@ -44,7 +44,7 @@ export const xtermHandler: LibHandler<XtermState> = {
       ? Math.max(1, Math.floor(node.rect.height / 18))
       : state.lines.length;
     const maxChars = node.rect?.width
-      ? Math.max(8, Math.floor(node.rect.width / (13 * 0.6)))
+      ? Math.max(8, Math.floor((node.rect.width - 16) / (13 * 0.62)))
       : Number.POSITIVE_INFINITY;
     const visibleLines = state.lines
       .slice(0, maxLines)

@@ -4701,6 +4701,179 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
     ),
     make(
+      "monaco-long-line-unicode",
+      "linha do editor colada na borda quebra no fallback de glifo",
+      "fig.recognizedViewport",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const line = `const troca = a ⇄ b; // ${"x".repeat(30)}`;
+        nodes.push({
+          guid: guid(80),
+          type: "TEXT",
+          name: "div.monaco-editor",
+          parentIndex: { guid: guid(3), position: "0080" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 384, y: 320 },
+          visible: true,
+          textData: { characters: line },
+          fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+          fontSize: 13,
+          lineHeight: { value: 21, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        referenceChildren(reference).push({
+          id: "no:div.monaco-editor",
+          tag: "div",
+          classes: ["monaco-editor"],
+          attributes: { "data-briefing-reconhecido": "monaco" },
+          text: line,
+          rect: { x: 40, y: 540, width: 384, height: 320 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "canvas-blank-bitmap",
+      "canvas visível com bitmap default 300x150 numa caixa quadrada",
+      "fig.canvasBitmap",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(81),
+          type: "FRAME",
+          name: "canvas#jogo-canvas",
+          parentIndex: { guid: guid(3), position: "0081" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 340, y: 340 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "IMAGE",
+              visible: true,
+              originalImageWidth: 300,
+              originalImageHeight: 150,
+            },
+          ],
+        });
+        referenceChildren(reference).push({
+          id: "no:canvas#jogo-canvas",
+          tag: "canvas",
+          classes: [],
+          attributes: { id: "jogo-canvas" },
+          text: "",
+          rect: { x: 40, y: 540, width: 340, height: 340 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "pill-low-contrast",
+      "badge claro sobre fundo claro dentro da pílula",
+      "fig.pillContrast",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push(
+          {
+            guid: guid(82),
+            type: "FRAME",
+            name: "p.hero-badge",
+            parentIndex: { guid: guid(3), position: "0082" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 180, y: 36 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+          {
+            guid: guid(83),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(82), position: "0083" },
+            transform: { m00: 1, m01: 0, m02: 12, m10: 0, m11: 1, m12: 10 },
+            size: { x: 150, y: 16 },
+            visible: true,
+            textData: { characters: "Aberto a novos desafios" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 10.4,
+            lineHeight: { value: 16, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.83, g: 0.83, b: 0.85, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:p.hero-badge",
+          tag: "p",
+          classes: ["hero-badge"],
+          text: "Aberto a novos desafios",
+          rect: { x: 40, y: 540, width: 180, height: 36 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "clone-card-visible",
+      "clone declarado do carrossel visível duplica o card",
+      "fig.cloneVisible",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(84),
+          type: "FRAME",
+          name: "article.carrossel-item",
+          parentIndex: { guid: guid(3), position: "0084" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 328, y: 200 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:article.carrossel-item",
+          tag: "article",
+          classes: ["carrossel-item"],
+          attributes: { "data-briefing-clone": "carrossel" },
+          text: "Vectora",
+          rect: { x: 40, y: 540, width: 328, height: 200 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "carousel-arrow-half-out",
+      "seta do carrossel metade fora do frame mobile",
+      "fig.frameLeakX",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(85),
+          type: "FRAME",
+          name: "button.carrossel-seta.esq",
+          parentIndex: { guid: guid(3), position: "0085" },
+          transform: { m00: 1, m01: 0, m02: -7, m10: 0, m11: 1, m12: 540 },
+          size: { x: 48, y: 48 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:button.carrossel-seta.esq",
+          tag: "button",
+          classes: ["carrossel-seta", "esq"],
+          text: "<",
+          rect: { x: -7, y: 540, width: 48, height: 48 },
+          children: [],
+        });
+      },
+    ),
+    make(
       "badge-text-growth-overflow",
       "texto WIDTH_AND_HEIGHT atravessando a pílula pintada",
       "fig.textGrowthBounds",

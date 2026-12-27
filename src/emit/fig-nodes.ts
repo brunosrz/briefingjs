@@ -408,6 +408,8 @@ interface ExpectedNode {
   position?: string | null;
   /** input type (range gate), when captured. */
   inputType?: string | null;
+  /** Declared carousel clone: must never ship visible. */
+  clone?: boolean;
 }
 
 /** SVG shape tags that must become VECTOR nodes in the .fig. */
@@ -655,10 +657,30 @@ function childTransform(
     ) {
       const left = childRect.x;
       const right = left + childRect.width;
-      if (left < 0 && -left < childRect.width / 2)
+      if (left < 0 && -left <= childRect.width / 2)
         delta = EDGE_BREATHING_PX - left;
-      else if (right > frameWidth && right - frameWidth < childRect.width / 2)
+      else if (right > frameWidth && right - frameWidth <= childRect.width / 2)
         delta = frameWidth - EDGE_BREATHING_PX - right;
+      else if (
+        str(child.tag) === "button" &&
+        parentRect.x !== null &&
+        parentRect.width !== null
+      ) {
+        // Espelho do clamp contra o pai sem margem de tela.
+        const parentRight = parentRect.x + parentRect.width;
+        if (
+          left < parentRect.x &&
+          left + childRect.width / 2 >= parentRect.x &&
+          parentRect.x < childRect.width / 2
+        )
+          delta = parentRect.x + EDGE_BREATHING_PX - left;
+        else if (
+          right > parentRight &&
+          right - childRect.width / 2 <= parentRight &&
+          frameWidth - parentRight < childRect.width / 2
+        )
+          delta = parentRight - EDGE_BREATHING_PX - right;
+      }
     }
     if (delta !== 0) {
       localX = (value) => value + delta;
@@ -740,6 +762,8 @@ function expectedFromTree(
     position !== null && position !== "static" ? zNumeric : null;
   const hidden =
     inheritedHidden ||
+    (isObj(no.attributes) &&
+      no.attributes["data-briefing-clone"] !== undefined) ||
     no.hidden === true ||
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
@@ -766,6 +790,9 @@ function expectedFromTree(
             .join(" ")
         : null) || null,
     hidden,
+    clone:
+      isObj(no.attributes) &&
+      no.attributes["data-briefing-clone"] !== undefined,
     componentName,
     children: children.map((filho, i) =>
       expectedFromTree(
@@ -2526,7 +2553,27 @@ export function buildFigNodeMap(
     const lineHeight = textNode.lineHeightPx ?? 21;
     const lines = textNode.text.split("\n").length;
     const mono = /mono/i.test(textNode.fontFamily ?? "");
-    if (lines * lineHeight <= fig.height + lineHeight && mono) continue;
+    // Largura também: linha colada na borda quebra no fallback de
+    // glifo do Figma e cresce sobre o painel seguinte.
+    const widestLine = Math.max(
+      ...textNode.text
+        .split("\n")
+        .map((line) =>
+          estimateTextWidthPx(
+            line,
+            textNode.fontSize ?? 13,
+            textNode.letterSpacingPx ?? 0,
+            textNode.fontFamily,
+            textNode.fontStyle,
+          ),
+        ),
+    );
+    if (
+      lines * lineHeight <= fig.height + lineHeight &&
+      widestLine <= fig.width - 8 &&
+      mono
+    )
+      continue;
     addAggregated(
       `recognizedViewport|${exp.figName}`,
       layoutFinding(
@@ -3202,6 +3249,118 @@ export function buildFigNodeMap(
     }
   }
 
+  // Declared clone visible: cópia do carrossel triplicado
+  // visível duplica o card no frame (scroll inicial não
+  // assentado na primeira tela capturada).
+  for (const { fig, exp } of matchedPairs) {
+    if (!exp.clone || !effectivelyVisible(fig)) continue;
+    addAggregated(
+      `cloneVisible|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.cloneVisible",
+        "clone declarado sempre oculto no .fig",
+        `${exp.figName} clone visível em ${frameOf(fig)?.name ?? "?"}`,
+        `card duplicado no .fig: clone ${exp.figName} visível em ${frameOf(fig)?.name ?? "?"}`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Canvas bitmap: canvas visível exige paint IMAGE com bitmap
+  // de verdade (dimensão e proporção da caixa). O default
+  // 300x150 transparente de canvas nunca desenhado passava como
+  // tabuleiro vazio com borda.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      exp.tag !== "canvas" ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const paints = Array.isArray(fig.raw.fillPaints)
+      ? fig.raw.fillPaints.filter(isObj)
+      : [];
+    const image = paints.find(
+      (paint) => paint.type === "IMAGE" && paint.visible !== false,
+    );
+    const originalWidth = num(image?.originalImageWidth);
+    const originalHeight = num(image?.originalImageHeight);
+    const aspectOk =
+      originalWidth !== null &&
+      originalHeight !== null &&
+      originalHeight > 0 &&
+      Math.abs(originalWidth / originalHeight - fig.width / fig.height) < 0.05;
+    const sizeOk =
+      originalWidth !== null &&
+      originalHeight !== null &&
+      originalWidth >= fig.width - 4 &&
+      originalHeight >= fig.height - 4;
+    if (image && aspectOk && sizeOk) continue;
+    addAggregated(
+      `canvasBitmap|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.canvasBitmap",
+        "canvas visível com bitmap da caixa (dimensão e proporção)",
+        `${exp.figName} com bitmap ${originalWidth ?? "?"}x${originalHeight ?? "?"} numa caixa de ${Math.round(fig.width)}x${Math.round(fig.height)} em ${frameOf(fig)?.name ?? "?"}`,
+        `tabuleiro/canvas vazio no .fig: ${exp.figName} sem bitmap real da caixa`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Pill contrast: texto pequeno dentro de pílula com fundo
+  // próprio exige contraste AA de verdade (luminância WCAG),
+  // não o limiar de invisível do tema. Badge claro sobre fundo
+  // claro passava a 1,35:1.
+  const wcagLuminance = (color: Rgb): number => {
+    const channel = (value: number): number =>
+      value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    return (
+      0.2126 * channel(color.r) +
+      0.7152 * channel(color.g) +
+      0.0722 * channel(color.b)
+    );
+  };
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      !node.text?.trim() ||
+      (node.fontSize ?? 16) >= 18
+    )
+      continue;
+    const screen = frameOf(node);
+    if (!screen || !/claro|escuro/.test(screen.name)) continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    // Escopo badge/pílula: botão primário azul com texto branco
+    // é desenho do site (2,94:1), não o defeito do badge.
+    if (!parent || parent.type === "CANVAS" || !/badge/.test(parent.name))
+      continue;
+    const pillFill = resolvedFill(parent);
+    const foregroundPaint = resolvedFill(node);
+    if (!pillFill || pillFill.a < 0.99 || !foregroundPaint) continue;
+    const foreground = composite(foregroundPaint, pillFill);
+    const ratio =
+      (Math.max(wcagLuminance(foreground), wcagLuminance(pillFill)) + 0.05) /
+      (Math.min(wcagLuminance(foreground), wcagLuminance(pillFill)) + 0.05);
+    if (ratio >= 4.5) continue;
+    addAggregated(
+      `pillContrast|${parent.name}|${node.text.trim().slice(0, 40)}`,
+      layoutFinding(
+        node,
+        "fig.pillContrast",
+        "texto pequeno em pílula com contraste AA (>= 4,5:1)",
+        `contraste ${ratio.toFixed(2)} de "${node.text.trim().slice(0, 60)}" em ${parent.name} (${frameOf(node)?.name ?? "?"})`,
+        `badge/pílula ilegível no .fig: "${node.text.trim().slice(0, 60)}" com baixo contraste em ${parent.name}`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
   // Horizontal frame leak: visible content crossing the screen
   // frame's right/left edge is cut by the frame clip in Figma
   // (mobile sections wider than 420). Scroll/clip regions
@@ -3263,7 +3422,8 @@ export function buildFigNodeMap(
     const overRight = right - frame.width;
     const overLeft = -abs.x;
     if (!Number.isFinite(right) || !Number.isFinite(abs.x)) continue;
-    if (overRight <= 8 && overLeft <= 8) continue;
+    const leakTolerance = /^button([.#\s]|$)/.test(node.name) ? 2 : 8;
+    if (overRight <= leakTolerance && overLeft <= leakTolerance) continue;
     frameLeakReported.add(node.guid);
     addAggregated(
       `frameLeakX|${node.name}|${frame.name}`,

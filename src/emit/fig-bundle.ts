@@ -2472,9 +2472,32 @@ function measureNode(
         return 0;
       const left = child.rect.x;
       const right = left + width;
-      if (left < 0 && -left < width / 2) return EDGE_BREATHING_PX - left;
-      if (right > viewport.width && right - viewport.width < width / 2)
+      // Metade exata fora também entra: a seta do carrossel nasce
+      // translate(±50%) sobre a borda, e a condição estrita
+      // (-left < width/2) deixava justamente ela cortada.
+      if (left < 0 && -left <= width / 2) return EDGE_BREATHING_PX - left;
+      if (right > viewport.width && right - viewport.width <= width / 2)
         return viewport.width - EDGE_BREATHING_PX - right;
+      // Tablet: a seta cabe na tela mas metade fica fora do
+      // carrossel, colada na borda do frame. Sem margem de tela
+      // pra metade do controle, o desenho metade-fora não cabe:
+      // entra pra dentro do pai posicionado com respiro. Com
+      // margem (wide) o desenho do site fica como está.
+      if (child.tag === "button") {
+        const parentRight = parentRect.x + parentRect.width;
+        if (
+          left < parentRect.x &&
+          left + width / 2 >= parentRect.x &&
+          parentRect.x < width / 2
+        )
+          return parentRect.x + EDGE_BREATHING_PX - left;
+        if (
+          right > parentRight &&
+          right - width / 2 <= parentRight &&
+          viewport.width - parentRight < width / 2
+        )
+          return parentRight - EDGE_BREATHING_PX - right;
+      }
       return 0;
     };
 
@@ -3875,7 +3898,13 @@ function emitTextFields(
   if (editorViewport && !joined) {
     const linePx = recognized === "monaco" ? 21 : 18;
     const maxLines = Math.max(1, Math.floor(metrics.size.height / linePx));
-    const maxChars = Math.max(8, Math.floor(metrics.size.width / (13 * 0.6)));
+    // Folga de glifo: 0,6em exato deixava 1,8px numa caixa de
+    // 384px e fallback de símbolo (—, ⇄) quebrava a linha sobre
+    // o painel seguinte. Respiro lateral + avanço conservador.
+    const maxChars = Math.max(
+      8,
+      Math.floor((metrics.size.width - 16) / (13 * 0.62)),
+    );
     characters = characters
       .split("\n")
       .slice(0, maxLines)
@@ -4550,10 +4579,23 @@ function rootFields(name: string, type: string): FigNodeChange {
 // oculto no símbolo; instância liga via override visible. Só o
 // retângulo 0×0 do oculto sai: largura 0 com altura real é
 // geometria legítima (path vertical, divisor em pé).
-function unhideModel(node: CaptureNode, isRoot = true): CaptureNode {
+function unhideModel(
+  node: CaptureNode,
+  isRoot = true,
+  insideClone = false,
+): CaptureNode {
+  // Clone declarado (carrossel triplicado) é oculto por semântica,
+  // não só quando a captura marcou: sem impor aqui, a cópia do
+  // scroll inicial ainda não assentado nascia visível duplicando
+  // o card no frame. Descendente de clone também nasce oculto.
+  const declaredClone =
+    insideClone || node.attributes?.["data-briefing-clone"] !== undefined;
   const clone: CaptureNode = {
     ...node,
-    children: node.children.map((child) => unhideModel(child, false)),
+    ...(declaredClone && !isRoot ? { hidden: true } : {}),
+    children: node.children.map((child) =>
+      unhideModel(child, false, declaredClone),
+    ),
   };
   if (isRoot) delete clone.hidden;
   if (clone.rect && clone.rect.width === 0 && clone.rect.height === 0)
@@ -4959,7 +5001,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     // Filhos mantêm a visibilidade capturada.
     emitNode(
       ctx,
-      { ...screen.root, hidden: false },
+      { ...unhideModel(screen.root), hidden: false },
       frame.guid as FigGuidParts,
       1,
       rootMargin.left,

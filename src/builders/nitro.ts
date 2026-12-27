@@ -2225,7 +2225,10 @@ function scriptExtrator(): string {
           reconhecido + " reconhecido e colapsado: text extraído (" +
           textoColapsado.length + " chars, teto 20000), árvore interna não vira nós; " +
           "handler src/libs emite frame fiel do conteúdo extraído, render interno (highlight/ANSI/layout) segue aproximado");
-      } else if (tag === "canvas") {
+      } else if (tag === "canvas" && !hardHidden && rect.width > 0 && rect.height > 0) {
+        // Canvas oculto/0x0 não anexa bitmap: o default 300x150
+        // transparente de canvas nunca desenhado (aba jogo fora
+        // do estado) pintava o símbolo e o override nunca trocava.
         try {
           const data = el.toDataURL("image/png");
           imagemCanvas = {

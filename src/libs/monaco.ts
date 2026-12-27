@@ -73,7 +73,7 @@ export const monacoHandler: LibHandler<MonacoState> = {
       ? Math.max(1, Math.floor(node.rect.height / 21))
       : allLines.length;
     const maxChars = node.rect?.width
-      ? Math.max(8, Math.floor(node.rect.width / (13 * 0.6)))
+      ? Math.max(8, Math.floor((node.rect.width - 16) / (13 * 0.62)))
       : Number.POSITIVE_INFINITY;
     const lines = allLines
       .slice(0, maxLines)
