@@ -158,7 +158,7 @@ export async function emitMergedFig(
   report.warnings = [
     ...merged.warnings,
     ...report.warnings.filter(
-      (a) => !merged.warnings.some((u) => u.includes("limite")),
+      (_a) => !merged.warnings.some((u) => u.includes("limite")),
     ),
   ];
   return { bytes: merged.bytes, report };

@@ -16,8 +16,7 @@ import { textPdf } from "./pdf.js";
 function largestRoot(bundle: CaptureBundle): CaptureNode | undefined {
   let largest: Screen | undefined;
   for (const screen of bundle.screens)
-    if (!largest || screen.size.width > largest.size.width)
-      largest = screen;
+    if (!largest || screen.size.width > largest.size.width) largest = screen;
   return largest?.root;
 }
 
@@ -204,8 +203,7 @@ export function generateReport(bundle: CaptureBundle, source: string): string {
         ?.replace(/["']/g, "")
         .trim();
       if (family) families.push(family);
-      if (node.styles["font-weight"])
-        weights.push(node.styles["font-weight"]);
+      if (node.styles["font-weight"]) weights.push(node.styles["font-weight"]);
       const size = pxValue(node.styles["font-size"]);
       if (size) sizes.push(`${Math.round(size)}px`);
       const style = node.styles["font-style"];

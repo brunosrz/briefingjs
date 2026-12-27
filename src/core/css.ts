@@ -142,9 +142,7 @@ export function parseCss(
         const child: WalkContext = { ...context };
         if (schemeMatch) {
           child.scheme =
-            (schemeMatch[1] ?? "").toLowerCase() === "dark"
-              ? "dark"
-              : "light";
+            (schemeMatch[1] ?? "").toLowerCase() === "dark" ? "dark" : "light";
         }
         if (condition) {
           child.media = context.media

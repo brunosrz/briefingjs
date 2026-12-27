@@ -10,9 +10,9 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { AssetDeclaration } from "../core/contracts.js";
 import {
-  classifyAsset,
   type AssetInput,
   type ClassifiedAsset,
+  classifyAsset,
 } from "../core/security.js";
 
 type Obj = Record<string, unknown>;
@@ -47,7 +47,9 @@ function declarationOf(
   const candidates = [asset.src, asset.path, asset.name, asset.id].filter(
     (v): v is string => typeof v === "string" && v !== "",
   );
-  return declarations.find((d) => candidates.some((c) => globMatches(d.match, c)));
+  return declarations.find((d) =>
+    candidates.some((c) => globMatches(d.match, c)),
+  );
 }
 
 /** Caminho local do src, se ele aponta pra dentro do projeto/output. */

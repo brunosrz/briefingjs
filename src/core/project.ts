@@ -3,6 +3,7 @@
 // deduzido do que já existe na pasta — package.json, lockfile e
 // convenção de arquivos de cada framework — sem configuração nova.
 
+import type { Dirent } from "node:fs";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import type { ProjectInfo } from "./model.js";
@@ -83,7 +84,7 @@ function collectFiles(root: string, extensions: string[]): string[] {
   const found: string[] = [];
   const walk = (current: string): void => {
     if (found.length >= FILE_LIMIT) return;
-    let entries;
+    let entries: Dirent<string>[];
     try {
       entries = readdirSync(current, { withFileTypes: true });
     } catch {

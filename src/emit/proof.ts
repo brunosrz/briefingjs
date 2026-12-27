@@ -269,9 +269,7 @@ function styleDifferences(
     ...Object.keys(other.styles),
   ]);
   const changes = [...properties]
-    .filter(
-      (property) => reference.styles[property] !== other.styles[property],
-    )
+    .filter((property) => reference.styles[property] !== other.styles[property])
     .map((property) => `${property}: ${other.styles[property] ?? "(sem)"}`);
   if (changes.length) differences.push(`${here} { ${changes.join("; ")} }`);
   const total = Math.max(reference.children.length, other.children.length);
@@ -315,7 +313,9 @@ export function generateProof(bundle: CaptureBundle): string {
       `instâncias: ${totalInstances} · library: ${bundle.library.length}`,
     `   theme: ${Object.keys(bundle.theme.light).length} variáveis claras, ` +
       `${Object.keys(bundle.theme.dark).length} escuras` +
-      (bundle.theme.defaultMode ? ` (padrão do site: ${bundle.theme.defaultMode})` : ""),
+      (bundle.theme.defaultMode
+        ? ` (padrão do site: ${bundle.theme.defaultMode})`
+        : ""),
   );
   for (const warning of bundle.warnings) lines.push(`   aviso: ${warning}`);
   lines.push(

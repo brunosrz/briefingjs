@@ -169,7 +169,8 @@ class DiskStylesheetLoader {
     const flattened = flattenStyles(readFileSync(absolute, "utf8"), kind);
     return flattened.replace(
       /@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?[^;]*;/g,
-      (whole, target: string) => this.inlineImport(whole, target, absolute, depth),
+      (whole, target: string) =>
+        this.inlineImport(whole, target, absolute, depth),
     );
   }
 
@@ -407,7 +408,10 @@ const DIMENSION_READERS: Record<ImageKind, (bytes: Uint8Array) => Dimensions> =
     png(bytes) {
       if (bytes.length <= 24) return {};
       const buffer = Buffer.from(bytes);
-      return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+      return {
+        width: buffer.readUInt32BE(16),
+        height: buffer.readUInt32BE(20),
+      };
     },
     gif(bytes) {
       if (bytes.length <= 10) return {};
@@ -459,7 +463,9 @@ class ImageCollector {
     private readonly rasterizer?: ImageRasterizer,
   ) {}
 
-  async collect(sources: Iterable<string>): Promise<Map<string, CapturedImage>> {
+  async collect(
+    sources: Iterable<string>,
+  ): Promise<Map<string, CapturedImage>> {
     const collected = new Map<string, CapturedImage>();
     for (const src of new Set(sources)) {
       const image = await this.resolveOne(src).catch(() => null);
@@ -733,11 +739,13 @@ const PRESENTATION_ATTRIBUTES: {
   { name: "opacity", toStyleValue: (value) => value },
   {
     name: "width",
-    toStyleValue: (value) => (/^\d+(\.\d+)?$/.test(value) ? `${value}px` : null),
+    toStyleValue: (value) =>
+      /^\d+(\.\d+)?$/.test(value) ? `${value}px` : null,
   },
   {
     name: "height",
-    toStyleValue: (value) => (/^\d+(\.\d+)?$/.test(value) ? `${value}px` : null),
+    toStyleValue: (value) =>
+      /^\d+(\.\d+)?$/.test(value) ? `${value}px` : null,
   },
 ];
 
@@ -749,8 +757,7 @@ const HIDDEN_RULES: ((element: HtmlElement, styles: StyleMap) => boolean)[] = [
   (element) => "hidden" in element.attributes,
   (element) => element.tag === "dialog" && !("open" in element.attributes),
   (element) => element.tag === "template",
-  (element) =>
-    element.tag === "input" && element.attributes.type === "hidden",
+  (element) => element.tag === "input" && element.attributes.type === "hidden",
   (element) =>
     element.parent?.tag === "details" &&
     !("open" in element.parent.attributes) &&
@@ -795,10 +802,17 @@ class TreeConverter {
       viewport: this.viewport,
       parentVars,
     });
-    const styles = computeStyles(simple, this.rules, vars, inline, parentStyles, {
-      viewport: this.viewport,
-      parentVars: vars,
-    });
+    const styles = computeStyles(
+      simple,
+      this.rules,
+      vars,
+      inline,
+      parentStyles,
+      {
+        viewport: this.viewport,
+        parentVars: vars,
+      },
+    );
     this.applyPresentationAttributes(element, styles);
 
     const hasElementChild = element.children.some(
@@ -808,7 +822,13 @@ class TreeConverter {
       tag: element.tag,
       classes: simple.classes,
       styles,
-      children: this.buildChildren(element, simple, styles, vars, hasElementChild),
+      children: this.buildChildren(
+        element,
+        simple,
+        styles,
+        vars,
+        hasElementChild,
+      ),
     };
     if (element.attributes.id) node.id = element.attributes.id;
     if (HIDDEN_RULES.some((rule) => rule(element, styles))) node.hidden = true;
@@ -838,7 +858,10 @@ class TreeConverter {
           children.push({
             tag: "span",
             classes: [],
-            styles: { ...TreeConverter.typographyOf(styles), display: "inline" },
+            styles: {
+              ...TreeConverter.typographyOf(styles),
+              display: "inline",
+            },
             text,
             children: [],
           });
@@ -860,10 +883,18 @@ class TreeConverter {
     vars: Record<string, string>,
     elementStyles: StyleMap,
   ): CaptureNode | null {
-    const styles = computeStyles(simple, this.rules, vars, {}, elementStyles, {
-      viewport: this.viewport,
-      parentVars: vars,
-    }, which);
+    const styles = computeStyles(
+      simple,
+      this.rules,
+      vars,
+      {},
+      elementStyles,
+      {
+        viewport: this.viewport,
+        parentVars: vars,
+      },
+      which,
+    );
     const content = styles.content;
     delete styles.content;
     if (content === "none" || content === "normal") return null;
@@ -926,9 +957,7 @@ class TreeConverter {
     return inherited;
   }
 
-  private static pickAttributes(
-    element: HtmlElement,
-  ): Record<string, string> {
+  private static pickAttributes(element: HtmlElement): Record<string, string> {
     const picked: Record<string, string> = {};
     for (const [name, value] of Object.entries(element.attributes)) {
       if (name.startsWith("data-") || KEPT_ATTRIBUTES.has(name)) {
@@ -959,7 +988,8 @@ class TreeConverter {
         break;
       }
       case "input": {
-        const value = element.attributes.value || element.attributes.placeholder;
+        const value =
+          element.attributes.value || element.attributes.placeholder;
         if (value) node.text = value;
         break;
       }
@@ -986,7 +1016,8 @@ function buildAnalysis(
   for (const element of walkElements(document)) {
     if (element.tag !== "meta") continue;
     const key = element.attributes.property ?? element.attributes.name ?? "";
-    if (key && element.attributes.content) meta[key] = element.attributes.content;
+    if (key && element.attributes.content)
+      meta[key] = element.attributes.content;
   }
   const breakpoints = new Set<number>();
   for (const match of sourceCss.matchAll(/(?:min|max)-width:\s*([\d.]+)px/g)) {
@@ -1002,7 +1033,8 @@ function buildAnalysis(
     css: {
       sheets: 0,
       rules: rules.length,
-      hoverRules: rules.filter((rule) => rule.selector.includes(":hover")).length,
+      hoverRules: rules.filter((rule) => rule.selector.includes(":hover"))
+        .length,
       reducedMotion: sourceCss.includes("prefers-reduced-motion"),
       breakpoints: [...breakpoints].sort((a, b) => a - b),
       animations: [...animations],
@@ -1048,11 +1080,15 @@ class FetchCaptureJob {
     }
     this.document = parseHtml(await response.text());
     this.title =
-      textOf(findElement(this.document, "title") ?? this.document) || this.route;
+      textOf(findElement(this.document, "title") ?? this.document) ||
+      this.route;
   }
 
   private async loadStyles(): Promise<void> {
-    const collector = new PageStylesheetCollector(this.routeUrl, this.sourceCss);
+    const collector = new PageStylesheetCollector(
+      this.routeUrl,
+      this.sourceCss,
+    );
     this.rules = await collector.collect(this.document);
   }
 
@@ -1087,7 +1123,12 @@ class FetchCaptureJob {
       children: [],
     };
     ImageCollector.apply(root, this.images);
-    return { title: this.title, root, theme: this.theme, analysis: this.analysis };
+    return {
+      title: this.title,
+      root,
+      theme: this.theme,
+      analysis: this.analysis,
+    };
   }
 }
 

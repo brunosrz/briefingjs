@@ -6,13 +6,25 @@ import { describe, expect, test } from "bun:test";
 import { generateFig, resolveFamily } from "../src/emit/fig-bundle.ts";
 import { readFig } from "../src/emit/fig-file.ts";
 
-const no = (tag, extra = {}) => ({ tag, classes: [], styles: {}, children: [], ...extra });
+const no = (tag, extra = {}) => ({
+  tag,
+  classes: [],
+  styles: {},
+  children: [],
+  ...extra,
+});
 
 function bundleWith(root) {
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
-    project: { folder: ".", name: "p", framework: "html", packageManager: null, devScript: null },
+    project: {
+      folder: ".",
+      name: "p",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
     captureMode: "browser",
     theme: { light: {}, dark: {} },
     components: [],
@@ -41,17 +53,29 @@ describe("text runs", () => {
       children: [
         no("h1", {
           rect: { x: 137, y: 175, width: 556, height: 345 },
-          styles: { color: "rgb(24, 24, 27)", "font-size": "83px", "line-height": "86px" },
+          styles: {
+            color: "rgb(24, 24, 27)",
+            "font-size": "83px",
+            "line-height": "86px",
+          },
           children: [
             no("span", {
               text: "Transformo ideias complexas em",
               rect: { x: 137, y: 161, width: 508, height: 285 },
-              styles: { color: "rgb(24, 24, 27)", "font-size": "83px", display: "inline" },
+              styles: {
+                color: "rgb(24, 24, 27)",
+                "font-size": "83px",
+                display: "inline",
+              },
             }),
             no("span", {
               text: "software útil.",
               rect: { x: 137, y: 420, width: 451, height: 113 },
-              styles: { color: "rgb(0, 112, 243)", "font-size": "83px", display: "inline" },
+              styles: {
+                color: "rgb(0, 112, 243)",
+                "font-size": "83px",
+                display: "inline",
+              },
             }),
           ],
         }),
@@ -81,7 +105,11 @@ describe("text runs", () => {
         no("span", {
           text: "Conheça meus projetos",
           rect: { x: 10, y: 10, width: 150, height: 18 },
-          styles: { "font-size": "13px", "line-height": "18px", "white-space": "nowrap" },
+          styles: {
+            "font-size": "13px",
+            "line-height": "18px",
+            "white-space": "nowrap",
+          },
         }),
       ],
     });
@@ -111,7 +139,11 @@ describe("text runs", () => {
       ],
     });
     const bundle = bundleWith(root);
-    bundle.screens[0].size = { name: "mobile·light·pt-BR", width: 420, height: 840 };
+    bundle.screens[0].size = {
+      name: "mobile·light·pt-BR",
+      width: 420,
+      height: 840,
+    };
     const { mensagem } = readFig(generateFig(bundle), "Message");
     const frame = mensagem.nodeChanges.find(
       (n) => n.type === "FRAME" && n.name.includes("mobile"),
@@ -127,7 +159,9 @@ describe("text runs", () => {
   });
 
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {
-    expect(resolveFamily('"JetBrains Mono", ui-monospace, monospace')).toBe("Roboto Mono");
+    expect(resolveFamily('"JetBrains Mono", ui-monospace, monospace')).toBe(
+      "Roboto Mono",
+    );
     expect(resolveFamily('"Segoe WPC", "Segoe UI", sans-serif')).toBe("Inter");
     expect(resolveFamily("Inter, sans-serif")).toBe("Inter");
     expect(

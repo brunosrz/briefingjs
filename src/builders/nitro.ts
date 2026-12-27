@@ -44,23 +44,9 @@ import {
   resolve,
 } from "node:path";
 import { findBrowser } from "../capture/browser.js";
-import {
-  applyTreeImages,
-  type RouteCapture,
-} from "../capture/capture.js";
+import { applyTreeImages, type RouteCapture } from "../capture/capture.js";
+import type { compareAll } from "../compare/compare.js";
 import { applyComponents, detectComponents } from "../core/components.js";
-import { CSS_PROPERTIES } from "../core/css.js";
-import { annotateLibrary, recognizeLibrary } from "../core/library.js";
-import type {
-  CaptureBundle,
-  Screen,
-  ThemeTokens,
-} from "../core/model.js";
-import {
-  detectProject,
-  discoverRoutes as discoverSourceRoutes,
-} from "../core/project.js";
-import { compareAll } from "../compare/compare.js";
 import {
   type Breakpoint,
   BriefingError,
@@ -69,63 +55,69 @@ import {
   type BundleGraph,
   describeError,
   type EmitResult,
-  type Reference,
   type ProductionServer,
+  type Reference,
   type ResolvedSite,
   type ScreenshotPair,
 } from "../core/contracts.js";
+import { CSS_PROPERTIES } from "../core/css.js";
 import { bundleToGraph, referenceFromBundle } from "../core/graph.js";
+import { annotateLibrary, recognizeLibrary } from "../core/library.js";
+import type { CaptureBundle, Screen, ThemeTokens } from "../core/model.js";
 import { decodePng } from "../core/png.js";
 import {
+  detectProject,
+  discoverRoutes as discoverSourceRoutes,
+} from "../core/project.js";
+import {
   BUILDER_LIMITATIONS,
-  captureDoSite,
   type CaptureConfigInput,
   type CaptureState,
+  captureDoSite,
   detectBuilder,
   detectPackageManager,
   type LocaleAxis,
   loadConfig,
   normalizeLocaleAxis,
-  readPackageJson,
   type ResolvedCapture,
+  readPackageJson,
   resolveCapture,
   resolveSites,
   type ThemeAxis,
 } from "../detect/detect.js";
 import { emitAll } from "../emit/emit.js";
 import {
-  countTreeNodes,
-  polishAgainstGabarito,
-  runStageOneParserBuild,
-} from "./stages.js";
-import {
   buildInteractionGraph,
-  canonicalizeUrl,
-  captureDoctor,
-  captureHash,
   type CaptureEvent,
+  canonicalizeUrl,
+  captureHash,
   classifyCaptureEvents,
   describeCaptureEvent,
   type EngineInventory,
-  inventoryEngine,
   type InteractionGraph,
+  inventoryEngine,
   parseSitemapRoutes,
   type ScreenSignature,
   screenSignature,
 } from "./capture-extras.js";
+import {
+  countTreeNodes,
+  polishAgainstGabarito,
+  runStageOneParserBuild,
+} from "./stages.js";
 
 export {
   buildInteractionGraph,
+  type CaptureEvent,
   canonicalizeCaptureValue,
   canonicalizeUrl,
   captureDoctor,
   captureHash,
-  type CaptureEvent,
   classifyCaptureEvents,
   type DriverDoctor,
   type EngineInventory,
-  inventoryEngine,
   type InteractionGraph,
+  inventoryEngine,
   parseSitemapRoutes,
   type ScreenSignature,
   screenSignature,
@@ -441,7 +433,12 @@ export async function serveProduction(
     spaFallback: boolean,
   ): Promise<ProductionServer> => {
     const servidor = await serveStaticDir(folder, { port: porta, spaFallback });
-    return { ...servidor, builder: site.builder, artifact: folder, limitations };
+    return {
+      ...servidor,
+      builder: site.builder,
+      artifact: folder,
+      limitations,
+    };
   };
 
   switch (site.builder) {
@@ -610,10 +607,8 @@ export function normalizeRoute(bruto: string, base: string): string | null {
     path = url.pathname;
   }
   path = path.replace(/\/{2,}/g, "/");
-  if (path.endsWith("/index.html"))
-    path = path.slice(0, -"index.html".length);
-  if (path.length > 1 && path.endsWith("/"))
-    path = path.slice(0, -1);
+  if (path.endsWith("/index.html")) path = path.slice(0, -"index.html".length);
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
   if (path === "") path = "/";
   if (EXTENSOES_NAO_ROTA.test(path)) return null;
   if (path.startsWith("/api/") || path === "/api") return null;
@@ -678,7 +673,7 @@ export function routesFromEngineOutput(
       }
       for (const input of entries) {
         const path = join(folder, input);
-        let info;
+        let info: ReturnType<typeof statSync>;
         try {
           info = statSync(path);
         } catch {
@@ -839,7 +834,8 @@ export async function discoverRoutes(
   register("/", "root");
 
   const excluidas = capture.excludeRoutes.map(globToRegExp);
-  const fora = (route: string): boolean => excluidas.some((re) => re.test(route));
+  const fora = (route: string): boolean =>
+    excluidas.some((re) => re.test(route));
 
   // Crawl do servido: BFS a partir das sementes, só mesmo origem,
   // só HTML 200. É o que cobre vanilla (links entre .html) e o
@@ -1007,7 +1003,8 @@ export function planScreens(input: {
   ): boolean =>
     (!state.routes || state.routes.includes(route)) &&
     (!state.breakpoints || state.breakpoints.includes(breakpoint.name)) &&
-    (!state.themes || (theme !== undefined && state.themes.includes(theme.name))) &&
+    (!state.themes ||
+      (theme !== undefined && state.themes.includes(theme.name))) &&
     (!state.locales ||
       (locale !== undefined && state.locales.includes(locale.name)));
   const screens: PlannedScreen[] = [];
@@ -1430,7 +1427,7 @@ const ESPERAR_LESS = `(async () => {
       const candidates = [
         link.id ? "less:" + link.id : null,
         fileName ? "less:" + fileName : null,
-        fileName ? "less:" + fileName.replace(/\.[^.]+$/, "") : null,
+        fileName ? "less:" + fileName.replace(/.[^.]+$/, "") : null,
       ].filter(Boolean);
       const gerado = candidates.length
         ? candidates.some((id) => document.getElementById(id))
@@ -2465,7 +2462,8 @@ function pageRasterizer(page: CapturePage) {
     let result: Uint8Array | null = null;
     try {
       const base64 = Buffer.from(input.bytes).toString("base64");
-      const mime = input.contentType.split(";")[0] ||
+      const mime =
+        input.contentType.split(";")[0] ||
         (input.src.endsWith(".svg") ? "image/svg+xml" : "image/webp");
       const dataUrl = await page.evaluate<string | null>(
         `(async () => {
@@ -2950,9 +2948,11 @@ async function abrirCdp(binario: string): Promise<CaptureDriver> {
             awaitPromise: true,
           });
           const resultado = resposta.result?.result as
-            { value?: T } | undefined;
+            | { value?: T }
+            | undefined;
           const excecao = resposta.result?.exceptionDetails as
-            { exception?: { description?: string }; text?: string } | undefined;
+            | { exception?: { description?: string }; text?: string }
+            | undefined;
           if (excecao)
             throw new Error(
               excecao.exception?.description ??
@@ -3122,7 +3122,8 @@ export async function captureProduction(
           );
           for (const href of links) {
             const destination = normalizeRoute(href, baseUrl);
-            if (!destination || excluidas.some((re) => re.test(destination))) continue;
+            if (!destination || excluidas.some((re) => re.test(destination)))
+              continue;
             if (!routes.includes(destination)) {
               if (routes.length >= captureEfetiva.maxRoutes) {
                 warnings.push(
@@ -3131,7 +3132,9 @@ export async function captureProduction(
                 continue;
               }
               routes.push(destination);
-              descobertas.sources[destination] = [`crawl renderizado (de ${route})`];
+              descobertas.sources[destination] = [
+                `crawl renderizado (de ${route})`,
+              ];
               proximas.push(destination);
             }
           }
@@ -3146,7 +3149,9 @@ export async function captureProduction(
       fila = proximas;
       profundidade++;
     }
-    routes.sort((a, b) => (a === "/" ? -1 : b === "/" ? 1 : a.localeCompare(b)));
+    routes.sort((a, b) =>
+      a === "/" ? -1 : b === "/" ? 1 : a.localeCompare(b),
+    );
   }
 
   let plano: PlannedScreen[];
@@ -3219,7 +3224,10 @@ export async function captureProduction(
       const url = variantUrl(baseUrl, screen, localeIsDefault);
       const pagina = await driver.novaPagina(setup);
       try {
-        await pagina.setViewport(screen.breakpoint.width, screen.breakpoint.height);
+        await pagina.setViewport(
+          screen.breakpoint.width,
+          screen.breakpoint.height,
+        );
         await pagina.goto(url);
         await pagina.evaluate(ASSENTAR_PAGINA);
         const declaracao = await pagina.evaluate<{
@@ -3308,14 +3316,19 @@ export async function captureProduction(
           warnings.push(mensagem);
         }
 
-        const captureMode =
-          await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());
+        const captureMode = await pagina.evaluate<CapturaComLimitacoes>(
+          scriptExtrator(),
+        );
         if (!captureMode?.root)
           throw new BriefingError(
             "CAPTURE_FAILED",
             `captureMode vazia em ${url} (${screen.variantName})`,
           );
-        await applyTreeImages(captureMode.root, new URL(url), pageRasterizer(pagina));
+        await applyTreeImages(
+          captureMode.root,
+          new URL(url),
+          pageRasterizer(pagina),
+        );
         await applyChartImages(pagina, captureMode.root);
         theme = mergeTheme(theme, captureMode.theme);
         analysis ??= captureMode.analysis;
@@ -3381,7 +3394,9 @@ export async function captureProduction(
             `${mensagem} (capture.resources.strict=false: limitação nomeada)`,
           );
         }
-        for (const [name, total] of Object.entries(captureMode.reconhecidos ?? {}))
+        for (const [name, total] of Object.entries(
+          captureMode.reconhecidos ?? {},
+        ))
           reconhecidosTotais[name] = (reconhecidosTotais[name] ?? 0) + total;
         animacoesTotais.total += captureMode.animations?.total ?? 0;
         animacoesTotais.infinite += captureMode.animations?.infinitas ?? 0;
@@ -3397,9 +3412,14 @@ export async function captureProduction(
           if (screen.state) await pagina.evaluate(scriptAcoes(screen.state));
           else await pagina.evaluate(RESET_BASE_STATE);
           await esperarEstabilidade(pagina, captureEfetiva);
-          const repetida =
-            await pagina.evaluate<CapturaComLimitacoes>(scriptExtrator());
-          await applyTreeImages(repetida.root, new URL(url), pageRasterizer(pagina));
+          const repetida = await pagina.evaluate<CapturaComLimitacoes>(
+            scriptExtrator(),
+          );
+          await applyTreeImages(
+            repetida.root,
+            new URL(url),
+            pageRasterizer(pagina),
+          );
           await applyChartImages(pagina, repetida.root);
           const assinaturaRepetida = screenSignature(repetida.root);
           if (assinaturaRepetida.hash !== signature.hash) {
@@ -3468,7 +3488,8 @@ export async function captureProduction(
           variant: screen.variantName,
           limitations: captureMode.limitations ?? [],
           limitationsTotal:
-            captureMode.limitationsTotal ?? (captureMode.limitations ?? []).length,
+            captureMode.limitationsTotal ??
+            (captureMode.limitations ?? []).length,
           limitationsTruncated: captureMode.limitationsTruncated ?? 0,
           stability,
           events: pagina.events(),
@@ -3497,7 +3518,7 @@ export async function captureProduction(
   // idioma×estado), não só da rota — variante não some no dedupe.
   const chaveVariante = (t: CapturedScreen): string =>
     `${t.route}|${t.themeName ?? ""}|${t.language ?? ""}|${t.state ?? ""}`;
-  const unicas = [...new Set(screens.map(chaveVariante))].flatMap((chave) => {
+  const _unicas = [...new Set(screens.map(chaveVariante))].flatMap((chave) => {
     const daVariante = screens.filter((t) => chaveVariante(t) === chave);
     const maior = daVariante.reduce((a, b) =>
       b.size.width > a.size.width ? b : a,
@@ -3519,17 +3540,17 @@ export async function captureProduction(
     }
     const annotate = (a: Screen["root"], b: Screen["root"]): void => {
       for (const prop of [
-        "color", "background-color", "border-color", "fill", "stroke",
+        "color",
+        "background-color",
+        "border-color",
+        "fill",
+        "stroke",
       ]) {
         const va = a.styles[prop];
         const vb = b.styles[prop];
         if (va && va === vb && !va.includes("var(")) {
-          a.constantColors = [
-            ...new Set([...(a.constantColors ?? []), prop]),
-          ];
-          b.constantColors = [
-            ...new Set([...(b.constantColors ?? []), prop]),
-          ];
+          a.constantColors = [...new Set([...(a.constantColors ?? []), prop])];
+          b.constantColors = [...new Set([...(b.constantColors ?? []), prop])];
         }
       }
       a.children.forEach((filho, i) => {
@@ -3625,7 +3646,8 @@ export async function captureProduction(
   // página por combinação identificável nas três camadas.
   screens.forEach((screen, index) => {
     const referenceScreen = reference.screens[index] as
-      ((typeof reference.screens)[number] & Record<string, unknown>) | undefined;
+      | ((typeof reference.screens)[number] & Record<string, unknown>)
+      | undefined;
     if (referenceScreen) {
       if (screen.themeName) referenceScreen.theme = screen.themeName;
       if (screen.language) referenceScreen.locale = screen.language;
@@ -3638,7 +3660,8 @@ export async function captureProduction(
       referenceScreen.events = screen.events;
     }
     const captureScreen = reference.captureScreens[index] as
-      ((typeof reference.captureScreens)[number] & Record<string, unknown>) | undefined;
+      | ((typeof reference.captureScreens)[number] & Record<string, unknown>)
+      | undefined;
     if (captureScreen) {
       if (screen.themeName) captureScreen.themeName = screen.themeName;
       if (screen.language) captureScreen.language = screen.language;
@@ -3683,7 +3706,10 @@ export async function captureProduction(
   if (inventory) warnings.push(...inventory.limitations);
   const interactionGraph = captureEfetiva.interactionGraph
     ? buildInteractionGraph({
-        screens: screens.map((screen) => ({ route: screen.route, root: screen.root })),
+        screens: screens.map((screen) => ({
+          route: screen.route,
+          root: screen.root,
+        })),
         states: captureEfetiva.states,
         routes: routes,
       })
@@ -3733,7 +3759,10 @@ export async function captureProduction(
     },
     captureHash: hashCaptura,
     signatures: Object.fromEntries(
-      screens.map((screen) => [`${screen.route}@${screen.variant}`, screen.signature]),
+      screens.map((screen) => [
+        `${screen.route}@${screen.variant}`,
+        screen.signature,
+      ]),
     ),
     resources: {
       strict: captureEfetiva.resourcesStrict,
@@ -3802,7 +3831,14 @@ export async function captureProduction(
       `screenshot: ${screenshots.length} par(es) de determinismo (viewport, mesma screen duas vezes) ` +
         "alimentando o diff — fidelidade site × export exige render externo declared (screenshotRenders)",
     );
-  return { bundle, reference, graph, captureMode, screenshots, screenshotArtifacts };
+  return {
+    bundle,
+    reference,
+    graph,
+    captureMode,
+    screenshots,
+    screenshotArtifacts,
+  };
 }
 
 function mergeTheme(atual: ThemeTokens, novo: ThemeTokens): ThemeTokens {
@@ -3854,7 +3890,7 @@ export function collectCssSources(
     for (const input of entries) {
       if (ignorar.has(input) || input.startsWith(".")) continue;
       const path = join(folder, input);
-      let info;
+      let info: ReturnType<typeof statSync>;
       try {
         info = statSync(path);
       } catch {
@@ -3966,11 +4002,17 @@ export async function buildFigmaArtifacts(
       `(${stageOne.screens.map((s) => `${s.breakpoint} ${s.width}×${s.height}/${s.nodeCount} nós`).join(", ")}); ` +
       `theme ${stageOne.themeTokens.light} light/${stageOne.themeTokens.dark} dark`,
   );
-  const { bundle, reference, graph, captureMode, screenshots, screenshotArtifacts } =
-    await captureProduction(site, servidor.url, {
-      rotasDoMotor: options.rotasDoMotor ?? [],
-      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
-    });
+  const {
+    bundle,
+    reference,
+    graph,
+    captureMode,
+    screenshots,
+    screenshotArtifacts,
+  } = await captureProduction(site, servidor.url, {
+    rotasDoMotor: options.rotasDoMotor ?? [],
+    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+  });
   const polish = polishAgainstGabarito(
     stageOne,
     bundle.screens.map((screen) => ({
@@ -4112,7 +4154,9 @@ export async function buildFigmaArtifacts(
     );
   }
   const report = emitido.report as
-    FigmaArtifactsResult["report"] | null | undefined;
+    | FigmaArtifactsResult["report"]
+    | null
+    | undefined;
   if (!report)
     throw new BriefingError(
       "COMPARE_FAILED",

@@ -3,9 +3,21 @@
 // mesmo padrão de tests/briefingjs.test.mjs:
 //   bun test tests/capture.test.mjs
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  extractConfigKeys,
+  extractConfigList,
+  playwrightCacheDir,
+  playwrightRevision,
+} from "../src/builders/capture-extras.ts";
 import {
   briefingjsDevReload,
   buildInteractionGraph,
@@ -26,13 +38,6 @@ import {
   serveStaticDir,
   variantUrl,
 } from "../src/builders/nitro.ts";
-import {
-  extractConfigKeys,
-  extractConfigList,
-  playwrightCacheDir,
-  playwrightRevision,
-} from "../src/builders/capture-extras.ts";
-import { existsSync, readFileSync } from "node:fs";
 import {
   detectCaptureAxes,
   resolveCapture,
@@ -61,7 +66,9 @@ describe("normalizeRoute/extractLinksFromHtml", () => {
   test("normaliza interna e rejeita externa/asset/api", () => {
     expect(normalizeRoute("/sobre/", "http://x.test")).toBe("/sobre");
     expect(normalizeRoute("/index.html", "http://x.test")).toBe("/");
-    expect(normalizeRoute("pagina.html", "http://x.test/")).toBe("/pagina.html");
+    expect(normalizeRoute("pagina.html", "http://x.test/")).toBe(
+      "/pagina.html",
+    );
     expect(normalizeRoute("https://outro.test/a", "http://x.test")).toBeNull();
     expect(normalizeRoute("/logo.png", "http://x.test")).toBeNull();
     expect(normalizeRoute("/api/users", "http://x.test")).toBeNull();
@@ -88,14 +95,22 @@ describe("planScreens (combinatória com teto)", () => {
       breakpoints: [bp("mobile", 420, 840), bp("wide")],
       themes: [{ name: "light" }, { name: "dark" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
-      states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "#menu" }] }],
+      states: [
+        {
+          name: "menu",
+          routes: ["/"],
+          actions: [{ type: "click", selector: "#menu" }],
+        },
+      ],
       maxScreens: 256,
     });
     // / : 2bp×2×2×2estados=16; /sobre: 2×2×2×1=8
     expect(screens.length).toBe(24);
     const nomes = new Set(screens.map((t) => `${t.route}@${t.variantName}`));
     expect(nomes.size).toBe(24);
-    expect(screens.some((t) => t.variantName === "wide·dark·en·menu")).toBe(true);
+    expect(screens.some((t) => t.variantName === "wide·dark·en·menu")).toBe(
+      true,
+    );
   });
 
   test("variant simples mantém name do breakpoint (compatível)", () => {
@@ -116,18 +131,22 @@ describe("planScreens (combinatória com teto)", () => {
       breakpoints: [bp("mobile", 420, 840), bp("wide")],
       themes: [{ name: "light" }, { name: "dark" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
-      states: [{
-        name: "playground-grafo",
-        breakpoints: ["mobile", "wide"],
-        themes: ["light"],
-        locales: ["pt-BR"],
-        actions: [{ type: "click", selector: '[data-aba="grafo"]' }],
-      }],
+      states: [
+        {
+          name: "playground-grafo",
+          breakpoints: ["mobile", "wide"],
+          themes: ["light"],
+          locales: ["pt-BR"],
+          actions: [{ type: "click", selector: '[data-aba="grafo"]' }],
+        },
+      ],
       maxScreens: 256,
     });
     // Base 2×2×2=8 + estado só em claro/pt-BR nos 2 breakpoints.
     expect(screens.length).toBe(10);
-    const doEstado = screens.filter((t) => t.state?.name === "playground-grafo");
+    const doEstado = screens.filter(
+      (t) => t.state?.name === "playground-grafo",
+    );
     expect(doEstado.map((t) => t.variantName).sort()).toEqual([
       "mobile·light·pt-BR·playground-grafo",
       "wide·light·pt-BR·playground-grafo",
@@ -141,10 +160,13 @@ describe("planScreens (combinatória com teto)", () => {
         breakpoints: [bp("wide")],
         themes: [{ name: "light" }],
         locales: [{ name: "pt-BR" }],
-        states: [{
-          name: "menu", breakpoints: ["tablet"],
-          actions: [{ type: "click", selector: "#menu" }],
-        }],
+        states: [
+          {
+            name: "menu",
+            breakpoints: ["tablet"],
+            actions: [{ type: "click", selector: "#menu" }],
+          },
+        ],
         maxScreens: 256,
       }),
     ).toThrow(/tablet/);
@@ -166,11 +188,23 @@ describe("planScreens (combinatória com teto)", () => {
 
 describe("variantUrl", () => {
   test("language fora do padrão leva lang=; padrão não; query declared ganha", () => {
-    const screen = { route: "/", breakpoint: bp("wide"), locale: { name: "en" }, variantName: "x" };
-    expect(variantUrl("http://x.test", screen, false)).toBe("http://x.test/?lang=en");
+    const screen = {
+      route: "/",
+      breakpoint: bp("wide"),
+      locale: { name: "en" },
+      variantName: "x",
+    };
+    expect(variantUrl("http://x.test", screen, false)).toBe(
+      "http://x.test/?lang=en",
+    );
     expect(variantUrl("http://x.test", screen, true)).toBe("http://x.test/");
-    const declared = { ...screen, locale: { name: "en", query: { language: "en-US" } } };
-    expect(variantUrl("http://x.test", declared, false)).toBe("http://x.test/?language=en-US");
+    const declared = {
+      ...screen,
+      locale: { name: "en", query: { language: "en-US" } },
+    };
+    expect(variantUrl("http://x.test", declared, false)).toBe(
+      "http://x.test/?language=en-US",
+    );
   });
 });
 
@@ -178,20 +212,43 @@ describe("config capture (validação e resolução)", () => {
   test("state sem seletor / ação desconhecida / teto inválido falham legível", () => {
     const base = { sites: [{ root: "." }] };
     expect(() =>
-      validateConfig({ ...base, capture: { states: [{ name: "m", actions: [{ type: "click" }] }] } }),
+      validateConfig({
+        ...base,
+        capture: { states: [{ name: "m", actions: [{ type: "click" }] }] },
+      }),
     ).toThrow(/exige selector/);
-    expect(() =>
-      validateConfig({ ...base, capture: { states: [{ name: "m", actions: [{ type: "explodir", selector: "#x" }] }] } }),
-    ).toThrow(/type precisa ser/);
-    expect(() => validateConfig({ ...base, capture: { maxScreens: 0 } })).toThrow(/maxScreens/);
-    expect(() => validateConfig({ ...base, capture: { desconhecido: 1 } })).toThrow(/chave desconhecida/);
     expect(() =>
       validateConfig({
         ...base,
         capture: {
-          themes: ["claro", { name: "escuro", attributes: { "data-tema": "escuro" } }],
+          states: [
+            { name: "m", actions: [{ type: "explodir", selector: "#x" }] },
+          ],
+        },
+      }),
+    ).toThrow(/type precisa ser/);
+    expect(() =>
+      validateConfig({ ...base, capture: { maxScreens: 0 } }),
+    ).toThrow(/maxScreens/);
+    expect(() =>
+      validateConfig({ ...base, capture: { desconhecido: 1 } }),
+    ).toThrow(/chave desconhecida/);
+    expect(() =>
+      validateConfig({
+        ...base,
+        capture: {
+          themes: [
+            "claro",
+            { name: "escuro", attributes: { "data-tema": "escuro" } },
+          ],
           locales: ["pt-BR", "en"],
-          states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "[data-menu]" }] }],
+          states: [
+            {
+              name: "menu",
+              routes: ["/"],
+              actions: [{ type: "click", selector: "[data-menu]" }],
+            },
+          ],
           stability: { windowMs: 300, strict: true },
           animation: "sample",
           animationSampleMs: 500,
@@ -269,11 +326,20 @@ describe("descoberta de routes", () => {
       join(root, "sobre.html"),
       '<html><body><a href="/">Início</a><a href="/equipe.html">Equipe</a></body></html>',
     );
-    writeFileSync(join(root, "equipe.html"), "<html><body>Equipe</body></html>");
+    writeFileSync(
+      join(root, "equipe.html"),
+      "<html><body>Equipe</body></html>",
+    );
     const servidor = await serveStaticDir(root);
     try {
-      const capture = resolveCapture(root, { capture: { themes: [], locales: [] } });
-      const descobertas = await discoverRoutes(siteFalso(root), servidor.url, capture);
+      const capture = resolveCapture(root, {
+        capture: { themes: [], locales: [] },
+      });
+      const descobertas = await discoverRoutes(
+        siteFalso(root),
+        servidor.url,
+        capture,
+      );
       expect(descobertas.routes).toEqual(["/", "/equipe.html", "/sobre.html"]);
       expect(descobertas.sources["/sobre.html"].join(" ")).toContain("crawl");
       expect(descobertas.localesFromHtml.sort()).toEqual(["en", "pt-BR"]);
@@ -308,9 +374,6 @@ describe("descoberta de routes", () => {
     }
   });
 
-  test("override de rotas desliga a descoberta", async () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
-
   test("override de routes desliga a descoberta", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     const capture = resolveCapture(root, {});
@@ -320,15 +383,23 @@ describe("descoberta de routes", () => {
       capture,
     );
     expect(descobertas.routes).toEqual(["/so-esta"]);
-    expect(descobertas.sources["/so-esta"]).toEqual(["override (config/--routes)"]);
+    expect(descobertas.sources["/so-esta"]).toEqual([
+      "override (config/--routes)",
+    ]);
   });
 
   test("motor: prerender .output/public + routeTree TanStack, dinâmica declared", () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     mkdirSync(join(root, ".output", "public", "sobre"), { recursive: true });
     mkdirSync(join(root, "src"), { recursive: true });
-    writeFileSync(join(root, ".output", "public", "index.html"), "<html></html>");
-    writeFileSync(join(root, ".output", "public", "sobre", "index.html"), "<html></html>");
+    writeFileSync(
+      join(root, ".output", "public", "index.html"),
+      "<html></html>",
+    );
+    writeFileSync(
+      join(root, ".output", "public", "sobre", "index.html"),
+      "<html></html>",
+    );
     writeFileSync(join(root, ".output", "public", "404.html"), "<html></html>");
     writeFileSync(
       join(root, "src", "routeTree.gen.ts"),
@@ -347,22 +418,53 @@ describe("descoberta de routes", () => {
 describe("events de recurso/console (classificação)", () => {
   test("CSS/JS mesma origin falho é crítico; resto é limitação nomeada", () => {
     const events = [
-      { kind: "response", url: "http://127.0.0.1:9/app.css", status: 404, resourceType: "stylesheet" },
-      { kind: "requestfailed", url: "http://127.0.0.1:9/chunk.js", resourceType: "script", failure: "net::ERR_FAILED" },
-      { kind: "response", url: "http://127.0.0.1:9/foto.png", status: 404, resourceType: "image" },
-      { kind: "response", url: "https://cdn.externo.test/lib.css", status: 404, resourceType: "stylesheet" },
+      {
+        kind: "response",
+        url: "http://127.0.0.1:9/app.css",
+        status: 404,
+        resourceType: "stylesheet",
+      },
+      {
+        kind: "requestfailed",
+        url: "http://127.0.0.1:9/chunk.js",
+        resourceType: "script",
+        failure: "net::ERR_FAILED",
+      },
+      {
+        kind: "response",
+        url: "http://127.0.0.1:9/foto.png",
+        status: 404,
+        resourceType: "image",
+      },
+      {
+        kind: "response",
+        url: "https://cdn.externo.test/lib.css",
+        status: 404,
+        resourceType: "stylesheet",
+      },
       { kind: "console", level: "error", text: "boom" },
       { kind: "console", level: "log", text: "oi" },
       { kind: "pageerror", text: "TypeError: x" },
     ];
-    const classificados = classifyCaptureEvents(events, "http://127.0.0.1:9", "/");
+    const classificados = classifyCaptureEvents(
+      events,
+      "http://127.0.0.1:9",
+      "/",
+    );
     expect(classificados.critical.length).toBe(2);
     expect(classificados.limitations.join(" ")).toContain("foto.png");
-    expect(classificados.limitations.join(" ")).toContain("console.error: boom");
-    expect(classificados.limitations.join(" ")).toContain("pageerror: TypeError");
+    expect(classificados.limitations.join(" ")).toContain(
+      "console.error: boom",
+    );
+    expect(classificados.limitations.join(" ")).toContain(
+      "pageerror: TypeError",
+    );
     expect(classificados.limitations.join(" ")).not.toContain("oi");
     expect(classificados.counts).toEqual({
-      requestfailed: 1, responseError: 3, console: 2, pageerror: 1,
+      requestfailed: 1,
+      responseError: 3,
+      console: 2,
+      pageerror: 1,
     });
   });
 });
@@ -390,21 +492,34 @@ describe("determinismo (canonicalização/hash/signature)", () => {
 
   test("signature cobre text/imagens/fontes/animações/canvas", () => {
     const root = {
-      tag: "body", classes: [], styles: { "font-family": "Inter" },
+      tag: "body",
+      classes: [],
+      styles: { "font-family": "Inter" },
       children: [
         { tag: "h1", classes: [], styles: {}, text: "Título", children: [] },
         {
-          tag: "img", classes: [], styles: {}, attributes: { src: "/a.png" },
-          image: { src: "/a.png", data: "QUJD" }, children: [],
+          tag: "img",
+          classes: [],
+          styles: {},
+          attributes: { src: "/a.png" },
+          image: { src: "/a.png", data: "QUJD" },
+          children: [],
         },
         {
-          tag: "canvas", classes: [], styles: {},
+          tag: "canvas",
+          classes: [],
+          styles: {},
           image: { src: "canvas:1", data: "REVG", width: 10, height: 20 },
           children: [],
         },
         {
-          tag: "div", classes: [], styles: {}, children: [],
-          animations: [{ kind: "CSSAnimation", name: "girar", iterations: "infinita" }],
+          tag: "div",
+          classes: [],
+          styles: {},
+          children: [],
+          animations: [
+            { kind: "CSSAnimation", name: "girar", iterations: "infinita" },
+          ],
         },
       ],
     };
@@ -420,19 +535,38 @@ describe("determinismo (canonicalização/hash/signature)", () => {
   test("grafo de interação como dado (links + states)", () => {
     const grafo = buildInteractionGraph({
       routes: ["/", "/sobre"],
-      screens: [{
-        route: "/",
-        root: {
-          tag: "body", children: [
-            { tag: "a", attributes: { href: "/sobre" }, children: [] },
-            { tag: "a", attributes: { href: "https://externo.test/" }, children: [] },
-          ],
+      screens: [
+        {
+          route: "/",
+          root: {
+            tag: "body",
+            children: [
+              { tag: "a", attributes: { href: "/sobre" }, children: [] },
+              {
+                tag: "a",
+                attributes: { href: "https://externo.test/" },
+                children: [],
+              },
+            ],
+          },
         },
-      }],
-      states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "#menu" }] }],
+      ],
+      states: [
+        {
+          name: "menu",
+          routes: ["/"],
+          actions: [{ type: "click", selector: "#menu" }],
+        },
+      ],
     });
-    expect(grafo.edges).toContainEqual({ from: "route:/", to: "route:/sobre", kind: "link" });
-    expect(grafo.edges.some((e) => e.kind === "state" && e.detail.includes("#menu"))).toBe(true);
+    expect(grafo.edges).toContainEqual({
+      from: "route:/",
+      to: "route:/sobre",
+      kind: "link",
+    });
+    expect(
+      grafo.edges.some((e) => e.kind === "state" && e.detail.includes("#menu")),
+    ).toBe(true);
   });
 });
 
@@ -499,7 +633,8 @@ describe("inventário de leitura do motor", () => {
   });
 
   test("doctor: revisão/cache do Playwright parseados", () => {
-    const exe = "/home/u/.cache/ms-playwright/chromium-1260/chrome-linux/chrome";
+    const exe =
+      "/home/u/.cache/ms-playwright/chromium-1260/chrome-linux/chrome";
     expect(playwrightRevision(exe)).toBe("1260");
     expect(playwrightCacheDir(exe)).toBe("/home/u/.cache/ms-playwright");
   });
@@ -551,11 +686,19 @@ describe("captureMode real: resources críticos e console", () => {
         "<body><h1>Oi</h1><script>console.error('erro proposital')</script></body></html>",
       { resources: { strict: false } },
     );
-    expect(resultado.captureMode.resources.critical.join(" ")).toContain("sumiu.css");
-    expect(resultado.captureMode.limitations.join(" ")).toContain("limitação nomeada");
-    expect(resultado.captureMode.limitations.join(" ")).toContain("console.error");
+    expect(resultado.captureMode.resources.critical.join(" ")).toContain(
+      "sumiu.css",
+    );
+    expect(resultado.captureMode.limitations.join(" ")).toContain(
+      "limitação nomeada",
+    );
+    expect(resultado.captureMode.limitations.join(" ")).toContain(
+      "console.error",
+    );
     expect(resultado.captureMode.captureHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(resultado.captureMode.limitationMap.gate.comparator).toBe("captureMode-limitations");
+    expect(resultado.captureMode.limitationMap.gate.comparator).toBe(
+      "captureMode-limitations",
+    );
     expect(resultado.captureMode.reference).toBe(true);
   }, 60_000);
 
@@ -567,8 +710,12 @@ describe("captureMode real: resources críticos e console", () => {
       { resources: { strict: false } },
       { "estilo.less": "@color: red; h1 { color: @color; }" },
     );
-    expect(resultado.captureMode.limitations.join(" ")).toContain("Less não compilou");
-    expect(resultado.captureMode.limitations.join(" ")).toContain("/estilo.less");
+    expect(resultado.captureMode.limitations.join(" ")).toContain(
+      "Less não compilou",
+    );
+    expect(resultado.captureMode.limitations.join(" ")).toContain(
+      "/estilo.less",
+    );
   }, 60_000);
 
   test("Less que compila e remove o link não vira pendência fantasma", async () => {
@@ -629,7 +776,9 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
         (l) => l.feature === "animation" && l.status === "limitacao",
       ),
     ).toBe(true);
-    expect(screen.limitationsTotal).toBeGreaterThanOrEqual(screen.limitations.length);
+    expect(screen.limitationsTotal).toBeGreaterThanOrEqual(
+      screen.limitations.length,
+    );
     expect(screen.limitationsTruncated).toBe(
       screen.limitationsTotal - screen.limitations.length,
     );
@@ -643,7 +792,12 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
         <div class="react-pdf__Document"><div class="page"><div class="textLayer">Texto do PDF</div><canvas width="10" height="10"></canvas></div></div>
       </body></html>`,
     );
-    expect(resultado.captureMode.recognizers).toEqual({ monaco: 1, xterm: 1, pdf: 1, grafico: 0 });
+    expect(resultado.captureMode.recognizers).toEqual({
+      monaco: 1,
+      xterm: 1,
+      pdf: 1,
+      grafico: 0,
+    });
     const screen = resultado.bundle.screens[0];
     const reconhecidos = [];
     const walk = (no) => {
@@ -680,7 +834,7 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
     writeFileSync(
       join(root, "index.html"),
       '<html><body><div id="app"></div><script>' +
-        'document.getElementById("app").innerHTML = \'<a href="/route-\' + \'spa">SPA</a>\';' +
+        "document.getElementById(\"app\").innerHTML = '<a href=\"/route-' + 'spa\">SPA</a>';" +
         "</script></body></html>",
     );
     // Sem arquivo da rota: fonte/fetch não acham; fallback SPA serve.
@@ -704,7 +858,10 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
 
   test("dev reload opt-in grava rotulado não-reference", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-devreload-"));
-    writeFileSync(join(root, "index.html"), "<html><body><h1>Dev</h1></body></html>");
+    writeFileSync(
+      join(root, "index.html"),
+      "<html><body><h1>Dev</h1></body></html>",
+    );
     const servidor = await serveStaticDir(root);
     try {
       const plugin = briefingjsDevReload({ url: servidor.url, root });
@@ -715,7 +872,9 @@ describe("captureMode real: animação, reconhecedores, repetição", () => {
       );
       expect(gravado.reference).toBe(false);
       expect(gravado.label).toContain("NÃO é reference");
-      expect(existsSync(join(root, "export", "site", "dev-capture.json"))).toBe(true);
+      expect(existsSync(join(root, "export", "site", "dev-capture.json"))).toBe(
+        true,
+      );
     } finally {
       await servidor.close();
     }
@@ -728,8 +887,14 @@ describe("captureMode real: .output/figma opt-in", () => {
     for (const outputFigma of [false, true]) {
       const root = mkdtempSync(join(tmpdir(), "briefing-output-figma-"));
       mkdirSync(join(root, ".output", "public"), { recursive: true });
-      writeFileSync(join(root, "index.html"), "<html><body><h1>Oi</h1></body></html>");
-      writeFileSync(join(root, ".output", "public", "index.html"), "<html><body><h1>Oi</h1></body></html>");
+      writeFileSync(
+        join(root, "index.html"),
+        "<html><body><h1>Oi</h1></body></html>",
+      );
+      writeFileSync(
+        join(root, ".output", "public", "index.html"),
+        "<html><body><h1>Oi</h1></body></html>",
+      );
       const servidor = await serveStaticDir(root);
       const capture = resolveCapture(root, {
         capture: { themes: [], locales: [], outputFigma },
@@ -744,7 +909,9 @@ describe("captureMode real: .output/figma opt-in", () => {
         const espelho = join(root, "figma", "briefing.fig");
         // engineOutputDir(root) = root (vanilla): espelho em figma/
         expect(existsSync(espelho)).toBe(outputFigma);
-        const manifesto = JSON.parse(readFileSync(resultado.manifestPath, "utf8"));
+        const manifesto = JSON.parse(
+          readFileSync(resultado.manifestPath, "utf8"),
+        );
         expect(manifesto.run.captureHash).toMatch(/^[0-9a-f]{64}$/);
         expect(manifesto.run.canonicalUrl).toBe("http://<origin-local>");
         expect(manifesto.run.capture.limitationMap.gate.comparator).toBe(

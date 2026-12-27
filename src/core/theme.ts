@@ -104,8 +104,7 @@ export function parseCssVariables(css: string): {
       continue;
     }
     for (const m of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);?/g))
-      if (m[1] && m[2]?.trim())
-        (isDark ? dark : light)[m[1]] = m[2].trim();
+      if (m[1] && m[2]?.trim()) (isDark ? dark : light)[m[1]] = m[2].trim();
   }
   return { light, dark };
 }
@@ -126,10 +125,14 @@ export function normalizeColor(value: string): string | null {
     if (h.length === 8 && h.endsWith("ff")) h = h.slice(0, 6);
     return `#${h}`;
   }
-  const rgb = v.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)$/);
+  const rgb = v.match(
+    /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+%?))?\s*\)$/,
+  );
   if (rgb) {
     const part = (n: string | undefined) =>
-      Math.max(0, Math.min(255, Number(n ?? 0))).toString(16).padStart(2, "0");
+      Math.max(0, Math.min(255, Number(n ?? 0)))
+        .toString(16)
+        .padStart(2, "0");
     const base = `#${part(rgb[1])}${part(rgb[2])}${part(rgb[3])}`;
     const a = rgb[4];
     if (a && a !== "1" && a !== "100%") {
@@ -163,11 +166,14 @@ function collectUsage(input: unknown): {
         for (const m of val.matchAll(/var\(\s*(--[\w-]+)/g))
           if (m[1]) varUses.set(m[1], (varUses.get(m[1]) ?? 0) + 1);
         if (
-          /^(color|background|background-color|border.*color|fill|stroke|outline-color)$/.test(k) &&
+          /^(color|background|background-color|border.*color|fill|stroke|outline-color)$/.test(
+            k,
+          ) &&
           !val.includes("var(")
         ) {
           const color = normalizeColor(val);
-          if (color) literalColors.set(color, (literalColors.get(color) ?? 0) + 1);
+          if (color)
+            literalColors.set(color, (literalColors.get(color) ?? 0) + 1);
         }
       } else walk(val, styles);
     }
@@ -194,16 +200,25 @@ function rawTheme(input: unknown): {
     for (const t of theme.tokens) {
       if (!isObj(t) || typeof t.name !== "string") continue;
       const valueLight =
-        typeof t.valueLight === "string" ? t.valueLight
-        : typeof t.value === "string" && t.mode !== "dark" ? t.value : null;
+        typeof t.valueLight === "string"
+          ? t.valueLight
+          : typeof t.value === "string" && t.mode !== "dark"
+            ? t.value
+            : null;
       const valueDark =
-        typeof t.valueDark === "string" ? t.valueDark
-        : typeof t.value === "string" && t.mode === "dark" ? t.value : null;
+        typeof t.valueDark === "string"
+          ? t.valueDark
+          : typeof t.value === "string" && t.mode === "dark"
+            ? t.value
+            : null;
       preset.push({
         name: t.name,
         valueLight,
         valueDark,
-        origin: t.origin === "library" || t.origin === "untokenized" ? t.origin : "project",
+        origin:
+          t.origin === "library" || t.origin === "untokenized"
+            ? t.origin
+            : "project",
         uses: typeof t.uses === "number" ? t.uses : 0,
         modes: [
           ...(valueLight !== null ? (["light"] as const) : []),
@@ -211,7 +226,9 @@ function rawTheme(input: unknown): {
         ],
         originKnown: t.originKnown === true || typeof t.origin === "string",
         originEvidence:
-          typeof t.originEvidence === "string" ? t.originEvidence : "origin declared na input",
+          typeof t.originEvidence === "string"
+            ? t.originEvidence
+            : "origin declared na input",
       });
     }
     return { light: {}, dark: {}, preset, origins: {}, libraryVars: [] };
@@ -235,12 +252,23 @@ function rawTheme(input: unknown): {
  * originKnown=false — a sanidade decide se basta (não basta pra
  * 1269 sem uso). Cor literal sem var() vira token untokenized.
  */
-export function buildTheme(input: unknown, cssSources?: CssSource[] | string): ThemeEntity {
+export function buildTheme(
+  input: unknown,
+  cssSources?: CssSource[] | string,
+): ThemeEntity {
   const sources: CssSource[] =
-    typeof cssSources === "string" ? [{ css: cssSources, origin: "project" }] : (cssSources ?? []);
+    typeof cssSources === "string"
+      ? [{ css: cssSources, origin: "project" }]
+      : (cssSources ?? []);
   const declared = {
-    project: { light: {} as Record<string, string>, dark: {} as Record<string, string> },
-    library: { light: {} as Record<string, string>, dark: {} as Record<string, string> },
+    project: {
+      light: {} as Record<string, string>,
+      dark: {} as Record<string, string>,
+    },
+    library: {
+      light: {} as Record<string, string>,
+      dark: {} as Record<string, string>,
+    },
   };
   for (const src of sources) {
     const vars = parseCssVariables(src.css);
@@ -258,7 +286,10 @@ export function buildTheme(input: unknown, cssSources?: CssSource[] | string): T
     for (const t of preset) {
       const existing = porNome.get(t.name);
       if (!existing) {
-        porNome.set(t.name, { ...t, uses: Math.max(t.uses, varUses.get(t.name) ?? 0) });
+        porNome.set(t.name, {
+          ...t,
+          uses: Math.max(t.uses, varUses.get(t.name) ?? 0),
+        });
         continue;
       }
       existing.valueLight ??= t.valueLight;
@@ -278,38 +309,61 @@ export function buildTheme(input: unknown, cssSources?: CssSource[] | string): T
       ...Object.keys(declared.project.dark),
     ]);
     for (const name of [...names].sort()) {
-      const inProject = name in declared.project.light || name in declared.project.dark;
-      const inLibrary = name in declared.library.light || name in declared.library.dark;
-      const valueLight = light[name] ?? declared.project.light[name] ?? declared.library.light[name] ?? null;
-      const valueDark = dark[name] ?? declared.project.dark[name] ?? declared.library.dark[name] ?? null;
+      const inProject =
+        name in declared.project.light || name in declared.project.dark;
+      const inLibrary =
+        name in declared.library.light || name in declared.library.dark;
+      const valueLight =
+        light[name] ??
+        declared.project.light[name] ??
+        declared.library.light[name] ??
+        null;
+      const valueDark =
+        dark[name] ??
+        declared.project.dark[name] ??
+        declared.library.dark[name] ??
+        null;
       let origin: TokenOrigin, originKnown: boolean, originEvidence: string;
       if (LIBRARY_PREFIX.test(name) && !inProject) {
-        origin = "library"; originKnown = true;
-        originEvidence = "namespace de library (Tailwind/Monaco/Radix) dentro do theme";
+        origin = "library";
+        originKnown = true;
+        originEvidence =
+          "namespace de library (Tailwind/Monaco/Radix) dentro do theme";
       } else if (origins[name] && !hasSource) {
-        origin = "project"; originKnown = true;
+        origin = "project";
+        originKnown = true;
         originEvidence = origins[name];
       } else if (!hasSource) {
-        origin = "project"; originKnown = false;
-        originEvidence = "sem CSS fonte fornecido: origin presumida do bundle, não comprovada";
+        origin = "project";
+        originKnown = false;
+        originEvidence =
+          "sem CSS fonte fornecido: origin presumida do bundle, não comprovada";
       } else if (inProject) {
-        origin = "project"; originKnown = true;
+        origin = "project";
+        originKnown = true;
         originEvidence = "declared no CSS fonte do project";
       } else if (inLibrary) {
-        origin = "library"; originKnown = true;
+        origin = "library";
+        originKnown = true;
         originEvidence = "declared apenas em CSS de library";
       } else {
-        origin = "library"; originKnown = true;
-        originEvidence = "presente no bundle e ausente de todo CSS fonte fornecido (contaminação presumida)";
+        origin = "library";
+        originKnown = true;
+        originEvidence =
+          "presente no bundle e ausente de todo CSS fonte fornecido (contaminação presumida)";
       }
       tokens.push({
-        name, valueLight, valueDark, origin,
+        name,
+        valueLight,
+        valueDark,
+        origin,
         uses: varUses.get(name) ?? 0,
         modes: [
           ...(valueLight !== null ? (["light"] as const) : []),
           ...(valueDark !== null ? (["dark"] as const) : []),
         ],
-        originKnown, originEvidence,
+        originKnown,
+        originEvidence,
       });
     }
   }
@@ -323,8 +377,12 @@ export function buildTheme(input: unknown, cssSources?: CssSource[] | string): T
   for (const [color, uses] of [...literalColors].sort()) {
     if (tokenValues.has(color)) continue;
     tokens.push({
-      name: `literal:${color}`, valueLight: color, valueDark: color,
-      origin: "untokenized", uses, modes: ["light", "dark"],
+      name: `literal:${color}`,
+      valueLight: color,
+      valueDark: color,
+      origin: "untokenized",
+      uses,
+      modes: ["light", "dark"],
       originKnown: true,
       originEvidence: "color literal em estilo de nó, sem var() correspondente",
     });
@@ -341,7 +399,10 @@ export function buildTheme(input: unknown, cssSources?: CssSource[] | string): T
 
 function countTheme(
   tokens: ThemeToken[],
-  declared: { project: { light: object; dark: object }; library: { light: object; dark: object } } | null,
+  declared: {
+    project: { light: object; dark: object };
+    library: { light: object; dark: object };
+  } | null,
   libraryVars: string[] = [],
 ): ThemeCounts {
   const of = (o: TokenOrigin) => tokens.filter((t) => t.origin === o).length;
@@ -384,38 +445,61 @@ export function validateTheme(theme: ThemeEntity): ThemeSanity {
   for (const t of tokens) seen.set(t.name, (seen.get(t.name) ?? 0) + 1);
   const dupes = [...seen].filter(([, n]) => n > 1).map(([n]) => n);
   if (dupes.length)
-    problems.push(`dedupe quebrado: ${dupes.length} name(s) duplicado(s) (${dupes.slice(0, 5).join(", ")}${dupes.length > 5 ? ", …" : ""})`);
+    problems.push(
+      `dedupe quebrado: ${dupes.length} name(s) duplicado(s) (${dupes.slice(0, 5).join(", ")}${dupes.length > 5 ? ", …" : ""})`,
+    );
 
-  if (counts.declaredProject !== null && counts.project !== counts.declaredProject)
-    problems.push(`count não bate com a fonte: ${counts.project} token(s) project contra ${counts.declaredProject} declared(s) no CSS do project`);
+  if (
+    counts.declaredProject !== null &&
+    counts.project !== counts.declaredProject
+  )
+    problems.push(
+      `count não bate com a fonte: ${counts.project} token(s) project contra ${counts.declaredProject} declared(s) no CSS do project`,
+    );
 
   if (counts.library > 0)
-    problems.push(`${counts.library} token(s) de library/sem declaração na fonte entraram no theme (ex.: ${tokens.find((t) => t.origin === "library")?.name}); library não é theme do project — separar antes de emitir`);
+    problems.push(
+      `${counts.library} token(s) de library/sem declaração na fonte entraram no theme (ex.: ${tokens.find((t) => t.origin === "library")?.name}); library não é theme do project — separar antes de emitir`,
+    );
 
   const unproven = real.filter((t) => !t.originKnown);
   const unusedReal = real.filter((t) => t.uses === 0);
   if (unproven.length > 0 && real.length > 0) {
     if (unusedReal.length === real.length)
-      problems.push(`theme ${counts.light} claras / ${counts.dark} escuras sem origin comprovada e sem nenhum uso real nos nós: count não bate com declareds (fonte ausente), dedupe nem uso — varredura de variável de library não é sistema de design`);
+      problems.push(
+        `theme ${counts.light} claras / ${counts.dark} escuras sem origin comprovada e sem nenhum uso real nos nós: count não bate com declareds (fonte ausente), dedupe nem uso — varredura de variável de library não é sistema de design`,
+      );
     else if (unusedReal.length > real.length / 2)
-      problems.push(`theme ${counts.light} claras / ${counts.dark} escuras sem origin comprovada: só ${real.length - unusedReal.length} de ${real.length} token(s) têm uso real; o resto não bate com uso nem com declareds (fonte ausente)`);
+      problems.push(
+        `theme ${counts.light} claras / ${counts.dark} escuras sem origin comprovada: só ${real.length - unusedReal.length} de ${real.length} token(s) têm uso real; o resto não bate com uso nem com declareds (fonte ausente)`,
+      );
     else
-      limitations.push("origin dos tokens não comprovada (CSS fonte não fornecido); uso real sustenta a count, mas a separação project/library não foi provada");
+      limitations.push(
+        "origin dos tokens não comprovada (CSS fonte não fornecido); uso real sustenta a count, mas a separação project/library não foi provada",
+      );
   }
 
   // Modo único é design legítimo (só claro ou só escuro); o que
   // reprova é os dois modes existirem desencontrados em massa.
   if (
-    real.length > 0 && counts.light > 0 && counts.dark > 0 &&
+    real.length > 0 &&
+    counts.light > 0 &&
+    counts.dark > 0 &&
     Math.abs(counts.light - counts.dark) > real.length / 2
   )
-    problems.push(`modes desencontrados: ${counts.light} claras contra ${counts.dark} escuras sem explicação (token de um mode só em massa)`);
+    problems.push(
+      `modes desencontrados: ${counts.light} claras contra ${counts.dark} escuras sem explicação (token de um mode só em massa)`,
+    );
 
   if (counts.librarySeparated > 0)
-    limitations.push(`${counts.librarySeparated} variável(is) de library separada(s) na captureMode e fora do theme (count por origin, com evidência na coleta)`);
+    limitations.push(
+      `${counts.librarySeparated} variável(is) de library separada(s) na captureMode e fora do theme (count por origin, com evidência na coleta)`,
+    );
 
   if (counts.untokenized > 0)
-    limitations.push(`${counts.untokenized} color(es) literal(is) sem token (untokenized): trocar o mode não recolore esses nós`);
+    limitations.push(
+      `${counts.untokenized} color(es) literal(is) sem token (untokenized): trocar o mode não recolore esses nós`,
+    );
 
   return { ok: problems.length === 0, problems, limitations };
 }

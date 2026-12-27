@@ -16,10 +16,14 @@ const root = resolve(import.meta.dirname, "..");
 test("bin compilado via symlink executa e emite .fig", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "briefingjs-bin-"));
   const dist = join(tmp, "dist");
-  execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json", "--outDir", dist], {
-    cwd: root,
-    stdio: "pipe",
-  });
+  execFileSync(
+    join(root, "node_modules/.bin/tsc"),
+    ["-p", "tsconfig.json", "--outDir", dist],
+    {
+      cwd: root,
+      stdio: "pipe",
+    },
+  );
   const bin = join(tmp, "briefingjs");
   symlinkSync(join(dist, "src/cli/index.js"), bin);
   chmodSync(join(dist, "src/cli/index.js"), 0o755); // npm faz isso no install
@@ -28,28 +32,50 @@ test("bin compilado via symlink executa e emite .fig", async () => {
   assert.equal(ajuda.status, 0, ajuda.stderr);
   assert.match(ajuda.stdout, /briefingjs init/);
 
-  const { emitAll } = await import(pathToFileURL(join(dist, "src/emit/emit.js")).href);
+  const { emitAll } = await import(
+    pathToFileURL(join(dist, "src/emit/emit.js")).href
+  );
   const bundle = {
     version: 1,
     generatedAt: new Date().toISOString(),
-    project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
+    project: {
+      folder: ".",
+      name: "probe",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
     captureMode: "browser",
-    theme: { light: { "--bg": "#ffffff" }, dark: { "--bg": "#000000" }, defaultMode: "light" },
+    theme: {
+      light: { "--bg": "#ffffff" },
+      dark: { "--bg": "#000000" },
+      defaultMode: "light",
+    },
     components: [],
     library: [],
-    screens: [{
-      route: "/", title: "Probe",
-      size: { name: "wide", width: 1366, height: 768 },
-      root: {
-        tag: "body", classes: [], styles: { "background-color": "var(--bg)" },
-        rect: { x: 0, y: 0, width: 1366, height: 768 },
-        children: [{
-          tag: "div", classes: ["card"], text: "Ola",
-          styles: { "background-color": "#ff0000" },
-          rect: { x: 40, y: 40, width: 320, height: 200 }, children: [],
-        }],
+    screens: [
+      {
+        route: "/",
+        title: "Probe",
+        size: { name: "wide", width: 1366, height: 768 },
+        root: {
+          tag: "body",
+          classes: [],
+          styles: { "background-color": "var(--bg)" },
+          rect: { x: 0, y: 0, width: 1366, height: 768 },
+          children: [
+            {
+              tag: "div",
+              classes: ["card"],
+              text: "Ola",
+              styles: { "background-color": "#ff0000" },
+              rect: { x: 40, y: 40, width: 320, height: 200 },
+              children: [],
+            },
+          ],
+        },
       },
-    }],
+    ],
     warnings: [],
   };
   const output = join(tmp, "figma");

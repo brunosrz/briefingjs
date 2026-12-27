@@ -10,11 +10,11 @@ versão do PR #13, reprovada pela Reina (browser 96%, model 91%,
 capture 82% pelo método dela; pelo método daqui, 89,7% / 94,3% /
 71,4%). Depois = reescrita estrutural desta rodada.
 
-| Módulo | Antes (estrutural) | Depois (estrutural) | Depois (cru) |
-|---|---|---|---|
-| `src/capture/browser.ts` | 89,7% | 16,8% | 5,4% |
-| `src/capture/capture.ts` | 71,4% | 21,5% | 4,7% |
-| `src/core/model.ts` | 94,3% | 33,6% | 8,4% |
+| Módulo                   | Antes (estrutural) | Depois (estrutural) | Depois (cru) |
+| ------------------------ | ------------------ | ------------------- | ------------ |
+| `src/capture/browser.ts` | 89,7%              | 16,8%               | 5,4%         |
+| `src/capture/capture.ts` | 71,4%              | 21,5%               | 4,7%         |
+| `src/core/model.ts`      | 94,3%              | 33,6%               | 8,4%         |
 
 Arquitetura nova: browser com transporte unificado e funções
 page-side serializadas; capture como pipeline em estágios com

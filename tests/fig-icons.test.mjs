@@ -331,9 +331,7 @@ describe("fig icons", () => {
     );
     expect(chart.fillPaints[0].type).toBe("IMAGE");
     const compressed = mensagem.nodeChanges.find(
-      (n) =>
-        n.type === "TEXT" &&
-        n.textData.characters.includes("GDScript"),
+      (n) => n.type === "TEXT" && n.textData.characters.includes("GDScript"),
     );
     expect(compressed).toBeUndefined();
   });

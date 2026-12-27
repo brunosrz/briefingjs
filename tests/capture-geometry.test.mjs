@@ -7,10 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  captureProduction,
-  serveStaticDir,
-} from "../src/builders/nitro.ts";
+import { captureProduction, serveStaticDir } from "../src/builders/nitro.ts";
 import { resolveCapture } from "../src/detect/detect.ts";
 
 const HTML = `<!doctype html>
@@ -101,7 +98,10 @@ const all = (root) => [...walk(root)].map(({ no }) => no);
 const byClass = (root, classe) =>
   all(root).filter((no) => (no.classes ?? []).includes(classe));
 const byId = (root, id) => all(root).find((no) => no.id === id);
-const texts = (root) => all(root).map((no) => no.text).filter(Boolean);
+const texts = (root) =>
+  all(root)
+    .map((no) => no.text)
+    .filter(Boolean);
 
 async function captureFixture() {
   const root = mkdtempSync(join(tmpdir(), "briefing-capture-geometry-"));
@@ -164,7 +164,9 @@ describe("captureMode real: overflow/hidden/state/shadow", () => {
       // Fundo so no <html> vira fundo efetivo da raiz (nao preto).
       expect(screen.root.styles["background-color"]).toBe("rgb(240, 244, 248)");
       // Defaults semanticos nao sao descartados.
-      expect(byClass(screen.root, "nowrap")[0].styles["white-space"]).toBe("nowrap");
+      expect(byClass(screen.root, "nowrap")[0].styles["white-space"]).toBe(
+        "nowrap",
+      );
       expect(screen.root.styles["white-space"]).toBe("normal");
       expect(screen.root.styles.visibility).toBe("visible");
       expect(screen.root.styles["overflow-x"]).toBe("visible");
@@ -173,7 +175,9 @@ describe("captureMode real: overflow/hidden/state/shadow", () => {
       expect(layer.styles.opacity).toBe("1");
       // Item de grade: min-width:auto e o que impede encolher
       // abaixo do conteudo (stats colapsado sem isso no bundle).
-      expect(byClass(screen.root, "grafico")[0].styles["min-width"]).toBe("auto");
+      expect(byClass(screen.root, "grafico")[0].styles["min-width"]).toBe(
+        "auto",
+      );
       // Stats: grade implicita/alinhamento capturados nos dois tamanhos.
       const grade = byClass(screen.root, "data-grade")[0];
       expect(grade.styles["grid-auto-flow"]).toBe("row");
@@ -187,8 +191,12 @@ describe("captureMode real: overflow/hidden/state/shadow", () => {
     // Mobile empilha, wide lado a lado (geometria real por breakpoint).
     const gradeMobile = byClass(mobile.root, "data-grade")[0];
     const gradeWide = byClass(wide.root, "data-grade")[0];
-    expect(gradeMobile.styles["grid-template-columns"].trim().split(/\s+/).length).toBe(1);
-    expect(gradeWide.styles["grid-template-columns"].trim().split(/\s+/).length).toBe(2);
+    expect(
+      gradeMobile.styles["grid-template-columns"].trim().split(/\s+/).length,
+    ).toBe(1);
+    expect(
+      gradeWide.styles["grid-template-columns"].trim().split(/\s+/).length,
+    ).toBe(2);
 
     // Carrossel: clone oculto com filhos ocultos; item visivel sem
     // marca; parcial/fora marcados como recortados, nao ocultos.

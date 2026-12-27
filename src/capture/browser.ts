@@ -66,33 +66,98 @@ function extractPage(config: PageConfig): RouteCapture {
   type PseudoKind = "before" | "after";
 
   const SKIPPED_TAGS = new Set([
-    "script", "style", "link", "meta", "noscript", "head", "title",
+    "script",
+    "style",
+    "link",
+    "meta",
+    "noscript",
+    "head",
+    "title",
   ]);
   // Além de data-*, estes atributos descrevem o nó no destino.
   const KEPT_ATTRIBUTES = new Set([
-    "src", "alt", "href", "placeholder", "type", "value", "rows",
-    "viewBox", "d", "cx", "cy", "r", "rx", "ry", "x", "y",
-    "x1", "y1", "x2", "y2", "points", "width", "height",
-    "fill-rule", "role", "aria-label", "title", "name",
+    "src",
+    "alt",
+    "href",
+    "placeholder",
+    "type",
+    "value",
+    "rows",
+    "viewBox",
+    "d",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "x",
+    "y",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "points",
+    "width",
+    "height",
+    "fill-rule",
+    "role",
+    "aria-label",
+    "title",
+    "name",
   ]);
   // Valores com cara de default saem do bundle para ele não
   // explodir — exceto nas propriedades em que o "default" é
   // semântico (overflow-x:auto do trilho, por exemplo).
   const DROPPABLE_VALUES = new Set([
-    "", "none", "normal", "auto", "static", "visible", "0px", "1",
+    "",
+    "none",
+    "normal",
+    "auto",
+    "static",
+    "visible",
+    "0px",
+    "1",
   ]);
   const ALWAYS_KEPT = new Set([
-    "display", "position", "overflow", "overflow-x", "overflow-y",
-    "white-space", "visibility", "opacity", "z-index",
-    "min-width", "min-height", "max-width", "max-height",
-    "flex-basis", "flex-shrink", "width", "height",
-    "top", "right", "bottom", "left",
-    "grid-template-columns", "grid-template-rows",
-    "grid-auto-columns", "grid-auto-rows",
-    "align-items", "align-self", "align-content",
-    "justify-content", "justify-self", "justify-items", "place-items",
-    "text-transform", "letter-spacing", "line-height", "transform",
-    "overflow-wrap", "word-break", "text-overflow",
+    "display",
+    "position",
+    "overflow",
+    "overflow-x",
+    "overflow-y",
+    "white-space",
+    "visibility",
+    "opacity",
+    "z-index",
+    "min-width",
+    "min-height",
+    "max-width",
+    "max-height",
+    "flex-basis",
+    "flex-shrink",
+    "width",
+    "height",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "grid-template-columns",
+    "grid-template-rows",
+    "grid-auto-columns",
+    "grid-auto-rows",
+    "align-items",
+    "align-self",
+    "align-content",
+    "justify-content",
+    "justify-self",
+    "justify-items",
+    "place-items",
+    "text-transform",
+    "letter-spacing",
+    "line-height",
+    "transform",
+    "overflow-wrap",
+    "word-break",
+    "text-overflow",
   ]);
   const CLIPPING_OVERFLOWS = new Set(["hidden", "clip", "auto", "scroll"]);
   const ZERO_BOX: Box = { x: 0, y: 0, width: 0, height: 0 };
@@ -119,7 +184,9 @@ function extractPage(config: PageConfig): RouteCapture {
     left: parsePx(read("Left")),
   });
 
-  function filteredStyles(computed: CSSStyleDeclaration): Record<string, string> {
+  function filteredStyles(
+    computed: CSSStyleDeclaration,
+  ): Record<string, string> {
     const styles: Record<string, string> = {};
     for (const property of config.properties) {
       const value = computed.getPropertyValue(property).trim();
@@ -164,7 +231,8 @@ function extractPage(config: PageConfig): RouteCapture {
     place: (ctx: PlacementContext) => { x: number; y: number };
   };
 
-  const parentDisplay = (ctx: PlacementContext): string => ctx.parentStyle.display;
+  const parentDisplay = (ctx: PlacementContext): string =>
+    ctx.parentStyle.display;
   const isFlexParent = (ctx: PlacementContext): boolean =>
     parentDisplay(ctx) === "flex" || parentDisplay(ctx) === "inline-flex";
   const isGridParent = (ctx: PlacementContext): boolean =>
@@ -208,14 +276,24 @@ function extractPage(config: PageConfig): RouteCapture {
         const x = Number.isFinite(left)
           ? parentBox.x + border.left + left + margin.left
           : Number.isFinite(right)
-            ? parentBox.x + parentBox.width - border.right - right - size.width - margin.right
+            ? parentBox.x +
+              parentBox.width -
+              border.right -
+              right -
+              size.width -
+              margin.right
             : mainCentered(ctx) || isGridParent(ctx)
               ? parentBox.x + (parentBox.width - size.width) / 2
               : ctx.contentBox.x + margin.left;
         const y = Number.isFinite(top)
           ? parentBox.y + border.top + top + margin.top
           : Number.isFinite(bottom)
-            ? parentBox.y + parentBox.height - border.bottom - bottom - size.height - margin.bottom
+            ? parentBox.y +
+              parentBox.height -
+              border.bottom -
+              bottom -
+              size.height -
+              margin.bottom
             : ctx.crossCentered || isGridParent(ctx)
               ? parentBox.y + (parentBox.height - size.height) / 2
               : ctx.contentBox.y + margin.top;
@@ -234,22 +312,43 @@ function extractPage(config: PageConfig): RouteCapture {
           x = contentBox.x + margin.left;
           if (contentRight !== null && justify === "center") {
             const total =
-              contentRight - contentBox.x + ctx.gapX + size.width + margin.left + margin.right;
-            x = contentBox.x + Math.max(0, (contentBox.width - total) / 2) + margin.left;
-          } else if (contentRight !== null && (justify === "flex-end" || justify === "end")) {
+              contentRight -
+              contentBox.x +
+              ctx.gapX +
+              size.width +
+              margin.left +
+              margin.right;
             x =
-              contentBox.x + contentBox.width -
-              (contentRight - contentBox.x) - ctx.gapX - size.width - margin.right;
+              contentBox.x +
+              Math.max(0, (contentBox.width - total) / 2) +
+              margin.left;
+          } else if (
+            contentRight !== null &&
+            (justify === "flex-end" || justify === "end")
+          ) {
+            x =
+              contentBox.x +
+              contentBox.width -
+              (contentRight - contentBox.x) -
+              ctx.gapX -
+              size.width -
+              margin.right;
           }
         } else if (contentRight !== null) {
           x = contentRight + ctx.gapX + margin.left;
         } else {
-          x = justify === "center"
-            ? contentBox.x + (contentBox.width - size.width) / 2
-            : contentBox.x + margin.left;
+          x =
+            justify === "center"
+              ? contentBox.x + (contentBox.width - size.width) / 2
+              : contentBox.x + margin.left;
         }
         const y = crossOffset(
-          ctx, contentBox.y, contentBox.height, size.height, margin.top, margin.bottom,
+          ctx,
+          contentBox.y,
+          contentBox.height,
+          size.height,
+          margin.top,
+          margin.bottom,
         );
         return { x, y };
       },
@@ -265,7 +364,12 @@ function extractPage(config: PageConfig): RouteCapture {
             ? contentBox.y + margin.top
             : contentBottom + ctx.gapY + margin.top;
         const x = crossOffset(
-          ctx, contentBox.x, contentBox.width, size.width, margin.left, margin.right,
+          ctx,
+          contentBox.x,
+          contentBox.width,
+          size.width,
+          margin.left,
+          margin.right,
         );
         return { x, y };
       },
@@ -310,7 +414,8 @@ function extractPage(config: PageConfig): RouteCapture {
             ? contentRight + margin.left
             : contentBox.x + margin.left;
         const y = firstSibling
-          ? firstSibling.y + Math.max(0, (firstSibling.height - size.height) / 2)
+          ? firstSibling.y +
+            Math.max(0, (firstSibling.height - size.height) / 2)
           : contentBox.y + margin.top;
         return { x, y };
       },
@@ -331,12 +436,15 @@ function extractPage(config: PageConfig): RouteCapture {
       return null;
     }
     const content = computed.content;
-    const hasContent = Boolean(content) && content !== "none" && content !== "normal";
+    const hasContent =
+      Boolean(content) && content !== "none" && content !== "normal";
     const hasBackground =
-      computed.backgroundImage !== "none" || !isTransparent(computed.backgroundColor);
+      computed.backgroundImage !== "none" ||
+      !isTransparent(computed.backgroundColor);
     const width = parsePx(computed.width);
     const height = parsePx(computed.height);
-    if ((!hasContent && !hasBackground) || (width === 0 && height === 0)) return null;
+    if ((!hasContent && !hasBackground) || (width === 0 && height === 0))
+      return null;
     if (computed.display === "none") return null;
 
     const left = Number.parseFloat(computed.left);
@@ -346,8 +454,12 @@ function extractPage(config: PageConfig): RouteCapture {
       classes: [],
       styles: filteredStyles(computed),
       rect: {
-        x: parentBox.x + (Number.isFinite(left) ? left : (parentBox.width - width) / 2),
-        y: parentBox.y + (Number.isFinite(top) ? top : (parentBox.height - height) / 2),
+        x:
+          parentBox.x +
+          (Number.isFinite(left) ? left : (parentBox.width - width) / 2),
+        y:
+          parentBox.y +
+          (Number.isFinite(top) ? top : (parentBox.height - height) / 2),
         width,
         height,
       },
@@ -392,16 +504,34 @@ function extractPage(config: PageConfig): RouteCapture {
     const contentBox: Box = {
       x: parentBox.x + border.left + padding.left,
       y: parentBox.y + border.top + padding.top,
-      width: Math.max(0, parentBox.width - border.left - border.right - padding.left - padding.right),
-      height: Math.max(0, parentBox.height - border.top - border.bottom - padding.top - padding.bottom),
+      width: Math.max(
+        0,
+        parentBox.width -
+          border.left -
+          border.right -
+          padding.left -
+          padding.right,
+      ),
+      height: Math.max(
+        0,
+        parentBox.height -
+          border.top -
+          border.bottom -
+          padding.top -
+          padding.bottom,
+      ),
     };
 
     // Conteúdo real contra o qual o pseudo se encosta: irmãos
     // visíveis com tamanho; sem irmãos, o texto direto do pai
     // (botão "Rodar" sem elemento filho) via Range.
     const siblingBoxes = siblings
-      .filter((sibling) => !sibling.hidden && sibling.rect &&
-        (sibling.rect.width > 0 || sibling.rect.height > 0))
+      .filter(
+        (sibling) =>
+          !sibling.hidden &&
+          sibling.rect &&
+          (sibling.rect.width > 0 || sibling.rect.height > 0),
+      )
       .map((sibling) => sibling.rect as Box);
     if (siblingBoxes.length === 0) {
       const textBox = directTextBox(element);
@@ -429,14 +559,17 @@ function extractPage(config: PageConfig): RouteCapture {
         align === "center" || (parentStyle.placeItems || "").includes("center"),
       crossAtEnd: align === "flex-end" || align === "end",
     };
-    const strategy = PLACEMENT_STRATEGIES.find((candidate) => candidate.applies(ctx));
+    const strategy = PLACEMENT_STRATEGIES.find((candidate) =>
+      candidate.applies(ctx),
+    );
     if (strategy) node.rect = { ...strategy.place(ctx), ...size };
   }
 
   // Retângulo real do primeiro texto direto não vazio do elemento.
   function directTextBox(element: Element): Box | null {
     for (const child of element.childNodes) {
-      if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim()) continue;
+      if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim())
+        continue;
       try {
         const range = document.createRange();
         range.selectNodeContents(child);
@@ -464,10 +597,18 @@ function extractPage(config: PageConfig): RouteCapture {
     const cutsY = CLIPPING_OVERFLOWS.has(computed.overflowY);
     if (hidden || (!cutsX && !cutsY)) return inherited;
     return {
-      x1: cutsX ? Math.max(inherited?.x1 ?? -Infinity, box.x) : (inherited?.x1 ?? -Infinity),
-      x2: cutsX ? Math.min(inherited?.x2 ?? Infinity, box.x + box.width) : (inherited?.x2 ?? Infinity),
-      y1: cutsY ? Math.max(inherited?.y1 ?? -Infinity, box.y) : (inherited?.y1 ?? -Infinity),
-      y2: cutsY ? Math.min(inherited?.y2 ?? Infinity, box.y + box.height) : (inherited?.y2 ?? Infinity),
+      x1: cutsX
+        ? Math.max(inherited?.x1 ?? -Infinity, box.x)
+        : (inherited?.x1 ?? -Infinity),
+      x2: cutsX
+        ? Math.min(inherited?.x2 ?? Infinity, box.x + box.width)
+        : (inherited?.x2 ?? Infinity),
+      y1: cutsY
+        ? Math.max(inherited?.y1 ?? -Infinity, box.y)
+        : (inherited?.y1 ?? -Infinity),
+      y2: cutsY
+        ? Math.min(inherited?.y2 ?? Infinity, box.y + box.height)
+        : (inherited?.y2 ?? Infinity),
     };
   }
 
@@ -577,7 +718,9 @@ function extractPage(config: PageConfig): RouteCapture {
     // Shadow sem <slot>: o light DOM não renderiza (texto de
     // reserva sobrepunha o shadow). Com slot, o light DOM entra
     // como filho achatado, texto incluído.
-    const shadowHasSlot = shadow ? Boolean(shadow.querySelector("slot")) : false;
+    const shadowHasSlot = shadow
+      ? Boolean(shadow.querySelector("slot"))
+      : false;
 
     const appendChildren = (root: Node, textAsSpan: boolean): void => {
       for (const child of root.childNodes) {
@@ -603,7 +746,9 @@ function extractPage(config: PageConfig): RouteCapture {
       children.push(after);
     }
 
-    const realSiblings = children.filter((child) => child !== before && child !== after);
+    const realSiblings = children.filter(
+      (child) => child !== before && child !== after,
+    );
     placePseudo(before, "before", element, computed, box, realSiblings);
     placePseudo(after, "after", element, computed, box, realSiblings);
 
@@ -615,7 +760,8 @@ function extractPage(config: PageConfig): RouteCapture {
       children,
     };
     if (element.id) node.id = element.id;
-    if (hidden || offDocument || isVisibilityHidden(computed)) node.hidden = true;
+    if (hidden || offDocument || isVisibilityHidden(computed))
+      node.hidden = true;
 
     // Texto direto só quando ele é o conteúdo inteiro; misto já
     // virou span acima.
@@ -638,7 +784,10 @@ function extractPage(config: PageConfig): RouteCapture {
 
     const attributes: Record<string, string> = {};
     for (const attribute of element.attributes) {
-      if (attribute.name.startsWith("data-") || KEPT_ATTRIBUTES.has(attribute.name)) {
+      if (
+        attribute.name.startsWith("data-") ||
+        KEPT_ATTRIBUTES.has(attribute.name)
+      ) {
         attributes[attribute.name] = attribute.value;
       }
     }
@@ -723,7 +872,9 @@ function extractPage(config: PageConfig): RouteCapture {
         }
         if (!styleRule.selectorText || !styleRule.style) continue;
 
-        const variables = [...styleRule.style].filter((name) => name.startsWith("--"));
+        const variables = [...styleRule.style].filter((name) =>
+          name.startsWith("--"),
+        );
         if (!variables.length) continue;
 
         for (const rawSelector of styleRule.selectorText.split(",")) {
@@ -833,7 +984,12 @@ function extractPage(config: PageConfig): RouteCapture {
         ...extras,
       };
     }
-    return { light: { ...buckets.base }, dark: {}, defaultMode: "light", ...extras };
+    return {
+      light: { ...buckets.base },
+      dark: {},
+      defaultMode: "light",
+      ...extras,
+    };
   }
 
   // --- Análise crua para o relatório -----------------------------------------
@@ -841,21 +997,20 @@ function extractPage(config: PageConfig): RouteCapture {
   function buildAnalysis(): NonNullable<RouteCapture["analysis"]> {
     const meta: Record<string, string> = {};
     for (const element of document.querySelectorAll("meta")) {
-      const key = element.getAttribute("property") || element.getAttribute("name");
+      const key =
+        element.getAttribute("property") || element.getAttribute("name");
       const content = element.getAttribute("content");
       if (key && content) meta[key] = content;
     }
 
-    const resources = performance
-      .getEntriesByType("resource")
-      .map((entry) => {
-        const resource = entry as PerformanceResourceTiming;
-        return {
-          name: resource.name,
-          kind: resource.initiatorType || "outro",
-          bytes: resource.transferSize || resource.encodedBodySize || 0,
-        };
-      });
+    const resources = performance.getEntriesByType("resource").map((entry) => {
+      const resource = entry as PerformanceResourceTiming;
+      return {
+        name: resource.name,
+        kind: resource.initiatorType || "outro",
+        bytes: resource.transferSize || resource.encodedBodySize || 0,
+      };
+    });
 
     let rules = 0;
     let hoverRules = 0;
@@ -869,8 +1024,11 @@ function extractPage(config: PageConfig): RouteCapture {
         const styleRule = rule as CSSStyleRule;
         if (group.cssRules && !styleRule.selectorText) {
           const condition = (rule as CSSMediaRule).conditionText || "";
-          if (condition.includes("prefers-reduced-motion")) reducedMotion = true;
-          for (const match of condition.matchAll(/(?:min|max)-width:\s*([\d.]+)px/g)) {
+          if (condition.includes("prefers-reduced-motion"))
+            reducedMotion = true;
+          for (const match of condition.matchAll(
+            /(?:min|max)-width:\s*([\d.]+)px/g,
+          )) {
             breakpoints.add(Number(match[1]));
           }
           // CSSRule.KEYFRAMES_RULE === 7.
@@ -909,7 +1067,9 @@ function extractPage(config: PageConfig): RouteCapture {
   const root = buildNode(document.body, { ancestorHidden: false, clip: null });
   // Fundo só no <html>: body transparente não vira frame preto.
   if (root && isTransparent(root.styles["background-color"])) {
-    const htmlBackground = getComputedStyle(document.documentElement).backgroundColor;
+    const htmlBackground = getComputedStyle(
+      document.documentElement,
+    ).backgroundColor;
     if (!isTransparent(htmlBackground)) {
       root.styles["background-color"] = htmlBackground;
     }
@@ -959,7 +1119,11 @@ async function resetBaseState(): Promise<void> {
     if (!target) continue;
     for (const type of ["keydown", "keyup"]) {
       target.dispatchEvent(
-        new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }),
+        new KeyboardEvent(type, {
+          key: "Escape",
+          code: "Escape",
+          bubbles: true,
+        }),
       );
     }
   }
@@ -1000,10 +1164,7 @@ async function resetBaseState(): Promise<void> {
 
 // Serializa uma função autossuficiente (com argumento opcional em
 // JSON) para avaliação na página, igual nos dois transportes.
-function pageExpression<Arg>(
-  fn: (arg: Arg) => unknown,
-  arg?: Arg,
-): string {
+function pageExpression<Arg>(fn: (arg: Arg) => unknown, arg?: Arg): string {
   return arg === undefined
     ? `(${fn.toString()})()`
     : `(${fn.toString()})(${JSON.stringify(arg)})`;

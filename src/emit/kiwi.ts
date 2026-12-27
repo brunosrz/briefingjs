@@ -267,16 +267,16 @@ export function encodeSchema(schema: KiwiSchema): Uint8Array {
   // Referência a outra definição grava o índice dela; em nome
   // repetido, o índice que fica é o da última ocorrência.
   const indexByName = new Map<string, number>();
-  schema.definitions.forEach((definition, index) =>
-    indexByName.set(definition.name, index),
-  );
+  schema.definitions.forEach((definition, index) => {
+    indexByName.set(definition.name, index);
+  });
 
   const sink = new ByteSink();
   sink.pushVarUint(schema.definitions.length);
   for (const definition of schema.definitions) {
     sink.pushText(definition.name);
     const kind = DEFINITION_KINDS.indexOf(definition.type);
-    sink.pushByte(kind < 0 ? 0 : kind);
+    sink.pushByte(Math.max(kind, 0));
     sink.pushVarUint(definition.fields.length);
     for (const field of definition.fields) {
       sink.pushText(field.name);

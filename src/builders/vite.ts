@@ -21,22 +21,22 @@ import type {
 import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
 
 export {
-  briefingjs,
-  briefingjsDevReload,
   type BriefingDevReloadPlugin,
   type BriefingPluginOptions,
+  briefingjs,
+  briefingjsDevReload,
+  type CaptureResult,
+  type CaptureSummary,
   captureDoctor,
   captureHash,
   captureProduction,
-  type CaptureResult,
-  type CaptureSummary,
-  discoverRoutes,
   type DiscoveredRoutes,
+  discoverRoutes,
   extractLinksFromHtml,
-  normalizeRoute,
-  planScreens,
-  type PlannedScreen,
   inventoryEngine,
+  normalizeRoute,
+  type PlannedScreen,
+  planScreens,
   routesFromEngineOutput,
   screenSignature,
   variantUrl,
@@ -57,8 +57,10 @@ export async function buildProduction(
     );
   }
   if (
-    site.builder === "remix" || site.builder === "solid" ||
-    site.builder === "qwik" || site.builder === "vinext"
+    site.builder === "remix" ||
+    site.builder === "solid" ||
+    site.builder === "qwik" ||
+    site.builder === "vinext"
   ) {
     servidor.limitations.push(
       `${site.builder}: detectado sem encaixe provado (ver limitação nomeada do runner)`,

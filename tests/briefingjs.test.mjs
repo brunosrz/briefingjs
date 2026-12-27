@@ -10,26 +10,26 @@
 import { describe, expect, test } from "bun:test";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   writeFileSync,
-  mkdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  buildTheme,
-  parseCssVariables,
-  validateTheme,
-} from "../src/core/theme.ts";
-import { checkAssetLicenses, scanArtifacts } from "../src/core/security.ts";
-import { emitAll, inspectFigPaints } from "../src/emit/emit.ts";
 import {
   compareAll,
   mutations,
   renderCompareMarkdown,
   runMutations,
 } from "../src/compare/compare.ts";
+import { checkAssetLicenses, scanArtifacts } from "../src/core/security.ts";
+import {
+  buildTheme,
+  parseCssVariables,
+  validateTheme,
+} from "../src/core/theme.ts";
+import { emitAll, inspectFigPaints } from "../src/emit/emit.ts";
 
 const bundleAntigo = (theme) => ({
   version: 1,
@@ -133,7 +133,7 @@ describe("theme", () => {
 describe("security", () => {
   test("segredo plantado é pego sem expor o value", () => {
     const aws = "AKIA" + "1234567890ABCDEF";
-    const gh = "ghp_" + "a".repeat(36);
+    const gh = `ghp_${"a".repeat(36)}`;
     const report = scanArtifacts([
       {
         path: "bundle-graph.json",
@@ -148,6 +148,7 @@ describe("security", () => {
       { path: "proof.txt", content: "-----BEGIN PRIVATE KEY-----\nxyz\n" },
       {
         path: "limpo.txt",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture de segredo redigido
         content: 'api_key: "<sua-chave>" token=${TOKEN} Bearer curto',
       },
     ]);

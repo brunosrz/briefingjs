@@ -35,12 +35,20 @@ export interface ClassifiedCaptureEvents {
   critical: CaptureEvent[];
   /** Falhas não críticas + console error/warning + pageerror. */
   limitations: string[];
-  counts: { requestfailed: number; responseError: number; console: number; pageerror: number };
+  counts: {
+    requestfailed: number;
+    responseError: number;
+    console: number;
+    pageerror: number;
+  };
 }
 
 const EXT_CRITICA = /\.(?:css|js|mjs|cjs)(?:[?#]|$)/i;
 
-export function isCriticalResource(evento: CaptureEvent, baseUrl: string): boolean {
+export function isCriticalResource(
+  evento: CaptureEvent,
+  baseUrl: string,
+): boolean {
   if (!evento.url) return false;
   const falhou =
     evento.kind === "requestfailed" ||
@@ -81,11 +89,17 @@ export function classifyCaptureEvents(
 ): ClassifiedCaptureEvents {
   const critical: CaptureEvent[] = [];
   const limitations: string[] = [];
-  const counts = { requestfailed: 0, responseError: 0, console: 0, pageerror: 0 };
+  const counts = {
+    requestfailed: 0,
+    responseError: 0,
+    console: 0,
+    pageerror: 0,
+  };
   const vistos = new Set<string>();
   for (const evento of events) {
     if (evento.kind === "requestfailed") counts.requestfailed++;
-    else if (evento.kind === "response" && (evento.status ?? 0) >= 400) counts.responseError++;
+    else if (evento.kind === "response" && (evento.status ?? 0) >= 400)
+      counts.responseError++;
     else if (evento.kind === "console") counts.console++;
     else if (evento.kind === "pageerror") counts.pageerror++;
     else continue;
@@ -101,9 +115,13 @@ export function classifyCaptureEvents(
       }
     } else if (evento.kind === "console") {
       if (evento.level === "error" || evento.level === "warning")
-        limitations.push(`captureMode ${route}: ${description} (registrado, não silencioso)`);
+        limitations.push(
+          `captureMode ${route}: ${description} (registrado, não silencioso)`,
+        );
     } else if (evento.kind === "pageerror") {
-      limitations.push(`captureMode ${route}: ${description} (registrado, não silencioso)`);
+      limitations.push(
+        `captureMode ${route}: ${description} (registrado, não silencioso)`,
+      );
     } else {
       limitations.push(
         `captureMode ${route}: recurso não crítico falhou — ${description}; reference sem esse recurso, limitação nomeada`,
@@ -128,10 +146,20 @@ export function canonicalizeUrl(url: string): string {
 }
 
 const CAMPOS_VOLATEIS = new Set([
-  "generatedAt", "generatedAt", "capturedAt", "baseUrl", "url", "artifact",
-  "esperouMs", "bytes", "transferSize", "encodedBodySize", "duration",
+  "generatedAt",
+  "generatedAt",
+  "capturedAt",
+  "baseUrl",
+  "url",
+  "artifact",
+  "esperouMs",
+  "bytes",
+  "transferSize",
+  "encodedBodySize",
+  "duration",
 ]);
-const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/;
+const ISO_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 /** Valor canônico comparável entre rodadas (chaves ordenadas, volátil fora). */
 export function canonicalizeCaptureValue(value: unknown): unknown {
@@ -147,7 +175,8 @@ export function canonicalizeCaptureValue(value: unknown): unknown {
       const bruto = (value as Record<string, unknown>)[chave];
       // Bytes de imagem entram pelo hash, não pelo base64 inteiro.
       if (chave === "data" && typeof bruto === "string") {
-        output[chave] = `sha256:${createHash("sha256").update(bruto).digest("hex")}`;
+        output[chave] =
+          `sha256:${createHash("sha256").update(bruto).digest("hex")}`;
         continue;
       }
       output[chave] = canonicalizeCaptureValue(bruto);
@@ -201,7 +230,9 @@ export function screenSignature(root: unknown): ScreenSignature {
         : "sem-bytes";
       imagens.add(`${src}#${dadosHash}`);
       if (no.tag === "canvas" || src.startsWith("canvas:"))
-        canvas.add(`${src}:${no.image?.width ?? "?"}x${no.image?.height ?? "?"}`);
+        canvas.add(
+          `${src}:${no.image?.width ?? "?"}x${no.image?.height ?? "?"}`,
+        );
     }
     for (const animation of no.animations ?? [])
       animations.add(
@@ -236,12 +267,21 @@ export function screenSignature(root: unknown): ScreenSignature {
 
 export interface InteractionGraph {
   nodes: { id: string; kind: "route" | "state"; label: string }[];
-  edges: { from: string; to: string; kind: "link" | "state"; detail?: string }[];
+  edges: {
+    from: string;
+    to: string;
+    kind: "link" | "state";
+    detail?: string;
+  }[];
 }
 
 export function buildInteractionGraph(input: {
   screens: { route: string; root: unknown }[];
-  states: { name: string; routes?: string[]; actions: { type: string; selector?: string }[] }[];
+  states: {
+    name: string;
+    routes?: string[];
+    actions: { type: string; selector?: string }[];
+  }[];
   routes: string[];
 }): InteractionGraph {
   const nodes = new Map<string, InteractionGraph["nodes"][number]>();
@@ -256,17 +296,27 @@ export function buildInteractionGraph(input: {
   const walk = (route: string, no: SignatureNode | null | undefined): void => {
     if (!no || typeof no !== "object") return;
     const href = no.attributes?.href;
-    if (no.tag === "a" && href && href.startsWith("/") && !href.startsWith("//")) {
+    if (
+      no.tag === "a" &&
+      href &&
+      href.startsWith("/") &&
+      !href.startsWith("//")
+    ) {
       const destination = href.split(/[?#]/)[0] || "/";
       const chave = `${route}->${destination}`;
       if (destination !== route && !vistos.has(chave)) {
         vistos.add(chave);
-        edges.push({ from: rotaId(route), to: rotaId(destination), kind: "link" });
+        edges.push({
+          from: rotaId(route),
+          to: rotaId(destination),
+          kind: "link",
+        });
       }
     }
     for (const filho of no.children ?? []) walk(route, filho);
   };
-  for (const screen of input.screens) walk(screen.route, screen.root as SignatureNode);
+  for (const screen of input.screens)
+    walk(screen.route, screen.root as SignatureNode);
   for (const state of input.states) {
     const id = `state:${state.name}`;
     nodes.set(id, { id, kind: "state", label: state.name });
@@ -299,7 +349,11 @@ export interface EngineInventory {
   prerenderRoutes: string[];
   sitemapRoutes: string[];
   /** build:config — sourcemap como declared + .map presentes (sem forçar). */
-  sourcemap: { declared: string | null; mapFiles: number; source: string | null };
+  sourcemap: {
+    declared: string | null;
+    mapFiles: number;
+    source: string | null;
+  };
   /** Externals declareds + trace (.nft.json) inventariado. */
   externals: { declared: string[]; traceFiles: number; tracedFiles: number };
   limitations: string[];
@@ -323,7 +377,10 @@ function firstText(caminhos: string[]): { path: string; text: string } | null {
 }
 
 const CONFIG_EXTS = ["ts", "mts", "js", "mjs", "cjs", "json"];
-function configsDe(root: string, bases: string[]): { path: string; text: string }[] {
+function configsDe(
+  root: string,
+  bases: string[],
+): { path: string; text: string }[] {
   const achados: { path: string; text: string }[] = [];
   for (const base of bases)
     for (const ext of CONFIG_EXTS) {
@@ -399,7 +456,7 @@ function contarArquivos(folder: string, sufixo: string, teto = 5000): number {
     for (const input of entries) {
       if (input === "node_modules" && sufixo !== ".nft.json") continue;
       const path = join(atual, input);
-      let info;
+      let info: ReturnType<typeof statSync>;
       try {
         info = statSync(path);
       } catch {
@@ -426,7 +483,7 @@ function listarArquivos(folder: string, sufixo: string, teto = 200): string[] {
     }
     for (const input of entries) {
       const path = join(atual, input);
-      let info;
+      let info: ReturnType<typeof statSync>;
       try {
         info = statSync(path);
       } catch {
@@ -444,12 +501,20 @@ function listarArquivos(folder: string, sufixo: string, teto = 200): string[] {
 export function inventoryEngine(site: ResolvedSite): EngineInventory {
   const root = site.root;
   const limitations: string[] = [];
-  const artifactRoot = site.artifactDir ? resolve(root, site.artifactDir) : root;
-  const outputDir = existsSync(join(artifactRoot, "server")) || existsSync(join(artifactRoot, "public"))
-    ? artifactRoot
-    : join(root, ".output");
+  const artifactRoot = site.artifactDir
+    ? resolve(root, site.artifactDir)
+    : root;
+  const outputDir =
+    existsSync(join(artifactRoot, "server")) ||
+    existsSync(join(artifactRoot, "public"))
+      ? artifactRoot
+      : join(root, ".output");
 
-  const nitroConfigs = configsDe(root, ["nitro.config", "nuxt.config", "vite.config"]);
+  const nitroConfigs = configsDe(root, [
+    "nitro.config",
+    "nuxt.config",
+    "vite.config",
+  ]);
   const nitroJson = firstText([
     join(outputDir, "nitro.json"),
     join(root, ".nitro", "nitro.json"),
@@ -460,15 +525,20 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
   const routeRules = new Set<string>();
   const prerenderRoutes = new Set<string>();
   for (const { text } of nitroConfigs) {
-    for (const h of extractConfigList(text, "scannedHandlers")) scannedHandlers.add(h);
+    for (const h of extractConfigList(text, "scannedHandlers"))
+      scannedHandlers.add(h);
     for (const r of extractConfigKeys(text, "routeRules")) routeRules.add(r);
     for (const r of extractConfigList(text, "routes")) {
       // Só dentro de prerender: aproxima pelo bloco, declared na fonte.
       if (/prerender/.test(text)) prerenderRoutes.add(r);
     }
-    const blocoOptions = text.match(/\boptions\s*:\s*\{([\s\S]{0,2000}?)\n\s*\}/);
+    const blocoOptions = text.match(
+      /\boptions\s*:\s*\{([\s\S]{0,2000}?)\n\s*\}/,
+    );
     if (blocoOptions)
-      for (const m of (blocoOptions[1] ?? "").matchAll(/^\s*([A-Za-z_$][\w$]*)\s*:/gm))
+      for (const m of (blocoOptions[1] ?? "").matchAll(
+        /^\s*([A-Za-z_$][\w$]*)\s*:/gm,
+      ))
         nitroOptions.add(m[1] ?? "");
   }
   if (nitroJson) {
@@ -492,10 +562,15 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
         for (const r of prerender.routes)
           if (typeof r === "string") prerenderRoutes.add(r);
     } catch {
-      limitations.push(`inventário: ${basename(nitroJson.path)} ilegível como JSON (leitura apenas)`);
+      limitations.push(
+        `inventário: ${basename(nitroJson.path)} ilegível como JSON (leitura apenas)`,
+      );
     }
   }
-  if ((site.builder === "nitro" || site.builder === "nuxt") && scannedHandlers.size === 0)
+  if (
+    (site.builder === "nitro" || site.builder === "nuxt") &&
+    scannedHandlers.size === 0
+  )
     limitations.push(
       "inventário Nitro: scannedHandlers não declared em config/nitro.json legível — handlers do servidor não inventariados (leitura apenas, config não executada)",
     );
@@ -511,21 +586,37 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
   // build:config — sourcemap declared, sem forçar: lê a config e
   // conta .map que o build já emitiu. Ausência é dado, não erro.
   const buildConfigs = configsDe(root, [
-    "vite.config", "next.config", "nuxt.config", "nitro.config",
-    "astro.config", "svelte.config", "angular", "remix.config",
+    "vite.config",
+    "next.config",
+    "nuxt.config",
+    "nitro.config",
+    "astro.config",
+    "svelte.config",
+    "angular",
+    "remix.config",
   ]);
   let sourcemapDeclared: string | null = null;
   let sourcemapSource: string | null = null;
   for (const { path, text } of buildConfigs) {
-    const m = text.match(/\bsourceMap\s*[:=]\s*([^,}\n]+)|\bsourcemap\s*[:=]\s*([^,}\n]+)/);
+    const m = text.match(
+      /\bsourceMap\s*[:=]\s*([^,}\n]+)|\bsourcemap\s*[:=]\s*([^,}\n]+)/,
+    );
     if (m) {
       sourcemapDeclared = (m[1] ?? m[2] ?? "").trim();
       sourcemapSource = basename(path);
       break;
     }
   }
-  const pastasSaida = [outputDir, join(root, "dist"), join(root, "build"), join(root, ".next")];
-  const mapFiles = pastasSaida.reduce((soma, folder) => soma + contarArquivos(folder, ".map"), 0);
+  const pastasSaida = [
+    outputDir,
+    join(root, "dist"),
+    join(root, "build"),
+    join(root, ".next"),
+  ];
+  const mapFiles = pastasSaida.reduce(
+    (soma, folder) => soma + contarArquivos(folder, ".map"),
+    0,
+  );
   if (sourcemapDeclared === null)
     limitations.push(
       "inventário build:config: sourcemap não declared na config lida — não forçado; inventário só conta .map já emitidos",
@@ -533,8 +624,11 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
 
   const externalsDeclared = new Set<string>();
   for (const { text } of buildConfigs)
-    for (const e of extractConfigList(text, "external")) externalsDeclared.add(e);
-  const traceArquivos = pastasSaida.flatMap((folder) => listarArquivos(folder, ".nft.json"));
+    for (const e of extractConfigList(text, "external"))
+      externalsDeclared.add(e);
+  const traceArquivos = pastasSaida.flatMap((folder) =>
+    listarArquivos(folder, ".nft.json"),
+  );
   let tracedFiles = 0;
   for (const file of traceArquivos.slice(0, 50)) {
     const text = lerTexto(file, 10_000_000);
@@ -543,7 +637,9 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
       const data = JSON.parse(text) as { files?: unknown };
       if (Array.isArray(data.files)) tracedFiles += data.files.length;
     } catch {
-      limitations.push(`inventário externals: trace ${basename(file)} ilegível`);
+      limitations.push(
+        `inventário externals: trace ${basename(file)} ilegível`,
+      );
     }
   }
 
@@ -552,9 +648,15 @@ export function inventoryEngine(site: ResolvedSite): EngineInventory {
     scannedHandlers: [...scannedHandlers].sort(),
     nitroOptions: [...nitroOptions].filter(Boolean).sort(),
     routeRules: [...routeRules].sort(),
-    prerenderRoutes: [...prerenderRoutes].filter((r) => r.startsWith("/")).sort(),
+    prerenderRoutes: [...prerenderRoutes]
+      .filter((r) => r.startsWith("/"))
+      .sort(),
     sitemapRoutes,
-    sourcemap: { declared: sourcemapDeclared, mapFiles, source: sourcemapSource },
+    sourcemap: {
+      declared: sourcemapDeclared,
+      mapFiles,
+      source: sourcemapSource,
+    },
     externals: {
       declared: [...externalsDeclared].sort(),
       traceFiles: traceArquivos.length,
@@ -594,7 +696,9 @@ export function playwrightRevision(executablePath: string): string | null {
   return m?.[1] ?? null;
 }
 
-export function playwrightCacheDir(executablePath: string | null): string | null {
+export function playwrightCacheDir(
+  executablePath: string | null,
+): string | null {
   if (process.env.PLAYWRIGHT_BROWSERS_PATH)
     return process.env.PLAYWRIGHT_BROWSERS_PATH;
   if (executablePath) {
@@ -610,8 +714,14 @@ export async function captureDoctor(
 ): Promise<DriverDoctor> {
   const launch = options.launch ?? true;
   const playwright: DriverDoctor["playwright"] = {
-    ok: false, version: null, browserVersion: null, executablePath: null,
-    revision: null, cacheDir: null, cacheEntries: [], limitation: null,
+    ok: false,
+    version: null,
+    browserVersion: null,
+    executablePath: null,
+    revision: null,
+    cacheDir: null,
+    cacheEntries: [],
+    limitation: null,
   };
   try {
     const especificador = "playwright";
@@ -635,8 +745,7 @@ export async function captureDoctor(
     if (playwright.cacheDir && existsSync(playwright.cacheDir))
       playwright.cacheEntries = readdirSync(playwright.cacheDir).sort();
     if (!existsSync(playwright.executablePath)) {
-      playwright.limitation =
-        `chromium do Playwright ausente em ${playwright.executablePath} — rode: playwright install chromium`;
+      playwright.limitation = `chromium do Playwright ausente em ${playwright.executablePath} — rode: playwright install chromium`;
     } else if (launch) {
       const browser = await modulo.chromium.launch({
         args: ["--no-sandbox", "--disable-gpu"],
@@ -649,7 +758,8 @@ export async function captureDoctor(
       }
     } else {
       playwright.ok = true;
-      playwright.limitation = "doctor sem launch (launch=false): versão do browser não provada";
+      playwright.limitation =
+        "doctor sem launch (launch=false): versão do browser não provada";
     }
   } catch (erro) {
     playwright.limitation = `playwright não lançou: ${erro instanceof Error ? erro.message : String(erro)}`;
@@ -657,13 +767,18 @@ export async function captureDoctor(
 
   const binario = findBrowser();
   const cdp: DriverDoctor["cdp"] = {
-    ok: false, binary: binario, version: null, limitation: null,
+    ok: false,
+    binary: binario,
+    version: null,
+    limitation: null,
   };
   if (!binario) {
     cdp.limitation = "nenhum chromium/chrome do sistema pro driver CDP";
   } else if (launch) {
     const version = await new Promise<string | null>((resolvePromise) => {
-      const processo = spawn(binario, ["--version"], { stdio: ["ignore", "pipe", "pipe"] });
+      const processo = spawn(binario, ["--version"], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
       let output = "";
       processo.stdout?.on("data", (d: Buffer) => (output += d.toString()));
       processo.stderr?.on("data", (d: Buffer) => (output += d.toString()));
@@ -676,7 +791,8 @@ export async function captureDoctor(
     });
     cdp.version = version;
     cdp.ok = version !== null;
-    if (!cdp.ok) cdp.limitation = `binário CDP ${binario} não respondeu --version`;
+    if (!cdp.ok)
+      cdp.limitation = `binário CDP ${binario} não respondeu --version`;
   } else {
     cdp.ok = true;
     cdp.limitation = "doctor sem launch (launch=false): versão CDP não provada";

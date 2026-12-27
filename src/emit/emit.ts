@@ -21,45 +21,44 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  assertScannedPaths,
-  redactSecrets,
-  scanArtifacts,
-  type ArtifactInput,
-  type AssetInput,
-  type SecurityOptions,
-  type SecurityReport,
-} from "../core/security.js";
-import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
-import {
-  FIGMA_REAL_EVIDENCE,
-  type AssetDeclaration,
-  type ScreenshotPair,
-} from "../core/contracts.js";
-import {
-  compareAll,
-  renderCompareMarkdown,
-  FIGMA_REAL_NOT_PROVED,
   type CompareReport,
+  compareAll,
+  FIGMA_REAL_NOT_PROVED,
+  renderCompareMarkdown,
 } from "../compare/compare.js";
 import { exportPalette } from "../core/colors.js";
+import {
+  type AssetDeclaration,
+  FIGMA_REAL_EVIDENCE,
+  type ScreenshotPair,
+} from "../core/contracts.js";
 import type { CaptureBundle } from "../core/model.js";
+import {
+  type ArtifactInput,
+  type AssetInput,
+  assertScannedPaths,
+  redactSecrets,
+  type SecurityOptions,
+  type SecurityReport,
+  scanArtifacts,
+} from "../core/security.js";
+import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
 import { collectAssets } from "./assets.js";
 import { generateFig } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
-import { generateProof } from "./proof.js";
-import { generateReport, generateReportPdf } from "./report.js";
 import {
   buildFigNodeMap,
   extractFigStrings,
-  figNodesOf,
   type FigNode,
   type FigNodeMap,
+  figNodesOf,
 } from "./fig-nodes.js";
+import { generateProof } from "./proof.js";
+import { generateReport, generateReportPdf } from "./report.js";
 
-export { FIGMA_REAL_NOT_PROVED, FIGMA_REAL_EVIDENCE };
 export type { FigNode, FigNodeMap };
+export { FIGMA_REAL_EVIDENCE, FIGMA_REAL_NOT_PROVED };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj =>
@@ -562,11 +561,7 @@ export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
     } else roots.push(item);
   }
   const toNo = (v: Obj): Obj => {
-    const rect = isObj(v.rect)
-      ? v.rect
-      : isObj(v.rect)
-        ? v.rect
-        : null;
+    const rect = isObj(v.rect) ? v.rect : isObj(v.rect) ? v.rect : null;
     const kids = [
       ...(Array.isArray(v.children) ? v.children.filter(isObj) : []),
       ...(childrenOf.get(String(v.id)) ?? []),
@@ -631,7 +626,9 @@ export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
     theme: {
       light: isObj(theme.light) ? theme.light : light,
       dark: isObj(theme.dark) ? theme.dark : dark,
-      ...(typeof theme.defaultMode === "string" ? { defaultMode: theme.defaultMode } : {}),
+      ...(typeof theme.defaultMode === "string"
+        ? { defaultMode: theme.defaultMode }
+        : {}),
       ...(isObj(theme.origins) ? { origins: theme.origins } : {}),
       ...(Array.isArray(theme.libraryVars)
         ? { libraryVars: theme.libraryVars }
@@ -656,7 +653,9 @@ export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
               },
       },
     ],
-    warnings: ["bundle adaptado do grafo para emissão (sem captureMode antiga)"],
+    warnings: [
+      "bundle adaptado do grafo para emissão (sem captureMode antiga)",
+    ],
   };
 }
 
@@ -682,7 +681,7 @@ function recordEngineArtifacts(engine: EngineArtifact): ArtifactRecord[] {
       else if (entry.isFile()) {
         const data = readFileSync(full);
         records.push({
-          path: relative(engine.outputDir!, full),
+          path: relative(engine.outputDir ?? "", full),
           bytes: data.length,
           sha256: sha256(data),
           kind: "engine",
@@ -748,9 +747,9 @@ export async function emitAll(
     join(dirname(destination), ".briefingjs-quarantine-"),
   );
   try {
-    const captureBundle = (
-      isOldBundle(bundle) ? bundle : graphToOldBundle(graph ?? bundle)
-    ) as unknown as CaptureBundle;
+    const captureBundle = (isOldBundle(bundle)
+      ? bundle
+      : graphToOldBundle(graph ?? bundle)) as unknown as CaptureBundle;
     const fonte = opts.fonte ?? "build normal + briefingjs";
     const theme = buildTheme(bundle ?? graph, opts.cssSources);
     const failOnSecret = opts.failOnSecret ?? true;
@@ -944,7 +943,9 @@ export async function emitAll(
             : "reference ausente nesta emissão: comparação fica sem verdade renderizada do build",
       },
       counts: {
-        screens: Array.isArray(captureBundle.screens) ? captureBundle.screens.length : 0,
+        screens: Array.isArray(captureBundle.screens)
+          ? captureBundle.screens.length
+          : 0,
         components: Array.isArray(captureBundle.components)
           ? captureBundle.components.length
           : 0,

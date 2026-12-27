@@ -173,7 +173,7 @@ export function checkProof(
       nodeId: null,
       nodeName: null,
     });
-  if (!prova || !prova.trim()) {
+  if (!prova?.trim()) {
     findings.push({
       severity: "limitation",
       field: "proof.txt",
@@ -207,7 +207,10 @@ export function checkProof(
     ? grafo.entities.filter(isObj)
     : [];
 
-  if (declarations.screens === null && declarations.declaredScreens.length === 0) {
+  if (
+    declarations.screens === null &&
+    declarations.declaredScreens.length === 0
+  ) {
     findings.push({
       severity: "limitation",
       field: "proof.declarations",
@@ -240,7 +243,12 @@ export function checkProof(
       );
   };
   if (screens.length)
-    conferirNumero("proof.screens", declarations.screens, screens.length, "screens");
+    conferirNumero(
+      "proof.screens",
+      declarations.screens,
+      screens.length,
+      "screens",
+    );
   if (components.length || entities.length)
     conferirNumero(
       "proof.components",
@@ -332,10 +340,7 @@ export function checkProof(
         `${declared.nos} nós declareds`,
         `proof.txt declara ${declared.nos} nós em ${declared.route} (${declared.size}), reference tem ${count.nos}`,
       );
-    if (
-      declared.instances !== null &&
-      declared.instances !== count.instances
-    )
+    if (declared.instances !== null && declared.instances !== count.instances)
       falha(
         "proof.screen.instances",
         `${count.instances} instâncias em ${declared.route} ${declared.size}`,
@@ -385,8 +390,7 @@ export function checkProof(
   };
   for (const screen of screens) {
     const root = isObj(screen.root) ? screen.root : null;
-    if (root)
-      for (const text of contarArvore(root).texts) registrarTexto(text);
+    if (root) for (const text of contarArvore(root).texts) registrarTexto(text);
   }
   for (const comp of components) {
     const model = isObj(comp.model) ? comp.model : null;

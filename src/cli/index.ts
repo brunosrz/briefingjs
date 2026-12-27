@@ -18,13 +18,12 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
-  writeFileSync,
   realpathSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { findBrowser } from "../capture/browser.js";
 import { buildProduction as buildNext } from "../builders/next.js";
 import {
   buildFigmaArtifacts,
@@ -32,34 +31,35 @@ import {
   captureDoctor,
 } from "../builders/nitro.js";
 import { buildProduction as buildVite } from "../builders/vite.js";
+import { findBrowser } from "../capture/browser.js";
 import { compareAll, type FigNodeMap } from "../compare/compare.js";
-import { decodePng } from "../core/png.js";
-import {
-  assertScannedPaths,
-  scanArtifacts,
-  type ArtifactInput,
-} from "../core/security.js";
-import { collectAssets } from "../emit/assets.js";
-import { decodeFigStrings } from "../emit/emit.js";
-import { emitMergedFig } from "../emit/merged.js";
 import {
   BriefingError,
   type BundleGraph,
   describeError,
-  type Reference,
   type ProductionServer,
+  type Reference,
   type ResolvedSite,
   type ScreenshotPair,
 } from "../core/contracts.js";
+import { decodePng } from "../core/png.js";
 import {
-  captureDoSite,
+  type ArtifactInput,
+  assertScannedPaths,
+  scanArtifacts,
+} from "../core/security.js";
+import {
   CONFIG_FILE,
+  captureDoSite,
   detectSite,
   loadConfig,
   loadOrDiscoverInfo,
   resolveCapture,
   resolveSites,
 } from "../detect/detect.js";
+import { collectAssets } from "../emit/assets.js";
+import { decodeFigStrings } from "../emit/emit.js";
+import { emitMergedFig } from "../emit/merged.js";
 
 const AJUDA = `briefingjs — extensão dos sistemas de build: builda o site e, junto, o Figma
 
@@ -155,7 +155,8 @@ function parseArgs(args: string[]): { comando: string; options: Opcoes } {
     else if (arg === "--palette-jpg") options.paletteJpg = true;
     else if (!arg.startsWith("-") && arg.includes("=")) {
       const [name, ...folderParts] = arg.split("=");
-      (options.pages ??= []).push({
+      options.pages ??= [];
+      options.pages.push({
         name: name ?? "",
         folder: folderParts.join("="),
       });
@@ -196,7 +197,12 @@ function sitesDaPasta(
     if (options.routes) site.routes = options.routes;
     if (options.output) site.outputDir = resolve(root, options.output);
     if (options.paletteJpg) site.paletteJpg = true;
-    if (options.themes || options.languages || options.states || options.maxTelas) {
+    if (
+      options.themes ||
+      options.languages ||
+      options.states ||
+      options.maxTelas
+    ) {
       const atual = captureDoSite(site);
       const capture = resolveCapture(site.root, {
         capture: {
@@ -297,7 +303,9 @@ async function comandoBuild(options: Opcoes): Promise<number> {
       const captureMode = resultado.captureMode;
       console.log(
         `[briefingjs] captureMode: ${captureMode.screens} screens — routes ${captureMode.routes.join(", ")}` +
-          (captureMode.themes.length ? `; themes ${captureMode.themes.join("/")}` : "") +
+          (captureMode.themes.length
+            ? `; themes ${captureMode.themes.join("/")}`
+            : "") +
           (captureMode.locales.length
             ? `; languages ${captureMode.locales.join("/")}`
             : "") +
@@ -325,9 +333,7 @@ async function comandoBuild(options: Opcoes): Promise<number> {
         for (const finding of report.findings
           .filter((f) => f.severity === "fail")
           .slice(0, 20)) {
-          console.error(
-            `  [fail] ${finding.comparator}: ${finding.message}`,
-          );
+          console.error(`  [fail] ${finding.comparator}: ${finding.message}`);
         }
       } else {
         console.log("[briefingjs] comparador: sem divergência de erro");
@@ -358,7 +364,14 @@ async function runMerge(options: Opcoes): Promise<number> {
     const candidates = [
       join(folder, "bundle.json"),
       join(folder, "export", name, "bundle.json"),
-      join(folder, "..", "..", "export", name.replace(/^lab-/, ""), "bundle.json"),
+      join(
+        folder,
+        "..",
+        "..",
+        "export",
+        name.replace(/^lab-/, ""),
+        "bundle.json",
+      ),
       folder,
     ];
     const bundlePath = candidates.find(
@@ -424,7 +437,9 @@ async function comandoValidate(options: Opcoes): Promise<number> {
         );
       }
     }
-    const reference = JSON.parse(readFileSync(gabaritoPath, "utf8")) as Reference;
+    const reference = JSON.parse(
+      readFileSync(gabaritoPath, "utf8"),
+    ) as Reference;
     const graph = JSON.parse(readFileSync(graphPath, "utf8")) as BundleGraph;
     const bundlePath = join(site.outputDir, "bundle.json");
     const bundle = existsSync(bundlePath)
@@ -538,7 +553,9 @@ async function comandoValidate(options: Opcoes): Promise<number> {
         );
     }
     const paletteSvg = artifacts.find((a) => a.path === "palette/palette.svg");
-    const paletteJpgFile = artifacts.find((a) => a.path === "palette/palette.jpg");
+    const paletteJpgFile = artifacts.find(
+      (a) => a.path === "palette/palette.jpg",
+    );
     if (paletteJpgFile && paletteSvg)
       paletteJpgFile.sourceText = new TextDecoder().decode(
         paletteSvg.content as Uint8Array,

@@ -705,8 +705,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     // pode ser o breakpoint maior e fingir um sistema fixo que as
     // outras instâncias não têm.
     const byWidth = [...group].sort(
-      (a, b) =>
-        (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
+      (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
     );
     const master = byWidth[Math.floor(byWidth.length / 2)] as Occurrence;
 

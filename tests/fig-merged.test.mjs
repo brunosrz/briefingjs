@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { mergeFigPages } from "../src/emit/fig-bundle.ts";
 import { readFig } from "../src/emit/fig-file.ts";
-import { verifyMergedFig, emitMergedFig } from "../src/emit/merged.ts";
+import { emitMergedFig, verifyMergedFig } from "../src/emit/merged.ts";
 
 const node = (tag, extra = {}) => ({
   tag,

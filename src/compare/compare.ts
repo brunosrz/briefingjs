@@ -6,25 +6,25 @@
 // (nó, rota, breakpoint, expected, obtido, onde corrigir).
 // Tipos estruturais locais: contracts.ts nasce em paralelo.
 
-import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.js";
-import { decodePng } from "../core/png.js";
-import { redactSecrets } from "../core/security.js";
 import {
   FIGMA_REAL_EVIDENCE,
   type ScreenshotPair,
   type ScreenshotRegion,
   type ScreenshotRender,
 } from "../core/contracts.js";
+import { decodePng } from "../core/png.js";
+import { redactSecrets } from "../core/security.js";
+import { buildTheme, normalizeColor, type ThemeEntity } from "../core/theme.js";
 import {
   buildFigNodeMap,
-  figNodesOf,
   type FigNodeMap,
   type FigStructuralFinding,
+  figNodesOf,
 } from "../emit/fig-nodes.js";
 import { checkProof } from "./proof-check.js";
 
-export { checkProof, parseProof } from "./proof-check.js";
 export type { FigNodeMap } from "../emit/fig-nodes.js";
+export { checkProof, parseProof } from "./proof-check.js";
 
 export type { ScreenshotPair, ScreenshotRegion, ScreenshotRender };
 
@@ -313,9 +313,14 @@ function tagOf(v: Obj): string {
   const kind = (s(v.kind) ?? s(v.type) ?? "").toLowerCase();
   if (kind === "image") return "img";
   return /^[a-z][a-z0-9-]*$/.test(kind) &&
-    !["node", "text", "instance", "component-master", "frame", "screen"].includes(
-      kind,
-    )
+    ![
+      "node",
+      "text",
+      "instance",
+      "component-master",
+      "frame",
+      "screen",
+    ].includes(kind)
     ? kind
     : "";
 }
@@ -479,7 +484,11 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     const breakpoint = s(v.breakpoint) ?? ctx.breakpoint;
     const payload = payloadOf(v);
     const state =
-      s(v.state) ?? s(v.state) ?? s(payload.state) ?? s(payload.state) ?? ctx.state;
+      s(v.state) ??
+      s(v.state) ??
+      s(payload.state) ??
+      s(payload.state) ??
+      ctx.state;
     push({
       id,
       name: s(v.name) ?? s(v.name) ?? s(v.tag) ?? s(v.kind) ?? id,
@@ -527,8 +536,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       const size = isObj(screen.size) ? screen.size : {};
       const route = s(screen.route) ?? "/";
       const breakpoint =
-        s(size.name) ??
-        (n(size.width) ? `${n(size.width)}px` : null);
+        s(size.name) ?? (n(size.width) ? `${n(size.width)}px` : null);
       const frameId = `frame:${route}@${breakpoint ?? "?"}`;
       const state = s(screen.state) ?? s(screen.state);
       screens.push({
@@ -976,7 +984,11 @@ function compareNode(
   const expAtual = Boolean(exp.attributes["aria-current"]);
   const gotAtual = Boolean(got.attributes["aria-current"]);
   let evidenciaAtual: string | null = null;
-  if (expAtual !== gotAtual && exp.text && normText(exp.text) === normText(got.text ?? "")) {
+  if (
+    expAtual !== gotAtual &&
+    exp.text &&
+    normText(exp.text) === normText(got.text ?? "")
+  ) {
     const atuaisExp = atualDe(expected, exp);
     const atuaisGot = atualDe(obtained, got);
     const textoExp = atuaisExp[0]?.text ? normText(atuaisExp[0].text) : "";
@@ -1249,7 +1261,7 @@ function compareComponents(
     if (!master.rect || widths.length < 2) continue;
     const sorted = [...widths].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
-    const varia = sorted[sorted.length - 1]! - sorted[0]! > tol * 4;
+    const varia = (sorted[sorted.length - 1] ?? 0) - (sorted[0] ?? 0) > tol * 4;
     if (
       varia &&
       (master.component?.fixedSize ||
@@ -1261,7 +1273,7 @@ function compareComponents(
           "fail",
           master,
           "component.masterSize",
-          `mestre na mediana das instâncias (~${Math.round(median)}px, instâncias ${Math.round(sorted[0]!)}–${Math.round(sorted[sorted.length - 1]!)}px)`,
+          `mestre na mediana das instâncias (~${Math.round(median)}px, instâncias ${Math.round(sorted[0] ?? 0)}–${Math.round(sorted[sorted.length - 1] ?? 0)}px)`,
           `mestre fixo em ${master.rect.width}px`,
           `mestre ${master.name} em size fixo fingindo sistema: instância estica o conteúdo`,
           "emissão do símbolo: width pela mediana das instâncias reais",
@@ -1346,9 +1358,9 @@ function compareSiblingOverlap(
       (a, b) => (a.rect?.x ?? 0) - (b.rect?.x ?? 0),
     );
     for (let i = 0; i < sorted.length; i++) {
-      const a = sorted[i]!;
+      const a = sorted[i] as (typeof sorted)[number];
       for (let j = i + 1; j < sorted.length; j++) {
-        const b = sorted[j]!;
+        const b = sorted[j] as (typeof sorted)[number];
         if ((b.rect?.x ?? 0) >= (a.rect?.x ?? 0) + (a.rect?.width ?? 0)) break;
         if (!overlaps(a, b)) continue;
         const expA = expected.byId.get(a.id);
@@ -1509,7 +1521,11 @@ export async function compareAll(
   figBytes?: Uint8Array,
   opts: CompareOptions = {},
 ): Promise<CompareReport> {
-  const { findings, expected, obtained } = compareGraphs(reference, graph, opts);
+  const { findings, expected, obtained } = compareGraphs(
+    reference,
+    graph,
+    opts,
+  );
   // Gate proof-txt: declarações parseadas do artefato emitido
   // contra gabarito/grafo — nunca regenerar a prova aqui.
   for (const achado of checkProof(opts.provaTxt, reference, graph))
@@ -1665,7 +1681,9 @@ export async function compareAll(
     // telas manda; screens só quando não há telas (sem contar o
     // espelho duas vezes).
     const hasCaptureScreens =
-      isObj(reference) && Array.isArray(reference.captureScreens) && reference.captureScreens.length > 0;
+      isObj(reference) &&
+      Array.isArray(reference.captureScreens) &&
+      reference.captureScreens.length > 0;
     const screens = isObj(reference)
       ? hasCaptureScreens
         ? (reference.captureScreens as unknown[])
@@ -1673,7 +1691,9 @@ export async function compareAll(
           ? reference.screens
           : []
       : [];
-    let total = 0; let truncadas = 0; const porTipo = new Map<string, number>();
+    let total = 0;
+    let truncadas = 0;
+    const porTipo = new Map<string, number>();
     for (const screen of screens) {
       if (!isObj(screen)) continue;
       const lims = Array.isArray(screen.limitations)
@@ -1694,17 +1714,25 @@ export async function compareAll(
           : typeof screen.limitationsTruncadas === "number"
             ? screen.limitationsTruncadas
             : 0;
-      for (const lim of lims) if (isObj(lim)) {
-        const chave = `${String(lim.feature ?? "?")}:${String(lim.status ?? "?")}`;
-        porTipo.set(chave, (porTipo.get(chave) ?? 0) + 1);
-      }
+      for (const lim of lims)
+        if (isObj(lim)) {
+          const chave = `${String(lim.feature ?? "?")}:${String(lim.status ?? "?")}`;
+          porTipo.set(chave, (porTipo.get(chave) ?? 0) + 1);
+        }
     }
     if (total > 0)
-      findings.push(finding("captureMode-limitations", "limitation", null, "capture.limitations",
-        "captureMode sem aproximação por nó, ou aproximação nomeada",
-        `${total} limitação(ões) por nó${truncadas ? ` (${truncadas} truncada(s) declared(s))` : ""}: ${[...porTipo.entries()].map(([k, v]) => `${k}=${v}`).join(", ")}`,
-        "mapa de limitação por nó da captureMode (detalhe em limitations[] por screen do reference)",
-        "captureMode: feature aproximada/limitação nomeada por nó"));
+      findings.push(
+        finding(
+          "captureMode-limitations",
+          "limitation",
+          null,
+          "capture.limitations",
+          "captureMode sem aproximação por nó, ou aproximação nomeada",
+          `${total} limitação(ões) por nó${truncadas ? ` (${truncadas} truncada(s) declared(s))` : ""}: ${[...porTipo.entries()].map(([k, v]) => `${k}=${v}`).join(", ")}`,
+          "mapa de limitação por nó da captureMode (detalhe em limitations[] por screen do reference)",
+          "captureMode: feature aproximada/limitação nomeada por nó",
+        ),
+      );
   }
   findings.push(
     finding(
@@ -2554,7 +2582,10 @@ export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
   const nomeComponente = (name: string | undefined) =>
     name && !/^component-\d+$/.test(name) ? name : "";
   if (category === "master")
-    return JSON.stringify([...base, nomeComponente(node.component?.name ?? node.name)]);
+    return JSON.stringify([
+      ...base,
+      nomeComponente(node.component?.name ?? node.name),
+    ]);
   if (category === "canvas" || category === "recognizer")
     return JSON.stringify([
       category,
@@ -2630,8 +2661,7 @@ function similarity(a: GraphNode, b: GraphNode): number {
   }
   if (isCanvas(a) && isCanvas(b) && canvasRole(a) === canvasRole(b))
     score += 25;
-  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b))
-    score += 25;
+  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b)) score += 25;
   if (a.tag && a.tag === b.tag) score += 10;
   if (a.section && a.section === b.section) score += 15;
   else if (!a.section && !b.section) score += 5;
@@ -2695,8 +2725,7 @@ function strongSignal(a: GraphNode, b: GraphNode): boolean {
     return true;
   if (isCanvas(a) && isCanvas(b) && (a.section ?? "-") === (b.section ?? "-"))
     return true;
-  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b))
-    return true;
+  if (recognizerRole(a) && recognizerRole(a) === recognizerRole(b)) return true;
   // Ícone SVG sem classe do site (lucide × svg manual): mesma seção
   // é o sinal; geometria/ordem na similaridade escolhem o par e o
   // compareNode reprova se a caixa divergir.
@@ -3052,7 +3081,8 @@ export function compareStacks(
           x.tag !== "canvas" &&
           !recognizerRole(x),
       ).length,
-      svgs: visiveis.filter((x) => x.tag === "svg" && !recognizerRole(x)).length,
+      svgs: visiveis.filter((x) => x.tag === "svg" && !recognizerRole(x))
+        .length,
       instances: visiveis.filter((x) => x.component && !x.component.isMaster)
         .length,
       canvas: visiveis.filter((x) => isCanvas(x)).length,
@@ -3235,14 +3265,9 @@ export function extraMutations(): MutationFixture[] {
     return { id, description, nodeId, reference, graph };
   };
   return [
-    make(
-      "text-transbordando",
-      "caixa do text estoura o card",
-      "title",
-      (g) => {
-        (nodeOf(g, "title").rect as Obj).width = 600;
-      },
-    ),
+    make("text-transbordando", "caixa do text estoura o card", "title", (g) => {
+      (nodeOf(g, "title").rect as Obj).width = 600;
+    }),
     make("estilo-divergente", "font-size trocado", "title", (g) => {
       (nodeOf(g, "title").style as Obj)["font-size"] = "32px";
     }),
@@ -3329,7 +3354,11 @@ function pathBlob(commands: [number, ...number[]][]): Obj {
   return { bytes: Uint8Array.from(bytes) };
 }
 
-function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; reference: Obj } {
+function figLayoutGolden(): {
+  nodeChanges: Obj[];
+  blobs: Obj[];
+  reference: Obj;
+} {
   const guid = (localID: number) => ({ sessionID: 1, localID });
   const node = (
     localID: number,
@@ -3561,14 +3590,7 @@ function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; reference: Obj }
     components: [],
   };
   // blobs[0]: the icon glyph (triangle outline inside the 24 box).
-  const blobs: Obj[] = [
-    pathBlob([
-      [1, 4, 20],
-      [2, 12, 4],
-      [2, 20, 20],
-      [0],
-    ]),
-  ];
+  const blobs: Obj[] = [pathBlob([[1, 4, 20], [2, 12, 4], [2, 20, 20], [0]])];
   return { nodeChanges, blobs, reference };
 }
 
@@ -3606,7 +3628,8 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     return found;
   };
   const referenceChildren = (reference: Obj): Obj[] =>
-    (((reference.captureScreens as Obj[])[0] as Obj).root as Obj).children as Obj[];
+    (((reference.captureScreens as Obj[])[0] as Obj).root as Obj)
+      .children as Obj[];
   // Dark-screen fixtures carry the dark literal background
   // stack, so only the planted anchor defect is under test.
   const darkBackground = (nodes: Obj[]): void => {
@@ -3999,8 +4022,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         title.textAutoResize = "WIDTH_AND_HEIGHT";
         (title.size as Obj).x = 386;
         (title.size as Obj).y = 96;
-        (title.textData as Obj).characters =
-          "Frentes em paralelo, desde 2020.";
+        (title.textData as Obj).characters = "Frentes em paralelo, desde 2020.";
         const screen = (reference.captureScreens as Obj[])[0] as Obj;
         const children = (screen.root as Obj).children as Obj[];
         ((children[0] as Obj).rect as Obj).width = 386;
@@ -4029,7 +4051,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-empty-geometry",
       "VECTOR com commandsBlob vazio: glifo sem desenho",
       "fig.iconGlyph",
-      (nodes, _gabarito, blobs) => {
+      (_nodes, _gabarito, blobs) => {
         blobs[0] = { bytes: new Uint8Array(0) };
       },
     ),
@@ -4037,7 +4059,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "icon-glyph-rectangle-fallback",
       "VECTOR com geometria retângulo da caixa inteira em vez do path",
       "fig.iconGlyph",
-      (nodes, _gabarito, blobs) => {
+      (_nodes, _gabarito, blobs) => {
         blobs[0] = pathBlob([
           [1, 0, 0],
           [2, 24, 0],
@@ -4107,7 +4129,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "paint-order-positive-z-behind",
       "decorativo z-index:2 com position antes do terminal: fica atrás devendo ficar por cima",
       "fig.paintOrder",
-      (nodes, reference) => {
+      (_nodes, reference) => {
         const hero = referenceChildren(reference).at(-2) as Obj;
         const decor = (hero.children as Obj[])[1] as Obj;
         (decor.styles as Obj)["z-index"] = "2";
@@ -4133,23 +4155,38 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(60), type: "FRAME", name: "button.pg-acao",
+            guid: guid(60),
+            type: "FRAME",
+            name: "button.pg-acao",
             parentIndex: { guid: guid(3), position: "0060" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 75, y: 28 }, visible: true,
+            size: { x: 75, y: 28 },
+            visible: true,
           },
           {
-            guid: guid(61), type: "FRAME", name: "::before",
+            guid: guid(61),
+            type: "FRAME",
+            name: "::before",
             parentIndex: { guid: guid(60), position: "0061" },
             transform: { m00: 1, m01: 0, m02: 34, m10: 0, m11: 1, m12: 8 },
-            size: { x: 6, y: 11 }, visible: true,
-            fillPaints: [{ type: "SOLID", color: { r: 0, g: 0.44, b: 0.95, a: 1 }, visible: true }],
+            size: { x: 6, y: 11 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0, g: 0.44, b: 0.95, a: 1 },
+                visible: true,
+              },
+            ],
           },
           {
-            guid: guid(62), type: "TEXT", name: "span",
+            guid: guid(62),
+            type: "TEXT",
+            name: "span",
             parentIndex: { guid: guid(60), position: "0062" },
             transform: { m00: 1, m01: 0, m02: 12, m10: 0, m11: 1, m12: 6 },
-            size: { x: 51, y: 16 }, visible: true,
+            size: { x: 51, y: 16 },
+            visible: true,
             textData: { characters: "Rodar" },
             fontName: { family: "Inter", style: "Regular", postscript: "" },
             fontSize: 12,
@@ -4158,13 +4195,21 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           },
         );
         referenceChildren(reference).push({
-          id: "no:button.pg-acao", tag: "button", classes: ["pg-acao"],
+          id: "no:button.pg-acao",
+          tag: "button",
+          classes: ["pg-acao"],
           text: "Rodar",
           rect: { x: 40, y: 540, width: 75, height: 28 },
-          children: [{
-            id: "no:::before", tag: "::before", classes: [], text: "▶",
-            rect: { x: 74, y: 548, width: 6, height: 11 }, children: [],
-          }],
+          children: [
+            {
+              id: "no:::before",
+              tag: "::before",
+              classes: [],
+              text: "▶",
+              rect: { x: 74, y: 548, width: 6, height: 11 },
+              children: [],
+            },
+          ],
         });
       },
     ),
@@ -4175,15 +4220,27 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(63), type: "FRAME", name: "::before",
+          guid: guid(63),
+          type: "FRAME",
+          name: "::before",
           parentIndex: { guid: guid(3), position: "0063" },
           transform: { m00: 1, m01: 0, m02: -60, m10: 0, m11: 1, m12: 540 },
-          size: { x: 44, y: 10 }, visible: true,
-          fillPaints: [{ type: "SOLID", color: { r: 1, g: 0.4, b: 0.4, a: 1 }, visible: true }],
+          size: { x: 44, y: 10 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 1, g: 0.4, b: 0.4, a: 1 },
+              visible: true,
+            },
+          ],
         });
         referenceChildren(reference).push({
-          id: "no:::before-fora", tag: "::before", classes: [],
-          rect: { x: -60, y: 540, width: 44, height: 10 }, children: [],
+          id: "no:::before-fora",
+          tag: "::before",
+          classes: [],
+          rect: { x: -60, y: 540, width: 44, height: 10 },
+          children: [],
         });
       },
     ),
@@ -4195,27 +4252,41 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(64), type: "FRAME", name: "div.tabela-wrap",
+            guid: guid(64),
+            type: "FRAME",
+            name: "div.tabela-wrap",
             parentIndex: { guid: guid(3), position: "0064" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 386, y: 200 }, visible: true, frameMaskDisabled: false,
+            size: { x: 386, y: 200 },
+            visible: true,
+            frameMaskDisabled: false,
           },
           {
-            guid: guid(65), type: "FRAME", name: "table#tabela-repos",
+            guid: guid(65),
+            type: "FRAME",
+            name: "table#tabela-repos",
             parentIndex: { guid: guid(64), position: "0065" },
             transform: { m00: 1, m01: 0, m02: 1, m10: 0, m11: 1, m12: 1 },
-            size: { x: 594, y: 198 }, visible: true,
+            size: { x: 594, y: 198 },
+            visible: true,
           },
         );
         referenceChildren(reference).push({
-          id: "no:div.tabela-wrap", tag: "div", classes: ["tabela-wrap"],
+          id: "no:div.tabela-wrap",
+          tag: "div",
+          classes: ["tabela-wrap"],
           styles: { "overflow-x": "auto" },
           rect: { x: 40, y: 540, width: 386, height: 200 },
-          children: [{
-            id: "no:table", tag: "table", classes: [],
-            attributes: { "data-dom-id": "tabela-repos" },
-            rect: { x: 41, y: 541, width: 594, height: 198 }, children: [],
-          }],
+          children: [
+            {
+              id: "no:table",
+              tag: "table",
+              classes: [],
+              attributes: { "data-dom-id": "tabela-repos" },
+              rect: { x: 41, y: 541, width: 594, height: 198 },
+              children: [],
+            },
+          ],
         });
       },
     ),
@@ -4226,10 +4297,13 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(66), type: "TEXT", name: "span.contato-marca",
+          guid: guid(66),
+          type: "TEXT",
+          name: "span.contato-marca",
           parentIndex: { guid: guid(3), position: "0066" },
           transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-          size: { x: 24, y: 14 }, visible: true,
+          size: { x: 24, y: 14 },
+          visible: true,
           textData: { characters: "01" },
           fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
           fontSize: 9,
@@ -4238,9 +4312,12 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           textAutoResize: "HEIGHT",
         });
         referenceChildren(reference).push({
-          id: "no:span.contato-marca", tag: "span", classes: ["contato-marca"],
+          id: "no:span.contato-marca",
+          tag: "span",
+          classes: ["contato-marca"],
           text: "01",
-          rect: { x: 40, y: 540, width: 24, height: 14 }, children: [],
+          rect: { x: 40, y: 540, width: 24, height: 14 },
+          children: [],
         });
       },
     ),
@@ -4252,17 +4329,27 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push(
           {
-            guid: guid(67), type: "FRAME", name: "svg#grafico-svg",
+            guid: guid(67),
+            type: "FRAME",
+            name: "svg#grafico-svg",
             parentIndex: { guid: guid(3), position: "0067" },
             transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-            size: { x: 344, y: 215 }, visible: true, frameMaskDisabled: false,
+            size: { x: 344, y: 215 },
+            visible: true,
+            frameMaskDisabled: false,
           },
           {
-            guid: guid(68), type: "TEXT", name: "span",
+            guid: guid(68),
+            type: "TEXT",
+            name: "span",
             parentIndex: { guid: guid(67), position: "0068" },
             transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
-            size: { x: 344, y: 51 }, visible: true,
-            textData: { characters: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript" },
+            size: { x: 344, y: 51 },
+            visible: true,
+            textData: {
+              characters:
+                "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
+            },
             fontName: { family: "Inter", style: "Regular", postscript: "" },
             fontSize: 16,
             lineHeight: { value: 24, units: "PIXELS" },
@@ -4270,13 +4357,16 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           },
         );
         referenceChildren(reference).push({
-          id: "no:svg#grafico-svg", tag: "svg", classes: [],
+          id: "no:svg#grafico-svg",
+          tag: "svg",
+          classes: [],
           attributes: {
             "data-dom-id": "grafico-svg",
             "data-briefing-reconhecido": "grafico",
           },
           text: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
-          rect: { x: 40, y: 540, width: 344, height: 215 }, children: [],
+          rect: { x: 40, y: 540, width: 344, height: 215 },
+          children: [],
         });
       },
     ),
@@ -4287,18 +4377,28 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         nodes.push({
-          guid: guid(69), type: "FRAME", name: "img",
+          guid: guid(69),
+          type: "FRAME",
+          name: "img",
           parentIndex: { guid: guid(3), position: "0069" },
           transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
-          size: { x: 56, y: 56 }, visible: true,
-          fillPaints: [{
-            type: "IMAGE", visible: true,
-            image: { hash: { 0: 0xab, 1: 0xcd }, name: "vectora" },
-          }],
+          size: { x: 56, y: 56 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "IMAGE",
+              visible: true,
+              image: { hash: { 0: 0xab, 1: 0xcd }, name: "vectora" },
+            },
+          ],
         });
         referenceChildren(reference).push({
-          id: "no:img", tag: "img", classes: [], text: "Logo do Vectora",
-          rect: { x: 40, y: 540, width: 56, height: 56 }, children: [],
+          id: "no:img",
+          tag: "img",
+          classes: [],
+          text: "Logo do Vectora",
+          rect: { x: 40, y: 540, width: 56, height: 56 },
+          children: [],
         });
       },
       new Map([["abcd", "svg"]]),
@@ -4430,24 +4530,19 @@ export function equivalenceMutations(): EquivalenceMutation[] {
     make("no-faltando-stacks", "título some na outra stack", false, (g) => {
       g.nodes = (g.nodes as Obj[]).filter((x) => x.id !== "tanstack:title");
     }),
-    make(
-      "theme-library-stacks",
-      "library contamina uma stack",
-      false,
-      (g) => {
-        const theme = g.theme as Obj;
-        const tokens = theme.tokens as Obj[];
-        for (let i = 0; i < 40; i++)
-          tokens.push({
-            name: `--tw-${i}`,
-            valueLight: "#fff",
-            valueDark: "#000",
-            origin: "library",
-            uses: 0,
-            originKnown: true,
-          });
-      },
-    ),
+    make("theme-library-stacks", "library contamina uma stack", false, (g) => {
+      const theme = g.theme as Obj;
+      const tokens = theme.tokens as Obj[];
+      for (let i = 0; i < 40; i++)
+        tokens.push({
+          name: `--tw-${i}`,
+          valueLight: "#fff",
+          valueDark: "#000",
+          origin: "library",
+          uses: 0,
+          originKnown: true,
+        });
+    }),
     make(
       "screenshot-regiao-divergente",
       "região do card muda no render",

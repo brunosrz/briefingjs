@@ -16,10 +16,7 @@
 // e a geometria final é corrigida pelo gabarito. Build em duas
 // etapas, automatizado — Chromium nunca é a fonte primária.
 
-import {
-  captureViaFetch,
-  cssFromSource,
-} from "../capture/capture.js";
+import { captureViaFetch, cssFromSource } from "../capture/capture.js";
 import type { Breakpoint, ResolvedSite } from "../core/contracts.js";
 
 export interface StageOneScreen {
@@ -41,9 +38,7 @@ export function countTreeNodes(node: { children?: unknown[] }): number {
   return (
     1 +
     (node.children ?? []).reduce<number>(
-      (sum, child) =>
-        sum +
-        countTreeNodes(child as { children?: unknown[] }),
+      (sum, child) => sum + countTreeNodes(child as { children?: unknown[] }),
       0,
     )
   );
@@ -69,7 +64,9 @@ export async function runStageOneParserBuild(
   try {
     cssSource = cssFromSource(site.root);
   } catch {
-    limitations.push("etapa 1: CSS do fonte não lido; parser segue com o CSS da página");
+    limitations.push(
+      "etapa 1: CSS do fonte não lido; parser segue com o CSS da página",
+    );
   }
   for (const route of routes.length ? routes : ["/"]) {
     try {

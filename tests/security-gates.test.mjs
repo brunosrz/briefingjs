@@ -2,16 +2,15 @@
 // evidência, gate proof-txt, .fig nó a nó, screenshot PNG,
 // palette.jpg opt-in e evidência Figma real separada da emissão.
 import { describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import { main } from "../src/cli/index.ts";
+import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
+import { checkProof, parseProof } from "../src/compare/proof-check.ts";
+import { bundleToGraph, referenceFromBundle } from "../src/core/graph.ts";
+import { decodePng } from "../src/core/png.ts";
 import {
   assertScannedPaths,
   checkAssetLicenses,
@@ -19,21 +18,16 @@ import {
   redactSecrets,
   scanArtifacts,
 } from "../src/core/security.ts";
-import { decodePng } from "../src/core/png.ts";
-import { bundleToGraph, referenceFromBundle } from "../src/core/graph.ts";
+import { resolveSites, validateConfig } from "../src/detect/detect.ts";
+import { collectAssets } from "../src/emit/assets.ts";
 import {
   decodeFigNodes,
   emitAll,
   inspectFigPaints,
   SecurityBlockedError,
 } from "../src/emit/emit.ts";
-import { buildFigNodeMap } from "../src/emit/fig-nodes.ts";
 import { generateFig } from "../src/emit/fig-bundle.ts";
-import { collectAssets } from "../src/emit/assets.ts";
-import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
-import { checkProof, parseProof } from "../src/compare/proof-check.ts";
-import { resolveSites, validateConfig } from "../src/detect/detect.ts";
-import { main } from "../src/cli/index.ts";
+import { buildFigNodeMap } from "../src/emit/fig-nodes.ts";
 
 const bundleAntigo = (extra = {}) => ({
   version: 1,
@@ -130,7 +124,7 @@ function pngRgb(width, height, rgb) {
 }
 
 describe("varredura enxerga decodificado", () => {
-  const segredo = "ghp_" + "a".repeat(36);
+  const segredo = `ghp_${"a".repeat(36)}`;
   test(".aco UTF-16BE, PDF Tj quebrado/escaped, JPG metadado e fonte", () => {
     // .aco v2 com nome = segredo em UTF-16BE
     const name = `${segredo}\0`;
@@ -306,7 +300,7 @@ describe("emissão em quarantine + conjunto completo", () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-quarantine-"));
     const outDir = join(dir, "figma");
     const bundle = bundleAntigo();
-    bundle.screens[0].root.children[0].text = "ghp_" + "b".repeat(36);
+    bundle.screens[0].root.children[0].text = `ghp_${"b".repeat(36)}`;
     const { graph, reference } = grafoEGabarito(bundle);
     await expect(
       emitAll(bundle, graph, reference, outDir),
@@ -368,7 +362,9 @@ describe("emissão em quarantine + conjunto completo", () => {
     expect(
       readFileSync(join(outDir, "palette/README.md"), "utf8"),
     ).not.toContain("palette.jpg");
-    expect(manifesto.warnings.join(" ")).toContain("palette.jpg fora da emissão");
+    expect(manifesto.warnings.join(" ")).toContain(
+      "palette.jpg fora da emissão",
+    );
     expect(manifesto.palette).toEqual({ jpgOptIn: false, jpgGenerated: false });
   });
 
@@ -492,7 +488,7 @@ describe("CLI validate sai 1 por segurança", () => {
     await emitAll(bundle, graph, reference, join(dir, "briefing"));
     writeFileSync(
       join(dir, "briefing", "proof.txt"),
-      `${readFileSync(join(dir, "briefing", "proof.txt"), "utf8")}\n${"ghp_" + "c".repeat(36)}\n`,
+      `${readFileSync(join(dir, "briefing", "proof.txt"), "utf8")}\n${`ghp_${"c".repeat(36)}`}\n`,
     );
     expect(await main(["validate", dir])).toBe(1);
   });
@@ -534,7 +530,12 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
           route: "/",
           size: { name: "wide", width: 1366, height: 768 },
           limitations: [
-            { path: "0", tag: "header", feature: "filter", status: "aproximado" },
+            {
+              path: "0",
+              tag: "header",
+              feature: "filter",
+              status: "aproximado",
+            },
           ],
           limitationsTotal: 1,
           limitationsTruncated: 0,
@@ -619,7 +620,7 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       text: "Buscar no grafo",
     });
     nodes.push(doc, canvas, simbolo, secao, input, span);
-    itens.forEach((item, i) => {
+    itens.forEach((_item, i) => {
       const artigo = figNo("FRAME", "article.item", secao.guid, i + 1);
       const h3 = figNo("TEXT", "h3", artigo.guid, 0, {
         text: `item-${i}`,
@@ -641,14 +642,16 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
     });
     nodes.push(frame, body, instance);
 
-    const { nodeMap, findings } = buildFigNodeMap(nodes, { entities: [] }, reference);
+    const { nodeMap, findings } = buildFigNodeMap(
+      nodes,
+      { entities: [] },
+      reference,
+    );
     expect(findings).toEqual([]);
     expect(nodeMap.unmatchedFig).toEqual([]);
     expect(nodeMap.unmatchedExpected).toEqual([]);
     expect(nodeMap.map[instance.guid]).toBe("no:topo");
-    expect(nodeMap.map[span.guid]).toBe(
-      nodeMap.map[input.guid],
-    );
+    expect(nodeMap.map[span.guid]).toBe(nodeMap.map[input.guid]);
   });
 
   test("captureMode-limitations lê captureScreens[].limitations (não pass indevido)", async () => {
@@ -661,7 +664,9 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
     reference.captureScreens[0].limitationsTotal = 2;
     reference.captureScreens[0].limitationsTruncated = 0;
     const report = await compareAll(reference, graph);
-    const gate = report.gates.find((g) => g.comparator === "captureMode-limitations");
+    const gate = report.gates.find(
+      (g) => g.comparator === "captureMode-limitations",
+    );
     expect(gate.status).toBe("limitation");
     const achado = report.findings.find(
       (f) => f.comparator === "captureMode-limitations",
@@ -676,7 +681,13 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       {
         tag: "img",
         classes: [],
-        image: { src: "a.png", kind: "png", width: 10, height: 10, data: "iVBORw0KGgo=" },
+        image: {
+          src: "a.png",
+          kind: "png",
+          width: 10,
+          height: 10,
+          data: "iVBORw0KGgo=",
+        },
         styles: {},
         rect: { x: 0, y: 0, width: 10, height: 10 },
         children: [],
@@ -684,7 +695,13 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       {
         tag: "canvas",
         classes: [],
-        image: { src: "canvas:0", kind: "png", width: 10, height: 10, data: "iVBORw0KGgo=" },
+        image: {
+          src: "canvas:0",
+          kind: "png",
+          width: 10,
+          height: 10,
+          data: "iVBORw0KGgo=",
+        },
         styles: {},
         rect: { x: 0, y: 20, width: 10, height: 10 },
         children: [],
@@ -766,7 +783,12 @@ describe("geometria svg degenerada", () => {
                 tag: "path",
                 classes: [],
                 attributes: { d: "M12 19V5" },
-                styles: { display: "inline", fill: "none", stroke: "rgb(0, 0, 0)", "stroke-width": "2px" },
+                styles: {
+                  display: "inline",
+                  fill: "none",
+                  stroke: "rgb(0, 0, 0)",
+                  "stroke-width": "2px",
+                },
                 rect: { x: 7.5, y: 3.125, width: 0, height: 8.75 },
                 children: [],
               },

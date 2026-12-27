@@ -7,20 +7,23 @@
 // truncado, frame mobile vazio, menu aberto no frame base, stats
 // colapsado, fonte ausente) vive em figLayoutMutations().
 import { describe, expect, test } from "bun:test";
+import { runFigLayoutMutations } from "../src/compare/compare.ts";
 import {
   buildFigNodeMap,
   estimateTextWidthPx,
   estimateWrappedLines,
   figNodesOf,
 } from "../src/emit/fig-nodes.ts";
-import { runFigLayoutMutations } from "../src/compare/compare.ts";
 
 const guid = (localID) => ({ sessionID: 1, localID });
 const node = (localID, type, name, parent, x, y, w, h, extra = {}) => ({
   guid: guid(localID),
   type,
   name,
-  parentIndex: { guid: guid(parent), position: String(localID).padStart(4, "0") },
+  parentIndex: {
+    guid: guid(parent),
+    position: String(localID).padStart(4, "0"),
+  },
   transform: { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y },
   size: { x: w, y: h },
   visible: true,
@@ -253,7 +256,12 @@ describe("fig layout mutations (real-Figma defects)", () => {
       blobs: [
         encode([[1, 0, 0], [2, 1, 1], [0]]),
         // Stroke expanded to an outline: bounds span the glyph.
-        encode([[1, 2, 12], [4, 2, 6, 6, 2, 12, 2], [4, 18, 2, 22, 6, 22, 12], [0]]),
+        encode([
+          [1, 2, 12],
+          [4, 2, 6, 6, 2, 12, 2],
+          [4, 18, 2, 22, 6, 22, 12],
+          [0],
+        ]),
       ],
     });
     const [circle, dangling] = nodes;
@@ -273,8 +281,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
 
   test("text metric estimate: mono advance and greedy wrap", () => {
     // Mono is exactly 0.6em per character.
-    expect(estimateTextWidthPx("ai-assistant", 11.5, 0, "JetBrains Mono"))
-      .toBeCloseTo(12 * 0.6 * 11.5);
+    expect(
+      estimateTextWidthPx("ai-assistant", 11.5, 0, "JetBrains Mono"),
+    ).toBeCloseTo(12 * 0.6 * 11.5);
     // Badge box from the real export: 67px wide, text needs 2 lines.
     expect(
       estimateWrappedLines("ai-assistant", 67, 11.5, 0, "JetBrains Mono"),
@@ -319,7 +328,11 @@ describe("fig layout mutations (real-Figma defects)", () => {
         ],
         components: [],
       };
-      return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, reference);
+      return buildFigNodeMap(
+        figNodesOf({ nodeChanges: nodes }),
+        null,
+        reference,
+      );
     };
     expect(fields(build(true).findings)).not.toContain("fig.emptyFrame");
     expect(fields(build(false).findings)).toContain("fig.emptyFrame");

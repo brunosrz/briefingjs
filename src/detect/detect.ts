@@ -566,7 +566,7 @@ function fontesDoSite(root: string): { css: string; html: string } {
     for (const input of entries) {
       if (ignorar.has(input) || input.startsWith(".")) continue;
       const path = join(folder, input);
-      let info;
+      let info: ReturnType<typeof statSync>;
       try {
         info = statSync(path);
       } catch {
@@ -641,10 +641,7 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   let themes: ThemeAxis[] = [];
   if (themeMarker && evidence.some((e) => e.startsWith("themeName "))) {
     themes = [
-      normalizeThemeAxis(
-        { name: "light", colorScheme: "light" },
-        themeMarker,
-      ),
+      normalizeThemeAxis({ name: "light", colorScheme: "light" }, themeMarker),
       normalizeThemeAxis({ name: "dark", colorScheme: "dark" }, themeMarker),
     ];
   } else if (temClasseDark) {
@@ -1202,11 +1199,7 @@ function validarCapture(
       const nomes = new Set<string>();
       value.states.forEach((state, i) => {
         const ondeEstado = `${onde}: capture.states[${i}]`;
-        if (
-          !ehObjeto(state) ||
-          typeof state.name !== "string" ||
-          !state.name
-        ) {
+        if (!ehObjeto(state) || typeof state.name !== "string" || !state.name) {
           problemas.push(`${ondeEstado}: precisa de name`);
           return;
         }

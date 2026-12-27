@@ -83,7 +83,8 @@ export function decodePng(bytes: Uint8Array): DecodedPng {
     const destination = y * linhaBytes;
     for (let x = 0; x < linhaBytes; x++) {
       const cru = bruto[origin + x] ?? 0;
-      const esquerda = x >= canais ? (linhas[destination + x - canais] ?? 0) : 0;
+      const esquerda =
+        x >= canais ? (linhas[destination + x - canais] ?? 0) : 0;
       const acima = y > 0 ? (linhas[destination - linhaBytes + x] ?? 0) : 0;
       const diagonal =
         y > 0 && x >= canais

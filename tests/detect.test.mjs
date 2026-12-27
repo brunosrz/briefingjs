@@ -2,7 +2,13 @@
 // disco), monorepo, config inválida legível e override respeitado.
 // bun test tests/detect.test.mjs
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -34,19 +40,50 @@ const pkg = (deps) => ({ name: "fixture", dependencies: deps });
 describe("fixture por builder", () => {
   const casos = [
     ["html", { "index.html": "<html></html>" }],
-    ["vite", { "vite.config.ts": "export default {}", "package.json": pkg({ vite: "^6" }) }],
+    [
+      "vite",
+      {
+        "vite.config.ts": "export default {}",
+        "package.json": pkg({ vite: "^6" }),
+      },
+    ],
     ["vite", { "package.json": pkg({ vite: "^6" }) }],
     [
       "nitro",
       {
-        "vite.config.ts": 'import { nitro } from "nitro/vite"; export default { plugins: [nitro()] }',
+        "vite.config.ts":
+          'import { nitro } from "nitro/vite"; export default { plugins: [nitro()] }',
         "package.json": pkg({ vite: "^6", nitro: "^3" }),
       },
     ],
-    ["nitro", { "nitro.config.ts": "export default {}", "package.json": pkg({ nitro: "^3" }) }],
-    ["next", { "next.config.mjs": "export default {}", "package.json": pkg({ next: "^15" }) }],
-    ["nuxt", { "nuxt.config.ts": "export default {}", "package.json": pkg({ nuxt: "^4" }) }],
-    ["astro", { "astro.config.mjs": "export default {}", "package.json": pkg({ astro: "^5" }) }],
+    [
+      "nitro",
+      {
+        "nitro.config.ts": "export default {}",
+        "package.json": pkg({ nitro: "^3" }),
+      },
+    ],
+    [
+      "next",
+      {
+        "next.config.mjs": "export default {}",
+        "package.json": pkg({ next: "^15" }),
+      },
+    ],
+    [
+      "nuxt",
+      {
+        "nuxt.config.ts": "export default {}",
+        "package.json": pkg({ nuxt: "^4" }),
+      },
+    ],
+    [
+      "astro",
+      {
+        "astro.config.mjs": "export default {}",
+        "package.json": pkg({ astro: "^5" }),
+      },
+    ],
     [
       "sveltekit",
       {
@@ -54,28 +91,55 @@ describe("fixture por builder", () => {
         "package.json": pkg({ "@sveltejs/kit": "^2", svelte: "^5" }),
       },
     ],
-    ["angular", { "angular.json": "{}", "package.json": pkg({ "@angular/core": "^19" }) }],
-    ["remix", { "remix.config.js": "export default {}", "package.json": pkg({ "@remix-run/node": "^2" }) }],
+    [
+      "angular",
+      { "angular.json": "{}", "package.json": pkg({ "@angular/core": "^19" }) },
+    ],
     [
       "remix",
       {
-        "vite.config.ts": 'import { vitePlugin as remix } from "@remix-run/dev"; export default { plugins: [remix()] }',
+        "remix.config.js": "export default {}",
+        "package.json": pkg({ "@remix-run/node": "^2" }),
+      },
+    ],
+    [
+      "remix",
+      {
+        "vite.config.ts":
+          'import { vitePlugin as remix } from "@remix-run/dev"; export default { plugins: [remix()] }',
         "package.json": pkg({ vite: "^6", "@remix-run/react": "^2" }),
       },
     ],
-    ["solid", { "package.json": pkg({ "@solidjs/start": "^1", "solid-js": "^1" }) }],
+    [
+      "solid",
+      { "package.json": pkg({ "@solidjs/start": "^1", "solid-js": "^1" }) },
+    ],
     [
       "solid",
       {
-        "vite.config.ts": 'import solid from "vite-plugin-solid"; export default { plugins: [solid()] }',
-        "package.json": pkg({ "solid-js": "^1", "vite-plugin-solid": "^2", vite: "^6" }),
+        "vite.config.ts":
+          'import solid from "vite-plugin-solid"; export default { plugins: [solid()] }',
+        "package.json": pkg({
+          "solid-js": "^1",
+          "vite-plugin-solid": "^2",
+          vite: "^6",
+        }),
       },
     ],
-    ["qwik", { "package.json": pkg({ "@builder.io/qwik": "^1", "@builder.io/qwik-city": "^1" }) }],
     [
       "qwik",
       {
-        "vite.config.ts": 'import { qwikVite } from "@builder.io/qwik/optimizer"; export default { plugins: [qwikVite()] }',
+        "package.json": pkg({
+          "@builder.io/qwik": "^1",
+          "@builder.io/qwik-city": "^1",
+        }),
+      },
+    ],
+    [
+      "qwik",
+      {
+        "vite.config.ts":
+          'import { qwikVite } from "@builder.io/qwik/optimizer"; export default { plugins: [qwikVite()] }',
         "package.json": pkg({ vite: "^6" }),
       },
     ],
@@ -83,7 +147,8 @@ describe("fixture por builder", () => {
     [
       "vinext",
       {
-        "vite.config.ts": 'import vinext from "vinext"; export default { plugins: [vinext()] }',
+        "vite.config.ts":
+          'import vinext from "vinext"; export default { plugins: [vinext()] }',
         "package.json": pkg({ vite: "^6" }),
       },
     ],
@@ -95,7 +160,8 @@ describe("fixture por builder", () => {
       const deteccao = detectSite(root);
       expect(deteccao.builder).toBe(expected);
       expect(detectBuilder(root)).toBe(expected);
-      if (expected !== "unknown") expect(deteccao.evidence.length).toBeGreaterThan(0);
+      if (expected !== "unknown")
+        expect(deteccao.evidence.length).toBeGreaterThan(0);
     });
   }
 
@@ -142,7 +208,9 @@ describe("discoverSites / config", () => {
     const primeira = loadOrDiscoverInfo(root);
     expect(primeira.created).toBe(true);
     expect(existsSync(join(root, "briefingjs.json"))).toBe(true);
-    const gravado = JSON.parse(readFileSync(join(root, "briefingjs.json"), "utf8"));
+    const gravado = JSON.parse(
+      readFileSync(join(root, "briefingjs.json"), "utf8"),
+    );
     gravado.sites[0].builder = "vite";
     gravado.sites[0].routes = ["/so-esta"];
     writeFileSync(join(root, "briefingjs.json"), JSON.stringify(gravado));
@@ -194,9 +262,13 @@ describe("discoverSites / config", () => {
 
   test("detectPackageManager pelos lockfiles", () => {
     expect(detectPackageManager(fixture({ "bun.lock": "" }))).toBe("bun");
-    expect(detectPackageManager(fixture({ "pnpm-lock.yaml": "" }))).toBe("pnpm");
+    expect(detectPackageManager(fixture({ "pnpm-lock.yaml": "" }))).toBe(
+      "pnpm",
+    );
     expect(detectPackageManager(fixture({ "yarn.lock": "" }))).toBe("yarn");
-    expect(detectPackageManager(fixture({ "package-lock.json": "{}" }))).toBe("npm");
+    expect(detectPackageManager(fixture({ "package-lock.json": "{}" }))).toBe(
+      "npm",
+    );
     expect(detectPackageManager(fixture({}))).toBeNull();
   });
 });

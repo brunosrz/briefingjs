@@ -5,6 +5,7 @@
 // anotação liga o nó capturado (data-slot, classe lucide-*) ao
 // componente da biblioteca que ele é.
 
+import type { Dirent } from "node:fs";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { CaptureNode, LibraryComponent, Screen } from "./model.js";
@@ -19,7 +20,7 @@ function collectSourceFiles(folder: string): string[] {
   const files: string[] = [];
   const walk = (current: string, depth: number): void => {
     if (depth > MAX_DEPTH) return;
-    let entries;
+    let entries: Dirent<string>[];
     try {
       entries = readdirSync(current, { withFileTypes: true });
     } catch {

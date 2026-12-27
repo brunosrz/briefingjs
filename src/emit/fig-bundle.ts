@@ -67,7 +67,7 @@ function messageDefinition(name: string, spec: string) {
     name,
     type: "message" as const,
     fields: spec.split(" ").map((member) => {
-      const match = member.match(/^([^:=]+):([^\[=]+)(\[\])?=(\d+)$/);
+      const match = member.match(/^([^:=]+):([^[=]+)(\[\])?=(\d+)$/);
       if (!match) throw new Error(`schema .fig: field inválido ${member}`);
       return {
         name: match[1] ?? "",
@@ -1124,7 +1124,7 @@ function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
         width / 2,
         height / 2,
       );
-      return roundedRectCommands(x, y, width, height, radius > 0 ? radius : 0);
+      return roundedRectCommands(x, y, width, height, Math.max(radius, 0));
     }
     case "line":
       return polylineCommands(
@@ -1638,7 +1638,8 @@ function hasOwnBoxPaint(node: CaptureNode): boolean {
 }
 
 function collectTextRuns(node: CaptureNode): TextRun[] | null {
-  if (!MERGED_TEXT_TAGS.has(node.tag) || node.children.length === 0) return null;
+  if (!MERGED_TEXT_TAGS.has(node.tag) || node.children.length === 0)
+    return null;
   if (node.component) return null;
   // Flex/grid com filhos block é layout, não parágrafo: fundir
   // apagava o espaçamento e a caixa do pai.
@@ -2392,12 +2393,8 @@ function measureNode(
         },
       );
       const box = scale < 1 ? scaleBox(measured, scale) : measured;
-      let x = child.rect
-        ? child.rect.x - (node.rect?.x ?? 0)
-        : padLeft;
-      let y = child.rect
-        ? child.rect.y - (node.rect?.y ?? 0)
-        : padTop;
+      let x = child.rect ? child.rect.x - (node.rect?.x ?? 0) : padLeft;
+      let y = child.rect ? child.rect.y - (node.rect?.y ?? 0) : padTop;
       if (angle && child.rect && node.rect) {
         // Centro do filho no AABB do pai -> espaço sem rotação.
         const parentRect = node.rect;
@@ -3451,12 +3448,8 @@ function applyCssTransform(
   if (!transformCss || transformCss === "none") return;
   // x/y são o canto do AABB capturado; o centro do AABB é o centro
   // da caixa sem rotação.
-  const offsetX = node.rect
-    ? (node.rect.width - size.width) / 2
-    : 0;
-  const offsetY = node.rect
-    ? (node.rect.height - size.height) / 2
-    : 0;
+  const offsetX = node.rect ? (node.rect.width - size.width) / 2 : 0;
+  const offsetY = node.rect ? (node.rect.height - size.height) / 2 : 0;
   const centerX = size.width / 2;
   const centerY = size.height / 2;
   const place = (
@@ -3604,13 +3597,7 @@ function resolvePaints(
       );
   const svgFillRef = isCurrentColor(node.styles.fill)
     ? currentRef
-    : variableForPaint(
-        ctx,
-        node.styles.fill,
-        svgFill,
-        "svg",
-        constant("fill"),
-      );
+    : variableForPaint(ctx, node.styles.fill, svgFill, "svg", constant("fill"));
   const gradient = node.styles["background-image"]
     ? gradientPaint(ctx, node.styles["background-image"])
     : null;
@@ -4056,7 +4043,9 @@ function emitNode(
         z: paintOrderKey(child.node),
       }))
       .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
-      .forEach((entry, order) => paintIndex.set(entry.childIndex, order));
+      .forEach((entry, order) => {
+        paintIndex.set(entry.childIndex, order);
+      });
     box.children.forEach((child, childIndex) => {
       ctx.currentPath = parentPath
         ? `${parentPath}/${child.node.tag}.${child.node.classes[0] ?? ""}[${childIndex}]`
@@ -4311,11 +4300,7 @@ function unhideModel(node: CaptureNode, isRoot = true): CaptureNode {
     children: node.children.map((child) => unhideModel(child, false)),
   };
   if (isRoot) delete clone.hidden;
-  if (
-    clone.rect &&
-    clone.rect.width === 0 &&
-    clone.rect.height === 0
-  )
+  if (clone.rect && clone.rect.width === 0 && clone.rect.height === 0)
     delete clone.rect;
   return clone;
 }

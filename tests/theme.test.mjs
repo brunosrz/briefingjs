@@ -3,26 +3,44 @@
 // contaminação de biblioteca e paints ligados a variável relidos
 // do .fig emitido. Roda com bun test (imports TS diretos).
 import { describe, expect, test } from "bun:test";
-import { buildTheme } from "../src/core/theme.ts";
-import { bundleToGraph } from "../src/core/graph.ts";
-import { inspectFigPaints } from "../src/emit/emit.ts";
 import { detectComponents, isGenericName } from "../src/core/components.ts";
 import { extractTheme, parseCss } from "../src/core/css.ts";
+import { bundleToGraph } from "../src/core/graph.ts";
+import { buildTheme } from "../src/core/theme.ts";
+import { inspectFigPaints } from "../src/emit/emit.ts";
 import { generateFig } from "../src/emit/fig-bundle.ts";
 import { readFig } from "../src/emit/fig-file.ts";
 
-const no = (tag, extra = {}) => ({ tag, classes: [], styles: {}, children: [], ...extra });
-const screen = (root) => [{ route: "/", title: "t", size: { name: "wide", width: 1366, height: 768 }, root }];
+const no = (tag, extra = {}) => ({
+  tag,
+  classes: [],
+  styles: {},
+  children: [],
+  ...extra,
+});
+const screen = (root) => [
+  {
+    route: "/",
+    title: "t",
+    size: { name: "wide", width: 1366, height: 768 },
+    root,
+  },
+];
 
 describe("component semântico", () => {
   test("li repetido sem classe ganha name da seção ancestral, não Li", () => {
     const item = (text) =>
-      no("li", { children: [no("a", { text, children: [no("span", { text: "→" })] })] });
+      no("li", {
+        children: [no("a", { text, children: [no("span", { text: "→" })] })],
+      });
     const root = no("body", {
       children: [
         no("section", {
           id: "projetos",
-          children: [no("h2", { text: "Projetos" }), no("ul", { children: [item("Alpha"), item("Beta")] })],
+          children: [
+            no("h2", { text: "Projetos" }),
+            no("ul", { children: [item("Alpha"), item("Beta")] }),
+          ],
         }),
       ],
     });
@@ -47,7 +65,11 @@ describe("component semântico", () => {
         children: [no("span", { text }), no("svg", { children: [no("path")] })],
       });
     const root = no("body", {
-      children: [card("Um"), card("Dois"), no("nav", { children: [link("Início"), link("Sobre")] })],
+      children: [
+        card("Um"),
+        card("Dois"),
+        no("nav", { children: [link("Início"), link("Sobre")] }),
+      ],
     });
     const nomes = detectComponents(screen(root)).map((c) => c.name);
     expect(nomes).toContain("CardProduto");
@@ -58,7 +80,9 @@ describe("component semântico", () => {
   test("svg/h2/field repetidos sem marcador caem no fallback descritivo único", () => {
     const field = () =>
       no("label", { children: [no("span", { text: "Nome" }), no("input")] });
-    const root = no("body", { children: [no("form", { children: [field(), field()] })] });
+    const root = no("body", {
+      children: [no("form", { children: [field(), field()] })],
+    });
     const components = detectComponents(screen(root));
     for (const c of components) {
       expect(isGenericName(c.name)).toBe(false);
@@ -68,11 +92,20 @@ describe("component semântico", () => {
 
   test("grafo renomeia component genérico de bundle antigo", () => {
     const model = no("li", {
-      children: [no("a", { text: "Alpha", children: [no("span", { text: "x" })] })],
+      children: [
+        no("a", { text: "Alpha", children: [no("span", { text: "x" })] }),
+      ],
     });
     const bundle = {
-      version: 1, generatedAt: new Date().toISOString(),
-      project: { folder: ".", name: "p", framework: "html", packageManager: null, devScript: null },
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      project: {
+        folder: ".",
+        name: "p",
+        framework: "html",
+        packageManager: null,
+        devScript: null,
+      },
       captureMode: "browser",
       theme: { light: { "--bg": "#fff" }, dark: { "--bg": "#000" } },
       components: [{ id: "component-1", name: "Li", occurrences: 2, model }],
@@ -98,33 +131,49 @@ describe("theme sem contaminação", () => {
       html[data-tema="claro"] { --page: #fafafa; --text: #18181b; }
     `;
     const theme = extractTheme(parseCss(css));
-    expect(Object.keys(theme.dark).sort()).toEqual(["--font-sans", "--page", "--text"]);
+    expect(Object.keys(theme.dark).sort()).toEqual([
+      "--font-sans",
+      "--page",
+      "--text",
+    ]);
     expect(theme.dark["--font-sans"]).toContain("Inter");
     expect(theme.light["--page"]).toBe("#fafafa");
     expect(theme.libraryVars).toEqual(["--color-red-500", "--tw-rotate-x"]);
-    expect(theme.origins["--font-sans"]).toContain("sobrescreve default de library");
+    expect(theme.origins["--font-sans"]).toContain(
+      "sobrescreve default de library",
+    );
   });
 
   test("buildTheme com library separada passa; dentro do theme reprova", () => {
     const bundle = (theme) => ({
       theme,
-      screens: [{ root: no("body", { styles: { "background-color": "var(--page)", color: "var(--text)" } }) }],
+      screens: [
+        {
+          root: no("body", {
+            styles: { "background-color": "var(--page)", color: "var(--text)" },
+          }),
+        },
+      ],
     });
-    const separado = buildTheme(bundle({
-      light: { "--page": "#fafafa", "--text": "#18181b" },
-      dark: { "--page": "#111113", "--text": "#fafafa" },
-      origins: { "--page": ":root sem layer", "--text": ":root sem layer" },
-      libraryVars: ["--color-red-500", "--tw-rotate-x"],
-    }));
+    const separado = buildTheme(
+      bundle({
+        light: { "--page": "#fafafa", "--text": "#18181b" },
+        dark: { "--page": "#111113", "--text": "#fafafa" },
+        origins: { "--page": ":root sem layer", "--text": ":root sem layer" },
+        libraryVars: ["--color-red-500", "--tw-rotate-x"],
+      }),
+    );
     expect(separado.counts.project).toBe(2);
     expect(separado.counts.library).toBe(0);
     expect(separado.counts.librarySeparated).toBe(2);
     expect(separado.sanity.ok).toBe(true);
 
-    const contaminado = buildTheme(bundle({
-      light: { "--page": "#fafafa", "--tw-rotate-x": "0" },
-      dark: { "--page": "#111113", "--tw-rotate-x": "0" },
-    }));
+    const contaminado = buildTheme(
+      bundle({
+        light: { "--page": "#fafafa", "--tw-rotate-x": "0" },
+        dark: { "--page": "#111113", "--tw-rotate-x": "0" },
+      }),
+    );
     expect(contaminado.counts.library).toBe(1);
     expect(contaminado.sanity.ok).toBe(false);
   });
@@ -134,7 +183,13 @@ describe("theme sem contaminação", () => {
       html[data-tema="claro"]{--page:#fafafa;--surface:#fff;--text:#18181b;--blue:#0070f3}
       @layer theme{:root{--color-zinc-900:#18181b;--font-sans:-apple-system}}`;
     const theme = buildTheme(
-      { theme: { light: { "--page": "#fafafa" }, dark: { "--page": "#111113" } }, screens: [] },
+      {
+        theme: {
+          light: { "--page": "#fafafa" },
+          dark: { "--page": "#111113" },
+        },
+        screens: [],
+      },
       [{ path: "src/geral.css", css: fonte }],
     );
     expect(theme.counts.declaredProject).toBe(4);
@@ -144,8 +199,15 @@ describe("theme sem contaminação", () => {
 
 describe("paints ligados a variável no .fig", () => {
   const bundle = {
-    version: 1, generatedAt: new Date().toISOString(),
-    project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name: "probe",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
     captureMode: "browser",
     theme: {
       light: { "--page": "#fafafa", "--text": "#18181b", "--line": "#e4e4e7" },
@@ -154,33 +216,39 @@ describe("paints ligados a variável no .fig", () => {
       origins: { "--page": ":root", "--text": ":root", "--line": ":root" },
       libraryVars: ["--color-red-500"],
     },
-    components: [], library: [],
-    screens: [{
-      route: "/", title: "Probe", themeName: "light",
-      size: { name: "wide", width: 1366, height: 768 },
-      root: no("body", {
-        styles: { "background-color": "rgb(250, 250, 250)" },
-        rect: { x: 0, y: 0, width: 1366, height: 768 },
-        children: [
-          no("div", {
-            classes: ["card"], text: "Ola",
-            styles: {
-              "background-color": "var(--page)",
-              color: "rgb(24, 24, 27)",
-              "border-color": "rgb(228, 228, 231)",
-              "border-width": "1px",
-              "border-style": "solid",
-            },
-            rect: { x: 40, y: 40, width: 320, height: 200 },
-          }),
-          no("p", {
-            text: "literal sem token",
-            styles: { color: "#ff0000" },
-            rect: { x: 40, y: 260, width: 320, height: 24 },
-          }),
-        ],
-      }),
-    }],
+    components: [],
+    library: [],
+    screens: [
+      {
+        route: "/",
+        title: "Probe",
+        themeName: "light",
+        size: { name: "wide", width: 1366, height: 768 },
+        root: no("body", {
+          styles: { "background-color": "rgb(250, 250, 250)" },
+          rect: { x: 0, y: 0, width: 1366, height: 768 },
+          children: [
+            no("div", {
+              classes: ["card"],
+              text: "Ola",
+              styles: {
+                "background-color": "var(--page)",
+                color: "rgb(24, 24, 27)",
+                "border-color": "rgb(228, 228, 231)",
+                "border-width": "1px",
+                "border-style": "solid",
+              },
+              rect: { x: 40, y: 40, width: 320, height: 200 },
+            }),
+            no("p", {
+              text: "literal sem token",
+              styles: { color: "#ff0000" },
+              rect: { x: 40, y: 260, width: 320, height: 24 },
+            }),
+          ],
+        }),
+      },
+    ],
     warnings: [],
   };
 
@@ -225,9 +293,9 @@ describe("paints ligados a variável no .fig", () => {
       expect(variavel.key).toBeUndefined();
       expect(variavel.parentIndex.guid).toEqual(interna.guid);
       expect(variavel.variableSetID).toEqual({ guid: colecao.guid });
-      expect(
-        variavel.variableDataValues.entries.map((e) => e.modeID),
-      ).toEqual(modes.map((m) => m.id));
+      expect(variavel.variableDataValues.entries.map((e) => e.modeID)).toEqual(
+        modes.map((m) => m.id),
+      );
     }
     const aliases = [];
     for (const n of nodes)
@@ -272,49 +340,86 @@ describe("background do frame no Figma real (flagra do Bruno)", () => {
   // (fill preto e stroke-width 1px são padrão), border-color sem
   // borda repete currentColor. Nada disso pode virar paint.
   const bundleTema = (themeName, background, text) => ({
-    version: 1, generatedAt: new Date().toISOString(),
-    project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name: "probe",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
     captureMode: "browser",
     theme: {
-      light: { "--page": "#fafafa", "--surface": "#ffffff", "--text": "#18181b" },
-      dark: { "--page": "#111113", "--surface": "#18181b", "--text": "#fafafa" },
+      light: {
+        "--page": "#fafafa",
+        "--surface": "#ffffff",
+        "--text": "#18181b",
+      },
+      dark: {
+        "--page": "#111113",
+        "--surface": "#18181b",
+        "--text": "#fafafa",
+      },
       defaultMode: "dark",
     },
-    components: [], library: [],
-    screens: [{
-      route: "/", title: "Probe", themeName,
-      size: { name: `wide·${themeName}`, width: 1366, height: 768 },
-      root: no("body", {
-        styles: {
-          "background-color": background, color: text,
-          fill: "rgb(0, 0, 0)", stroke: "none", "stroke-width": "1px",
-          "border-width": "0px", "border-style": "none",
-          "border-color": text,
-        },
-        rect: { x: 0, y: 0, width: 1366, height: 768 },
-        children: [
-          no("section", {
-            classes: ["hero"],
-            styles: {
-              "background-color": "rgba(0, 0, 0, 0)", color: text,
-              fill: "rgb(0, 0, 0)", "stroke-width": "1px",
-              "border-width": "0px", "border-style": "none",
-            },
-            rect: { x: 0, y: 0, width: 1366, height: 800 },
-            children: [no("p", { text: "Ola", styles: { color: text } })],
-          }),
-          no("svg", {
-            styles: { fill: "rgb(0, 0, 0)", stroke: text, "stroke-width": "2px" },
-            rect: { x: 0, y: 820, width: 24, height: 24 },
-            children: [no("path", {
-              attributes: { d: "M0 0 L24 24" },
-              styles: { fill: "rgb(0, 0, 0)", stroke: text, "stroke-width": "2px" },
+    components: [],
+    library: [],
+    screens: [
+      {
+        route: "/",
+        title: "Probe",
+        themeName,
+        size: { name: `wide·${themeName}`, width: 1366, height: 768 },
+        root: no("body", {
+          styles: {
+            "background-color": background,
+            color: text,
+            fill: "rgb(0, 0, 0)",
+            stroke: "none",
+            "stroke-width": "1px",
+            "border-width": "0px",
+            "border-style": "none",
+            "border-color": text,
+          },
+          rect: { x: 0, y: 0, width: 1366, height: 768 },
+          children: [
+            no("section", {
+              classes: ["hero"],
+              styles: {
+                "background-color": "rgba(0, 0, 0, 0)",
+                color: text,
+                fill: "rgb(0, 0, 0)",
+                "stroke-width": "1px",
+                "border-width": "0px",
+                "border-style": "none",
+              },
+              rect: { x: 0, y: 0, width: 1366, height: 800 },
+              children: [no("p", { text: "Ola", styles: { color: text } })],
+            }),
+            no("svg", {
+              styles: {
+                fill: "rgb(0, 0, 0)",
+                stroke: text,
+                "stroke-width": "2px",
+              },
               rect: { x: 0, y: 820, width: 24, height: 24 },
-            })],
-          }),
-        ],
-      }),
-    }],
+              children: [
+                no("path", {
+                  attributes: { d: "M0 0 L24 24" },
+                  styles: {
+                    fill: "rgb(0, 0, 0)",
+                    stroke: text,
+                    "stroke-width": "2px",
+                  },
+                  rect: { x: 0, y: 820, width: 24, height: 24 },
+                }),
+              ],
+            }),
+          ],
+        }),
+      },
+    ],
     warnings: [],
   });
 
@@ -323,7 +428,10 @@ describe("background do frame no Figma real (flagra do Bruno)", () => {
     ["dark", "rgb(17, 17, 19)", "rgb(250, 250, 250)", 17 / 255],
   ]) {
     test(`body ${themeName}: background literal do themeName, sem preto fixo nem borda inventada`, () => {
-      const { mensagem } = readFig(generateFig(bundleTema(themeName, background, text)), "Message");
+      const { mensagem } = readFig(
+        generateFig(bundleTema(themeName, background, text)),
+        "Message",
+      );
       const nodes = mensagem.nodeChanges;
       const body = nodes.find((n) => n.name === "body");
       const frame = nodes.find(
@@ -349,9 +457,12 @@ describe("background do frame no Figma real (flagra do Bruno)", () => {
         if ((n.size?.x ?? 0) < 1366) continue;
         for (const paint of n.fillPaints ?? []) {
           const pretoLiteral =
-            paint.type === "SOLID" && !paint.colorVar &&
-            paint.color.r === 0 && paint.color.g === 0 &&
-            paint.color.b === 0 && paint.opacity === 1;
+            paint.type === "SOLID" &&
+            !paint.colorVar &&
+            paint.color.r === 0 &&
+            paint.color.g === 0 &&
+            paint.color.b === 0 &&
+            paint.opacity === 1;
           expect(pretoLiteral).toBe(false);
         }
       }
@@ -374,18 +485,29 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
   // (branco no claro, preto no escuro) e deixava o card literal.
   const theme = {
     light: {
-      "--page": "#fafafa", "--surface": "#ffffff", "--text": "#18181b",
-      "--muted": "#52525b", "--line": "#e4e4e7", "--blue": "#0070f3",
+      "--page": "#fafafa",
+      "--surface": "#ffffff",
+      "--text": "#18181b",
+      "--muted": "#52525b",
+      "--line": "#e4e4e7",
+      "--blue": "#0070f3",
     },
     dark: {
-      "--page": "#111113", "--surface": "#18181b", "--text": "#fafafa",
-      "--muted": "#a1a1aa", "--line": "#29292e", "--blue": "#3399ff",
+      "--page": "#111113",
+      "--surface": "#18181b",
+      "--text": "#fafafa",
+      "--muted": "#a1a1aa",
+      "--line": "#29292e",
+      "--blue": "#3399ff",
     },
     defaultMode: "dark",
   };
   const modeloClaro = no("section", {
     classes: ["hero"],
-    styles: { "background-color": "rgba(0, 0, 0, 0)", color: "rgb(24, 24, 27)" },
+    styles: {
+      "background-color": "rgba(0, 0, 0, 0)",
+      color: "rgb(24, 24, 27)",
+    },
     rect: { x: 0, y: 0, width: 1366, height: 600 },
     children: [
       no("h1", {
@@ -399,7 +521,8 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
           "background-color": "rgb(255, 255, 255)",
           color: "rgb(24, 24, 27)",
           "border-color": "rgb(228, 228, 231)",
-          "border-width": "1px", "border-style": "solid",
+          "border-width": "1px",
+          "border-style": "solid",
         },
         rect: { x: 40, y: 140, width: 320, height: 200 },
         children: [
@@ -409,7 +532,10 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
             rect: { x: 60, y: 160, width: 280, height: 24 },
           }),
           no("input", {
-            styles: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
+            styles: {
+              "background-color": "rgb(250, 250, 250)",
+              color: "rgb(24, 24, 27)",
+            },
             rect: { x: 60, y: 200, width: 280, height: 40 },
           }),
         ],
@@ -417,44 +543,79 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
     ],
   });
   const bundle = (component) => ({
-    version: 1, generatedAt: new Date().toISOString(),
-    project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
-    captureMode: "browser", theme, library: [], warnings: [],
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name: "probe",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
+    captureMode: "browser",
+    theme,
+    library: [],
+    warnings: [],
     components: [component],
-    screens: [{
-      route: "/", title: "Probe", themeName: "light",
-      size: { name: "wide·light", width: 1366, height: 768 },
-      root: no("body", {
-        styles: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-        rect: { x: 0, y: 0, width: 1366, height: 768 },
-        children: [{ ...modeloClaro, component: "component-1" }],
-      }),
-    }],
+    screens: [
+      {
+        route: "/",
+        title: "Probe",
+        themeName: "light",
+        size: { name: "wide·light", width: 1366, height: 768 },
+        root: no("body", {
+          styles: {
+            "background-color": "rgb(250, 250, 250)",
+            color: "rgb(24, 24, 27)",
+          },
+          rect: { x: 0, y: 0, width: 1366, height: 768 },
+          children: [{ ...modeloClaro, component: "component-1" }],
+        }),
+      },
+    ],
   });
   const variavelDe = (nodes, paint) => {
     const guid = paint?.colorVar?.value?.alias?.guid;
     return nodes.find(
-      (n) => n.type === "VARIABLE" && JSON.stringify(n.guid) === JSON.stringify(guid),
+      (n) =>
+        n.type === "VARIABLE" &&
+        JSON.stringify(n.guid) === JSON.stringify(guid),
     )?.name;
   };
 
   for (const [label, component] of [
-    ["com modelTheme da captureMode", { id: "component-1", name: "Inicio", occurrences: 2, modelTheme: "light", model: modeloClaro }],
-    ["bundle antigo sem modelTheme (infere pelas cores)", { id: "component-1", name: "Inicio", occurrences: 2, model: modeloClaro }],
+    [
+      "com modelTheme da captureMode",
+      {
+        id: "component-1",
+        name: "Inicio",
+        occurrences: 2,
+        modelTheme: "light",
+        model: modeloClaro,
+      },
+    ],
+    [
+      "bundle antigo sem modelTheme (infere pelas cores)",
+      { id: "component-1", name: "Inicio", occurrences: 2, model: modeloClaro },
+    ],
   ]) {
     test(`model light ${label}: title em text, card em surface, input em page`, async () => {
       const bytes = generateFig(bundle(component));
       const { mensagem } = readFig(bytes, "Message");
       const nodes = mensagem.nodeChanges;
       const title = nodes.find(
-        (n) => n.type === "TEXT" && n.textData?.characters?.includes("Transformo ideias"),
+        (n) =>
+          n.type === "TEXT" &&
+          n.textData?.characters?.includes("Transformo ideias"),
       );
       expect(variavelDe(nodes, title.fillPaints[0])).toBe("text");
       const card = nodes.find((n) => n.name === "article.card");
       expect(variavelDe(nodes, card.fillPaints[0])).toBe("surface");
       expect(variavelDe(nodes, card.strokePaints[0])).toBe("line");
       const description = nodes.find(
-        (n) => n.type === "TEXT" && n.textData?.characters?.includes("Descricao do card"),
+        (n) =>
+          n.type === "TEXT" &&
+          n.textData?.characters?.includes("Descricao do card"),
       );
       expect(variavelDe(nodes, description.fillPaints[0])).toBe("muted");
       const input = nodes.find((n) => n.name === "input");
@@ -467,7 +628,11 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
   test("comparador pega text invisivel por mode no .fig decodificado", async () => {
     // Theme quebrado de propósito: --page claro igual ao --text.
     const quebrado = bundle({
-      id: "component-1", name: "Inicio", occurrences: 2, modelTheme: "light", model: modeloClaro,
+      id: "component-1",
+      name: "Inicio",
+      occurrences: 2,
+      modelTheme: "light",
+      model: modeloClaro,
     });
     quebrado.theme = {
       ...theme,
@@ -482,36 +647,59 @@ describe("themeName invertido no Figma real (flagra do Bruno)", () => {
 describe("text com background proprio (botao primario)", () => {
   test("branco sobre azul nao vira branco sobre branco: frame de background + text filho", async () => {
     const bundle = {
-      version: 1, generatedAt: new Date().toISOString(),
-      project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      project: {
+        folder: ".",
+        name: "probe",
+        framework: "html",
+        packageManager: null,
+        devScript: null,
+      },
       captureMode: "browser",
       theme: {
-        light: { "--page": "#fafafa", "--text": "#18181b", "--blue": "#0070f3" },
+        light: {
+          "--page": "#fafafa",
+          "--text": "#18181b",
+          "--blue": "#0070f3",
+        },
         dark: { "--page": "#111113", "--text": "#fafafa", "--blue": "#3399ff" },
         defaultMode: "dark",
       },
-      components: [], library: [], warnings: [],
-      screens: [{
-        route: "/", title: "Probe", themeName: "light",
-        size: { name: "wide·light", width: 1366, height: 768 },
-        root: no("body", {
-          styles: { "background-color": "rgb(250, 250, 250)", color: "rgb(24, 24, 27)" },
-          rect: { x: 0, y: 0, width: 1366, height: 768 },
-          children: [
-            no("a", {
-              classes: ["btn", "btn-primario"], text: "Meu GitHub",
-              styles: {
-                color: "rgb(255, 255, 255)",
-                "background-color": "rgb(0, 112, 243)",
-                "border-color": "rgb(0, 112, 243)",
-                "border-width": "1px", "border-style": "solid",
-                "border-radius": "10px", padding: "10px 18px",
-              },
-              rect: { x: 40, y: 40, width: 160, height: 44 },
-            }),
-          ],
-        }),
-      }],
+      components: [],
+      library: [],
+      warnings: [],
+      screens: [
+        {
+          route: "/",
+          title: "Probe",
+          themeName: "light",
+          size: { name: "wide·light", width: 1366, height: 768 },
+          root: no("body", {
+            styles: {
+              "background-color": "rgb(250, 250, 250)",
+              color: "rgb(24, 24, 27)",
+            },
+            rect: { x: 0, y: 0, width: 1366, height: 768 },
+            children: [
+              no("a", {
+                classes: ["btn", "btn-primario"],
+                text: "Meu GitHub",
+                styles: {
+                  color: "rgb(255, 255, 255)",
+                  "background-color": "rgb(0, 112, 243)",
+                  "border-color": "rgb(0, 112, 243)",
+                  "border-width": "1px",
+                  "border-style": "solid",
+                  "border-radius": "10px",
+                  padding: "10px 18px",
+                },
+                rect: { x: 40, y: 40, width: 160, height: 44 },
+              }),
+            ],
+          }),
+        },
+      ],
     };
     const bytes = generateFig(bundle);
     const { mensagem } = readFig(bytes, "Message");

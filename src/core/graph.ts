@@ -9,28 +9,38 @@
 
 import { createHash } from "node:crypto";
 import { isGenericName, nameComponent } from "./components.js";
-import type { CaptureBundle, CaptureNode } from "./model.js";
 import type {
   BuilderId,
   BundleGraph,
   Edge,
   Entity,
   EntityKind,
-  Reference,
   Provenance,
+  Reference,
 } from "./contracts.js";
+import type { CaptureBundle, CaptureNode } from "./model.js";
 
 /** Hash curto e estável (sha256 truncado) das partes dadas. */
 export function stableHash(...partes: (string | number)[]): string {
-  return createHash("sha256").update(partes.join("\u0000")).digest("hex").slice(0, 16);
+  return createHash("sha256")
+    .update(partes.join("\u0000"))
+    .digest("hex")
+    .slice(0, 16);
 }
 
-export function entityId(kind: EntityKind, ...partes: (string | number)[]): string {
+export function entityId(
+  kind: EntityKind,
+  ...partes: (string | number)[]
+): string {
   return `${kind}:${stableHash(kind, ...partes)}`;
 }
 
 /** Id de nó: rota + tamanho da tela + path DOM. */
-export function nodeId(route: string, size: string, caminhoDom: string): string {
+export function nodeId(
+  route: string,
+  size: string,
+  caminhoDom: string,
+): string {
   return entityId("no", route, size, caminhoDom);
 }
 
@@ -54,10 +64,11 @@ export function bundleToGraph(
 ): BundleGraph {
   const builder: BuilderId =
     options.builder ??
-    (bundle.project.framework === "html"
-      ? "html"
-      : bundle.project.framework);
-  const fonte = bundle.captureMode === "browser" ? "captureMode-browser" : "captureMode-fetch";
+    (bundle.project.framework === "html" ? "html" : bundle.project.framework);
+  const fonte =
+    bundle.captureMode === "browser"
+      ? "captureMode-browser"
+      : "captureMode-fetch";
   const entities: Entity[] = [];
   const edges: Edge[] = [];
   const porId = new Map<string, Entity>();
@@ -119,8 +130,7 @@ export function bundleToGraph(
       ? nameComponent(component.model, [component.model], [], index)
       : null;
     const name = derivado?.name ?? component.name;
-    const nameProvenance =
-      derivado?.provenance ?? component.nameProvenance;
+    const nameProvenance = derivado?.provenance ?? component.nameProvenance;
     componenteNomes.set(id, name);
     adicionar({
       id,
@@ -149,7 +159,10 @@ export function bundleToGraph(
   });
 
   const assetIds = new Map<string, string>();
-  const assetDe = (no: CaptureNode, provenance: Provenance): string | undefined => {
+  const assetDe = (
+    no: CaptureNode,
+    provenance: Provenance,
+  ): string | undefined => {
     if (!no.image) return undefined;
     const existing = assetIds.get(no.image.src);
     if (existing) return existing;
@@ -196,7 +209,11 @@ export function bundleToGraph(
 
     const visitar = (no: CaptureNode, path: string, paiId: string): void => {
       const id = nodeId(screen.route, size, path);
-      const provenance: Provenance = { source: fonte, builder, route: screen.route };
+      const provenance: Provenance = {
+        source: fonte,
+        builder,
+        route: screen.route,
+      };
       const componenteId = no.component
         ? componenteIds.get(no.component)
         : undefined;
@@ -318,8 +335,7 @@ export function bundleToGraph(
       // imagem (bitmap) mas conta em canvas, e svg em svgs — mesma
       // definição do normalizeGraph do comparador. Contar canvas
       // aqui inflava 96 -> 128 e reprovava contagens sem divergência.
-      images: entities.filter((e) => e.kind === "no" && e.tag === "img")
-        .length,
+      images: entities.filter((e) => e.kind === "no" && e.tag === "img").length,
       svgs: entities.filter((e) => e.kind === "no" && e.tag === "svg").length,
       texts: entities.filter((e) => e.kind === "no" && e.text).length,
     },
@@ -344,7 +360,9 @@ function themeFromBundle(bundle: CaptureBundle): BundleGraph["theme"] {
   return {
     light: bundle.theme.light,
     dark: bundle.theme.dark,
-    ...(bundle.theme.defaultMode ? { defaultMode: bundle.theme.defaultMode } : {}),
+    ...(bundle.theme.defaultMode
+      ? { defaultMode: bundle.theme.defaultMode }
+      : {}),
     ...(bundle.theme.origins ? { origins: bundle.theme.origins } : {}),
     ...(bundle.theme.libraryVars
       ? { libraryVars: bundle.theme.libraryVars }
@@ -374,14 +392,24 @@ export function referenceFromBundle(
   // Clone anotado: cada nó ganha o id estável do grafo (o id do DOM
   // vai pra atributos), pra o comparador casar gabarito × grafo nó
   // a nó sem chute.
-  const anotar = (no: CaptureNode, route: string, size: string, path: string): CaptureNode => ({
+  const anotar = (
+    no: CaptureNode,
+    route: string,
+    size: string,
+    path: string,
+  ): CaptureNode => ({
     ...no,
     id: nodeId(route, size, path),
     ...(no.id
       ? { attributes: { ...no.attributes, "data-dom-id": no.id } }
       : {}),
     children: no.children.map((filho, index) =>
-      anotar(filho, route, size, path === "" ? String(index) : `${path}.${index}`),
+      anotar(
+        filho,
+        route,
+        size,
+        path === "" ? String(index) : `${path}.${index}`,
+      ),
     ),
   });
   const screens = bundle.screens.map((screen) => ({

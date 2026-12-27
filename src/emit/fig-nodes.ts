@@ -87,8 +87,7 @@ function blobBytes(blobs: unknown[], index: number | null): Uint8Array | null {
 
 function decodePathGeometry(path: Obj, blobs: unknown[]): FigPathGeometry {
   const commandsBlob =
-    typeof path.commandsBlob === "number" &&
-    Number.isInteger(path.commandsBlob)
+    typeof path.commandsBlob === "number" && Number.isInteger(path.commandsBlob)
       ? path.commandsBlob
       : null;
   const base: FigPathGeometry = {
@@ -439,11 +438,7 @@ function rectOf(no: Obj): {
   x: number | null;
   y: number | null;
 } {
-  const rect = isObj(no.rect)
-    ? no.rect
-    : isObj(no.rect)
-      ? no.rect
-      : null;
+  const rect = isObj(no.rect) ? no.rect : isObj(no.rect) ? no.rect : null;
   return {
     width: num(rect?.width) ?? num(rect?.width),
     height: num(rect?.height) ?? num(rect?.height),
@@ -530,10 +525,8 @@ function expectedFromTree(
     figName: componentName ?? selectorOf(no),
     tag: str(no.tag),
     text: str(no.text) ?? str(no.text),
-    width:
-      rect.width === null ? null : rect.width * (scrollFit?.scale ?? 1),
-    height:
-      rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
+    width: rect.width === null ? null : rect.width * (scrollFit?.scale ?? 1),
+    height: rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
     x:
       rect.x === null || !scrollFit
         ? rect.x
@@ -873,11 +866,11 @@ export function buildFigNodeMap(
     lista.push(node);
     childrenOf.set(node.parentGuid, lista);
   }
+  // position é base-94 de largura fixa (posicao() do emissor):
+  // ordem é a lexicográfica por code unit. localeCompare ordena
+  // pontuação por regra de locale e embaralha os irmãos
+  // (seções/carrossel fora de ordem -> DP casa vizinho errado).
   for (const lista of childrenOf.values())
-    // position é base-94 de largura fixa (posicao() do emissor):
-    // ordem é a lexicográfica por code unit. localeCompare ordena
-    // pontuação por regra de locale e embaralha os irmãos
-    // (seções/carrossel fora de ordem -> DP casa vizinho errado).
     lista.sort((a, b) =>
       a.position < b.position ? -1 : a.position > b.position ? 1 : 0,
     );
@@ -892,7 +885,7 @@ export function buildFigNodeMap(
 
   const divergencia = (
     exp: ExpectedNode,
-    fig: FigNode,
+    _fig: FigNode,
     field: string,
     expected: string,
     obtained: string,
@@ -913,8 +906,7 @@ export function buildFigNodeMap(
     // Instância expandida por fidelidade (tamanho capturado difere
     // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
     // componente na geometria daquela tela, não divergência.
-    const expandedInstance =
-      exp.componentName !== null && fig.type === "FRAME";
+    const expandedInstance = exp.componentName !== null && fig.type === "FRAME";
     if (fig.name !== exp.figName && !expandedInstance)
       divergencia(
         exp,
@@ -962,19 +954,17 @@ export function buildFigNodeMap(
           geometry.bounds !== null &&
           (geometry.bounds.width > 0 || geometry.bounds.height > 0),
       );
-      const hasVisiblePaint = ["fillPaints", "strokePaints"].some(
-        (field) => {
-          const paints = Array.isArray(fig.raw[field])
-            ? fig.raw[field].filter(isObj)
-            : [];
-          return paints.some((paint) => {
-            if (paint.visible === false) return false;
-            if ((num(paint.opacity) ?? 1) <= 0) return false;
-            const color = isObj(paint.color) ? paint.color : null;
-            return (num(color?.a) ?? 1) > 0;
-          });
-        },
-      );
+      const hasVisiblePaint = ["fillPaints", "strokePaints"].some((field) => {
+        const paints = Array.isArray(fig.raw[field])
+          ? fig.raw[field].filter(isObj)
+          : [];
+        return paints.some((paint) => {
+          if (paint.visible === false) return false;
+          if ((num(paint.opacity) ?? 1) <= 0) return false;
+          const color = isObj(paint.color) ? paint.color : null;
+          return (num(color?.a) ?? 1) > 0;
+        });
+      });
       const rectangleFallback =
         usable.length > 0 &&
         exp.tag !== "rect" &&
@@ -988,10 +978,8 @@ export function buildFigNodeMap(
           (geometry) =>
             geometry.rectangle &&
             geometry.bounds !== null &&
-            (fig.width === null ||
-              geometry.bounds.width >= fig.width - 1) &&
-            (fig.height === null ||
-              geometry.bounds.height >= fig.height - 1),
+            (fig.width === null || geometry.bounds.width >= fig.width - 1) &&
+            (fig.height === null || geometry.bounds.height >= fig.height - 1),
         );
       const problems: string[] = [];
       if (fig.type !== "VECTOR")
@@ -1058,7 +1046,9 @@ export function buildFigNodeMap(
       while (current && !seen.has(current.guid)) {
         if (current.rotated) return true;
         seen.add(current.guid);
-        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+        current = current.parentGuid
+          ? byGuid.get(current.parentGuid)
+          : undefined;
       }
       return false;
     };
@@ -1179,9 +1169,7 @@ export function buildFigNodeMap(
     // which ships in paint order, not DOM order.
     const expFilhos = exp.children
       .map((child, index) => ({ child, index }))
-      .sort(
-        (a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index,
-      )
+      .sort((a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index)
       .map(({ child }) => child);
     // Paint-order gate: an explicit negative/positive z-index
     // sibling must sit on its side of the stack in the .fig. The
@@ -1246,7 +1234,11 @@ export function buildFigNodeMap(
           score(figFilho, expFilho) > 0
             ? score(figFilho, expFilho) + (dp[i + 1]?.[j + 1] ?? 0)
             : -Infinity;
-        dp[i]![j] = Math.max(casar, dp[i + 1]?.[j] ?? 0, dp[i]?.[j + 1] ?? 0);
+        (dp[i] as number[])[j] = Math.max(
+          casar,
+          dp[i + 1]?.[j] ?? 0,
+          dp[i]?.[j + 1] ?? 0,
+        );
       }
     let i = 0;
     let j = 0;
@@ -1379,7 +1371,6 @@ export function buildFigNodeMap(
         reason: "component do grafo sem símbolo correspondente no .fig",
       });
 
-
   // --- geometria renderizada -------------------------------------
   // O olho do Bruno pegou o que o comparador não via: posição no
   // .fig nunca era conferida. Rect absoluto (transform acumulado
@@ -1462,9 +1453,14 @@ export function buildFigNodeMap(
       const seen = new Set<string>();
       let rotated = false;
       while (current && !seen.has(current.guid)) {
-        if (current.rotated) { rotated = true; break; }
+        if (current.rotated) {
+          rotated = true;
+          break;
+        }
         seen.add(current.guid);
-        current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+        current = current.parentGuid
+          ? byGuid.get(current.parentGuid)
+          : undefined;
       }
       if (rotated) continue;
     }
@@ -1500,7 +1496,10 @@ export function buildFigNodeMap(
         exp.x + (exp.width ?? 0) - (root.width ?? frame.width);
       const expLeakBottom =
         exp.y + (exp.height ?? 0) - (root.height ?? frame.height);
-      if (leakRight - Math.max(0, expLeakRight) > 2 || -abs.x - Math.max(0, -(exp.x ?? 0)) > 2)
+      if (
+        leakRight - Math.max(0, expLeakRight) > 2 ||
+        -abs.x - Math.max(0, -(exp.x ?? 0)) > 2
+      )
         divergencia(
           exp,
           fig,
@@ -1509,7 +1508,10 @@ export function buildFigNodeMap(
           `x ${Math.round(abs.x)}..${Math.round(abs.x + fig.width)} em frame de ${Math.round(frame.width)}px`,
           `nó vazando do frame no .fig: ${exp.figName}`,
         );
-      if (leakBottom - Math.max(0, expLeakBottom) > 2 || -abs.y - Math.max(0, -(exp.y ?? 0)) > 2)
+      if (
+        leakBottom - Math.max(0, expLeakBottom) > 2 ||
+        -abs.y - Math.max(0, -(exp.y ?? 0)) > 2
+      )
         divergencia(
           exp,
           fig,
@@ -1583,7 +1585,9 @@ export function buildFigNodeMap(
         while (current && !seen.has(current.guid)) {
           if (current.rotated) return true;
           seen.add(current.guid);
-          current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+          current = current.parentGuid
+            ? byGuid.get(current.parentGuid)
+            : undefined;
         }
         return false;
       };
@@ -1742,14 +1746,15 @@ export function buildFigNodeMap(
   // capture. Menu open in the base frame (expected hidden, fig
   // visible) and hidden layer (expected visible, fig invisible)
   // both fail here; descendants of a reported node are suppressed.
-  const depthOf = new Map(nodes.map((node) => [node.guid, ancestorsOf(node).length]));
+  const depthOf = new Map(
+    nodes.map((node) => [node.guid, ancestorsOf(node).length]),
+  );
   const byDepth = [...nodes].sort(
     (a, b) => (depthOf.get(a.guid) ?? 0) - (depthOf.get(b.guid) ?? 0),
   );
   const visibilityReported = new Set<string>();
   const matchedByDepth = [...matchedPairs].sort(
-    (a, b) =>
-      (depthOf.get(a.fig.guid) ?? 0) - (depthOf.get(b.fig.guid) ?? 0),
+    (a, b) => (depthOf.get(a.fig.guid) ?? 0) - (depthOf.get(b.fig.guid) ?? 0),
   );
   // Symbol whose modelo is hidden as a whole (closed dialog, aria
   // container): instance visibility governs the whole subtree, so
@@ -1770,7 +1775,9 @@ export function buildFigNodeMap(
     hiddenComponentNodes.has(exp);
   for (const { fig, exp } of matchedByDepth) {
     if (insideHiddenComponent(exp)) continue;
-    if (ancestorsOf(fig).some((ancestor) => visibilityReported.has(ancestor.guid)))
+    if (
+      ancestorsOf(fig).some((ancestor) => visibilityReported.has(ancestor.guid))
+    )
       continue;
     const figVisible = effectivelyVisible(fig);
     if (figVisible === !exp.hidden) continue;
@@ -2079,18 +2086,23 @@ export function buildFigNodeMap(
         const hash = image?.hash;
         const hashHex =
           hash instanceof Uint8Array
-            ? [...hash].map((byte) => byte.toString(16).padStart(2, "0")).join("")
+            ? [...hash]
+                .map((byte) => byte.toString(16).padStart(2, "0"))
+                .join("")
             : isObj(hash)
               ? Object.keys(hash)
                   .sort((a, b) => Number(a) - Number(b))
-                  .map((key) =>
-                    Number(hash[key]).toString(16).padStart(2, "0"),
-                  )
+                  .map((key) => Number(hash[key]).toString(16).padStart(2, "0"))
                   .join("")
               : null;
         if (!hashHex) continue;
         const format = imageFormats.get(hashHex);
-        if (!format || format === "png" || format === "jpeg" || format === "gif")
+        if (
+          !format ||
+          format === "png" ||
+          format === "jpeg" ||
+          format === "gif"
+        )
           continue;
         addAggregated(
           `imagePaint|${node.name}|${format}`,
@@ -2117,7 +2129,9 @@ export function buildFigNodeMap(
   const clipReported = new Set<string>();
   for (const node of byDepth) {
     if (
-      (node.type !== "FRAME" && node.type !== "TEXT" && node.type !== "INSTANCE") ||
+      (node.type !== "FRAME" &&
+        node.type !== "TEXT" &&
+        node.type !== "INSTANCE") ||
       !effectivelyVisible(node) ||
       !node.width ||
       !node.height ||
@@ -2193,7 +2207,9 @@ export function buildFigNodeMap(
       // WIDTH_AND_HEIGHT: Figma dimensiona pelo glifo, não quebra.
       node.textAutoResize === "WIDTH_AND_HEIGHT" ||
       /monaco|xterm/.test(node.name) ||
-      ancestorsOf(node).some((ancestor) => /monaco|xterm/.test(ancestor.name)) ||
+      ancestorsOf(node).some((ancestor) =>
+        /monaco|xterm/.test(ancestor.name),
+      ) ||
       !node.text?.trim() ||
       !node.width ||
       !node.height ||
@@ -2279,7 +2295,12 @@ export function buildFigNodeMap(
   // mode name must match the frame theme, the resolved
   // background must be light/dark accordingly, and visible text
   // must contrast with its nearest solid ancestor background.
-  interface Rgb { r: number; g: number; b: number; a: number }
+  interface Rgb {
+    r: number;
+    g: number;
+    b: number;
+    a: number;
+  }
   const rgbOf = (value: unknown): Rgb | null => {
     if (!isObj(value)) return null;
     const r = num(value.r);
@@ -2300,7 +2321,10 @@ export function buildFigNodeMap(
   const modeNames = new Map<string, string>();
   const variableValues = new Map<string, Map<string, Rgb>>();
   for (const node of nodes) {
-    if (node.type === "VARIABLE_SET" && Array.isArray(node.raw.variableSetModes))
+    if (
+      node.type === "VARIABLE_SET" &&
+      Array.isArray(node.raw.variableSetModes)
+    )
       for (const mode of node.raw.variableSetModes.filter(isObj)) {
         const name = str(mode.name);
         if (name) modeNames.set(guidKey(mode.id), name);
@@ -2344,9 +2368,7 @@ export function buildFigNodeMap(
     const paints = Array.isArray(node.raw.fillPaints)
       ? node.raw.fillPaints.filter(isObj)
       : [];
-    const paint = paints.find(
-      (p) => p.type === "SOLID" && p.visible !== false,
-    );
+    const paint = paints.find((p) => p.type === "SOLID" && p.visible !== false);
     if (!paint) return null;
     const colorVar = isObj(paint.colorVar) ? paint.colorVar : null;
     const varValue = isObj(colorVar?.value) ? colorVar.value : null;
@@ -2356,8 +2378,7 @@ export function buildFigNodeMap(
       const values = variableValues.get(guidKey(alias.guid));
       const mode = modeOverride ?? modeOf(node);
       const resolved =
-        (mode ? values?.get(mode) : undefined) ??
-        values?.values().next().value;
+        (mode ? values?.get(mode) : undefined) ?? values?.values().next().value;
       if (resolved) return { ...resolved, a: resolved.a * opacity };
     }
     const literal = rgbOf(paint.color);
@@ -2476,7 +2497,8 @@ export function buildFigNodeMap(
         ? layer.raw.fillPaints.filter(isObj)
         : [];
       const paint = paints.find(
-        (candidate) => candidate.type === "SOLID" && candidate.visible !== false,
+        (candidate) =>
+          candidate.type === "SOLID" && candidate.visible !== false,
       );
       // A covering child without a solid fill lets the frame
       // literal show; the frame itself must always carry one.
@@ -2603,8 +2625,7 @@ export function buildFigNodeMap(
   // dark frame must not stay light-theme), with the background
   // composited from symbol ancestors, then instance ancestors.
   for (const instance of nodes) {
-    if (instance.type !== "INSTANCE" || !effectivelyVisible(instance))
-      continue;
+    if (instance.type !== "INSTANCE" || !effectivelyVisible(instance)) continue;
     const screen = frameOf(instance);
     if (!themeOfScreen(screen)) continue;
     const symbolData = isObj(instance.raw.symbolData)
@@ -2776,10 +2797,14 @@ export function buildFigNodeMap(
   // (hidden layer in the pure mobile frame). Instances count
   // through their symbol's content.
   const symbolsByGuid = new Map(
-    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.guid, node]),
+    nodes
+      .filter((node) => node.type === "SYMBOL")
+      .map((node) => [node.guid, node]),
   );
   const symbolsByName = new Map(
-    nodes.filter((node) => node.type === "SYMBOL").map((node) => [node.name, node]),
+    nodes
+      .filter((node) => node.type === "SYMBOL")
+      .map((node) => [node.name, node]),
   );
   const hasImagePaint = (node: FigNode): boolean =>
     Array.isArray(node.raw?.fillPaints) &&
