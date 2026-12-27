@@ -761,9 +761,17 @@ export function buildFigNodeMap(
       }
       return;
     }
-    // Texto com fundo próprio: FRAME + TEXT filho de mesmo nome —
-    // os dois são o mesmo nó do grafo.
-    const restantes = [...figFilhos];
+    // Explicit screen-background rectangle: synthetic literal
+    // layer behind the root, part of the screen frame itself,
+    // not a graph node.
+    const restantes = figFilhos.filter((child) => {
+      if (child.type === "RECTANGLE" && child.name === "screen-background") {
+        map[child.guid] = exp.id;
+        casados.add(child.guid);
+        return false;
+      }
+      return true;
+    });
     if (
       fig.type === "FRAME" &&
       exp.text &&
@@ -1765,30 +1773,91 @@ export function buildFigNodeMap(
         ),
         node.name,
       );
-    // Screen background stack: the frame fill plus any direct
-    // child covering the whole frame (the root/body). Real
-    // Figma rendered the tablet light frame black with mode
-    // Claro anchored everywhere, a light literal fallback and
-    // the page alias correct, while wide/mobile light frames
-    // were right — so a themed screen background must be a
-    // literal of its theme in the file, never a variable
-    // binding whose resolution import may get wrong. Every
-    // themed screen is audited, not only the one that failed.
-    const backgroundStack = [
-      node,
-      ...(childrenOf.get(node.guid) ?? []).filter(
-        (child) =>
-          ownVisible(child) &&
-          node.width !== null &&
-          node.height !== null &&
-          child.width !== null &&
-          child.height !== null &&
-          child.width >= node.width * 0.99 &&
-          child.height >= node.height * 0.99 &&
-          Math.abs(child.x) <= 2 &&
-          Math.abs(child.y) <= 2,
-      ),
-    ];
+    // Screen background stack: the frame fill plus EVERY node
+    // covering the whole frame at any depth — root/body, an
+    // explicit background rectangle, a full-cover instance and
+    // the covering layers inside its symbol. The defect
+    // migrated between frames in real Figma (tablet light,
+    // then wide light, each with Theme Claro and a light
+    // literal frame fill), so auditing only frame+direct child
+    // is not enough: any covering layer whose solid fill is
+    // bound to a variable or diverges from the screen theme
+    // fails, in every themed screen.
+    const coversFrame = (candidate: FigNode): boolean => {
+      if (
+        !effectivelyVisible(candidate) ||
+        node.width === null ||
+        node.height === null ||
+        candidate.width === null ||
+        candidate.height === null ||
+        candidate.width < node.width * 0.99 ||
+        candidate.height < node.height * 0.99
+      )
+        return false;
+      const abs = figAbs(candidate);
+      return Math.abs(abs.x) <= 2 && Math.abs(abs.y) <= 2;
+    };
+    const descendantsOf = (root: FigNode): FigNode[] => {
+      const out: FigNode[] = [];
+      const stack = [...(childrenOf.get(root.guid) ?? [])];
+      while (stack.length) {
+        const current = stack.pop() as FigNode;
+        out.push(current);
+        stack.push(...(childrenOf.get(current.guid) ?? []));
+      }
+      return out;
+    };
+    const backgroundStack: FigNode[] = [node];
+    for (const candidate of descendantsOf(node)) {
+      if (!coversFrame(candidate)) continue;
+      backgroundStack.push(candidate);
+      if (candidate.type !== "INSTANCE") continue;
+      const symbolData = isObj(candidate.raw.symbolData)
+        ? candidate.raw.symbolData
+        : null;
+      const symbol = symbolData?.symbolID
+        ? byGuid.get(guidKey(symbolData.symbolID))
+        : undefined;
+      if (!symbol?.width || !symbol.height) continue;
+      // Covering layers inside the symbol paint over the frame
+      // through the instance, scaled to the instance size.
+      for (const inner of [symbol, ...descendantsOf(symbol)]) {
+        if (
+          !ownVisible(inner) ||
+          inner.width === null ||
+          inner.height === null ||
+          inner.width < symbol.width * 0.99 ||
+          inner.height < symbol.height * 0.99
+        )
+          continue;
+        const abs = figAbs(inner);
+        if (Math.abs(abs.x) <= 2 && Math.abs(abs.y) <= 2)
+          backgroundStack.push(inner);
+      }
+    }
+    // The canvas behind the screens is part of the stack: a
+    // dark canvas shows through any frame whose fill import
+    // fails to paint, turning a light screen black-on-black.
+    // The canvas ships neutral light, like Figma's own.
+    const canvas = parent?.type === "CANVAS" ? parent : null;
+    const canvasColor = canvas ? rgbOf(canvas.raw.backgroundColor) : null;
+    if (
+      canvas &&
+      canvas.raw.backgroundEnabled !== false &&
+      canvasColor &&
+      luminance(canvasColor) < 0.5
+    )
+      addAggregated(
+        `themeBackground|canvas|${canvas.name}`,
+        layoutFinding(
+          canvas,
+          "fig.themeBackground",
+          "canvas neutro claro atrás das telas",
+          `canvas ${canvas.name} com fundo rgb(${Math.round(canvasColor.r * 255)},${Math.round(canvasColor.g * 255)},${Math.round(canvasColor.b * 255)})`,
+          `canvas escuro no .fig: ${canvas.name} vaza por trás de frame claro e apaga o título`,
+        ),
+        node.name,
+      );
     for (const layer of backgroundStack) {
       const paints = Array.isArray(layer.raw.fillPaints)
         ? layer.raw.fillPaints.filter(isObj)

@@ -3725,6 +3725,81 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
     ),
     make(
+      "theme-background-deep-cover-dark-light-frame",
+      "camada profunda cobrindo o frame claro com fundo escuro: defeito migrou de frame no Figma real",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push({
+          guid: { sessionID: 1, localID: 50 },
+          type: "RECTANGLE",
+          name: "screen-background",
+          parentIndex: {
+            guid: { sessionID: 1, localID: 3 },
+            position: "0050",
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+          size: { x: 1000, y: 800 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 0.07, g: 0.07, b: 0.08, a: 1 },
+              visible: true,
+            },
+          ],
+        });
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-dark-canvas-light-frame",
+      "canvas escuro atrás do frame claro: vaza e apaga o título",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        at(nodes, 1).backgroundColor = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+        at(nodes, 1).backgroundEnabled = true;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-cover-instance-bound-light-frame",
+      "instância cobrindo o frame claro com fundo ligado em page",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        nodes.push({
+          guid: { sessionID: 1, localID: 51 },
+          type: "INSTANCE",
+          name: "Inicio",
+          parentIndex: {
+            guid: { sessionID: 1, localID: 3 },
+            position: "0051",
+          },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+          size: { x: 1000, y: 800 },
+          visible: true,
+          fillPaints: [
+            {
+              type: "SOLID",
+              color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+              visible: true,
+              colorVar: {
+                value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+                dataType: "ALIAS",
+                resolvedDataType: "COLOR",
+              },
+            },
+          ],
+        });
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
       "theme-anchor-missing-dark-frame",
       "frame escuro com modo só no frame/raiz: título sem âncora própria renderiza claro no Figma real",
       "fig.themeMode",

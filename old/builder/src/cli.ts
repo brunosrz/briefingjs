@@ -16,7 +16,7 @@ Uso:
 
 Opções:
   --rotas /,/sobre        rotas pra capturar (padrão: descobrir do projeto)
-  --tamanhos 390x844,...  tamanhos das telas (padrão: mobile,tablet,laptop,widescreen)
+  --tamanhos 420x840,...  tamanhos das telas (padrão: mobile,tablet,wide)
   --saida pasta|arquivo.json
                           onde gravar as saídas (padrão: dist/ na raiz de
                           onde o comando roda, nomeado pelo projeto —

@@ -34,7 +34,7 @@ const SECOES = [
 test("lab html: build, prova e .fig passam na régua", async () => {
   const bundle = await build({ pasta: lab, semNavegador: true });
 
-  assert.ok(bundle.telas.length >= 4, "telas por tamanho");
+  assert.ok(bundle.telas.length >= 3, "telas por tamanho");
   assert.ok(bundle.componentes.length > 0, "componentes detectados");
   assert.ok(Object.keys(bundle.theme.claro).length > 0, "theme claro presente");
   assert.ok(
@@ -45,7 +45,7 @@ test("lab html: build, prova e .fig passam na régua", async () => {
 
   // Fidelidade ao site servido: o playground é Less
   // (rel="stylesheet/less") e o layout muda por @media — mobile
-  // e widescreen não podem ser a mesma tela clonada.
+  // e wide não podem ser a mesma tela clonada.
   const achar = (
     no: (typeof bundle.telas)[number]["raiz"],
     classe: string,
@@ -58,7 +58,7 @@ test("lab html: build, prova e .fig passam na régua", async () => {
     return null;
   };
   const mobile = bundle.telas.find((t) => t.tamanho.nome === "mobile");
-  const larga = bundle.telas.find((t) => t.tamanho.nome === "widescreen");
+  const larga = bundle.telas.find((t) => t.tamanho.nome === "wide");
   assert.ok(mobile && larga);
   assert.equal(
     achar(larga.raiz, "editor-grade")?.estilos.display,

@@ -3717,7 +3717,12 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     ...camposRaiz("Página 1", "CANVAS"),
     guid: guid(0, 1),
     parentIndex: { guid: guid(0, 0), position: "!" },
-    backgroundColor: { ...fundoPagina, a: 1 },
+    // Neutral light canvas, like Figma's own — never the site
+    // page color. With a dark canvas, any light frame whose
+    // fill import fails to paint shows black-on-black (the
+    // defect migrated tablet light → wide light across
+    // imports, each frame semantically correct in the file).
+    backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
     backgroundOpacity: 1,
     backgroundEnabled: true,
   };
@@ -3984,6 +3989,36 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       ],
     };
     ctx.nodes.push(frame);
+    // Explicit literal background rectangle behind the root:
+    // frame fill + this rectangle + root fill are three
+    // independent literal layers of the screen theme color, so
+    // no single paint resolution on import can turn a light
+    // screen black (or a dark screen light).
+    ctx.nodes.push({
+      ...camposComuns(
+        ctx,
+        frame.guid as Obj,
+        0,
+        "RECTANGLE",
+        "screen-background",
+        { largura: tela.tamanho.largura, altura: alturaFrame },
+        0,
+        0,
+        true,
+      ),
+      fillPaints: [paintSolido(fundoTela)],
+      strokePaints: [],
+      fillGeometry: [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: blob(
+            ctx,
+            blobRetangulo(tela.tamanho.largura, alturaFrame, 0),
+          ),
+          styleID: 0,
+        },
+      ],
+    });
     const margemRaiz = margens(tela.raiz, tela.tamanho.largura);
     const antesRaiz = ctx.nodes.length;
     // A screen frame and its root never ship hidden: whatever the
@@ -3994,7 +4029,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       ctx,
       { ...tela.raiz, oculto: false },
       frame.guid as Obj,
-      0,
+      1,
       margemRaiz.esquerda,
       margemRaiz.topo,
       caixaRaiz,
