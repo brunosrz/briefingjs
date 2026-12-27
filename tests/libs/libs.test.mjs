@@ -104,7 +104,20 @@ describe("xterm handler", () => {
 
 describe("registry", () => {
   test("declared priority order, monaco before xterm", () => {
-    expect(LIB_HANDLERS.map((handler) => handler.kind)).toEqual([
+    expect(
+      LIB_HANDLERS.map((handler) => handler.kind).filter((kind) =>
+        [
+          "monaco",
+          "xterm",
+          "recharts",
+          "graph",
+          "pdf",
+          "markdown",
+          "carousel",
+          "canvas",
+        ].includes(kind),
+      ),
+    ).toEqual([
       "monaco",
       "xterm",
       "recharts",

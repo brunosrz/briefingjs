@@ -86,6 +86,7 @@ import {
   type ThemeAxis,
 } from "../detect/detect.js";
 import { emitAll } from "../emit/emit.js";
+import type { NitroState } from "../vtypes/builders.js";
 import {
   type BrowserContextOptions,
   type CdpParams,
@@ -106,6 +107,15 @@ import {
   type ScreenSignature,
   screenSignature,
 } from "./capture-extras.js";
+import {
+  type BuilderHandler,
+  builderPlan,
+  configFilesOf,
+  configTextMatches,
+  evidenceOf,
+  hasDependency,
+  scriptOf,
+} from "./common.js";
 import {
   countTreeNodes,
   polishAgainstGabarito,
@@ -4618,4 +4628,31 @@ export const nitroBuilder = {
   buildProduction,
   serveProduction,
   briefingjs,
+};
+
+/** Registry handler (detect/extract/emit) for the Nitro engine. */
+export const nitroBuilderHandler: BuilderHandler<NitroState> = {
+  kind: "nitro",
+  priority: 12,
+  labs: ["tanstack", "vue-nuxt (under Nuxt)", "solid (planned)"],
+  detect: (evidence) =>
+    hasDependency(evidence, "nitro") !== null ||
+    configFilesOf(evidence, ["nitro.config"]).length > 0 ||
+    configTextMatches(evidence, /from\s+["']nitro(\/vite)?["']/),
+  extract: (evidence) => ({
+    kind: "nitro",
+    preset: configTextMatches(evidence, /preset:\s*["']([^"']+)["']/)
+      ? "declared"
+      : null,
+    configFiles: configFilesOf(evidence, ["nitro.config", "vite.config"]),
+    outputDirs: [".output"],
+    buildCommand: scriptOf(evidence, "build") ?? "vite build",
+    devCommand: scriptOf(evidence, "dev"),
+    evidence: evidenceOf(evidence, ["nitro"], ["nitro.config", "vite.config"]),
+    proven: true,
+    limitations: [],
+    labs: ["tanstack", "vue-nuxt (under Nuxt)", "solid (planned)"],
+  }),
+  emit: (state) => builderPlan(state),
+  buildProduction,
 };

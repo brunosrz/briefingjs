@@ -24,9 +24,22 @@ const node = (extra = {}) => ({
 const text = (tag, value, classes = []) => node({ tag, classes, text: value });
 
 describe("registry", () => {
-  test("priorities declared and sorted, canvas last", () => {
+  test("priorities declared and sorted, original eight in declared order", () => {
     const kinds = LIB_HANDLERS.map((handler) => handler.kind);
-    expect(kinds).toEqual([
+    expect(
+      kinds.filter((kind) =>
+        [
+          "monaco",
+          "xterm",
+          "recharts",
+          "graph",
+          "pdf",
+          "markdown",
+          "carousel",
+          "canvas",
+        ].includes(kind),
+      ),
+    ).toEqual([
       "monaco",
       "xterm",
       "recharts",

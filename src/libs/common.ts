@@ -80,3 +80,213 @@ export function textNode(
 ): CaptureNode {
   return { tag, classes: [className], styles, text, children: [] };
 }
+
+// Category extract/emit helpers for the full planned inventory:
+// each lib file declares its detect prefixes and kind; the state
+// shape per category lives in src/vtypes/libs.ts.
+
+import type {
+  AnimationLibStateBase,
+  Canvas3dLibStateBase,
+  ChartDatum,
+  ChartLibStateBase,
+  ComponentLibStateBase,
+  DataLibStateBase,
+  DesignLibStateBase,
+  DragLibStateBase,
+  EditorLibStateBase,
+  FormLibStateBase,
+  I18nLibStateBase,
+  IconLibStateBase,
+  MapLibStateBase,
+  StoreLibStateBase,
+  StyleLibStateBase,
+  UtilLibStateBase,
+} from "../vtypes/libs.js";
+
+export function detectedAs(node: CaptureNode, kind: string): boolean {
+  return attr(node, "data-briefing-reconhecido") === kind;
+}
+export function hasClassPrefix(
+  node: CaptureNode,
+  prefixes: readonly string[],
+): boolean {
+  return node.classes.some((name) =>
+    prefixes.some((prefix) => name === prefix || name.startsWith(prefix)),
+  );
+}
+function listAttr(node: CaptureNode, name: string): string[] {
+  return (attr(node, name) ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+export function componentLibState(node: CaptureNode): ComponentLibStateBase {
+  return {
+    component:
+      attr(node, "data-briefing-lib-component") ?? node.classes[0] ?? node.tag,
+    label: titleOf(node),
+    expanded:
+      attr(node, "aria-expanded") === null
+        ? attr(node, "data-state") === null
+          ? null
+          : attr(node, "data-state") === "open"
+        : attr(node, "aria-expanded") === "true",
+    text: collectText(node),
+  };
+}
+export function iconLibState(
+  node: CaptureNode,
+  kind: string,
+): IconLibStateBase {
+  return {
+    icon:
+      attr(node, "data-icon") ??
+      attr(node, "data-briefing-lib-icon") ??
+      node.classes.find((name) => name.includes("-")) ??
+      kind,
+    label: titleOf(node),
+  };
+}
+export function animationLibState(node: CaptureNode): AnimationLibStateBase {
+  return {
+    label: titleOf(node),
+    progress: floatAttr(node, "data-briefing-lib-progress"),
+    durationSeconds: floatAttr(node, "data-briefing-lib-duration"),
+    text: collectText(node),
+  };
+}
+export function editorLibState(node: CaptureNode): EditorLibStateBase {
+  return {
+    title: titleOf(node),
+    language: attr(node, "data-briefing-lib-language"),
+    text: node.text ?? collectText(node),
+  };
+}
+export function chartLibState(node: CaptureNode): ChartLibStateBase {
+  const raw = attr(node, "data-briefing-lib-series");
+  let series: ChartDatum[] = [];
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed))
+        series = parsed.filter(
+          (d): d is ChartDatum =>
+            typeof d === "object" &&
+            d !== null &&
+            typeof Reflect.get(d, "label") === "string" &&
+            typeof Reflect.get(d, "value") === "number",
+        );
+    } catch {
+      series = [];
+    }
+  }
+  return {
+    title: titleOf(node),
+    series,
+    maxValue: series.reduce((max, d) => Math.max(max, d.value), 0),
+  };
+}
+export function mapLibState(node: CaptureNode): MapLibStateBase {
+  return {
+    center: attr(node, "data-briefing-lib-center"),
+    zoom: floatAttr(node, "data-briefing-lib-zoom"),
+    markers: listAttr(node, "data-briefing-lib-markers"),
+    text: collectText(node),
+  };
+}
+export function canvas3dLibState(node: CaptureNode): Canvas3dLibStateBase {
+  return {
+    label: titleOf(node),
+    objects: listAttr(node, "data-briefing-lib-objects"),
+    text: collectText(node),
+  };
+}
+export function dragLibState(node: CaptureNode): DragLibStateBase {
+  return {
+    activeId: attr(node, "data-briefing-lib-active-id"),
+    items: listAttr(node, "data-briefing-lib-items"),
+    text: collectText(node),
+  };
+}
+export function styleLibState(node: CaptureNode): StyleLibStateBase {
+  const utilities = listAttr(node, "data-briefing-lib-utilities");
+  const classes = utilities.length ? utilities : node.classes;
+  return {
+    utilities: classes,
+    variants: [
+      ...new Set(
+        classes
+          .filter((name) => name.includes(":"))
+          .map((name) => name.split(":")[0] ?? "")
+          .filter(Boolean),
+      ),
+    ],
+    text: collectText(node),
+  };
+}
+export function storeLibState(node: CaptureNode): StoreLibStateBase {
+  return {
+    store: attr(node, "data-briefing-lib-store"),
+    keys: listAttr(node, "data-briefing-lib-keys"),
+    text: collectText(node),
+  };
+}
+export function dataLibState(node: CaptureNode): DataLibStateBase {
+  return {
+    status: attr(node, "data-briefing-lib-status") ?? attr(node, "data-state"),
+    columns: listAttr(node, "data-briefing-lib-columns"),
+    rowCount: intAttr(node, "data-briefing-lib-row-count"),
+    text: collectText(node),
+  };
+}
+export function formLibState(node: CaptureNode): FormLibStateBase {
+  return {
+    fields: listAttr(node, "data-briefing-lib-fields"),
+    errors: listAttr(node, "data-briefing-lib-errors"),
+    text: collectText(node),
+  };
+}
+export function i18nLibState(node: CaptureNode): I18nLibStateBase {
+  return {
+    locale: attr(node, "lang") ?? attr(node, "data-briefing-lib-locale"),
+    keys: listAttr(node, "data-briefing-lib-keys"),
+    text: collectText(node),
+  };
+}
+export function utilLibState(node: CaptureNode): UtilLibStateBase {
+  return {
+    detail: attr(node, "data-briefing-lib-detail"),
+    text: collectText(node),
+  };
+}
+export function designLibState(node: CaptureNode): DesignLibStateBase {
+  return {
+    source: attr(node, "data-briefing-lib-source"),
+    tokens: listAttr(node, "data-briefing-lib-tokens"),
+    text: collectText(node),
+  };
+}
+
+/** Emit shared by category handlers: meta line + selectable text. */
+export function categoryFrame(
+  node: CaptureNode,
+  kind: string,
+  meta: readonly (string | null)[],
+  text: string,
+): CaptureNode {
+  const line = meta.filter((part): part is string => Boolean(part)).join(" · ");
+  return libFrame(
+    node,
+    kind,
+    [],
+    [
+      ...(line
+        ? [textNode("p", `lib-${kind}-meta`, line, { "font-size": "12px" })]
+        : []),
+      ...(text
+        ? [textNode("p", `lib-${kind}-text`, text, { "font-size": "12px" })]
+        : []),
+    ],
+  );
+}

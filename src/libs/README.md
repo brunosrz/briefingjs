@@ -25,3 +25,104 @@ o registro antes do caminho genérico aproximado.
 | Lit                                         | custom elements       | não           | shadow DOM aberto já atravessado           |
 | mathjs                                      | terminal (cálculo)    | não           | sem superfície visual própria              |
 | lucide-react                                | ícones                | não           | SVG inline já capturado                    |
+
+## Inventário planejado completo
+
+Fonte: `package.json` de cada lab + `docs/STACKS-DE-TESTE.md` +
+`docs/COMPATIBILIDADE.md`. Cada lib abaixo tem seu `.ts` com
+`detect`/`extract`/`emit`, inclusive não-visuais (estado,
+validação, dados, i18n, datas): elas mudam o que o frame do
+Figma mostra, então o estado entra tipado na união discriminada
+em `src/vtypes/libs.ts`. Libs sem superfície própria detectam
+pelo papel declarado na captura (`data-briefing-reconhecido`),
+nunca por classe genérica que roubaria nó de outra lib.
+Placeholder = stack planejada nos docs, lab ainda sem deps/site;
+handler por convenção, sem prova de captura real.
+
+| Lib                 | Onde                                           | Arquivo                  | Categoria | Estado                                       |
+| ------------------- | ---------------------------------------------- | ------------------------ | --------- | -------------------------------------------- |
+| shadcn-ui           | vinext                                         | `shadcn-ui.ts`           | component | placeholder/planned unless lab has real deps |
+| base-ui             | astro (React island)                           | `base-ui.ts`             | component | placeholder/planned unless lab has real deps |
+| react-aria          | transversal                                    | `react-aria.ts`          | component | placeholder/planned unless lab has real deps |
+| headless-ui         | qwik (equivalent)/transversal                  | `headless-ui.ts`         | component | placeholder/planned unless lab has real deps |
+| ark-ui              | solid                                          | `ark-ui.ts`              | component | placeholder/planned unless lab has real deps |
+| mui                 | remix                                          | `mui.ts`                 | component | placeholder/planned unless lab has real deps |
+| chakra              | transversal                                    | `chakra.ts`              | component | placeholder/planned unless lab has real deps |
+| mantine             | transversal                                    | `mantine.ts`             | component | placeholder/planned unless lab has real deps |
+| ant-design          | transversal                                    | `ant-design.ts`          | component | placeholder/planned unless lab has real deps |
+| primereact          | transversal                                    | `primereact.ts`          | component | placeholder/planned unless lab has real deps |
+| primeng             | angular                                        | `primeng.ts`             | component | placeholder/planned unless lab has real deps |
+| daisyui             | transversal                                    | `daisyui.ts`             | component | placeholder/planned unless lab has real deps |
+| flowbite            | transversal                                    | `flowbite.ts`            | component | placeholder/planned unless lab has real deps |
+| quasar              | transversal (Vue)                              | `quasar.ts`              | component | placeholder/planned unless lab has real deps |
+| bits-ui             | svelte                                         | `bits-ui.ts`             | component | placeholder/planned unless lab has real deps |
+| qwik-ui             | qwik                                           | `qwik-ui.ts`             | component | placeholder/planned unless lab has real deps |
+| heroicons           | remix/html                                     | `heroicons.ts`           | icon      | placeholder/planned unless lab has real deps |
+| phosphor            | tanstack                                       | `phosphor.ts`            | icon      | placeholder/planned unless lab has real deps |
+| tabler              | angular/html                                   | `tabler.ts`              | icon      | placeholder/planned unless lab has real deps |
+| react-icons         | astro (React island)                           | `react-icons.ts`         | icon      | placeholder/planned unless lab has real deps |
+| react-symbols       | tanstack                                       | `react-symbols.ts`       | icon      | placeholder/planned unless lab has real deps |
+| lucide-solid        | solid                                          | `lucide-solid.ts`        | icon      | placeholder/planned unless lab has real deps |
+| lucide-svelte       | svelte                                         | `lucide-svelte.ts`       | icon      | placeholder/planned unless lab has real deps |
+| react-spring        | remix                                          | `react-spring.ts`        | animation | placeholder/planned unless lab has real deps |
+| autoanimate         | tanstack/vue-nuxt                              | `autoanimate.ts`         | animation | placeholder/planned unless lab has real deps |
+| lottie              | svelte                                         | `lottie.ts`              | animation | placeholder/planned unless lab has real deps |
+| rive                | astro                                          | `rive.ts`                | animation | placeholder/planned unless lab has real deps |
+| motion-one          | solid                                          | `motion-one.ts`          | animation | placeholder/planned unless lab has real deps |
+| svelte-motion       | svelte                                         | `svelte-motion.ts`       | animation | placeholder/planned unless lab has real deps |
+| tiptap              | vinext                                         | `tiptap.ts`              | editor    | placeholder/planned unless lab has real deps |
+| lexical             | tanstack                                       | `lexical.ts`             | editor    | placeholder/planned unless lab has real deps |
+| slate               | transversal                                    | `slate.ts`               | editor    | placeholder/planned unless lab has real deps |
+| syntax-highlighter  | tanstack/remix                                 | `syntax-highlighter.ts`  | editor    | placeholder/planned unless lab has real deps |
+| chartjs             | remix                                          | `chartjs.ts`             | chart     | placeholder/planned unless lab has real deps |
+| d3                  | svelte                                         | `d3.ts`                  | chart     | placeholder/planned unless lab has real deps |
+| maplibre            | remix                                          | `maplibre.ts`            | map       | placeholder/planned unless lab has real deps |
+| leaflet             | angular                                        | `leaflet.ts`             | map       | placeholder/planned unless lab has real deps |
+| three               | astro                                          | `three.ts`               | canvas3d  | placeholder/planned unless lab has real deps |
+| react-three-fiber   | transversal                                    | `react-three-fiber.ts`   | canvas3d  | placeholder/planned unless lab has real deps |
+| dnd-kit             | tanstack/vinext                                | `dnd-kit.ts`             | drag      | placeholder/planned unless lab has real deps |
+| solid-dnd           | solid                                          | `solid-dnd.ts`           | drag      | placeholder/planned unless lab has real deps |
+| svelte-dnd-action   | svelte                                         | `svelte-dnd-action.ts`   | drag      | placeholder/planned unless lab has real deps |
+| cdk-drag-drop       | angular                                        | `cdk-drag-drop.ts`       | drag      | placeholder/planned unless lab has real deps |
+| reagraph            | tanstack (planned; actual graph is custom SVG) | `reagraph.ts`            | chart     | placeholder/planned unless lab has real deps |
+| markdown-it         | vue-nuxt                                       | `markdown-it.ts`         | editor    | placeholder/planned unless lab has real deps |
+| ngx-markdown        | angular                                        | `ngx-markdown.ts`        | editor    | placeholder/planned unless lab has real deps |
+| solid-markdown      | solid                                          | `solid-markdown.ts`      | editor    | placeholder/planned unless lab has real deps |
+| svelte-markdown     | svelte                                         | `svelte-markdown.ts`     | editor    | placeholder/planned unless lab has real deps |
+| ng2-pdf-viewer      | angular                                        | `ng2-pdf-viewer.ts`      | editor    | placeholder/planned unless lab has real deps |
+| ngx-monaco-editor   | angular                                        | `ngx-monaco-editor.ts`   | editor    | placeholder/planned unless lab has real deps |
+| unocss              | astro                                          | `unocss.ts`              | style     | placeholder/planned unless lab has real deps |
+| emotion             | remix (MUI)                                    | `emotion.ts`             | style     | placeholder/planned unless lab has real deps |
+| styled-components   | transversal                                    | `styled-components.ts`   | style     | placeholder/planned unless lab has real deps |
+| vanilla-extract     | solid                                          | `vanilla-extract.ts`     | style     | placeholder/planned unless lab has real deps |
+| scss                | vue-nuxt/angular                               | `scss.ts`                | style     | placeholder/planned unless lab has real deps |
+| less                | html                                           | `less.ts`                | style     | placeholder/planned unless lab has real deps |
+| css-modules         | remix                                          | `css-modules.ts`         | style     | placeholder/planned unless lab has real deps |
+| tailwind-typography | tanstack                                       | `tailwind-typography.ts` | style     | placeholder/planned unless lab has real deps |
+| tailwindcss-animate | tanstack                                       | `tailwindcss-animate.ts` | animation | placeholder/planned unless lab has real deps |
+| zustand             | tanstack/vinext                                | `zustand.ts`             | store     | placeholder/planned unless lab has real deps |
+| pinia               | vue-nuxt                                       | `pinia.ts`               | store     | placeholder/planned unless lab has real deps |
+| redux               | remix                                          | `redux.ts`               | store     | placeholder/planned unless lab has real deps |
+| jotai               | transversal                                    | `jotai.ts`               | store     | placeholder/planned unless lab has real deps |
+| ngrx                | angular                                        | `ngrx.ts`                | store     | placeholder/planned unless lab has real deps |
+| rxjs                | angular                                        | `rxjs.ts`                | store     | placeholder/planned unless lab has real deps |
+| tanstack-query      | tanstack/vinext                                | `tanstack-query.ts`      | data      | placeholder/planned unless lab has real deps |
+| tanstack-table      | tanstack                                       | `tanstack-table.ts`      | data      | placeholder/planned unless lab has real deps |
+| tanstack-form       | tanstack                                       | `tanstack-form.ts`       | form      | placeholder/planned unless lab has real deps |
+| tanstack-virtual    | tanstack                                       | `tanstack-virtual.ts`    | data      | placeholder/planned unless lab has real deps |
+| tanstack-router     | tanstack                                       | `tanstack-router.ts`     | data      | placeholder/planned unless lab has real deps |
+| react-hook-form     | vinext                                         | `react-hook-form.ts`     | form      | placeholder/planned unless lab has real deps |
+| formik              | remix                                          | `formik.ts`              | form      | placeholder/planned unless lab has real deps |
+| zod                 | all stacks                                     | `zod.ts`                 | form      | placeholder/planned unless lab has real deps |
+| immer               | tanstack/vinext                                | `immer.ts`               | store     | placeholder/planned unless lab has real deps |
+| clsx                | tanstack                                       | `clsx.ts`                | style     | placeholder/planned unless lab has real deps |
+| cva                 | tanstack                                       | `cva.ts`                 | style     | placeholder/planned unless lab has real deps |
+| tailwind-merge      | tanstack                                       | `tailwind-merge.ts`      | style     | placeholder/planned unless lab has real deps |
+| next-themes         | tanstack/vinext                                | `next-themes.ts`         | style     | placeholder/planned unless lab has real deps |
+| paraglide           | tanstack                                       | `paraglide.ts`           | i18n      | placeholder/planned unless lab has real deps |
+| date-fns            | all stacks                                     | `date-fns.ts`            | util      | placeholder/planned unless lab has real deps |
+| mathjs              | html/tanstack                                  | `mathjs.ts`              | util      | placeholder/planned unless lab has real deps |
+| tree-sitter         | html/tanstack                                  | `tree-sitter.ts`         | util      | placeholder/planned unless lab has real deps |
+| gdscript            | html/tanstack                                  | `gdscript.ts`            | util      | placeholder/planned unless lab has real deps |
+| storybook           | vinext (stack 1)                               | `storybook.ts`           | design    | placeholder/planned unless lab has real deps |
+| style-dictionary    | vinext (stack 1)                               | `style-dictionary.ts`    | design    | placeholder/planned unless lab has real deps |

@@ -18,6 +18,15 @@ import type {
   ProductionServer,
   ResolvedSite,
 } from "../core/contracts.js";
+import type { ViteState } from "../vtypes/builders.js";
+import {
+  type BuilderHandler,
+  builderPlan,
+  configFilesOf,
+  evidenceOf,
+  hasDependency,
+  scriptOf,
+} from "./common.js";
 import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
 
 export {
@@ -76,3 +85,35 @@ export async function buildProduction(
 
 export const viteBuilder = { id: "vite" as const, buildProduction };
 export const htmlBuilder = { id: "html" as const, buildProduction };
+
+/** Registry handler (detect/extract/emit) for plain Vite. */
+export const viteBuilderHandler: BuilderHandler<ViteState> = {
+  kind: "vite",
+  priority: 80,
+  labs: [
+    "tanstack (with Nitro)",
+    "astro/qwik/solid/svelte/vinext (underneath)",
+  ],
+  detect: (evidence) =>
+    hasDependency(evidence, "vite") !== null ||
+    configFilesOf(evidence, ["vite.config"]).length > 0,
+  extract: (evidence) => ({
+    kind: "vite",
+    plugins: Object.keys(evidence.dependencies).filter(
+      (dep) => dep.includes("vite") && dep !== "vite",
+    ),
+    configFiles: configFilesOf(evidence, ["vite.config"]),
+    outputDirs: ["dist"],
+    buildCommand: scriptOf(evidence, "build") ?? "vite build",
+    devCommand: scriptOf(evidence, "dev"),
+    evidence: evidenceOf(evidence, ["vite"], ["vite.config"]),
+    proven: true,
+    limitations: [],
+    labs: [
+      "tanstack (with Nitro)",
+      "astro/qwik/solid/svelte/vinext (underneath)",
+    ],
+  }),
+  emit: (state) => builderPlan(state),
+  buildProduction,
+};
