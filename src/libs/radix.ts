@@ -21,8 +21,13 @@ export const radixHandler: LibHandler<RadixState> = {
     text: collectText(node),
   }),
   // DOM semântico capturado é a verdade visual: preservar os filhos
-  // (menu, itens, links) e só anotar o frame; texto-resumo só quando
-  // não há filho capturado.
+  // (menu, itens, links) e só anotar o frame. Sem filho capturado,
+  // o texto capturado é o desenho (rótulo do trigger): meta
+  // sintética (role · label · state) duplicava o rótulo e vazava
+  // da caixa pequena do controle — os gates fig.scrollClip e
+  // fig.textGrowthBounds reprovam, com razão. Meta só quando não
+  // há texto capturado pra desenhar; role/state seguem nos
+  // atributos do frame e no estado tipado do extract.
   emit: (node, state) =>
     libFrame(
       node,
@@ -30,18 +35,21 @@ export const radixHandler: LibHandler<RadixState> = {
       [],
       node.children.length > 0
         ? node.children
-        : [
-            textNode(
-              "p",
-              "lib-radix-meta",
-              [state.role, state.label, state.state]
-                .filter((part): part is string => part !== null)
-                .join(" · "),
-              { "font-size": "12px" },
-            ),
-            textNode("p", "lib-radix-text", state.text, {
-              "font-size": "12px",
-            }),
-          ],
+        : state.text
+          ? [
+              textNode("p", "lib-radix-text", state.text, {
+                "font-size": node.styles["font-size"] ?? "12px",
+              }),
+            ]
+          : [
+              textNode(
+                "p",
+                "lib-radix-meta",
+                [state.role, state.label, state.state]
+                  .filter((part): part is string => part !== null)
+                  .join(" · "),
+                { "font-size": "12px" },
+              ),
+            ],
     ),
 };

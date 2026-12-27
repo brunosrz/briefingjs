@@ -11,6 +11,7 @@ import {
   LIB_HANDLERS,
   libKindOf,
   monacoHandler,
+  radixHandler,
   xtermHandler,
 } from "../../src/libs/index.ts";
 
@@ -100,6 +101,31 @@ describe("xterm handler", () => {
     expect(emitted.attributes["data-briefing-lib"]).toBe("xterm");
     expect(emitted.children[0].text).toBe("$ ls\nfile.txt");
     expect(emitted.children[1].classes).toContain("lib-xterm-cursor");
+  });
+});
+
+describe("radix handler", () => {
+  test("collapsed trigger emits only the captured label, no meta overflow", () => {
+    // Trigger de aba do lab tanstack: caixa de 85px, rótulo
+    // "Terminal". Meta sintética + texto duplicado vazava da
+    // caixa e os gates fig.scrollClip/fig.textGrowthBounds
+    // reprovavam o build-check.
+    const trigger = node({
+      tag: "button",
+      rect: { x: 94, y: 5802, width: 85, height: 34 },
+      styles: { "font-size": "12.48px", padding: "7px 13px" },
+      attributes: {
+        role: "tab",
+        "data-state": "inactive",
+        "data-radix-collection-item": "",
+      },
+      text: "Terminal",
+    });
+    const emitted = radixHandler.emit(trigger, radixHandler.extract(trigger));
+    expect(emitted.children).toHaveLength(1);
+    expect(emitted.children[0].text).toBe("Terminal");
+    expect(emitted.children[0].classes).toContain("lib-radix-text");
+    expect(emitted.attributes["data-state"]).toBe("inactive");
   });
 });
 
