@@ -549,7 +549,7 @@ function fontesDoSite(root: string): { css: string; html: string } {
     "dist",
     "build",
     "briefing",
-  "briefingjs",
+    "briefingjs",
     "briefingjs",
     "coverage",
     ".turbo",

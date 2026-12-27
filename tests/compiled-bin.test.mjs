@@ -80,6 +80,9 @@ test("bin compilado via symlink executa e emite .fig", async () => {
   };
   const output = join(tmp, "figma");
   await emitAll(bundle, { nodes: [] }, null, output);
-  assert.ok(existsSync(join(output, "briefingjs.fig")), ".fig emitido pelo dist");
+  assert.ok(
+    existsSync(join(output, "briefingjs.fig")),
+    ".fig emitido pelo dist",
+  );
   assert.ok(existsSync(join(output, "proof.txt")), "prova emitida pelo dist");
 });

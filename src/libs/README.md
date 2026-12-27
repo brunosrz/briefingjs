@@ -9,22 +9,22 @@ o registro antes do caminho genérico aproximado.
 
 ## Inventário labs html + tanstack
 
-| Lib                                         | Onde                  | Handler       | Por quê                                    |
-| ------------------------------------------- | --------------------- | ------------- | ------------------------------------------ |
-| Monaco                                      | editor playground     | `monaco.ts`   | árvore virtualizada, estado é o modelo     |
-| xterm.js                                    | terminal/saída        | `xterm.ts`    | buffer de linhas + cursor                  |
-| Recharts / SVG manual                       | gráfico de repos      | `recharts.ts` | série label/valor some no colapso          |
-| Grafo SVG próprio (grafo.json)              | playground grafo      | `graph.ts`    | nós/arestas/foco/zoom; não é reagraph      |
-| pdfjs-dist                                  | playground PDF        | `pdf.ts`      | canvas sem text layer; página/zoom         |
-| react-markdown + remark-gfm / prévia manual | playground markdown   | `markdown.ts` | blocos tipados com hierarquia              |
-| Embla / trilho scroll-snap                  | carrossel de projetos | `carousel.ts` | slides + índice ativo                      |
-| Canvas 2D (Cobrinha)                        | playground jogo       | `canvas.ts`   | bitmap + placar/fase como texto            |
-| Radix (tabs, dropdown, …)                   | página/playground     | `radix.ts`    | diálogo/trigger com estado declarado       |
-| Motion                                      | animações da página   | `motion.ts`   | metadados de animação capturados           |
-| TanStack Virtual                            | listas                | `tanstack-virtual.ts` | placeholder: dep real, sem prova de captura |
-| Lit                                         | custom elements       | não           | shadow DOM aberto já atravessado           |
-| mathjs                                      | terminal (cálculo)    | `mathjs.ts`   | placeholder: dep real, sem superfície própria |
-| lucide-react                                | ícones                | `lucide.ts`   | SVG inline vira VECTOR com geometria       |
+| Lib                                         | Onde                  | Handler               | Por quê                                       |
+| ------------------------------------------- | --------------------- | --------------------- | --------------------------------------------- |
+| Monaco                                      | editor playground     | `monaco.ts`           | árvore virtualizada, estado é o modelo        |
+| xterm.js                                    | terminal/saída        | `xterm.ts`            | buffer de linhas + cursor                     |
+| Recharts / SVG manual                       | gráfico de repos      | `recharts.ts`         | série label/valor some no colapso             |
+| Grafo SVG próprio (grafo.json)              | playground grafo      | `graph.ts`            | nós/arestas/foco/zoom; não é reagraph         |
+| pdfjs-dist                                  | playground PDF        | `pdf.ts`              | canvas sem text layer; página/zoom            |
+| react-markdown + remark-gfm / prévia manual | playground markdown   | `markdown.ts`         | blocos tipados com hierarquia                 |
+| Embla / trilho scroll-snap                  | carrossel de projetos | `carousel.ts`         | slides + índice ativo                         |
+| Canvas 2D (Cobrinha)                        | playground jogo       | `canvas.ts`           | bitmap + placar/fase como texto               |
+| Radix (tabs, dropdown, …)                   | página/playground     | `radix.ts`            | diálogo/trigger com estado declarado          |
+| Motion                                      | animações da página   | `motion.ts`           | metadados de animação capturados              |
+| TanStack Virtual                            | listas                | `tanstack-virtual.ts` | placeholder: dep real, sem prova de captura   |
+| Lit                                         | custom elements       | não                   | shadow DOM aberto já atravessado              |
+| mathjs                                      | terminal (cálculo)    | `mathjs.ts`           | placeholder: dep real, sem superfície própria |
+| lucide-react                                | ícones                | `lucide.ts`           | SVG inline vira VECTOR com geometria          |
 
 ## Inventário planejado completo
 
