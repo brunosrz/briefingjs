@@ -1494,7 +1494,10 @@ function siblingPosition(index: number): string {
 
 function nodeName(node: CaptureNode): string {
   const id = node.id ? `#${node.id}` : "";
-  const classes = node.classes.length ? `.${node.classes.join(".")}` : "";
+  // Classes lib-* são sintéticas da emissão (handlers de biblioteca),
+  // não classes do DOM: fora do nome, que espelha o seletor capturado.
+  const domClasses = node.classes.filter((c) => !c.startsWith("lib-"));
+  const classes = domClasses.length ? `.${domClasses.join(".")}` : "";
   return `${node.tag}${id}${classes}`;
 }
 
