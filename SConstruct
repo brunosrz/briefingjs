@@ -549,28 +549,46 @@ def fazer_build_check(target, source, env):
     codigo = garantir_playwright()
     if codigo:
         return codigo
+    # Todos os labs rodam mesmo se um falhar: parar no primeiro
+    # esconde o estado dos demais (achado de revisão). Falhas
+    # acumulam e o retorno é o primeiro código de erro.
+    failures = []
     for lab in escolhidos:
         # Builder sobe o dev server do lab: dependência instalada.
         if lab != "html":
             if not shutil.which("bun"):
                 print("bun não encontrado no PATH — instale o bun pra continuar")
-                return 1
+                failures.append((lab, 1))
+                continue
             codigo = garantir_dependencias_lab(lab, os.path.join("labs", lab))
             if codigo:
-                return codigo
+                print(f"build-check do lab {lab} FALHOU (dependências)")
+                failures.append((lab, codigo))
+                continue
         codigo = rodar(["node", "tools/validar-prova.mjs", lab])
         if codigo:
             print(f"build-check do lab {lab} FALHOU")
-            return codigo
+            failures.append((lab, codigo))
     # Equivalência cruzada: mesmo site em html e tanstack tem que
     # gerar o mesmo front visível/semântico por tela/estado
     # (capture.states idêntico nos dois labs). Só quando os dois
-    # estão entre os escolhidos — lab sozinho não força o outro.
-    if "html" in escolhidos and "tanstack" in escolhidos:
+    # estão entre os escolhidos — lab sozinho não força o outro —
+    # e os dois passaram: com lab falhado a equivalência só
+    # repetiria o erro sem informação nova.
+    failed_labs = {lab for lab, _ in failures}
+    if (
+        "html" in escolhidos
+        and "tanstack" in escolhidos
+        and not {"html", "tanstack"} & failed_labs
+    ):
         codigo = rodar(["node", "tools/equivalencia-labs.mjs"])
         if codigo:
             print("build-check: equivalência html×tanstack FALHOU")
-            return codigo
+            failures.append(("equivalencia", codigo))
+    if failures:
+        summary = ", ".join(f"{lab} (código {code})" for lab, code in failures)
+        print(f"build-check FALHOU em: {summary}")
+        return failures[0][1]
     print(f"build-check válido em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
     return 0
 
