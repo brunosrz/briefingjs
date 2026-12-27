@@ -470,7 +470,12 @@ export function buildFigNodeMap(
 
   const conferirPar = (fig: FigNode, exp: ExpectedNode): void => {
     matchedPairs.push({ fig, exp });
-    if (fig.name !== exp.figName)
+    // Instância expandida por fidelidade (tamanho capturado difere
+    // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
+    // componente na geometria daquela tela, não divergência.
+    const expandedInstance =
+      exp.componentName !== null && fig.type === "FRAME";
+    if (fig.name !== exp.figName && !expandedInstance)
       divergencia(
         exp,
         fig,
@@ -492,6 +497,7 @@ export function buildFigNodeMap(
       exp.componentName &&
       fig.type !== "INSTANCE" &&
       fig.type !== "SYMBOL" &&
+      fig.type !== "FRAME" &&
       !exp.id.includes("#modelo")
     )
       divergencia(
@@ -535,7 +541,7 @@ export function buildFigNodeMap(
 
   const casarFilhos = (fig: FigNode, exp: ExpectedNode): void => {
     const figFilhos = childrenOf.get(fig.guid) ?? [];
-    if (exp.collapses) {
+    if (exp.collapses && fig.type === "INSTANCE") {
       // Instância: subárvore DOM vira override, não nó filho.
       for (const filho of figFilhos) {
         unmatchedFig.push({
@@ -866,7 +872,7 @@ export function buildFigNodeMap(
         exp.x + (exp.width ?? 0) - (root.width ?? frame.width);
       const expLeakBottom =
         exp.y + (exp.height ?? 0) - (root.height ?? frame.height);
-      if (leakRight - Math.max(0, expLeakRight) > 2 || abs.x < -2)
+      if (leakRight - Math.max(0, expLeakRight) > 2 || -abs.x - Math.max(0, -(exp.x ?? 0)) > 2)
         divergencia(
           exp,
           fig,
@@ -875,7 +881,7 @@ export function buildFigNodeMap(
           `x ${Math.round(abs.x)}..${Math.round(abs.x + fig.width)} em frame de ${Math.round(frame.width)}px`,
           `nó vazando do frame no .fig: ${exp.figName}`,
         );
-      if (leakBottom - Math.max(0, expLeakBottom) > 2 || abs.y < -2)
+      if (leakBottom - Math.max(0, expLeakBottom) > 2 || -abs.y - Math.max(0, -(exp.y ?? 0)) > 2)
         divergencia(
           exp,
           fig,

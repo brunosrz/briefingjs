@@ -2947,6 +2947,45 @@ export async function captureProduction(
     );
     return maior ? [maior] : [];
   });
+  // Cor constante entre temas em TODA tela (não só modelo de
+  // componente): painel escuro constante com texto claro nos dois
+  // modos não pode ligar em token de texto e inverter no claro —
+  // instância expandida por fidelidade expôs isso no comparador.
+  {
+    const pairKey = (t: TelaCapturada): string =>
+      `${t.rota}|${t.tamanho.nome.split("·")[0]}|${t.idioma ?? ""}|${t.estado ?? ""}`;
+    const byKey = new Map<string, TelaCapturada[]>();
+    for (const tela of telas) {
+      const lista = byKey.get(pairKey(tela)) ?? [];
+      lista.push(tela);
+      byKey.set(pairKey(tela), lista);
+    }
+    const annotate = (a: Tela["raiz"], b: Tela["raiz"]): void => {
+      for (const prop of [
+        "color", "background-color", "border-color", "fill", "stroke",
+      ]) {
+        const va = a.estilos[prop];
+        const vb = b.estilos[prop];
+        if (va && va === vb && !va.includes("var(")) {
+          a.coresConstantes = [
+            ...new Set([...(a.coresConstantes ?? []), prop]),
+          ];
+          b.coresConstantes = [
+            ...new Set([...(b.coresConstantes ?? []), prop]),
+          ];
+        }
+      }
+      a.filhos.forEach((filho, i) => {
+        const par = b.filhos[i];
+        if (par) annotate(filho, par);
+      });
+    };
+    for (const grupo of byKey.values()) {
+      const claro = grupo.find((t) => t.tema === "claro");
+      const escuro = grupo.find((t) => t.tema === "escuro");
+      if (claro && escuro) annotate(claro.raiz, escuro.raiz);
+    }
+  }
   const biblioteca = reconhecerBiblioteca(site.root);
   anotarBiblioteca(telas, biblioteca);
   const componentes = detectarComponentes(telas);
