@@ -815,10 +815,13 @@ export async function discoverRoutes(
     };
   }
 
+  const engineDeclared = new Set<string>(["/"]);
   for (const rota of rotasDoMotor) {
     const normalizada = normalizeRoute(rota, baseUrl);
-    if (normalizada)
+    if (normalizada) {
+      engineDeclared.add(normalizada);
       registrar(normalizada, "nitro prerender:routes (hook do motor)");
+    }
   }
   const doDisco = routesFromEngineOutput(site, {
     sitemap: capture.sitemapRoutes,
@@ -879,9 +882,16 @@ export async function discoverRoutes(
           if (!tipo.includes("text/html")) continue;
           html = await resposta.text();
         } catch (erro) {
+          // Rota que o crawl não leu não entra na captura às
+          // cegas: sob carga o fetch estoura o teto e a rota
+          // fantasma (ex.: /labs/html do canonical, 404 no
+          // servido) derrubava a captura como recurso crítico.
+          // Só rota declarada pelo motor (ou a raiz) fica.
+          const kept = engineDeclared.has(rota);
           limitations.push(
-            `crawl não leu ${rota}: ${describeError(erro)} (rota mantida se veio do motor)`,
+            `crawl não leu ${rota}: ${describeError(erro)} (${kept ? "rota do motor mantida" : "fora da captura"})`,
           );
+          if (!kept) sources.delete(rota);
           continue;
         }
         const links = extractLinksFromHtml(html, new URL(rota, baseUrl).href);
@@ -900,6 +910,17 @@ export async function discoverRoutes(
       limitations.push(
         `crawl cortado no teto capture.routes.maxRoutes=${capture.maxRoutes}: ${cortadas} rota(s) não visitada(s)`,
       );
+    // Descoberta mas nunca visitada (profundidade/teto) não foi
+    // validada no servido: capturar às cegas transforma 404 em
+    // falha crítica. Fora, com limitação nomeada — motor/raiz ficam.
+    for (const rota of [...sources.keys()]) {
+      if (visitadas.has(rota) || engineDeclared.has(rota) || fora(rota))
+        continue;
+      sources.delete(rota);
+      limitations.push(
+        `rota descoberta ${rota} não visitada pelo crawl (profundidade/teto): fora da captura`,
+      );
+    }
   } else {
     limitations.push(
       "descoberta de rotas desligada (capture.routes.discover=false): só motor/fonte",
@@ -1380,17 +1401,41 @@ const RESET_BASE_STATE = `(async () => {
  * CSS pela metade em silêncio.
  */
 const ESPERAR_LESS = `(async () => {
-  const links = [...document.querySelectorAll('link[rel~="stylesheet/less"], link[type="text/less"]')];
-  const temLess = typeof window.less !== "undefined" || links.length > 0;
-  if (!temLess) return { presente: false, compilado: true, pendentes: 0 };
+  // Reconsulta o DOM a cada checagem: less.js pode compilar e
+  // remover/substituir o link durante a espera, e link que saiu
+  // do documento não é pendência — capturar a lista uma vez só
+  // prendia a espera num link fantasma até o teto (build-check
+  // do lab html caindo na primeira tela tablet sob carga).
+  const currentLinks = () => [
+    ...document.querySelectorAll(
+      'link[rel~="stylesheet/less"], link[type="text/less"]',
+    ),
+  ];
+  const temLess =
+    typeof window.less !== "undefined" || currentLinks().length > 0;
+  if (!temLess)
+    return { presente: false, compilado: true, pendentes: 0, pendingHrefs: [] };
   const fim = performance.now() + 8000;
-  const pendentes = () => links.filter((link) => {
-    const id = link.id ? "less:" + link.id : null;
-    const gerado = id
-      ? document.getElementById(id)
-      : document.querySelector('style[id^="less:"]');
-    return !gerado;
-  }).length;
+  const pendingList = () =>
+    currentLinks().filter((link) => {
+      if (!link.isConnected || link.disabled) return false;
+      // less.js nomeia o style gerado pelo id do link ou pelo
+      // nome do arquivo do href (com ou sem extensão).
+      const fileName = (link.getAttribute("href") ?? "")
+        .split(/[?#]/)[0]
+        .split("/")
+        .pop();
+      const candidates = [
+        link.id ? "less:" + link.id : null,
+        fileName ? "less:" + fileName : null,
+        fileName ? "less:" + fileName.replace(/\.[^.]+$/, "") : null,
+      ].filter(Boolean);
+      const gerado = candidates.length
+        ? candidates.some((id) => document.getElementById(id))
+        : document.querySelector('style[id^="less:"]');
+      return !gerado;
+    });
+  const pendentes = () => pendingList().length;
   try {
     if (window.less?.pageLoadFinished)
       await Promise.race([
@@ -1400,7 +1445,14 @@ const ESPERAR_LESS = `(async () => {
   } catch {}
   while (pendentes() > 0 && performance.now() < fim)
     await new Promise((r) => setTimeout(r, 100));
-  return { presente: true, compilado: pendentes() === 0, pendentes: pendentes() };
+  return {
+    presente: true,
+    compilado: pendentes() === 0,
+    pendentes: pendentes(),
+    pendingHrefs: pendingList().map(
+      (link) => link.getAttribute("href") ?? link.href ?? "(sem href)",
+    ),
+  };
 })()`;
 
 /**
@@ -2384,7 +2436,9 @@ interface PaginaCaptura {
   evaluate<T>(script: string): Promise<T>;
   setViewport(width: number, height: number): Promise<void>;
   /** PNG do viewport atual (diff de screenshot/determinismo). */
-  screenshot(): Promise<Uint8Array>;
+  screenshot(options?: {
+    animations?: "disabled" | "allow";
+  }): Promise<Uint8Array>;
   /** Eventos requestfailed/response/console/pageerror desde a abertura. */
   eventos(): CaptureEvent[];
   close(): Promise<void>;
@@ -2574,7 +2628,10 @@ async function abrirPlaywright(): Promise<DriverCaptura> {
               opcoes: { waitUntil: string; timeout: number },
             ): Promise<unknown>;
             evaluate(script: string): Promise<unknown>;
-            screenshot(opcoes: { type: "png" }): Promise<Uint8Array>;
+            screenshot(opcoes: {
+              type: "png";
+              animations?: "disabled" | "allow";
+            }): Promise<Uint8Array>;
             addInitScript(script: string): Promise<void>;
             on(evento: string, fn: (arg: never) => void): void;
             close(): Promise<void>;
@@ -2675,8 +2732,15 @@ async function abrirPlaywright(): Promise<DriverCaptura> {
         setViewport: async (width, height) => {
           await pagina.setViewportSize({ width, height });
         },
-        screenshot: async () =>
-          new Uint8Array(await pagina.screenshot({ type: "png" })),
+        screenshot: async (options) =>
+          new Uint8Array(
+            await pagina.screenshot({
+              type: "png",
+              ...(options?.animations
+                ? { animations: options.animations }
+                : {}),
+            }),
+          ),
         close: async () => {
           await pagina.close().catch(() => undefined);
           contextosAbertos.delete(contexto);
@@ -3201,11 +3265,13 @@ export async function captureProduction(
           presente: boolean;
           compilado: boolean;
           pendentes: number;
+          pendingHrefs?: string[];
         }>(ESPERAR_LESS);
         if (less.presente && !less.compilado) {
           const mensagem =
             `Less não compilou em ${tela.route} (${tela.variantName}): ` +
-            `${less.pendentes} stylesheet/less sem style gerado após espera — ` +
+            `${less.pendentes} stylesheet/less sem style gerado após espera ` +
+            `(${(less.pendingHrefs ?? []).join(", ") || "href não nomeado"}) — ` +
             "captura pode estar sem esse CSS, limitação nomeada";
           if (captureEfetiva.resourcesStrict)
             throw new BriefingError("CAPTURE_FAILED", mensagem, {
@@ -3256,8 +3322,18 @@ export async function captureProduction(
         // determinismo rotulado pro diff — prova que o render
         // repete, não que o export é fiel. Falha vira limitação.
         try {
-          const png = await pagina.screenshot();
-          const pngRepetido = await pagina.screenshot();
+          // Reafirma o congelamento antes do par: estado/extrator
+          // podem reiniciar animação, e cursor/typing entre os
+          // dois shots reprovava o determinismo (arquivo-vectora,
+          // 0,309% de pixels) sem divergência real de layout.
+          if (setup.animation !== "live")
+            await pagina.evaluate(scriptAssert(setup));
+          const shotOptions =
+            setup.animation === "live"
+              ? undefined
+              : ({ animations: "disabled" } as const);
+          const png = await pagina.screenshot(shotOptions);
+          const pngRepetido = await pagina.screenshot(shotOptions);
           screenshotsCapturados.push({
             rota: tela.route,
             variante: tela.variantName,

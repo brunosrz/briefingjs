@@ -283,6 +283,31 @@ describe("descoberta de rotas", () => {
     }
   });
 
+  test("rota descoberta não visitada não entra na captura às cegas", async () => {
+    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+    writeFileSync(
+      join(root, "index.html"),
+      '<html><body><a href="/labs/html">canonical</a></body></html>',
+    );
+    const servidor = await serveStaticDir(root);
+    try {
+      const capture = resolveCapture(root, {
+        capture: { themes: [], locales: [], routes: { maxDepth: 0 } },
+      });
+      const descobertas = await discoverRoutes(
+        siteFalso(root),
+        servidor.url,
+        capture,
+      );
+      expect(descobertas.routes).toEqual(["/"]);
+      expect(descobertas.limitations.join(" ")).toContain(
+        "não visitada pelo crawl",
+      );
+    } finally {
+      await servidor.close();
+    }
+  });
+
   test("override de rotas desliga a descoberta", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
     const capture = resolveCapture(root, {});
@@ -540,6 +565,24 @@ describe("captura real: recursos críticos e console", () => {
       { "estilo.less": "@cor: red; h1 { color: @cor; }" },
     );
     expect(resultado.captura.limitations.join(" ")).toContain("Less não compilou");
+    expect(resultado.captura.limitations.join(" ")).toContain("/estilo.less");
+  }, 60_000);
+
+  test("Less que compila e remove o link não vira pendência fantasma", async () => {
+    const resultado = await capturarHtml(
+      '<html><head><link rel="stylesheet/less" type="text/less" href="/estilo.less">' +
+        "<script>window.less = { pageLoadFinished: new Promise((resolve) => " +
+        "setTimeout(() => { document.querySelector('link[type=\"text/less\"]').remove(); " +
+        "const style = document.createElement('style'); style.id = 'less:estilo'; " +
+        "style.textContent = 'h1 { color: red; }'; document.head.appendChild(style); " +
+        "resolve(); }, 400)) }</script></head>" +
+        "<body><h1>Less</h1></body></html>",
+      { resources: { strict: true } },
+      { "estilo.less": "@cor: red; h1 { color: @cor; }" },
+    );
+    expect(resultado.captura.limitations.join(" ")).not.toContain(
+      "Less não compilou",
+    );
   }, 60_000);
 });
 
