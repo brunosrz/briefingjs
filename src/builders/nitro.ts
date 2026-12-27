@@ -99,6 +99,11 @@ import {
 } from "../detect/detect.js";
 import { emitAll } from "../emit/emit.js";
 import {
+  countTreeNodes,
+  polishAgainstGabarito,
+  runStageOneParserBuild,
+} from "./stages.js";
+import {
   buildInteractionGraph,
   canonicalizeUrl,
   captureDoctor,
@@ -3347,11 +3352,36 @@ export async function buildFigmaArtifacts(
   } = {},
 ): Promise<FigmaArtifactsResult> {
   const outDir = options.outDir ?? site.outputDir;
+  // Etapa 1 (parser/build, sem Chromium): primeira versão deduzida
+  // do código — media queries por dispositivo incluídas. Etapa 2
+  // (Chromium): gabarito + polimento corrigindo a geometria.
+  const stageOne = await runStageOneParserBuild(
+    site,
+    servidor.url,
+    site.routes?.length ? site.routes : ["/"],
+    site.breakpoints,
+  );
+  console.log(
+    `[briefingjs] etapa 1 (parser, sem Chromium): ${stageOne.screens.length} tela(s) deduzidas ` +
+      `(${stageOne.screens.map((s) => `${s.breakpoint} ${s.width}×${s.height}/${s.nodeCount} nós`).join(", ")}); ` +
+      `theme ${stageOne.themeTokens.light} claro/${stageOne.themeTokens.dark} escuro`,
+  );
   const { bundle, gabarito, graph, captura, screenshots, screenshotArtifacts } =
     await captureProduction(site, servidor.url, {
       rotasDoMotor: options.rotasDoMotor ?? [],
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
     });
+  const polish = polishAgainstGabarito(
+    stageOne,
+    bundle.telas.map((tela) => ({
+      breakpoint: tela.tamanho.nome.split("·")[0] ?? tela.tamanho.nome,
+      nodeCount: countTreeNodes(tela.raiz),
+    })),
+  );
+  console.log(
+    `[briefingjs] etapa 2 (Chromium gabarito+polimento): ${polish.gabaritoScreens} tela(s), ` +
+      `${polish.corrections.length} correção(ões) nomeadas`,
+  );
   const cssSources = collectCssSources(site);
   enrichThemeFromCss(graph, cssSources);
 
@@ -3413,6 +3443,8 @@ export async function buildFigmaArtifacts(
     outDir === servidor.artifact || outDir.startsWith(`${servidor.artifact}/`);
   const limitations = [
     ...servidor.limitations,
+    ...stageOne.limitations,
+    ...polish.corrections.map((c) => `polimento etapa 2: ${c}`),
     ...(saidaDentroDoArtefato
       ? [
           "saída Figma dentro da pasta do site vanilla: artefato servido intacto, Figma em subpasta própria",

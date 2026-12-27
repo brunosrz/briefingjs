@@ -150,7 +150,7 @@ Padrão dos repos do Bruno, sem brincadeira:
 - **Usar o briefingjs**: pacote único com bin global `briefingjs`
   (`init|doctor|build|validate`, acima); bin compilado instalado
   pelo symlink foi provado nos dois labs (PR #8). A saída Figma
-  vai pra pasta configurada (`briefing/` por padrão) ao lado do
+  vai pra pasta configurada (`export/<nome>/` por padrão) na raiz, fora da pasta de origem, ao lado do
   artefato intacto do build normal: `.fig`, bundle-grafo, gabarito,
   prova `.txt`, paleta, relatório `.md`/`.pdf` e manifesto.
 - **GHA é o CI/CD**: checks do PR rodam qualidade/testes/build;

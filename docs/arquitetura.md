@@ -150,7 +150,7 @@ senão Vite) → deps `nitro`+`vite`/`vite` → `index.html` =
 ```json
 {
   "version": 1,
-  "output": "briefing",
+  "output": "export",
   "sites": [{ "name": "lab-tanstack", "root": ".", "builder": "nitro" }]
 }
 ```
@@ -276,7 +276,7 @@ fixture com evidência (célula sem prova recente desce de nível):
 ## Provas desta rodada (labs, em cópias fora do repo)
 
 - **Vanilla (`labs/html`)**, via CLI: pasta servida intacta +
-  `briefing/` com `.fig`, prova, paleta, relatório, gabarito,
+  `export/<nome>/` com `.fig`, prova, paleta, relatório, gabarito,
   grafo e manifesto na mesma rodada — 4 telas, 2396 nós, 13
   componentes, 13 tokens, 6 assets. Comparador: geometria, texto,
   estilo, theme e contagens passam; reprova **77 achados de nome
@@ -285,7 +285,7 @@ fixture com evidência (célula sem prova recente desce de nível):
   com gate vermelho apontando o nó, em vez de carimbo.
 - **TanStack+Nitro (`labs/tanstack`)**, via CLI: `bun run build`
   (Vite+Nitro) gerando `.output` intacto, servidor de produção
-  `node .output/server/index.mjs`, captura e Figma em `briefing/`
+  `node .output/server/index.mjs`, captura e Figma em `export/<nome>/`
   na mesma rodada — 4 telas, 3177 nós, 18 componentes, 1670
   tokens, 6 assets. Comparador reprova nome genérico (64) e
   sanidade de theme (1670 tokens, maioria de biblioteca Tailwind

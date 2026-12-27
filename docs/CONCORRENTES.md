@@ -57,7 +57,7 @@ pluga.
   espaçamento (base e escala), movimento (durações, easings,
   hover, prefers-reduced-motion), contraste WCAG (OK/falha),
   peso da página e infos de CSS. É a régua do nosso relatório
-  de análise (`briefing/relatorio.md`/`.pdf` na pasta do projeto, gerado
+  de análise (`export/<nome>/relatorio.md`/`.pdf` na raiz, gerado
   pelo builder a partir da mesma captura do .fig). Além da visão
   geral, a extensão tem: **DESIGN.md e SKILL.md gerados** —
   mesmo conteúdo nos dois (o SKILL.md com frontmatter
@@ -77,7 +77,7 @@ pluga.
 - **Export to Figma** também exporta a paleta capturada num zip
   (figma-colors.json, adobe-swatch.aco, sketch.sketchpalette,
   palette.svg/pdf/jpg) — o builder gera os mesmos formatos em
-  `briefing/paleta/` na pasta do projeto.
+  `export/<nome>/paleta/` na raiz.
 
 ## Leitura
 

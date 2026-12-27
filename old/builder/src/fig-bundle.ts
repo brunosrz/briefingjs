@@ -2861,7 +2861,16 @@ function emitirNo(
   paiFlex?: "linha" | "coluna",
 ): Tamanho {
   const simbolo = no.componente ? ctx.simbolos.get(no.componente) : undefined;
-  if (simbolo && !expandir) {
+  // Instância só quando o tamanho capturado bate com o símbolo:
+  // modelo capturado no wide instanciado no mobile renderizava
+  // layout de computador espremido em largura de celular (flagra
+  // do Bruno). Tamanho diferente = expandir com a geometria
+  // capturada daquela tela, fiel ao dispositivo.
+  const instanciaFiel =
+    simbolo &&
+    Math.abs(caixa.largura - simbolo.tamanho.largura) <= 8 &&
+    Math.abs(caixa.altura - simbolo.tamanho.altura) <= 8;
+  if (simbolo && instanciaFiel && !expandir) {
     const tamanho = { largura: caixa.largura, altura: caixa.altura };
     const campos = camposComuns(
       ctx,
@@ -3486,7 +3495,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     );
     ctx.filaCaminhosTexto = [...textosModelo.keys()];
     ctx.filaCaminhosImagem = [...imagensModelo.keys()];
-    ctx.viewport = { largura: 1440, altura: 900 };
+    ctx.viewport = { largura: 1366, altura: 768 };
     const largura = larguraSimbolo(componente.id);
     larguraMaxSimbolo = Math.max(larguraMaxSimbolo, largura);
     // Modelo cujas ocorrências nascem ocultas (dialog fechado, aba
