@@ -1765,23 +1765,65 @@ export function buildFigNodeMap(
         ),
         node.name,
       );
-    const background = resolvedFill(node);
-    if (
-      background &&
-      ((theme === "Claro" && luminance(background) < 0.5) ||
-        (theme === "Escuro" && luminance(background) > 0.5))
-    )
+    // Screen background stack: the frame fill plus any direct
+    // child covering the whole frame (the root/body). Real
+    // Figma rendered the tablet light frame black with mode
+    // Claro anchored everywhere, a light literal fallback and
+    // the page alias correct, while wide/mobile light frames
+    // were right — so a themed screen background must be a
+    // literal of its theme in the file, never a variable
+    // binding whose resolution import may get wrong. Every
+    // themed screen is audited, not only the one that failed.
+    const backgroundStack = [
+      node,
+      ...(childrenOf.get(node.guid) ?? []).filter(
+        (child) =>
+          ownVisible(child) &&
+          node.width !== null &&
+          node.height !== null &&
+          child.width !== null &&
+          child.height !== null &&
+          child.width >= node.width * 0.99 &&
+          child.height >= node.height * 0.99 &&
+          Math.abs(child.x) <= 2 &&
+          Math.abs(child.y) <= 2,
+      ),
+    ];
+    for (const layer of backgroundStack) {
+      const paints = Array.isArray(layer.raw.fillPaints)
+        ? layer.raw.fillPaints.filter(isObj)
+        : [];
+      const paint = paints.find(
+        (candidate) => candidate.type === "SOLID" && candidate.visible !== false,
+      );
+      // A covering child without a solid fill lets the frame
+      // literal show; the frame itself must always carry one.
+      if (!paint && layer.guid !== node.guid) continue;
+      const literal = paint ? rgbOf(paint.color) : null;
+      const bound = Boolean(paint && isObj(paint.colorVar));
+      const divergent =
+        !paint ||
+        bound ||
+        !literal ||
+        (theme === "Claro" && luminance(literal) < 0.5) ||
+        (theme === "Escuro" && luminance(literal) > 0.5);
+      if (!divergent) continue;
       addAggregated(
-        `themeBackground|${node.name}`,
+        `themeBackground|${node.name}|${layer.name}`,
         layoutFinding(
-          node,
+          layer,
           "fig.themeBackground",
-          `fundo ${theme.toLowerCase()} resolvido pelo modo no frame ${node.name}`,
-          `fundo resolvido rgb(${Math.round(background.r * 255)},${Math.round(background.g * 255)},${Math.round(background.b * 255)})`,
-          `frame ${theme.toLowerCase()} com fundo do tema oposto no .fig: ${node.name}`,
+          `fundo literal ${theme.toLowerCase()} sem colorVar em ${layer.name} de ${node.name}`,
+          !paint
+            ? `${layer.name} sem fill sólido visível`
+            : bound
+              ? `${layer.name} com fill ligado a variável (colorVar), literal rgb(${Math.round((literal?.r ?? 0) * 255)},${Math.round((literal?.g ?? 0) * 255)},${Math.round((literal?.b ?? 0) * 255)})`
+              : `${layer.name} com fundo literal rgb(${Math.round((literal?.r ?? 0) * 255)},${Math.round((literal?.g ?? 0) * 255)},${Math.round((literal?.b ?? 0) * 255)})`,
+          `frame ${theme.toLowerCase()} com fundo divergente do tema no .fig: ${layer.name} em ${node.name} pode renderizar no tema oposto no Figma real`,
         ),
         node.name,
       );
+    }
   }
   for (const node of nodes) {
     if (node.type !== "TEXT" || !effectivelyVisible(node) || !node.text?.trim())

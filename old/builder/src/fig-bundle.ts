@@ -3949,7 +3949,15 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
         0,
         true,
       ),
-      fillPaints: [paintSolido(fundoTela, ctx.variaveis.get("--page"))],
+      // Literal screen background, never bound to --page: real
+      // Figma rendered the tablet light frame black even with
+      // mode Claro anchored on frame+root+every node, a light
+      // literal fallback and the page alias pointing at the
+      // right variable, while wide/mobile light frames were
+      // correct. A themed screen is already a theme variant;
+      // its background must be that theme in the file itself,
+      // with no variable resolution or inheritance to trust.
+      fillPaints: [paintSolido(fundoTela)],
       strokePaints: [],
       frameMaskDisabled: false,
       ...(nomesVars.length && temaTela
@@ -3992,6 +4000,26 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       caixaRaiz,
       false,
     );
+    // The root covers the whole frame, so a --page-bound root
+    // fill is the visible background stack: literalize it with
+    // the screen theme color for the same reason as the frame
+    // fill above. Other root paints (gradient, image, a color
+    // that is not the page token) stay exactly as captured.
+    const rootNode = ctx.nodes[antesRaiz];
+    const pageRef = ctx.variaveis.get("--page");
+    if (rootNode && pageRef && Array.isArray(rootNode.fillPaints))
+      rootNode.fillPaints = (rootNode.fillPaints as Obj[]).map((paint) => {
+        const colorVar = paint.colorVar as Obj | undefined;
+        const value = colorVar?.value as Obj | undefined;
+        const alias = value?.alias as Obj | undefined;
+        const aliasGuid = alias?.guid as Obj | undefined;
+        const boundToPage =
+          aliasGuid?.sessionID === pageRef.guid.sessionID &&
+          aliasGuid?.localID === pageRef.guid.localID;
+        return paint.type === "SOLID" && boundToPage
+          ? paintSolido(fundoTela)
+          : paint;
+      });
     // Anchor the theme mode on EVERY node of the screen, not
     // only on the frame/root: with the map on frame+root alone,
     // real Figma rendered the wide dark frame with light-theme

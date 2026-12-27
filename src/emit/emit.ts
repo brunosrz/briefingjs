@@ -462,6 +462,29 @@ export async function inspectFigPaints(
       return isObj(pagina) ? valorVariavel(pagina, modo) : null;
     };
     const modos = base.modes.length ? base.modes : ["(sem modo)"];
+    // A themed screen is a theme variant with a literal
+    // background stack: its text is judged in that screen's
+    // mode only (judging a light variant in Escuro against its
+    // literal light background invents invisible text). Symbol
+    // model text has no themed screen ancestor — the instance
+    // mode governs it — so it is still judged in every mode,
+    // which is what catches text bound to a background token.
+    const screenModeOf = (node: Obj): string | null => {
+      let atual: Obj | undefined = node;
+      for (let i = 0; i < 40 && atual; i++) {
+        const pai: Obj | undefined = isObj(atual.parentIndex)
+          ? porGuid.get(JSON.stringify(atual.parentIndex.guid))
+          : undefined;
+        if (!pai) break;
+        if (pai.type === "SYMBOL") return null;
+        if (pai.type === "FRAME" && typeof pai.name === "string") {
+          if (/claro/.test(pai.name)) return "Claro";
+          if (/escuro/.test(pai.name)) return "Escuro";
+        }
+        atual = pai;
+      }
+      return null;
+    };
     const falhasVistas = new Set<string>();
     for (const node of nodes) {
       if (!isObj(node) || node.type !== "TEXT" || node.visible === false)
@@ -485,7 +508,8 @@ export async function inspectFigPaints(
         (p) => p.type === "SOLID" && p.visible !== false,
       );
       if (!solido) continue;
-      for (const modo of modos) {
+      const screenMode = screenModeOf(node);
+      for (const modo of screenMode ? [screenMode] : modos) {
         const corTexto = corDoPaint(solido, modo);
         const fundo = fundoDoPai(node, modo);
         if (!corTexto || !fundo || (corTexto.a ?? 1) <= 0.5) continue;

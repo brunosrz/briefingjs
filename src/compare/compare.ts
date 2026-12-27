@@ -3334,16 +3334,13 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
     node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
       frameMaskDisabled: false,
+      // Literal screen background: a themed variant carries its
+      // theme in the file, never a page-variable binding.
       fillPaints: [
         {
           type: "SOLID",
           color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
           visible: true,
-          colorVar: {
-            value: { alias: { guid: guid(101) } },
-            dataType: "ALIAS",
-            resolvedDataType: "COLOR",
-          },
         },
       ],
       variableModeBySetMap: {
@@ -3361,11 +3358,6 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
           type: "SOLID",
           color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
           visible: true,
-          colorVar: {
-            value: { alias: { guid: guid(101) } },
-            dataType: "ALIAS",
-            resolvedDataType: "COLOR",
-          },
         },
       ],
     }),
@@ -3514,6 +3506,14 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     const found = nodes[localID];
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
+  };
+  // Dark-screen fixtures carry the dark literal background
+  // stack, so only the planted anchor defect is under test.
+  const darkBackground = (nodes: Obj[]): void => {
+    for (const localID of [2, 3]) {
+      const paint = (at(nodes, localID).fillPaints as Obj[])[0] as Obj;
+      paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+    }
   };
   return [
     make("faithful-passes", "decoded .fig fiel ao gabarito", null, () => {}),
@@ -3681,11 +3681,56 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
     ),
     make(
+      "theme-background-bound-light-frame",
+      "frame claro com fundo ligado em page e modo Claro: tablet renderizou preto no Figma real",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        paint.colorVar = {
+          value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+          dataType: "ALIAS",
+          resolvedDataType: "COLOR",
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-bound-root-light-frame",
+      "root cobrindo o frame claro com fundo ligado em page: fundo preto sobre o frame literal",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 3).fillPaints as Obj[])[0] as Obj;
+        paint.colorVar = {
+          value: { alias: { guid: { sessionID: 1, localID: 101 } } },
+          dataType: "ALIAS",
+          resolvedDataType: "COLOR",
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
+      "theme-background-dark-literal-light-frame",
+      "frame claro com fundo literal escuro",
+      "fig.themeBackground",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · tablet·claro·pt-BR";
+        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "tablet·claro·pt-BR";
+      },
+    ),
+    make(
       "theme-anchor-missing-dark-frame",
       "frame escuro com modo só no frame/raiz: título sem âncora própria renderiza claro no Figma real",
       "fig.themeMode",
       (nodes, gabarito) => {
         at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        darkBackground(nodes);
         const map = at(nodes, 2).variableModeBySetMap as Obj;
         const entry = (map.entries as Obj[])[0] as Obj;
         (entry.variableModeID as Obj).localID = 2;
@@ -3708,6 +3753,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.themeContrast",
       (nodes, gabarito) => {
         at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        darkBackground(nodes);
         const map = at(nodes, 2).variableModeBySetMap as Obj;
         const entry = (map.entries as Obj[])[0] as Obj;
         (entry.variableModeID as Obj).localID = 2;

@@ -190,10 +190,13 @@ describe("paints ligados a variável no .fig", () => {
     expect(paints.error).toBeNull();
     expect(paints.variables).toBe(3);
     expect(paints.modes).toEqual(["Claro", "Escuro"]);
-    // fundo do frame (--page), fundo var(--page), texto rgb=--text,
-    // borda rgb=--line ligados; #ff0000 literal fica sem vínculo.
-    expect(paints.boundToVariable).toBeGreaterThanOrEqual(4);
-    expect(paints.literal).toBe(1);
+    // Fundo do frame e do root são literais do tema da tela
+    // (tablet claro renderizou preto no Figma real com o fundo
+    // ligado em --page, modo Claro e literal claro); texto
+    // rgb=--text e borda rgb=--line seguem ligados, e o
+    // #ff0000 literal fica sem vínculo.
+    expect(paints.boundToVariable).toBeGreaterThanOrEqual(2);
+    expect(paints.literal).toBeGreaterThanOrEqual(3);
 
     const { mensagem } = lerFig(bytes, "Message");
     const nodes = mensagem.nodeChanges;
@@ -244,13 +247,16 @@ describe("paints ligados a variável no .fig", () => {
       expect(alias.value.alias.assetRef).toBeUndefined();
       expect(porGuid.get(JSON.stringify(alias.value.alias.guid))).toBeDefined();
     }
-    // Frame claro: modo explícito Claro na coleção e fundo literal
-    // claro (#fafafa) — sem isso ele renderiza no modo padrão.
+    // Frame claro: modo explícito Claro na coleção e fundo
+    // literal claro (#fafafa) SEM colorVar — fundo ligado em
+    // --page renderizou preto no tablet claro do Figma real
+    // mesmo com modo e literal certos.
     const frame = nodes.find((n) => n.type === "FRAME");
     expect(frame.variableModeBySetMap.entries).toEqual([
       { variableSetID: { guid: colecao.guid }, variableModeID: modos[0].id },
     ]);
     expect(frame.fillPaints[0].color.r).toBeCloseTo(250 / 255, 3);
+    expect(frame.fillPaints[0].colorVar).toBeUndefined();
     // Valores por modo na variável: page claro #fafafa / escuro #111113.
     const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
     const valores = page.variableDataValues.entries.map(
@@ -316,17 +322,23 @@ describe("fundo do frame no Figma real (flagra do Bruno)", () => {
     ["claro", "rgb(250, 250, 250)", "rgb(24, 24, 27)", 250 / 255],
     ["escuro", "rgb(17, 17, 19)", "rgb(250, 250, 250)", 17 / 255],
   ]) {
-    test(`body ${tema}: fundo ligado em --page, sem preto fixo nem borda inventada`, () => {
+    test(`body ${tema}: fundo literal do tema, sem preto fixo nem borda inventada`, () => {
       const { mensagem } = lerFig(gerarFig(bundleTema(tema, fundo, texto)), "Message");
       const nodes = mensagem.nodeChanges;
-      const page = nodes.find((n) => n.type === "VARIABLE" && n.name === "page");
       const body = nodes.find((n) => n.name === "body");
-      // Fundo visível do tema capturado, ligado na variável certa
-      // (no claro, #fafafa NÃO pode casar com --text do escuro).
+      const frame = nodes.find(
+        (n) => n.type === "FRAME" && n.name.includes(tema),
+      );
+      // Fundo visível do tema capturado como literal, sem
+      // colorVar: frame+root são a pilha de fundo da tela e o
+      // tablet claro renderizou preto no Figma real com esse
+      // fundo ligado em --page (modo Claro, literal claro).
       expect(body.fillPaints).toHaveLength(1);
       expect(body.fillPaints[0].color.r).toBeCloseTo(esperado, 3);
       expect(body.fillPaints[0].opacity).toBe(1);
-      expect(body.fillPaints[0].colorVar.value.alias.guid).toEqual(page.guid);
+      expect(body.fillPaints[0].colorVar).toBeUndefined();
+      expect(frame.fillPaints[0].color.r).toBeCloseTo(esperado, 3);
+      expect(frame.fillPaints[0].colorVar).toBeUndefined();
       expect(body.strokePaints).toEqual([]);
       // Section transparente full-frame: nenhum paint, nunca preto.
       const hero = nodes.find((n) => n.name === "section.hero");

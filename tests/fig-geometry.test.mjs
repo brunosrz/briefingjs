@@ -33,8 +33,23 @@ function fixture(mutate) {
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
     node(2, "FRAME", "/ · wide·escuro·en", 1, 0, 0, 1366, 1200, {
       frameMaskDisabled: false,
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.07, g: 0.07, b: 0.08, a: 1 },
+          visible: true,
+        },
+      ],
     }),
-    node(3, "FRAME", "body", 2, 0, 0, 1366, 1200),
+    node(3, "FRAME", "body", 2, 0, 0, 1366, 1200, {
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.07, g: 0.07, b: 0.08, a: 1 },
+          visible: true,
+        },
+      ],
+    }),
     node(4, "TEXT", "h1", 3, 103, 100, 600, 200, {
       textData: { characters: "Title" },
     }),
@@ -145,6 +160,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "missing-font-segoe-wpc",
       "missing-font-roboto-mono-semi-bold",
       "theme-mode-flipped-light-frame",
+      "theme-background-bound-light-frame",
+      "theme-background-bound-root-light-frame",
+      "theme-background-dark-literal-light-frame",
       "theme-anchor-missing-dark-frame",
       "theme-anchor-flipped-dark-title",
       "frame-leak-x-mobile-content",
