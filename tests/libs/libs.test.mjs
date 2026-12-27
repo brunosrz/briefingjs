@@ -195,14 +195,7 @@ describe("fig emission integration", () => {
       figNode(1, "CANVAS", "Page 1", 0, 0, 0),
       figNode(2, "FRAME", "/ · wide", 1, 1366, 768),
       figNode(3, "FRAME", "body", 2, 1366, 768),
-      figNode(
-        4,
-        "FRAME",
-        "div.monaco-editor.vs-dark",
-        3,
-        640,
-        320,
-      ),
+      figNode(4, "FRAME", "div.monaco-editor.vs-dark", 3, 640, 320),
     ];
     const reference = {
       screens: [
