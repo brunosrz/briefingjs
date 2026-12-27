@@ -3992,20 +3992,24 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       caixaRaiz,
       false,
     );
-    // Anchor the theme mode on the screen root too, not only on
-    // the frame: a light tablet frame rendered black in real
-    // Figma with Theme=Claro in the panel, so mode inheritance
-    // from the frame alone is not trustworthy on import.
-    const raizEmitida = ctx.nodes[antesRaiz];
-    if (raizEmitida && nomesVars.length && temaTela)
-      raizEmitida.variableModeBySetMap = {
-        entries: [
-          {
-            variableSetID: { guid: guid(1, colecaoLocal) },
-            variableModeID: guid(2, temaTela === "claro" ? 1 : 2),
-          },
-        ],
-      };
+    // Anchor the theme mode on EVERY node of the screen, not
+    // only on the frame/root: with the map on frame+root alone,
+    // real Figma rendered the wide dark frame with light-theme
+    // content (black title on black, light cards) — mode
+    // inheritance from ancestors is not honored on import, so
+    // each node carries its own explicit mode. Instances too:
+    // the instance mode governs its symbol content. Symbols
+    // themselves stay unanchored (they are the model).
+    if (nomesVars.length && temaTela)
+      for (const emitido of ctx.nodes.slice(antesRaiz))
+        emitido.variableModeBySetMap = {
+          entries: [
+            {
+              variableSetID: { guid: guid(1, colecaoLocal) },
+              variableModeID: guid(2, temaTela === "claro" ? 1 : 2),
+            },
+          ],
+        };
     xTela += tela.tamanho.largura + 120;
   });
 

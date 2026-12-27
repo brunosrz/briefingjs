@@ -1701,18 +1701,25 @@ export function buildFigNodeMap(
       if (values.size) variableValues.set(node.guid, values);
     }
   }
+  const ownModeOf = (node: FigNode): string | null => {
+    const map = isObj(node.raw.variableModeBySetMap)
+      ? node.raw.variableModeBySetMap
+      : null;
+    const entries = Array.isArray(map?.entries) ? map.entries : [];
+    const first = entries.filter(isObj)[0];
+    return first ? guidKey(first.variableModeID) : null;
+  };
   const modeOf = (node: FigNode): string | null => {
     for (const candidate of [node, ...ancestorsOf(node)]) {
-      const map = isObj(candidate.raw.variableModeBySetMap)
-        ? candidate.raw.variableModeBySetMap
-        : null;
-      const entries = Array.isArray(map?.entries) ? map.entries : [];
-      const first = entries.filter(isObj)[0];
-      if (first) return guidKey(first.variableModeID);
+      const mode = ownModeOf(candidate);
+      if (mode) return mode;
     }
     return null;
   };
-  const resolvedFill = (node: FigNode): Rgb | null => {
+  const resolvedFill = (
+    node: FigNode,
+    modeOverride?: string | null,
+  ): Rgb | null => {
     const paints = Array.isArray(node.raw.fillPaints)
       ? node.raw.fillPaints.filter(isObj)
       : [];
@@ -1726,7 +1733,7 @@ export function buildFigNodeMap(
     const opacity = num(paint.opacity) ?? 1;
     if (alias?.guid) {
       const values = variableValues.get(guidKey(alias.guid));
-      const mode = modeOf(node);
+      const mode = modeOverride ?? modeOf(node);
       const resolved =
         (mode ? values?.get(mode) : undefined) ??
         values?.values().next().value;
@@ -1816,6 +1823,121 @@ export function buildFigNodeMap(
       ),
       frameOf(node)?.name,
     );
+  }
+
+  // Own-mode anchor: real Figma does not honor mode inheritance
+  // from the frame/root on import — the wide dark frame rendered
+  // light-theme content (black title on black, light cards)
+  // with the map only on frame+root. Every node inside a themed
+  // screen that paints through a variable, and every instance
+  // (its mode governs the symbol content), must carry its own
+  // explicit mode matching the screen theme.
+  const hasBoundPaint = (node: FigNode): boolean =>
+    ["fillPaints", "strokePaints"].some((field) => {
+      const paints = Array.isArray(node.raw[field])
+        ? node.raw[field].filter(isObj)
+        : [];
+      return paints.some(
+        (paint) =>
+          isObj(paint.colorVar) ||
+          (Array.isArray(paint.stopsVar) &&
+            paint.stopsVar.filter(isObj).some((stop) => isObj(stop.colorVar))),
+      );
+    });
+  const themeOfScreen = (screen: FigNode | null): string | null =>
+    screen && /claro/.test(screen.name)
+      ? "Claro"
+      : screen && /escuro/.test(screen.name)
+        ? "Escuro"
+        : null;
+  if (modeNames.size)
+    for (const node of nodes) {
+      if (!effectivelyVisible(node)) continue;
+      const screen = frameOf(node);
+      const theme = themeOfScreen(screen);
+      if (!screen || !theme || node.guid === screen.guid) continue;
+      if (node.type !== "INSTANCE" && !hasBoundPaint(node)) continue;
+      const own = ownModeOf(node);
+      const ownName = own ? modeNames.get(own) : undefined;
+      if (ownName === theme) continue;
+      addAggregated(
+        `themeAnchor|${screen.name}|${node.name}`,
+        layoutFinding(
+          node,
+          "fig.themeMode",
+          `modo explícito ${theme} no próprio nó dentro de ${screen.name}`,
+          ownName
+            ? `nó ${node.name} com modo próprio ${ownName}`
+            : `nó ${node.name} sem modo próprio (só herança do frame)`,
+          `nó sem âncora de modo ${theme.toLowerCase()} no .fig: ${node.name} em ${screen.name} renderiza no tema oposto no Figma real`,
+        ),
+        screen.name,
+      );
+    }
+  // Instance content contrast: symbol text is judged under each
+  // instance's mode in every themed screen (header/footer in a
+  // dark frame must not stay light-theme), with the background
+  // composited from symbol ancestors, then instance ancestors.
+  for (const instance of nodes) {
+    if (instance.type !== "INSTANCE" || !effectivelyVisible(instance))
+      continue;
+    const screen = frameOf(instance);
+    if (!themeOfScreen(screen)) continue;
+    const symbolData = isObj(instance.raw.symbolData)
+      ? instance.raw.symbolData
+      : null;
+    const symbol = symbolData?.symbolID
+      ? byGuid.get(guidKey(symbolData.symbolID))
+      : undefined;
+    if (!symbol) continue;
+    const mode = ownModeOf(instance) ?? modeOf(instance);
+    const stack = [...(childrenOf.get(symbol.guid) ?? [])];
+    while (stack.length) {
+      const node = stack.pop() as FigNode;
+      stack.push(...(childrenOf.get(node.guid) ?? []));
+      if (node.type !== "TEXT" || !node.text?.trim()) continue;
+      const overrides = Array.isArray(symbolData?.symbolOverrides)
+        ? symbolData.symbolOverrides.filter(isObj)
+        : [];
+      const hidden = overrides.some(
+        (override) =>
+          guidKey(override.guid) === node.guid && override.visible === false,
+      );
+      if (hidden || !ownVisible(node)) continue;
+      const foregroundPaint = resolvedFill(node, mode);
+      if (!foregroundPaint || foregroundPaint.a < 0.5) continue;
+      let background: Rgb | null = null;
+      const chain = [
+        ...ancestorsOf(node).filter(
+          (ancestor) => ancestor.guid !== symbol.guid,
+        ),
+        instance,
+        ...ancestorsOf(instance),
+      ];
+      for (const ancestor of chain) {
+        const fill = resolvedFill(ancestor, mode);
+        if (!fill) continue;
+        background = background ? composite(background, fill) : fill;
+        if (background.a >= 0.99) break;
+      }
+      if (!background) continue;
+      const foreground = composite(foregroundPaint, background);
+      const ratio =
+        (Math.max(luminance(foreground), luminance(background)) + 0.05) /
+        (Math.min(luminance(foreground), luminance(background)) + 0.05);
+      if (ratio >= 1.25) continue;
+      addAggregated(
+        `themeContrastInstance|${instance.name}|${node.name}|${node.text.trim().slice(0, 40)}`,
+        layoutFinding(
+          node,
+          "fig.themeContrast",
+          "texto de instância visível sobre o fundo resolvido pelo modo da instância",
+          `contraste ${ratio.toFixed(2)} em ${screen?.name ?? "?"} via instância ${instance.name} ("${node.text.trim().slice(0, 60)}")`,
+          `texto invisível por modo de tema no .fig: ${node.name} da instância ${instance.name} some sobre o fundo em ${screen?.name ?? "?"}`,
+        ),
+        screen?.name,
+      );
+    }
   }
 
   // Horizontal frame leak: visible content crossing the screen

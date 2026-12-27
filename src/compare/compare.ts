@@ -3681,6 +3681,51 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
     ),
     make(
+      "theme-anchor-missing-dark-frame",
+      "frame escuro com modo só no frame/raiz: título sem âncora própria renderiza claro no Figma real",
+      "fig.themeMode",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        // Root anchored, title not: inheritance alone is the defect.
+        at(nodes, 3).variableModeBySetMap = {
+          entries: [
+            {
+              variableSetID: { guid: { sessionID: 1, localID: 100 } },
+              variableModeID: { sessionID: 2, localID: 2 },
+            },
+          ],
+        };
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+      },
+    ),
+    make(
+      "theme-anchor-flipped-dark-title",
+      "título com âncora Claro dentro do frame escuro: preto sobre preto",
+      "fig.themeContrast",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·escuro·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        const anchor = (localID: number): Obj => ({
+          entries: [
+            {
+              variableSetID: { guid: { sessionID: 1, localID: 100 } },
+              variableModeID: { sessionID: 2, localID },
+            },
+          ],
+        });
+        at(nodes, 3).variableModeBySetMap = anchor(2);
+        at(nodes, 4).variableModeBySetMap = anchor(1);
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·escuro·pt-BR";
+      },
+    ),
+    make(
       "frame-leak-x-mobile-content",
       "conteúdo mais largo que o frame, cortado na borda direita",
       "fig.frameLeakX",

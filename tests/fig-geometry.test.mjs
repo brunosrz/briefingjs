@@ -145,6 +145,8 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "missing-font-segoe-wpc",
       "missing-font-roboto-mono-semi-bold",
       "theme-mode-flipped-light-frame",
+      "theme-anchor-missing-dark-frame",
+      "theme-anchor-flipped-dark-title",
       "frame-leak-x-mobile-content",
       "visibility-menu-open-in-base-frame",
       "visibility-hidden-layer",
