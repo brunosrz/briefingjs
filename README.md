@@ -1,30 +1,27 @@
 # briefingjs
 
-**Extensão pros sistemas de build — em vez de buildar código,
-builda Figma.**
+**Seu build, como um briefing editável no Figma.**
 
-O briefingjs não é mais um capturador de tela solto por fora do
-projeto, nem um builder concorrendo com o builder que o app já usa.
-Ele é o escapamento stage 2/3 que encaixa no motor: **Nitro, Turbo,
-Vite e os demais motores de build são o motor** — não prova, não
-referência, motor. O briefingjs aproveita os mesmos processos desse
-build (descoberta de rotas, grafo de módulos, presets, hooks,
-emissão de artefato e manifesto) e troca a saída: onde o motor
-emitiria código, o briefingjs emite Figma — `.fig`, bundle e prova com
-theme em variáveis, componentes criados uma vez e reusados como
-instâncias, Layout automático bem feito e telas em vários tamanhos.
+O briefingjs leva um projeto do código ao Figma para planejar e revisar
+a interface sem reconstruí-la manualmente. Ele combina captura
+renderizada com contexto do projeto e do sistema de build quando há
+integração disponível. O objetivo é um Figma editável que corresponda
+ao site; abrir um `.fig` ou passar testes, por si só, não prova
+fidelidade visual.
 
 E não é só React e Tailwind pra Figma: somos os primeiros a não ser
 apenas isso. O conceito vale pra qualquer stack que tenha um sistema
 de build — React, Vue, Svelte, Angular, HTML puro e o resto da
-[lista de compatibilidade](docs/COMPATIBILIDADE.md). O código
-continua sendo a fonte da verdade; o Figma vira um espelho fiel
-dele — e o caminho de volta (figma to code) gera código a partir do
-mesmo espelho.
+[lista de compatibilidade](docs/COMPATIBILIDADE.md). O código é a
+fonte da verdade. O Figma como espelho editável e o retorno das
+decisões de design ao código são a direção do produto; Figma → código
+ainda não é uma capacidade entregue.
 
-> **Por que briefingjs?** Briefing é o documento que descreve o que vai ser
-> construído. Aqui ele nasce ao contrário: a partir do código pronto.
-> Estamos brifando a partir do código — código ⇄ Figma é exatamente isso.
+> O nome é uma escolha de marca. A proposta é ligar código, interface
+> renderizada e Figma sem perder o contexto do projeto.
+
+Visão, critérios de qualidade e estado registrado estão em
+[`docs/briefing.md`](docs/briefing.md).
 
 ## Por que existe
 
