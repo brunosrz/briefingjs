@@ -650,13 +650,10 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     nodes: nodes.length,
     components: nodes.filter((x) => x.component?.isMaster).length,
     instances: nodes.filter((x) => x.component && !x.component.isMaster).length,
-    images: nodes.filter(
-      (x) =>
-        x.image &&
-        x.kind !== "svg" &&
-        x.tag !== "canvas" &&
-        x.kind !== "canvas",
-    ).length,
+    // images = nós <img> (presença no front), não bytes coletados:
+    // webp sem conversor na máquina (CI sem ffmpeg) não pode
+    // reprovar contagem — bytes/hash é gate próprio com limitação.
+    images: nodes.filter((x) => x.tag === "img").length,
     svgs: nodes.filter((x) => x.kind === "svg" || x.tag === "svg").length,
     texts: nodes.filter((x) => x.text).length,
     hidden: nodes.filter((x) => x.hidden).length,

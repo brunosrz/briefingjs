@@ -324,9 +324,8 @@ export function bundleToGraph(
       // imagem (bitmap) mas conta em canvas, e svg em svgs — mesma
       // definição do normalizeGraph do comparador. Contar canvas
       // aqui inflava 96 -> 128 e reprovava contagens sem divergência.
-      images: entities.filter(
-        (e) => e.kind === "no" && e.imagem && e.tag !== "canvas" && e.tag !== "svg",
-      ).length,
+      images: entities.filter((e) => e.kind === "no" && e.tag === "img")
+        .length,
       svgs: entities.filter((e) => e.kind === "no" && e.tag === "svg").length,
       texts: entities.filter((e) => e.kind === "no" && e.text).length,
     },
