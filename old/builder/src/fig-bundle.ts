@@ -3128,11 +3128,11 @@ function emitirNo(
       // One captured line only: WIDTH_AND_HEIGHT on a two-line
       // paragraph makes Figma expand it to a single line wider
       // than the frame (mobile figcaption/p.leitura cut at the
-      // right edge). Button/pill with vertical padding keeps
-      // auto-width only when the estimated glyphs fit the box.
+      // right edge). A label/button with vertical padding keeps
+      // auto-width when the estimated glyphs fit the box width
+      // on one line; a paragraph's estimate far exceeds it.
       tamanho.altura <= lineHeightPx * 1.6 ||
-      (hasOwnBoxPaint(no) &&
-        tamanho.altura <= lineHeightPx * 2.4 &&
+      (tamanho.altura <= lineHeightPx * 2.4 &&
         estimatedTextWidth <= tamanho.largura * 1.3));
   // Sem alargar a caixa: alargar vazava badge/td no comparador e
   // no frame. Quem absorve a métrica é o auto-resize abaixo —
