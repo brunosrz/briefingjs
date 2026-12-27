@@ -21,6 +21,20 @@ const PATTERNS = [
   },
   { name: "as unknown", regex: /\bas unknown\b/ },
   { name: "ts-ignore", regex: /@ts-(?:ignore|expect-error|nocheck)\b/ },
+  // Alias que esconde a mesma coisa: type X = JsonObject,
+  // type X = Record<string, JsonValue|KiwiValue|FigValue|...>,
+  // interface X extends JsonObject, e o nome Obj pra qualquer bag.
+  {
+    name: "alias de JsonObject",
+    regex:
+      /\btype\s+\w+\s*=\s*(?:JsonObject|JsonValue)\s*;|\binterface\s+\w+\s+extends\s+JsonObject\b/,
+  },
+  {
+    name: "alias de Record cru",
+    regex:
+      /\btype\s+\w+\s*=\s*Record<\s*string\s*,\s*(?:unknown|any|JsonValue|JsonObject|KiwiValue|FigValue)\s*>/,
+  },
+  { name: "alias Obj", regex: /\btype\s+Obj\s*=/ },
 ];
 
 // Diretórios gerados ou de saída de build/framework: nunca autorais.

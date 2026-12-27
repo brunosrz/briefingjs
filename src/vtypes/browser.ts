@@ -1,10 +1,26 @@
 // Browser/CDP boundary: protocol params and results are JsonObject
 // trees, narrowed by the caller that knows the method it sent.
 
-import type { JsonObject } from "./json.js";
+import type { JsonValue } from "./json.js";
 
-export type CdpParams = JsonObject;
-export type CdpResult = JsonObject;
+/** CDP method params: known knobs typed, rest protocol JsonValue. */
+export interface CdpParams {
+  url?: string;
+  expression?: string;
+  returnByValue?: boolean;
+  awaitPromise?: boolean;
+  format?: string;
+  quality?: number;
+  captureBeyondViewport?: boolean;
+  [field: string]: JsonValue;
+}
+
+/** CDP method result: shape depends on method, narrowed by caller. */
+export interface CdpResult {
+  result?: { value?: JsonValue; type?: string; description?: string };
+  data?: string;
+  [field: string]: JsonValue;
+}
 
 export interface CdpResponse {
   id?: number;

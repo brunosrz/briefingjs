@@ -8,9 +8,6 @@ export interface JsonObject {
   [key: string]: JsonValue;
 }
 
-/** A JSON object whose shape has not been narrowed to a domain type yet. */
-export type UntypedJsonObject = JsonObject;
-
 export function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

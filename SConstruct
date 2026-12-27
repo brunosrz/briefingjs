@@ -363,7 +363,7 @@ def tsconfigs():
             pastas[:] = [
                 p
                 for p in pastas
-                if p not in ("node_modules", "dist", "dist-test", "labs", "lab", ".git")
+                if p not in ("node_modules", "dist", "dist-test", "lab", ".git", ".nuxt", ".output") and not p.startswith(".")
             ]
             for arquivo in arquivos:
                 if arquivo.startswith("tsconfig") and arquivo.endswith(".json"):

@@ -23,8 +23,8 @@ import {
 } from "../emit/fig-nodes.js";
 import {
   type FigBlob,
+  type GraphRawNode,
   isJsonObject,
-  type JsonObject,
   type JsonValue,
 } from "../vtypes/index.js";
 import { checkProof } from "./proof-check.js";
@@ -215,7 +215,6 @@ export interface CompareOptions {
   figNodeMap?: FigNodeMap | null;
 }
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 const s = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
@@ -230,7 +229,7 @@ function rectOf(v: unknown): Rect | null {
   return { x: n(v.x) ?? 0, y: n(v.y) ?? 0, width, height };
 }
 
-function styleOf(v: Obj): Record<string, string> {
+function styleOf(v: GraphRawNode): Record<string, string> {
   const raw = isObj(v.styles)
     ? v.styles
     : isObj(v.style)
@@ -254,7 +253,10 @@ export function normalizeTokenValue(token: string | null): string | null {
   return normalizeColor(variavel) ?? variavel.toLowerCase();
 }
 
-function tokenOf(v: Obj, style: Record<string, string>): string | null {
+function tokenOf(
+  v: GraphRawNode,
+  style: Record<string, string>,
+): string | null {
   const direct =
     s(v.token) ??
     s(v.tokenName) ??
@@ -268,9 +270,10 @@ function tokenOf(v: Obj, style: Record<string, string>): string | null {
   return null;
 }
 
-const payloadOf = (v: Obj): Obj => (isObj(v.payload) ? v.payload : {});
+const payloadOf = (v: GraphRawNode): GraphRawNode =>
+  isObj(v.payload) ? v.payload : {};
 
-function classesOf(v: Obj): string[] {
+function classesOf(v: GraphRawNode): string[] {
   const payload = payloadOf(v);
   const bruto = v.classes ?? v.className ?? v.class ?? payload.classes;
   const lista = Array.isArray(bruto)
@@ -281,7 +284,7 @@ function classesOf(v: Obj): string[] {
   return [...new Set(lista.map((c) => c.trim()).filter(Boolean))];
 }
 
-function attributesOf(v: Obj): Record<string, string> {
+function attributesOf(v: GraphRawNode): Record<string, string> {
   const payload = payloadOf(v);
   const out: Record<string, string> = {};
   for (const fonte of [
@@ -312,7 +315,7 @@ function attributesOf(v: Obj): Record<string, string> {
   return out;
 }
 
-function tagOf(v: Obj): string {
+function tagOf(v: GraphRawNode): string {
   const tag = (s(v.tag) ?? "").toLowerCase();
   if (tag) return tag;
   const kind = (s(v.kind) ?? s(v.type) ?? "").toLowerCase();
@@ -331,7 +334,7 @@ function tagOf(v: Obj): string {
 }
 
 function hiddenOf(
-  v: Obj,
+  v: GraphRawNode,
   attributes: Record<string, string>,
   style: Record<string, string>,
   classes: string[] = [],
@@ -376,7 +379,7 @@ const LANDMARK_ROLES = new Set([
 /** Seção do nó: explícita, painel (data-painel) ou landmark com
  * identidade; filho herda a do ancestral. */
 function sectionOf(
-  v: Obj,
+  v: GraphRawNode,
   tag: string,
   classes: string[],
   attributes: Record<string, string>,
@@ -399,7 +402,7 @@ function sectionOf(
   return inherited;
 }
 
-function imageOf(v: Obj): GraphNode["image"] {
+function imageOf(v: GraphRawNode): GraphNode["image"] {
   const img = isObj(v.image)
     ? v.image
     : isObj(v.image)
@@ -428,7 +431,7 @@ function imageOf(v: Obj): GraphNode["image"] {
   };
 }
 
-function componentOf(v: Obj): GraphNode["component"] {
+function componentOf(v: GraphRawNode): GraphNode["component"] {
   const comp = isObj(v.component) ? v.component : null;
   const name = comp
     ? (s(comp.name) ?? s(comp.name))
@@ -471,7 +474,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     hidden: boolean;
   }
   const walkTree = (
-    v: Obj,
+    v: GraphRawNode,
     parentId: string | null,
     ctx: Contexto,
     path: string,
@@ -1814,7 +1817,7 @@ export interface MutationFixture {
   graph: unknown;
 }
 
-function golden(): { reference: Obj; graph: Obj } {
+function golden(): { reference: GraphRawNode; graph: GraphRawNode } {
   const theme = {
     tokens: Array.from({ length: 13 }, (_, i) => ({
       name: `--token-${i}`,
@@ -1825,7 +1828,7 @@ function golden(): { reference: Obj; graph: Obj } {
       originKnown: true,
     })),
   };
-  const nodes = (): Obj[] => [
+  const nodes = (): GraphRawNode[] => [
     {
       id: "frame:/@wide",
       name: "/ · wide",
@@ -1909,13 +1912,16 @@ function golden(): { reference: Obj; graph: Obj } {
   ];
   return {
     reference: { provenance: "build-output", nodes: nodes(), theme },
-    graph: { nodes: nodes(), theme: JSON.parse(JSON.stringify(theme)) as Obj },
+    graph: {
+      nodes: nodes(),
+      theme: JSON.parse(JSON.stringify(theme)) as GraphRawNode,
+    },
   };
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-function nodeOf(graph: Obj, id: string): Obj {
-  const list = graph.nodes as Obj[];
+function nodeOf(graph: GraphRawNode, id: string): GraphRawNode {
+  const list = graph.nodes as GraphRawNode[];
   const found = list.find((x) => x.id === id);
   if (!found) throw new Error(`fixture sem nó ${id}`);
   return found;
@@ -1926,7 +1932,7 @@ export function mutations(): MutationFixture[] {
     id: string,
     description: string,
     nodeId: string | null,
-    mutate: (graph: Obj) => void,
+    mutate: (graph: GraphRawNode) => void,
   ): MutationFixture => {
     const { reference, graph } = golden();
     mutate(graph);
@@ -1938,7 +1944,7 @@ export function mutations(): MutationFixture[] {
       "card 200px mais largo que o reference",
       "card-1",
       (g) => {
-        (nodeOf(g, "card-1").rect as Obj).width = 520;
+        (nodeOf(g, "card-1").rect as GraphRawNode).width = 520;
       },
     ),
     make("text-trocado", "text do título trocado", "title", (g) => {
@@ -1963,13 +1969,13 @@ export function mutations(): MutationFixture[] {
       },
     ),
     make("name-generico", "component chamado Li", "card-1", (g) => {
-      (nodeOf(g, "card-1").component as Obj).name = "Li";
+      (nodeOf(g, "card-1").component as GraphRawNode).name = "Li";
     }),
     make("image-trocada", "hash da image trocado", "foto", (g) => {
-      (nodeOf(g, "foto").image as Obj).hash = "sha256:bbb";
+      (nodeOf(g, "foto").image as GraphRawNode).hash = "sha256:bbb";
     }),
     make("frame-vazando", "card vazando abaixo do frame", "card-3", (g) => {
-      (nodeOf(g, "card-3").rect as Obj).y = 1150;
+      (nodeOf(g, "card-3").rect as GraphRawNode).y = 1150;
     }),
     make(
       "mestre-fixo",
@@ -1977,8 +1983,8 @@ export function mutations(): MutationFixture[] {
       "card-master",
       (g) => {
         const master = nodeOf(g, "card-master");
-        (master.rect as Obj).width = 480;
-        (master.component as Obj).fixedSize = true;
+        (master.rect as GraphRawNode).width = 480;
+        (master.component as GraphRawNode).fixedSize = true;
       },
     ),
   ];
@@ -3259,7 +3265,7 @@ export function extraMutations(): MutationFixture[] {
     id: string,
     description: string,
     nodeId: string | null,
-    mutate: (graph: Obj) => void,
+    mutate: (graph: GraphRawNode) => void,
   ): MutationFixture => {
     const { reference, graph } = golden();
     mutate(graph);
@@ -3267,28 +3273,28 @@ export function extraMutations(): MutationFixture[] {
   };
   return [
     make("text-transbordando", "caixa do text estoura o card", "title", (g) => {
-      (nodeOf(g, "title").rect as Obj).width = 600;
+      (nodeOf(g, "title").rect as GraphRawNode).width = 600;
     }),
     make("estilo-divergente", "font-size trocado", "title", (g) => {
-      (nodeOf(g, "title").style as Obj)["font-size"] = "32px";
+      (nodeOf(g, "title").style as GraphRawNode)["font-size"] = "32px";
     }),
     make("estilo-ausente", "font-size prometido sumiu", "title", (g) => {
-      delete (nodeOf(g, "title").style as Obj)["font-size"];
+      delete (nodeOf(g, "title").style as GraphRawNode)["font-size"];
     }),
     make("image-src-trocada", "src da image trocado", "foto", (g) => {
-      (nodeOf(g, "foto").image as Obj).src = "/assets/outra.png";
+      (nodeOf(g, "foto").image as GraphRawNode).src = "/assets/outra.png";
     }),
     make("no-faltando", "título não emitido", "title", (g) => {
-      g.nodes = (g.nodes as Obj[]).filter((x) => x.id !== "title");
+      g.nodes = (g.nodes as GraphRawNode[]).filter((x) => x.id !== "title");
     }),
     make("id-duplicado", "identidade estável duplicada", "title", (g) => {
-      (g.nodes as Obj[]).push(clone(nodeOf(g, "title")));
+      (g.nodes as GraphRawNode[]).push(clone(nodeOf(g, "title")));
     }),
     make("sobreposicao-indevida", "card sobrepõe o irmão", "card-2", (g) => {
-      (nodeOf(g, "card-2").rect as Obj).x = 100;
+      (nodeOf(g, "card-2").rect as GraphRawNode).x = 100;
     }),
     make("secao-inflada", "frame com height inflada", "frame:/@wide", (g) => {
-      (nodeOf(g, "frame:/@wide").rect as Obj).height = 2400;
+      (nodeOf(g, "frame:/@wide").rect as GraphRawNode).height = 2400;
     }),
   ];
 }
@@ -3320,7 +3326,7 @@ export interface FigLayoutMutation {
   description: string;
   /** Finding field that must fire, or null for a faithful fixture. */
   field: string | null;
-  nodeChanges: Obj[];
+  nodeChanges: GraphRawNode[];
   /** mensagem.blobs (Blob{bytes}[]) for commandsBlob geometry. */
   blobs: FigBlob[];
   reference: unknown;
@@ -3356,9 +3362,9 @@ function pathBlob(commands: [number, ...number[]][]): FigBlob {
 }
 
 function figLayoutGolden(): {
-  nodeChanges: Obj[];
+  nodeChanges: GraphRawNode[];
   blobs: FigBlob[];
-  reference: Obj;
+  reference: GraphRawNode;
 } {
   const guid = (localID: number) => ({ sessionID: 1, localID });
   const node = (
@@ -3370,8 +3376,8 @@ function figLayoutGolden(): {
     y: number,
     width: number,
     height: number,
-    extra: Obj = {},
-  ): Obj => ({
+    extra: GraphRawNode = {},
+  ): GraphRawNode => ({
     guid: guid(localID),
     type,
     name,
@@ -3389,14 +3395,14 @@ function figLayoutGolden(): {
     fontSize: number,
     lineHeight: number,
     family = "Inter",
-  ): Obj => ({
+  ): GraphRawNode => ({
     textData: { characters },
     fontName: { family, style: "Regular", postscript: "" },
     fontSize,
     lineHeight: { value: lineHeight, units: "PIXELS" },
     letterSpacing: { value: 0, units: "PIXELS" },
   });
-  const nodeChanges: Obj[] = [
+  const nodeChanges: GraphRawNode[] = [
     node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
     node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
@@ -3530,8 +3536,8 @@ function figLayoutGolden(): {
     y: number,
     width: number,
     height: number,
-    extra: Obj = {},
-  ): Obj => ({
+    extra: GraphRawNode = {},
+  ): GraphRawNode => ({
     id: `no:${tag}.${classes.join(".")}`,
     tag,
     classes,
@@ -3540,7 +3546,7 @@ function figLayoutGolden(): {
     children: [],
     ...extra,
   });
-  const reference: Obj = {
+  const reference: GraphRawNode = {
     captureScreens: [
       {
         route: "/",
@@ -3602,7 +3608,11 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     id: string,
     description: string,
     field: string | null,
-    mutate: (nodeChanges: Obj[], reference: Obj, blobs: FigBlob[]) => void,
+    mutate: (
+      nodeChanges: GraphRawNode[],
+      reference: GraphRawNode,
+      blobs: FigBlob[],
+    ) => void,
     imageFormats?: Map<string, string>,
   ): FigLayoutMutation => {
     const { nodeChanges, blobs, reference } = figLayoutGolden();
@@ -3618,26 +3628,30 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       ...(imageFormats ? { imageFormats } : {}),
     };
   };
-  const at = (nodes: Obj[], localID: number): Obj => {
+  const at = (nodes: GraphRawNode[], localID: number): GraphRawNode => {
     const found = nodes[localID];
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
   };
-  const byId = (nodes: Obj[], localID: number): Obj => {
+  const byId = (nodes: GraphRawNode[], localID: number): GraphRawNode => {
     const found = nodes.find(
-      (candidate) => (candidate.guid as Obj).localID === localID,
+      (candidate) => (candidate.guid as GraphRawNode).localID === localID,
     );
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
   };
-  const referenceChildren = (reference: Obj): Obj[] =>
-    (((reference.captureScreens as Obj[])[0] as Obj).root as Obj)
-      .children as Obj[];
+  const referenceChildren = (reference: GraphRawNode): GraphRawNode[] =>
+    (
+      ((reference.captureScreens as GraphRawNode[])[0] as GraphRawNode)
+        .root as GraphRawNode
+    ).children as GraphRawNode[];
   // Dark-screen fixtures carry the dark literal background
   // stack, so only the planted anchor defect is under test.
-  const darkBackground = (nodes: Obj[]): void => {
+  const darkBackground = (nodes: GraphRawNode[]): void => {
     for (const localID of [2, 3]) {
-      const paint = (at(nodes, localID).fillPaints as Obj[])[0] as Obj;
+      const paint = (
+        at(nodes, localID).fillPaints as GraphRawNode[]
+      )[0] as GraphRawNode;
       paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
     }
   };
@@ -3656,7 +3670,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "caixa de stats colapsada abaixo do lineHeight",
       "fig.textOverflow",
       (nodes) => {
-        (at(nodes, 13).size as Obj).y = 8;
+        (at(nodes, 13).size as GraphRawNode).y = 8;
       },
     ),
     make(
@@ -3667,7 +3681,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         const guid = (localID: number) => ({ sessionID: 1, localID });
         const title = at(nodes, 4);
         title.type = "FRAME";
-        (title.size as Obj).y = 96;
+        (title.size as GraphRawNode).y = 96;
         delete title.textData;
         delete title.fontName;
         const span = (
@@ -3676,7 +3690,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           width: number,
           height: number,
           characters: string,
-        ): Obj => ({
+        ): GraphRawNode => ({
           guid: guid(localID),
           type: "TEXT",
           name: "span",
@@ -3697,9 +3711,11 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           span(16, 0, 500, 70, "Transformo ideias"),
           span(17, 40, 420, 48, "software util."),
         );
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        const root = screen.root as Obj;
-        const children = root.children as Obj[];
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const root = screen.root as GraphRawNode;
+        const children = root.children as GraphRawNode[];
         children[0] = {
           id: "no:h1",
           tag: "h1",
@@ -3731,7 +3747,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "card vazando da borda do carrossel sem clipsContent",
       "fig.clipBounds",
       (nodes) => {
-        (at(nodes, 8).transform as Obj).m02 = 520;
+        (at(nodes, 8).transform as GraphRawNode).m02 = 520;
       },
     ),
     make(
@@ -3739,17 +3755,20 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "mesmo vazamento com clipsContent no carrossel recorta",
       null,
       (nodes, reference) => {
-        (at(nodes, 8).transform as Obj).m02 = 520;
+        (at(nodes, 8).transform as GraphRawNode).m02 = 520;
         at(nodes, 7).frameMaskDisabled = false;
         // Expected geometry follows the planted position so only
         // the clip question is under test.
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        const children = (screen.root as Obj).children as Obj[];
-        const carousel = children[3] as Obj;
-        const card = (carousel.children as Obj[])[0] as Obj;
-        (card.rect as Obj).x = 560;
-        const heading = (card.children as Obj[])[0] as Obj;
-        (heading.rect as Obj).x = 580;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        const carousel = children[3] as GraphRawNode;
+        const card = (carousel.children as GraphRawNode[])[0] as GraphRawNode;
+        (card.rect as GraphRawNode).x = 560;
+        const heading = (card.children as GraphRawNode[])[0] as GraphRawNode;
+        (heading.rect as GraphRawNode).x = 580;
       },
     ),
     make(
@@ -3757,7 +3776,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "rodapé abaixo do background do frame",
       "fig.footerTruncation",
       (nodes) => {
-        (at(nodes, 14).transform as Obj).m12 = 770;
+        (at(nodes, 14).transform as GraphRawNode).m12 = 770;
       },
     ),
     make(
@@ -3773,7 +3792,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "JetBrains Mono shipped no .fig",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "JetBrains Mono";
+        (at(nodes, 5).fontName as GraphRawNode).family = "JetBrains Mono";
       },
     ),
     make(
@@ -3781,7 +3800,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "Segoe WPC shipped no .fig",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "Segoe WPC";
+        (at(nodes, 5).fontName as GraphRawNode).family = "Segoe WPC";
       },
     ),
     make(
@@ -3789,8 +3808,8 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "Roboto Mono Semi Bold shipped no .fig (estilo inexistente)",
       "fig.missingFont",
       (nodes) => {
-        (at(nodes, 5).fontName as Obj).family = "Roboto Mono";
-        (at(nodes, 5).fontName as Obj).style = "Semi Bold";
+        (at(nodes, 5).fontName as GraphRawNode).family = "Roboto Mono";
+        (at(nodes, 5).fontName as GraphRawNode).style = "Semi Bold";
       },
     ),
     make(
@@ -3799,11 +3818,13 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.themeMode",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · wide·light·pt-BR";
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·light·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
@@ -3812,14 +3833,18 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.themeBackground",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · tablet·light·pt-BR";
-        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        const paint = (
+          at(nodes, 2).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.colorVar = {
           value: { alias: { guid: { sessionID: 1, localID: 101 } } },
           dataType: "ALIAS",
           resolvedDataType: "COLOR",
         };
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "tablet·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
@@ -3828,14 +3853,18 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.themeBackground",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · tablet·light·pt-BR";
-        const paint = (at(nodes, 3).fillPaints as Obj[])[0] as Obj;
+        const paint = (
+          at(nodes, 3).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.colorVar = {
           value: { alias: { guid: { sessionID: 1, localID: 101 } } },
           dataType: "ALIAS",
           resolvedDataType: "COLOR",
         };
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "tablet·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
@@ -3844,10 +3873,14 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.themeBackground",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · tablet·light·pt-BR";
-        const paint = (at(nodes, 2).fillPaints as Obj[])[0] as Obj;
+        const paint = (
+          at(nodes, 2).fillPaints as GraphRawNode[]
+        )[0] as GraphRawNode;
         paint.color = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "tablet·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "tablet·light·pt-BR";
       },
     ),
     make(
@@ -3875,8 +3908,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         });
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
@@ -3887,8 +3922,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         at(nodes, 2).name = "/ · wide·light·pt-BR";
         at(nodes, 1).backgroundColor = { r: 0.07, g: 0.07, b: 0.08, a: 1 };
         at(nodes, 1).backgroundEnabled = true;
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
@@ -3921,8 +3958,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         });
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·light·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·light·pt-BR";
       },
     ),
     make(
@@ -3932,9 +3971,9 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         at(nodes, 2).name = "/ · wide·dark·pt-BR";
         darkBackground(nodes);
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
         // Root anchored, title not: inheritance alone is the defect.
         at(nodes, 3).variableModeBySetMap = {
           entries: [
@@ -3944,8 +3983,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
             },
           ],
         };
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·dark·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·dark·pt-BR";
       },
     ),
     make(
@@ -3955,10 +3996,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         at(nodes, 2).name = "/ · wide·dark·pt-BR";
         darkBackground(nodes);
-        const map = at(nodes, 2).variableModeBySetMap as Obj;
-        const entry = (map.entries as Obj[])[0] as Obj;
-        (entry.variableModeID as Obj).localID = 2;
-        const anchor = (localID: number): Obj => ({
+        const map = at(nodes, 2).variableModeBySetMap as GraphRawNode;
+        const entry = (map.entries as GraphRawNode[])[0] as GraphRawNode;
+        (entry.variableModeID as GraphRawNode).localID = 2;
+        const anchor = (localID: number): GraphRawNode => ({
           entries: [
             {
               variableSetID: { guid: { sessionID: 1, localID: 100 } },
@@ -3968,8 +4009,10 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         });
         at(nodes, 3).variableModeBySetMap = anchor(2);
         at(nodes, 4).variableModeBySetMap = anchor(1);
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        (screen.size as Obj).name = "wide·dark·pt-BR";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        (screen.size as GraphRawNode).name = "wide·dark·pt-BR";
       },
     ),
     make(
@@ -3977,10 +4020,13 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "conteúdo mais largo que o frame, cortado na borda direita",
       "fig.frameLeakX",
       (nodes, reference) => {
-        (at(nodes, 12).size as Obj).x = 1100;
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        const children = (screen.root as Obj).children as Obj[];
-        ((children[5] as Obj).rect as Obj).width = 1100;
+        (at(nodes, 12).size as GraphRawNode).x = 1100;
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        ((children[5] as GraphRawNode).rect as GraphRawNode).width = 1100;
       },
     ),
     make(
@@ -4023,14 +4069,18 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       (nodes, reference) => {
         const title = at(nodes, 4);
         title.textAutoResize = "WIDTH_AND_HEIGHT";
-        (title.size as Obj).x = 386;
-        (title.size as Obj).y = 96;
-        (title.textData as Obj).characters = "Frentes em paralelo, desde 2020.";
-        const screen = (reference.captureScreens as Obj[])[0] as Obj;
-        const children = (screen.root as Obj).children as Obj[];
-        ((children[0] as Obj).rect as Obj).width = 386;
-        ((children[0] as Obj).rect as Obj).height = 96;
-        (children[0] as Obj).text = "Frentes em paralelo, desde 2020.";
+        (title.size as GraphRawNode).x = 386;
+        (title.size as GraphRawNode).y = 96;
+        (title.textData as GraphRawNode).characters =
+          "Frentes em paralelo, desde 2020.";
+        const screen = (
+          reference.captureScreens as GraphRawNode[]
+        )[0] as GraphRawNode;
+        const children = (screen.root as GraphRawNode)
+          .children as GraphRawNode[];
+        ((children[0] as GraphRawNode).rect as GraphRawNode).width = 386;
+        ((children[0] as GraphRawNode).rect as GraphRawNode).height = 96;
+        (children[0] as GraphRawNode).text = "Frentes em paralelo, desde 2020.";
       },
     ),
     make(
@@ -4093,8 +4143,8 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           [2, 0, 24],
           [0],
         ]);
-        const svg = referenceChildren(reference).at(-1) as Obj;
-        const shape = (svg.children as Obj[])[0] as Obj;
+        const svg = referenceChildren(reference).at(-1) as GraphRawNode;
+        const shape = (svg.children as GraphRawNode[])[0] as GraphRawNode;
         shape.tag = "rect";
         shape.id = "no:rect";
       },
@@ -4108,8 +4158,8 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         glyph.type = "FRAME";
         glyph.visible = false;
         delete glyph.fillGeometry;
-        const svg = referenceChildren(reference).at(-1) as Obj;
-        ((svg.children as Obj[])[0] as Obj).hidden = true;
+        const svg = referenceChildren(reference).at(-1) as GraphRawNode;
+        ((svg.children as GraphRawNode[])[0] as GraphRawNode).hidden = true;
       },
     ),
     make(
@@ -4117,7 +4167,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "VECTOR do ícone maior que o reference: fig.size reprova",
       "fig.size.width",
       (nodes) => {
-        (byId(nodes, 24).size as Obj).x = 40;
+        (byId(nodes, 24).size as GraphRawNode).x = 40;
       },
     ),
     make(
@@ -4125,7 +4175,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "círculo decorativo z-index:-1 com position depois do terminal: pinta por cima",
       "fig.paintOrder",
       (nodes) => {
-        (byId(nodes, 22).parentIndex as Obj).position = "0023";
+        (byId(nodes, 22).parentIndex as GraphRawNode).position = "0023";
       },
     ),
     make(
@@ -4133,9 +4183,9 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "decorativo z-index:2 com position antes do terminal: fica atrás devendo ficar por cima",
       "fig.paintOrder",
       (_nodes, reference) => {
-        const hero = referenceChildren(reference).at(-2) as Obj;
-        const decor = (hero.children as Obj[])[1] as Obj;
-        (decor.styles as Obj)["z-index"] = "2";
+        const hero = referenceChildren(reference).at(-2) as GraphRawNode;
+        const decor = (hero.children as GraphRawNode[])[1] as GraphRawNode;
+        (decor.styles as GraphRawNode)["z-index"] = "2";
       },
     ),
     make(
@@ -4441,14 +4491,14 @@ export interface EquivalenceMutation {
 }
 
 /** Golden da outra stack: mesmos nós semânticos, ids de outro framework. */
-function goldenOtherStack(): Obj {
+function goldenOtherStack(): GraphRawNode {
   const { graph } = golden();
   const rename = (id: string) => `tanstack:${id}`;
-  for (const node of graph.nodes as Obj[]) {
+  for (const node of graph.nodes as GraphRawNode[]) {
     node.id = rename(String(node.id));
     if (typeof node.parentId === "string")
       node.parentId = rename(node.parentId);
-    const comp = node.component as Obj | undefined;
+    const comp = node.component as GraphRawNode | undefined;
     if (comp && typeof comp.masterId === "string")
       comp.masterId = rename(comp.masterId);
   }
@@ -4490,7 +4540,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
     id: string,
     description: string,
     expectOk: boolean,
-    mutate: (right: Obj) => void,
+    mutate: (right: GraphRawNode) => void,
     screenshots?: ScreenshotPair[],
   ): EquivalenceMutation => {
     const { graph } = golden();
@@ -4505,7 +4555,8 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       ...(screenshots ? { screenshots } : {}),
     };
   };
-  const nodeRight = (g: Obj, id: string) => nodeOf(g, `tanstack:${id}`);
+  const nodeRight = (g: GraphRawNode, id: string) =>
+    nodeOf(g, `tanstack:${id}`);
   return [
     make(
       "equivalente-passa",
@@ -4521,7 +4572,7 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       "card mais largo na outra stack",
       false,
       (g) => {
-        (nodeRight(g, "card-1").rect as Obj).width = 520;
+        (nodeRight(g, "card-1").rect as GraphRawNode).width = 520;
       },
     ),
     make(
@@ -4533,11 +4584,13 @@ export function equivalenceMutations(): EquivalenceMutation[] {
       },
     ),
     make("no-faltando-stacks", "título some na outra stack", false, (g) => {
-      g.nodes = (g.nodes as Obj[]).filter((x) => x.id !== "tanstack:title");
+      g.nodes = (g.nodes as GraphRawNode[]).filter(
+        (x) => x.id !== "tanstack:title",
+      );
     }),
     make("theme-library-stacks", "library contamina uma stack", false, (g) => {
-      const theme = g.theme as Obj;
-      const tokens = theme.tokens as Obj[];
+      const theme = g.theme as GraphRawNode;
+      const tokens = theme.tokens as GraphRawNode[];
       for (let i = 0; i < 40; i++)
         tokens.push({
           name: `--tw-${i}`,

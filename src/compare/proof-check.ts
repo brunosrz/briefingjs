@@ -5,9 +5,8 @@
 // ou texto, o gate reprova apontando a declaração. Prova ausente
 // ou ilegível é limitação declared, nunca passe.
 
-import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+import { type GraphRawNode, isJsonObject } from "../vtypes/index.js";
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
@@ -124,7 +123,7 @@ export interface ProvaFinding {
 const normText = (t: string) => t.replace(/\s+/g, " ").trim();
 const normCor = (v: string) => v.trim().toLowerCase();
 
-function contarArvore(no: Obj): {
+function contarArvore(no: GraphRawNode): {
   nos: number;
   instances: number;
   texts: string[];
@@ -134,11 +133,7 @@ function contarArvore(no: Obj): {
   const texts: string[] = [];
   const text = str(no.text) ?? str(no.text);
   if (text) texts.push(text);
-  const children = Array.isArray(no.children)
-    ? no.children.filter(isObj)
-    : Array.isArray(no.children)
-      ? no.children.filter(isObj)
-      : [];
+  const children = Array.isArray(no.children) ? no.children : [];
   for (const filho of children) {
     const sub = contarArvore(filho);
     nos += sub.nos;
@@ -311,7 +306,7 @@ export function checkProof(
   }
 
   // @tela × gabarito: rota/tamanho/count de nós e instâncias.
-  const telaPorChave = new Map<string, Obj>();
+  const telaPorChave = new Map<string, GraphRawNode>();
   for (const screen of screens) {
     const size = isObj(screen.size) ? screen.size : {};
     telaPorChave.set(

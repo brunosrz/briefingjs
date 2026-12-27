@@ -20,10 +20,18 @@ import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
+import type {
+  FigGuidParts,
+  FigMessage,
+  FigNodeChange,
+  FigPaint,
+  FigRecord,
+  FigTransform,
+  FigVariableMode,
+} from "../vtypes/index.js";
 import { writeFig } from "./fig-file.js";
 import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 
-type Obj = Record<string, KiwiValue>;
 type Rgba = { r: number; g: number; b: number; a: number };
 type ThemeName = "light" | "dark";
 
@@ -593,7 +601,7 @@ interface GradientStop {
   position: number | null;
 }
 
-function gradientPaint(ctx: EmitContext, image: string): Obj | null {
+function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   // Primeira camada de gradiente (background pode ter várias).
   const start = image.search(/(linear|radial)-gradient\(/i);
   if (start === -1) return null;
@@ -676,7 +684,7 @@ function gradientPaint(ctx: EmitContext, image: string): Obj | null {
     }
     i = end - 1;
   }
-  let transform: Obj;
+  let transform: FigTransform;
   if (kind === "linear") {
     const radians = (angle * Math.PI) / 180;
     const dx = Math.sin(radians);
@@ -1466,12 +1474,12 @@ function clampFinite(value: number, fallback = 0): number {
     : fallback;
 }
 
-const guidOf = (sessionID: number, localID: number): Obj => ({
+const guidOf = (sessionID: number, localID: number): FigGuidParts => ({
   sessionID,
   localID,
 });
 
-const translationMatrix = (x: number, y: number): Obj => ({
+const translationMatrix = (x: number, y: number): FigTransform => ({
   m00: 1,
   m01: 0,
   m02: clampFinite(x),
@@ -2958,22 +2966,22 @@ function measureNode(
 // ---------------------------------------------------------------------
 
 interface SymbolText {
-  guid: Obj;
+  guid: FigGuidParts;
   path: string;
   characters: string;
 }
 interface SymbolImage {
-  guid: Obj;
+  guid: FigGuidParts;
   path: string;
   src: string;
 }
 interface SymbolNode {
-  guid: Obj;
+  guid: FigGuidParts;
   path: string;
   hidden: boolean;
 }
 interface SymbolInfo {
-  guid: Obj;
+  guid: FigGuidParts;
   size: Size;
   name: string;
   texts: SymbolText[];
@@ -2982,7 +2990,7 @@ interface SymbolInfo {
 }
 
 interface VariableRef {
-  guid: Obj;
+  guid: FigGuidParts;
 }
 
 interface ThemeToken {
@@ -2993,7 +3001,7 @@ interface ThemeToken {
 }
 
 interface EmitContext {
-  nodes: Obj[];
+  nodes: FigNodeChange[];
   blobs: Uint8Array[];
   blobIndex: Map<string, number>;
   nextLocal: number;
@@ -3042,7 +3050,7 @@ function rectangleBlob(
 // Referência a um nó VARIABLE local: só o guid. key/assetRef são
 // endereço de asset publicado de biblioteca; variável local com key
 // some do painel de variáveis do arquivo.
-function variableBinding(ref: VariableRef): Obj {
+function variableBinding(ref: VariableRef): FigRecord {
   return {
     value: { alias: { guid: ref.guid } },
     dataType: "ALIAS",
@@ -3050,7 +3058,7 @@ function variableBinding(ref: VariableRef): Obj {
   };
 }
 
-function solidPaint(color: Rgba, ref?: VariableRef | null): Obj {
+function solidPaint(color: Rgba, ref?: VariableRef | null): FigPaint {
   return {
     type: "SOLID",
     color: { ...color, a: 1 },
@@ -3203,7 +3211,7 @@ function styleColor(
 
 function commonFields(
   ctx: EmitContext,
-  parent: Obj,
+  parent: FigGuidParts,
   index: number,
   type: string,
   name: string,
@@ -3211,7 +3219,7 @@ function commonFields(
   x: number,
   y: number,
   visible: boolean,
-): Obj {
+): FigNodeChange {
   const local = ctx.nextLocal++;
   return {
     guid: guidOf(1, local),
@@ -3242,7 +3250,7 @@ function svgScale(ctx: EmitContext, node: CaptureNode, size: Size): number {
 
 // Paint IMAGE com os bytes em images/<sha1> no contêiner, como no
 // .fig real (hash de 20 bytes + nome + dimensões originais).
-function imagePaint(ctx: EmitContext, node: CaptureNode): Obj | null {
+function imagePaint(ctx: EmitContext, node: CaptureNode): FigPaint | null {
   if (!node.image) return null;
   const bytes = Uint8Array.from(atob(node.image.data), (char) =>
     char.charCodeAt(0),
@@ -3316,7 +3324,7 @@ function structuralPaths(
 // nenhum nó — posição capturada manda — então paiFlex só chega
 // aqui se um dia o layout automático voltar.)
 function applyFlexChild(
-  fields: Obj,
+  fields: FigNodeChange,
   node: CaptureNode,
   parentFlex: "row" | "column" | undefined,
 ): void {
@@ -3333,7 +3341,7 @@ function applyFlexChild(
 // Emissão de um nó (e da subárvore)
 // ---------------------------------------------------------------------
 
-function textLines(characters: string): Obj[] {
+function textLines(characters: string): FigNodeChange[] {
   return characters.split("\n").map(() => ({
     lineType: "PLAIN",
     styleId: 0,
@@ -3351,7 +3359,7 @@ function textLines(characters: string): Obj[] {
 function emitInstance(
   ctx: EmitContext,
   node: CaptureNode,
-  parent: Obj,
+  parent: FigGuidParts,
   index: number,
   x: number,
   y: number,
@@ -3391,8 +3399,8 @@ function emitInstance(
     instanceImages,
     instanceHidden,
   );
-  const overridesByGuid = new Map<string, Obj>();
-  const overrideFor = (guid: Obj): Obj => {
+  const overridesByGuid = new Map<string, FigNodeChange>();
+  const overrideFor = (guid: FigGuidParts): FigNodeChange => {
     const key = JSON.stringify(guid);
     let existing = overridesByGuid.get(key);
     if (!existing) {
@@ -3431,7 +3439,7 @@ function emitInstance(
   applyFlexChild(fields, node, parentFlex);
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
-      guid: fields.guid as Obj,
+      guid: fields.guid as FigGuidParts,
       path: ctx.currentPath,
       hidden: !!node.hidden,
     });
@@ -3442,7 +3450,7 @@ function emitInstance(
 // Transform CSS (rotate/scale/translate) vira matriz em volta do
 // centro da caixa — terminal inclinado do hero não sai reto.
 function applyCssTransform(
-  fields: Obj,
+  fields: FigNodeChange,
   node: CaptureNode,
   size: Size,
   x: number,
@@ -3535,8 +3543,8 @@ interface ResolvedPaints {
   backgroundRef: VariableRef | null;
   svgFill: Rgba | null;
   svgFillRef: VariableRef | null;
-  gradient: Obj | null;
-  image: Obj | null;
+  gradient: FigPaint | null;
+  image: FigPaint | null;
   borderColor: Rgba | null;
   borderRef: VariableRef | null;
   borderWidth: number;
@@ -3557,7 +3565,7 @@ function resolvePaints(
   ctx: EmitContext,
   node: CaptureNode,
   size: Size,
-  fields: Obj,
+  fields: FigNodeChange,
 ): ResolvedPaints {
   const isSvgShape = SVG_SHAPE_TAGS.has(node.tag);
   const visibleOnly = (color: Rgba | null): Rgba | null =>
@@ -3608,7 +3616,7 @@ function resolvePaints(
   const image = node.image ? imagePaint(ctx, node) : null;
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
-      guid: fields.guid as Obj,
+      guid: fields.guid as FigGuidParts,
       path: ctx.imagePathQueue?.shift() ?? "",
       src: node.image?.src ?? "",
     });
@@ -3732,7 +3740,7 @@ function textMetrics(
 function emitTextFields(
   ctx: EmitContext,
   node: CaptureNode,
-  fields: Obj,
+  fields: FigNodeChange,
   runs: TextRun[] | null,
   metrics: TextMetrics,
   paints: ResolvedPaints,
@@ -3797,11 +3805,11 @@ function emitTextFields(
   fields.paragraphIndent = 0;
   if (ctx.collectingTexts)
     ctx.collectingTexts.push({
-      guid: fields.guid as Obj,
+      guid: fields.guid as FigGuidParts,
       path: ctx.textPathQueue?.shift() ?? "",
       characters,
     });
-  const textData: Obj = {
+  const textData: FigNodeChange = {
     characters,
     lines: textLines(characters),
   };
@@ -3809,7 +3817,7 @@ function emitTextFields(
     // Runs coloridos: characterStyleIDs por unidade UTF-16, 0 =
     // estilo da camada, N = entrada N da tabela de overrides.
     const ids = new Array<number>(characters.length).fill(0);
-    const table: Obj[] = [];
+    const table: FigNodeChange[] = [];
     const seen = new Map<string, number>();
     for (const { start, end, run } of joined.ranges) {
       const runColor = styleColor(ctx, run.node.styles.color);
@@ -3880,7 +3888,7 @@ const TEXT_FIELD_NAMES = [
 function emitNode(
   ctx: EmitContext,
   node: CaptureNode,
-  parent: Obj,
+  parent: FigGuidParts,
   index: number,
   x: number,
   y: number,
@@ -3924,7 +3932,7 @@ function emitNode(
   );
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
-      guid: fields.guid as Obj,
+      guid: fields.guid as FigGuidParts,
       path: ctx.currentPath,
       hidden: !!node.hidden,
     });
@@ -4030,7 +4038,7 @@ function emitNode(
 
   applyFlexChild(fields, node, parentFlex);
   ctx.nodes.push(fields);
-  const ownGuid = fields.guid as Obj;
+  const ownGuid = fields.guid as FigGuidParts;
 
   if (!isText) {
     const previousSvgScale = ctx.currentSvgScale;
@@ -4076,7 +4084,7 @@ function emitNode(
 function emitSvgGeometry(
   ctx: EmitContext,
   node: CaptureNode,
-  fields: Obj,
+  fields: FigNodeChange,
   size: Size,
   geometry: PathCommand[],
   paints: ResolvedPaints,
@@ -4148,7 +4156,7 @@ function emitSvgGeometry(
 function wrapTextNode(
   ctx: EmitContext,
   node: CaptureNode,
-  fields: Obj,
+  fields: FigNodeChange,
   size: Size,
   isText: boolean,
   runs: TextRun[] | null,
@@ -4192,7 +4200,7 @@ function wrapTextNode(
   if (!isText || !(paints.background || paints.gradient || textInset))
     return false;
 
-  const backgroundFields: Obj = {
+  const backgroundFields: FigNodeChange = {
     ...fields,
     guid: guidOf(1, ctx.nextLocal++),
     type: "FRAME",
@@ -4242,7 +4250,7 @@ function wrapTextNode(
       ? Math.max(0, (contentHeight - lineHeightPx) / 2)
       : 0);
   fields.parentIndex = {
-    guid: backgroundFields.guid as Obj,
+    guid: backgroundFields.guid as FigGuidParts,
     position: siblingPosition(0),
   };
   fields.transform = {
@@ -4278,7 +4286,7 @@ function wrapTextNode(
 // Bundle -> mensagem NODE_CHANGES
 // ---------------------------------------------------------------------
 
-function rootFields(name: string, type: string): Obj {
+function rootFields(name: string, type: string): FigNodeChange {
   return {
     guid: guidOf(0, 0),
     phase: "CREATED",
@@ -4330,7 +4338,7 @@ function defaultTheme(bundle: CaptureBundle): ThemeName {
   return bundle.theme.defaultMode === "light" ? "light" : "dark";
 }
 
-function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
+function modeMapFor(collectionLocal: number, theme: ThemeName): FigNodeChange {
   return {
     entries: [
       {
@@ -4345,7 +4353,7 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
 // precisam dos bytes das imagens coletados na conversão.
 let lastContext: EmitContext | null = null;
 
-export function bundleToMessage(rawBundle: CaptureBundle): Obj {
+export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   // Lib-specific frames (Monaco/xterm) before the generic path:
   // registry handlers rewrite collapsed lib nodes into faithful
   // editor/terminal frames with selectable text.
@@ -4503,7 +4511,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
       const lightColor = basicColor(lightValue);
       const darkColor = basicColor(darkValue);
       const isColor = lightColor !== null || darkColor !== null;
-      const dataFor = (value: string, color: Rgba | null): Obj =>
+      const dataFor = (value: string, color: Rgba | null): FigNodeChange =>
         isColor
           ? {
               value: { colorValue: color ?? { r: 0, g: 0, b: 0, a: 1 } },
@@ -4590,7 +4598,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
       symbol.isSymbolPublishable = true;
       symbol.isPublishable = true;
       ctx.symbols.set(component.id, {
-        guid: symbol.guid as Obj,
+        guid: symbol.guid as FigGuidParts,
         size,
         name: component.name,
         texts: ctx.collectingTexts ?? [],
@@ -4636,7 +4644,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
     const screenBackground =
       (screenTheme ? basicColor(bundle.theme[screenTheme]["--page"]) : null) ??
       pageBackground;
-    const frame: Obj = {
+    const frame: FigNodeChange = {
       ...commonFields(
         ctx,
         pageGuid,
@@ -4678,7 +4686,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
     ctx.nodes.push({
       ...commonFields(
         ctx,
-        frame.guid as Obj,
+        frame.guid as FigGuidParts,
         0,
         "RECTANGLE",
         "screen-background",
@@ -4708,7 +4716,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
     emitNode(
       ctx,
       { ...screen.root, hidden: false },
-      frame.guid as Obj,
+      frame.guid as FigGuidParts,
       1,
       rootMargin.left,
       rootMargin.top,
@@ -4721,11 +4729,11 @@ export function bundleToMessage(rawBundle: CaptureBundle): Obj {
     const rootNode = ctx.nodes[nodesBeforeRoot];
     const pageRef = ctx.variables.get("--page");
     if (rootNode && pageRef && Array.isArray(rootNode.fillPaints)) {
-      rootNode.fillPaints = (rootNode.fillPaints as Obj[]).map((paint) => {
-        const colorVar = paint.colorVar as Obj | undefined;
-        const value = colorVar?.value as Obj | undefined;
-        const alias = value?.alias as Obj | undefined;
-        const aliasGuid = alias?.guid as Obj | undefined;
+      rootNode.fillPaints = (rootNode.fillPaints as FigPaint[]).map((paint) => {
+        const colorVar = paint.colorVar as FigNodeChange | undefined;
+        const value = colorVar?.value as FigNodeChange | undefined;
+        const alias = value?.alias as FigNodeChange | undefined;
+        const aliasGuid = alias?.guid as FigNodeChange | undefined;
         const boundToPage =
           aliasGuid?.sessionID === pageRef.guid.sessionID &&
           aliasGuid?.localID === pageRef.guid.localID;
@@ -4758,7 +4766,7 @@ export function generateFig(bundle: CaptureBundle): Uint8Array {
   return writeFig(
     FIG_SCHEMA,
     "Message",
-    message as Obj,
+    message as FigMessage,
     101,
     lastContext?.images,
     bundle.project.name,
@@ -4796,9 +4804,9 @@ function isGuidValue(value: unknown): value is GuidValue {
   return (
     typeof value === "object" &&
     value !== null &&
-    typeof (value as Obj).sessionID === "number" &&
-    typeof (value as Obj).localID === "number" &&
-    Object.keys(value as Obj).length === 2
+    typeof (value as FigGuidParts).sessionID === "number" &&
+    typeof (value as FigGuidParts).localID === "number" &&
+    Object.keys(value as FigGuidParts).length === 2
   );
 }
 
@@ -4853,7 +4861,7 @@ export function mergeFigPages(
     };
   });
 
-  const nodes: Obj[] = [];
+  const nodes: FigNodeChange[] = [];
   const blobs: { bytes: Uint8Array }[] = [];
   const images = new Map<string, Uint8Array>();
   const collections: string[] = [];
@@ -4885,7 +4893,7 @@ export function mergeFigPages(
       return next;
     };
 
-    const changes = (source.message.nodeChanges as Obj[]) ?? [];
+    const changes = (source.message.nodeChanges as FigNodeChange[]) ?? [];
     const setNode = changes.find((node) => node.type === "VARIABLE_SET");
     const varNodes = changes.filter((node) => node.type === "VARIABLE");
     const shared =
@@ -4901,7 +4909,7 @@ export function mergeFigPages(
         if (owner) remapped.set(guidKey(varNode.guid as GuidValue), owner);
       }
       const modes = Array.isArray(setNode.variableSetModes)
-        ? (setNode.variableSetModes as Obj[])
+        ? (setNode.variableSetModes as FigVariableMode[])
         : [];
       for (const mode of modes) {
         const owner = shared.modes.get(String(mode.name));
@@ -4919,8 +4927,8 @@ export function mergeFigPages(
       if (Array.isArray(value)) return value.map(cloneValue);
       if (isGuidValue(value)) return { ...remap(value) };
       if (typeof value === "object" && value !== null) {
-        const output: Obj = {};
-        for (const [key, entry] of Object.entries(value as Obj))
+        const output: FigNodeChange = {};
+        for (const [key, entry] of Object.entries(value as FigNodeChange))
           output[key] =
             key === "commandsBlob" && typeof entry === "number"
               ? entry + blobOffset
@@ -4932,14 +4940,14 @@ export function mergeFigPages(
 
     for (const change of changes) {
       if (change.type === "DOCUMENT") {
-        if (index === 0) nodes.push(cloneValue(change) as Obj);
+        if (index === 0) nodes.push(cloneValue(change) as FigNodeChange);
         continue;
       }
       if (change.type === "CANVAS" && change.internalOnly) {
         // Uma página interna só: a primeira fica, as outras somem e
         // as variáveis delas são reparentadas pra ela.
         if (!internalGuid) {
-          const internal = cloneValue(change) as Obj;
+          const internal = cloneValue(change) as FigNodeChange;
           internalGuid = internal.guid as GuidValue;
           internal.parentIndex = {
             guid: guidOf(0, 0),
@@ -4956,7 +4964,7 @@ export function mergeFigPages(
         (change.type === "VARIABLE_SET" || change.type === "VARIABLE")
       )
         continue;
-      const node = cloneValue(change) as Obj;
+      const node = cloneValue(change) as FigNodeChange;
       if (node.type === "CANVAS") {
         node.name = source.name;
         node.parentIndex = {
@@ -4983,7 +4991,7 @@ export function mergeFigPages(
             vars.set(String(varNode.name), remap(varNode.guid as GuidValue));
           const modes = new Map<string, GuidValue>();
           const sourceModes = Array.isArray(setNode?.variableSetModes)
-            ? (setNode.variableSetModes as Obj[])
+            ? (setNode.variableSetModes as FigVariableMode[])
             : [];
           for (const mode of sourceModes)
             if (isGuidValue(mode.id))
@@ -5004,7 +5012,7 @@ export function mergeFigPages(
     }
   });
 
-  const message: Obj = {
+  const message: FigMessage = {
     type: "NODE_CHANGES",
     sessionID: 0,
     nodeChanges: nodes,

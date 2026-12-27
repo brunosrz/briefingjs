@@ -8,7 +8,14 @@
 // caminho muda e o id muda junto, declaredmente.
 
 import { createHash } from "node:crypto";
-import { toJsonObject, toJsonValue } from "../vtypes/index.js";
+import {
+  entityId as brandEntityId,
+  nodeId as brandNodeId,
+  type EntityId,
+  type NodeId,
+  toJsonObject,
+  toJsonValue,
+} from "../vtypes/index.js";
 import { isGenericName, nameComponent } from "./components.js";
 import type {
   BuilderId,
@@ -32,8 +39,8 @@ export function stableHash(...partes: (string | number)[]): string {
 export function entityId(
   kind: EntityKind,
   ...partes: (string | number)[]
-): string {
-  return `${kind}:${stableHash(kind, ...partes)}`;
+): EntityId {
+  return brandEntityId(`${kind}:${stableHash(kind, ...partes)}`);
 }
 
 /** Id de nó: rota + tamanho da tela + path DOM. */
@@ -41,8 +48,8 @@ export function nodeId(
   route: string,
   size: string,
   caminhoDom: string,
-): string {
-  return entityId("no", route, size, caminhoDom);
+): NodeId {
+  return brandNodeId(entityId("no", route, size, caminhoDom));
 }
 
 export interface BundleToGraphOptions {

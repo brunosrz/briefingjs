@@ -8,12 +8,16 @@
 // coleções de variáveis sem conflito e contraste por mode.
 
 import type { CaptureBundle } from "../core/model.js";
-import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+import {
+  type FigGuid,
+  type FigNodeChange,
+  figGuid,
+  isJsonObject,
+} from "../vtypes/index.js";
 import { inspectFigPaints, type PaintInspection } from "./emit.js";
 import { mergeFigPages } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 
 export interface MergedPage {
@@ -31,8 +35,8 @@ export interface MergedReport {
   failures: string[];
 }
 
-const guidKey = (g: unknown): string =>
-  isObj(g) ? `${g.sessionID}:${g.localID}` : "";
+const guidKey = (g: unknown): FigGuid =>
+  figGuid(isObj(g) ? `${g.sessionID}:${g.localID}` : "");
 
 /**
  * Confere o .fig unido página a página relendo o arquivo:
@@ -49,7 +53,7 @@ export async function verifyMergedFig(
   const { mensagem: message } = readFig(bytes, "Message");
   const nodes =
     isObj(message) && Array.isArray(message.nodeChanges)
-      ? (message.nodeChanges as Obj[])
+      ? (message.nodeChanges as FigNodeChange[])
       : [];
   const failures: string[] = [];
   const warnings: string[] = [];
@@ -58,7 +62,7 @@ export async function verifyMergedFig(
       `${expectedPages.length} páginas passa do limite de ${pageLimit} do plano gratuito do Figma`,
     );
 
-  const byGuid = new Map<string, Obj>();
+  const byGuid = new Map<FigGuid, FigNodeChange>();
   for (const node of nodes) {
     const key = guidKey(node.guid);
     if (key && byGuid.has(key))
@@ -83,8 +87,8 @@ export async function verifyMergedFig(
     failures.push(
       `páginas do file unido (${pageNames.join(", ")}) diferem das esperadas (${expectedPages.join(", ")})`,
     );
-  const pageOf = (node: Obj): string | null => {
-    let current: Obj | undefined = node;
+  const pageOf = (node: FigNodeChange): string | null => {
+    let current: FigNodeChange | undefined = node;
     for (let i = 0; i < 60 && current; i++) {
       if (current.type === "CANVAS" && !current.internalOnly)
         return String(current.name);
@@ -120,7 +124,7 @@ export async function verifyMergedFig(
         guidKey(n.variableSetID.guid) === guidKey(set.guid),
     ).length,
     modes: Array.isArray(set.variableSetModes)
-      ? (set.variableSetModes as Obj[]).map((m) => String(m.name))
+      ? (set.variableSetModes as FigNodeChange[]).map((m) => String(m.name))
       : [],
   }));
 

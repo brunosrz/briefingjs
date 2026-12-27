@@ -1,3 +1,162 @@
+// ---------- tipos de domínio (JSDoc, conferidos com checkJs) ----------
+// O lab é JS vanilla servido direto; os tipos vivem em JSDoc e o
+// tsconfig de labs/html roda o tsc em strict sobre este arquivo.
+// Valor que sobrevive em localStorage / JSON: recursivo, sem função.
+/**
+ * @typedef {"pt" | "en"} Idioma
+ * @typedef {"claro" | "escuro"} Tema
+ * @typedef {"editor" | "terminal" | "grafo" | "markdown" | "pdf" | "jogo"} AbaPlayground
+ * @typedef {"briefing" | "vectora" | "imagens" | "healthcheck" | "ability"} ArquivoPlayground
+ * @typedef {"vectora" | "sistemas" | "jogos" | "web" | "briefing"} FrenteTrajetoria
+ * @typedef {"nome" | "stack" | "tipo"} OrdenacaoRepos
+ * @typedef {string | number | boolean | null | ValorPersistido[] | { [chave: string]: ValorPersistido }} ValorPersistido
+ * @typedef {{ x: number, y: number }} CelulaJogo
+ * @typedef {{ cobra: CelulaJogo[], dir: CelulaJogo, comidas: CelulaJogo[], obstaculos: CelulaJogo[], tempo: number }} PartidaSalva
+ * @typedef {{ texto: string, erro: boolean }} SaidaEditor
+ * @typedef {{ pergunta: string, resto: string }} AguardandoInput
+ * @typedef {{ t: "cmd" | "out", v: string }} EntradaTranscricao
+ * @typedef {{ variaveis: { [nome: string]: ValorPersistido }, constantes: string[], funcoes: { [nome: string]: string } }} ProgramaTerminal
+ * @typedef {{ historico: string[], transcricao: EntradaTranscricao[] | null, rascunho: string, programa: ProgramaTerminal, aguardandoInput: AguardandoInput | null }} EstadoTerminal
+ * @typedef {{ recorde: number, melhorTempo: number, musica: number, mudo: boolean, volume: number, comidas: number, obstaculos: number, partida: PartidaSalva | null }} EstadoJogo
+ * @typedef {{ pagina: number, escala: number, x: number | null, y: number | null }} EstadoPdf
+ * @typedef {{ nome: string, email: string, whatsapp: string, mensagem: string }} EstadoFormulario
+ * @typedef {{ k: number, x: number, y: number }} VistaGrafo
+ * @typedef {{
+ *   idioma: Idioma,
+ *   tema: Tema,
+ *   aba: AbaPlayground,
+ *   arquivo: ArquivoPlayground,
+ *   codigos: { [arquivo: string]: { [idioma: string]: string } },
+ *   saida: SaidaEditor | null,
+ *   terminal: EstadoTerminal,
+ *   markdown: { [idioma: string]: string },
+ *   jogo: EstadoJogo,
+ *   grafoNo: string | null,
+ *   grafoFoco: string | null,
+ *   grafoVista: VistaGrafo,
+ *   grafoCameraVersao: number,
+ *   pdf: EstadoPdf,
+ *   trajetoria: FrenteTrajetoria,
+ *   formulario: EstadoFormulario,
+ *   ordenacao: OrdenacaoRepos | null,
+ * }} EstadoLab
+ * @typedef {{ message: string, saidaParcial?: string }} ErroComMensagem
+ * @typedef {{ indice: number, tipo: "comentario" | "string" }} ErroMascara
+ * @typedef {{ texto: string, erro: ErroMascara | null }} ResultadoMascara
+ * @typedef {{ linha: number, recuo: number, bloco: boolean, continuacao: boolean }} LinhaAnteriorIndentacao
+ */
+// Bibliotecas do pacote local expostas em window (Monaco, xterm,
+// math.js) e módulos carregados sob demanda (tree-sitter, pdfjs):
+// só a superfície que este arquivo usa, nada de tipo genérico.
+/**
+ * @typedef {{ readonly __modeloMonaco: unique symbol }} ModeloMonaco
+ * @typedef {{ getValue: () => string, setValue: (valor: string) => void, getModel: () => ModeloMonaco | null, layout: () => void, onDidChangeModelContent: (aoMudar: () => void) => void }} EditorMonaco
+ * @typedef {{ base: string, inherit: boolean, rules: { token: string, foreground: string, fontStyle?: string }[], colors: { [cor: string]: string } }} TemaMonaco
+ * @typedef {{ value: string, language: string, theme: string, automaticLayout: boolean, fixedOverflowWidgets: boolean, wordWrap: string, wrappingIndent: string, scrollbar: { horizontal: string }, minimap: { enabled: boolean }, fontFamily: string, fontSize: number, lineHeight: number, padding: { top: number, bottom: number }, renderLineHighlight: string, scrollBeyondLastLine: boolean }} OpcoesEditorMonaco
+ * @typedef {{ defineTheme: (nome: string, tema: TemaMonaco) => void, setTheme: (nome: string) => void, create: (elemento: HTMLElement, opcoes: OpcoesEditorMonaco) => EditorMonaco, setModelLanguage: (modelo: ModeloMonaco | null, linguagem: string) => void }} MonacoEditorApi
+ * @typedef {[RegExp, string] | [RegExp, { cases: { [caso: string]: string } }]} RegraMonarch
+ * @typedef {{ comments: { lineComment: string }, brackets: string[][], autoClosingPairs: { open: string, close: string }[] }} ConfiguracaoLinguagemMonaco
+ * @typedef {{ keywords: string[], types: string[], tokenizer: { root: RegraMonarch[] } }} ProvedorTokensMonarch
+ * @typedef {{ getLanguages: () => { id: string }[], register: (linguagem: { id: string, extensions: string[], aliases: string[] }) => void, setLanguageConfiguration: (id: string, config: ConfiguracaoLinguagemMonaco) => void, setMonarchTokensProvider: (id: string, provedor: ProvedorTokensMonarch) => void }} MonacoLanguagesApi
+ * @typedef {{ editor: MonacoEditorApi, languages: MonacoLanguagesApi }} MonacoGlobal
+ * @typedef {{ (modulos: string[], sucesso: () => void, erro: () => void): void, config: (config: { paths: { [nome: string]: string } }) => void }} RequireAmd
+ * @typedef {{ fit: () => void }} FitAddonXterm
+ * @typedef {{ loadAddon: (addon: FitAddonXterm) => void, open: (elemento: HTMLElement) => void, write: (texto: string) => void, writeln: (texto: string) => void, reset: () => void, scrollToBottom: () => void, focus: () => void, clear: () => void, onData: (aoDigitar: (dados: string) => void) => void }} TerminalXterm
+ * @typedef {{ convertEol?: boolean, allowTransparency?: boolean, disableStdin?: boolean, fontFamily?: string, fontSize?: number, fontWeight?: number, fontWeightBold?: number, lineHeight?: number, letterSpacing?: number, cursorBlink?: boolean, cursorStyle?: string, cursorInactiveStyle?: string, scrollback?: number, theme?: { [cor: string]: string } }} OpcoesTerminalXterm
+ * @typedef {new (opcoes: OpcoesTerminalXterm) => TerminalXterm} ConstrutorTerminalXterm
+ * @typedef {{ re: number, im: number }} NumeroComplexo
+ * @typedef {number | NumeroComplexo} ValorMatematico
+ * @typedef {(...args: number[]) => number} FuncaoMatematicaPropria
+ * @typedef {{ [nome: string]: ValorMatematico | ((...args: number[]) => ValorMatematico) }} EscopoMathJs
+ * @typedef {{ evaluate: (expressao: string, escopo: EscopoMathJs) => ValorMatematico, sqrt: (valor: number) => ValorMatematico }} MathJsGlobal
+ * @typedef {Window & typeof globalThis & {
+ *   monaco?: MonacoGlobal,
+ *   __monacoEditor?: EditorMonaco,
+ *   __monacoFallback?: HTMLTextAreaElement,
+ *   require?: RequireAmd,
+ *   MonacoEnvironment?: { baseUrl: string },
+ *   Terminal?: ConstrutorTerminalXterm,
+ *   FitAddon?: { FitAddon: new () => FitAddonXterm },
+ *   __termLab?: TerminalXterm,
+ *   math?: MathJsGlobal,
+ * }} JanelaLab
+ * @typedef {{ readonly __gramaticaTreeSitter: unique symbol }} GramaticaTreeSitter
+ * @typedef {{ isError: boolean, isMissing: boolean, hasError: boolean, type: string, startIndex: number, endIndex: number, startPosition: { row: number, column: number }, children: NoTreeSitter[] }} NoTreeSitter
+ * @typedef {{ setLanguage: (gramatica: GramaticaTreeSitter) => void, parse: (codigo: string) => { rootNode: NoTreeSitter } }} ParserTreeSitter
+ * @typedef {{ Parser: (new () => ParserTreeSitter) & { init: (opcoes: { locateFile: () => string }) => Promise<void> }, Language: { load: (url: string) => Promise<GramaticaTreeSitter> } }} ModuloTreeSitter
+ * @typedef {{ severity: string, message: string, range: { start: number, end: number } }} DiagnosticoGdscript
+ * @typedef {{ openDocument: (uri: string, codigo: string, versao: null) => void, diagnostics: (uri: string) => DiagnosticoGdscript[] }} AnalisadorGdscript
+ * @typedef {{ default: () => Promise<void>, Analyzer: new () => AnalisadorGdscript }} ModuloGdscript
+ * @typedef {{ width: number, height: number }} ViewportPdf
+ * @typedef {{ getViewport: (opcoes: { scale: number }) => ViewportPdf, render: (opcoes: { canvas: HTMLCanvasElement, viewport: ViewportPdf }) => { promise: Promise<void> } }} PaginaPdf
+ * @typedef {{ numPages: number, getPage: (numero: number) => Promise<PaginaPdf> }} DocumentoPdf
+ * @typedef {{ GlobalWorkerOptions: { workerSrc: string }, getDocument: (opcoes: { data: Uint8Array }) => { promise: Promise<DocumentoPdf> } }} ModuloPdfjs
+ * @typedef {{ zoom: number, x: number | null, y: number | null }} VistaPdf
+ * @typedef {{ largura: number, altura: number }} TamanhoPaginaPdf
+ * @typedef {{ id: number, x: number, y: number, vistaX: number | null, vistaY: number | null, tipo: string, moveu: boolean }} ArrastoPdf
+ * @typedef {{ distancia: number, vista: VistaPdf, centro: { x: number, y: number } }} PinchPdf
+ * @typedef {["capa", string, string, string] | ["metricas", [string, string][]] | ["h2" | "p" | "nota", string] | ["lista", string[]] | ["tabela", string[], string[][], number[]]} BlocoRelatorioPdf
+ * @typedef {{ rodape: string, paginas: BlocoRelatorioPdf[][] }} RelatorioPdf
+ */
+// Grafo: dados do grafo.json e layout com física.
+/**
+ * @typedef {{ nome: string, arquivos: number }} LinguagemGrafo
+ * @typedef {{ id: string, nome: string, tipo: string, pai: string | null, filhos: string[], caminho: string, link: string, arquivos: number, linguagens: LinguagemGrafo[], descricao?: { pt: string, en: string }, pacote?: string, arquivos_lista?: string[], ausente?: boolean }} NoGrafoBruto
+ * @typedef {{ de: string, para: string, tipo: string }} ArestaGrafoBruta
+ * @typedef {{ versao: number, geradoEm: string, fonte: string, raiz: string, nos: NoGrafoBruto[], arestas: ArestaGrafoBruta[] }} DadosGrafo
+ * @typedef {NoGrafoBruto & { profundidade: number, repo: string, descendentes: number, grau: number, indice: number, raio: number, carga: number, raizCarga: number, x: number, y: number, ancoraX: number, ancoraY: number, vx: number, vy: number, fixoX: number | null, fixoY: number | null }} NoGrafo
+ * @typedef {{ de: NoGrafo, para: NoGrafo, tipo: string, distancia: number, forca: number }} LigacaoGrafo
+ * @typedef {{ x: Float32Array, y: Float32Array, vx: Float32Array, vy: Float32Array, raio: Float32Array, raizCarga: Float32Array, ancoraX: Float32Array, ancoraY: Float32Array, ancoraForca: Float32Array, fixo: Uint8Array }} FisicaGrafo
+ * @typedef {{ de: Int32Array, para: Int32Array, distancia: Float32Array, forca: Float32Array, pesoDe: Float32Array, pesoPara: Float32Array }} FisicaLigacoesGrafo
+ * @typedef {{ nos: NoGrafo[], porId: Map<string, NoGrafo>, ligacoes: LigacaoGrafo[], vizinhos: Map<string, Set<string>>, raiz: NoGrafo, fisica: FisicaGrafo, fisicaLigacoes: FisicaLigacoesGrafo }} LayoutGrafo
+ * @typedef {{ no: string | null, foco: string | null, vista: VistaGrafo }} EntradaHistoricoGrafo
+ * @typedef {{ x: number, y: number, vista: VistaGrafo, moveu: boolean, noId: string | null, noX: number | null | undefined, noY: number | null | undefined }} ArrastoGrafo
+ * @typedef {{ distancia: number, vista: VistaGrafo, centro: { x: number, y: number } }} PinchGrafo
+ */
+// Programação básica do terminal: valor do interpretador, ambiente,
+// contexto de execução, sinal de controle e comando do shell.
+/**
+ * @typedef {{ tipo: "numero", valor: number, inicio: number, fim: number } | { tipo: "texto" | "ftexto" | "nome" | "simbolo" | "fim", valor: string, inicio: number, fim: number }} TokenProg
+ * @typedef {{ nome: string, padrao: ExpressaoProg | null }} ParametroProg
+ * @typedef {{ tipo: "numero", valor: number } | { tipo: "texto" | "ftexto", valor: string } | { tipo: "bool", valor: boolean } | { tipo: "nulo" } | { tipo: "nome", nome: string } | { tipo: "lista", itens: ExpressaoProg[] } | { tipo: "objeto", itens: { chave: string, valor: ExpressaoProg }[] } | { tipo: "grupo", valor: ExpressaoProg } | { tipo: "funcaoExpr", nome: string | null, params: ParametroProg[], corpo: DeclaracaoProg[] } | { tipo: "unario", op: string, valor: ExpressaoProg } | { tipo: "incremento", nome: string, delta: number } | { tipo: "binario", op: string, esq: ExpressaoProg, dir: ExpressaoProg } | { tipo: "atribuicao", alvo: ExpressaoProg, op: string, valor: ExpressaoProg } | { tipo: "chamada", funcao: ExpressaoProg, args: ExpressaoProg[] } | { tipo: "indice", objeto: ExpressaoProg, indice: ExpressaoProg | null } | { tipo: "fatia", objeto: ExpressaoProg, de: ExpressaoProg | null, ate: ExpressaoProg | null } | { tipo: "propriedade", objeto: ExpressaoProg, nome: string }} ExpressaoProg
+ * @typedef {{ tipo: "expressao", expr: ExpressaoProg } | { tipo: "declaracao", constante: boolean, itens: { nome: string, valor: ExpressaoProg }[] } | { tipo: "se", condicao: ExpressaoProg, entao: DeclaracaoProg[], senao: DeclaracaoProg[] | null } | { tipo: "paraJs", inicio: DeclaracaoProg | null, condicao: ExpressaoProg, passo: ExpressaoProg | null, corpo: DeclaracaoProg[] } | { tipo: "paraCada", variavel: string, iteravel: ExpressaoProg, corpo: DeclaracaoProg[] } | { tipo: "paraContagem", variavel: string, de: ExpressaoProg, ate: ExpressaoProg, passo: ExpressaoProg | null, corpo: DeclaracaoProg[] } | { tipo: "enquanto", condicao: ExpressaoProg, corpo: DeclaracaoProg[] } | { tipo: "funcao", nome: string, params: ParametroProg[], corpo: DeclaracaoProg[], fonte: string } | { tipo: "retorno", valor: ExpressaoProg } | { tipo: "pare" } | { tipo: "continue" }} DeclaracaoProg
+ * @typedef {ExpressaoProg | DeclaracaoProg} NoProg
+ * @typedef {{ vars: { [nome: string]: ValorPrograma }, constantes: Set<string>, pai: AmbienteProg | null }} AmbienteProg
+ * @typedef {{ __progFuncao: true, nome: string | null, params: ParametroProg[], corpo: DeclaracaoProg[], env: AmbienteProg, fonte: string | null }} FuncaoProg
+ * @typedef {string | number | boolean | null | ValorPrograma[] | { [chave: string]: ValorPrograma } | FuncaoProg} ValorPrograma
+ * @typedef {{ saida: string[], passos: number, profundidade: number }} ContextoProg
+ * @typedef {(args: ValorPrograma[], ctx: ContextoProg) => ValorPrograma} FuncaoEmbutidaProg
+ * @typedef {{ __sinal?: string, valor?: ValorPrograma, saidaParcial?: string }} SinalProgLancado
+ * @typedef {{ alias?: string[], comArgumento?: boolean, run: (args: string) => string | null }} ComandoTerminal
+ */
+// Cobrinha: partida em andamento (a salva é PartidaSalva, acima).
+/**
+ * @typedef {"pronto" | "jogando" | "pausado" | "fim"} FasePartida
+ * @typedef {{ cobra: CelulaJogo[], dir: CelulaJogo, fila: CelulaJogo[], comidas: CelulaJogo[], obstaculos: CelulaJogo[], tempo: number, fase: FasePartida, raf: number, ultimoQuadro: number, acumulador: number, recordesConsolidados: boolean, novoRecorde: boolean, novoMelhorTempo: boolean }} PartidaCobrinha
+ */
+// Elemento que o index.html garante: se sumir do markup, falha na
+// hora nomeando o seletor, em vez de TypeError solto mais adiante.
+/**
+ * @template {Element} T
+ * @param {T | null} elemento
+ * @param {string} seletor
+ * @returns {T}
+ */
+function exigirElemento(elemento, seletor) {
+  if (!elemento) throw new Error(`elemento ausente no markup: ${seletor}`);
+  return elemento;
+}
+const janela = /** @type {JanelaLab} */ (window);
+// Erro lançado pode não ser Error (código do visitante no Rodar/js):
+// lê a message do mesmo jeito que o código sempre leu.
+/**
+ * @param {unknown} erro
+ * @returns {string}
+ */
+function mensagemDeErro(erro) {
+  return /** @type {string} */ (/** @type {ErroComMensagem} */ (erro).message);
+}
+
 // ---------- estado único persistente (Zustand + persist, em vanilla) ----------
 // Tudo que o visitante mexe sobrevive ao reload: aba do playground,
 // arquivo e código editado no editor, saída do Rodar, histórico e
@@ -8,8 +167,11 @@
 // whitelist ou grande demais cai pro padrão) e salvo a cada mudança
 // — digitação com debounce curto + flush ao sair da página.
 const ESTADO_CHAVE = "brunosrz-lab-v1";
+/** @type {AbaPlayground[]} */
 const ABAS = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"];
+/** @type {ArquivoPlayground[]} */
 const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
+/** @returns {EstadoLab} */
 const estadoPadrao = () => ({
   idioma: "pt",
   tema: "escuro",
@@ -50,23 +212,56 @@ const estadoPadrao = () => ({
   formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
   ordenacao: null,
 });
+/**
+ * @param {unknown} v
+ * @param {number} max
+ * @returns {string | null}
+ */
 const textoSalvo = (v, max) => (typeof v === "string" ? v.slice(0, max) : null);
+// Registro vindo do JSON salvo: objeto com chaves, valores ainda
+// desconhecidos até cada campo ser validado abaixo.
+/**
+ * @param {unknown} valor
+ * @returns {valor is { [chave: string]: unknown }}
+ */
+function ehRegistro(valor) {
+  return valor !== null && typeof valor === "object";
+}
+/**
+ * @param {unknown} bruto
+ * @returns {EstadoLab}
+ */
 function sanitizarEstado(bruto) {
   const padrao = estadoPadrao();
-  if (!bruto || typeof bruto !== "object") return padrao;
+  if (!ehRegistro(bruto)) return padrao;
   const estado = { ...padrao };
-  if (bruto.idioma === "en" || bruto.idioma === "pt") {
-    estado.idioma = bruto.idioma;
+  const idiomaBruto = bruto.idioma;
+  if (idiomaBruto === "en" || idiomaBruto === "pt") {
+    estado.idioma = idiomaBruto;
   }
-  if (bruto.tema === "claro" || bruto.tema === "escuro") {
-    estado.tema = bruto.tema;
+  const temaBruto = bruto.tema;
+  if (temaBruto === "claro" || temaBruto === "escuro") {
+    estado.tema = temaBruto;
   }
-  if (ABAS.includes(bruto.aba)) estado.aba = bruto.aba;
-  if (ARQUIVOS.includes(bruto.arquivo)) estado.arquivo = bruto.arquivo;
-  if (bruto.codigos && typeof bruto.codigos === "object") {
+  const abaBruta = bruto.aba;
+  if (
+    typeof abaBruta === "string" &&
+    ABAS.includes(/** @type {AbaPlayground} */ (abaBruta))
+  ) {
+    estado.aba = /** @type {AbaPlayground} */ (abaBruta);
+  }
+  const arquivoBruto = bruto.arquivo;
+  if (
+    typeof arquivoBruto === "string" &&
+    ARQUIVOS.includes(/** @type {ArquivoPlayground} */ (arquivoBruto))
+  ) {
+    estado.arquivo = /** @type {ArquivoPlayground} */ (arquivoBruto);
+  }
+  if (ehRegistro(bruto.codigos)) {
     for (const arquivo of ARQUIVOS) {
       const porIdioma = bruto.codigos[arquivo];
-      if (!porIdioma || typeof porIdioma !== "object") continue;
+      if (!ehRegistro(porIdioma)) continue;
+      /** @type {{ [idioma: string]: string }} */
       const limpo = {};
       for (const lang of ["pt", "en"]) {
         const codigo = textoSalvo(porIdioma[lang], 60000);
@@ -75,39 +270,46 @@ function sanitizarEstado(bruto) {
       if (Object.keys(limpo).length) estado.codigos[arquivo] = limpo;
     }
   }
-  if (bruto.saida && typeof bruto.saida === "object") {
+  if (ehRegistro(bruto.saida)) {
     const texto = textoSalvo(bruto.saida.texto, 20000);
     if (texto !== null) {
       estado.saida = { texto, erro: bruto.saida.erro === true };
     }
   }
-  if (bruto.terminal && typeof bruto.terminal === "object") {
+  if (ehRegistro(bruto.terminal)) {
     const t = bruto.terminal;
     if (Array.isArray(t.historico)) {
       estado.terminal.historico = t.historico
-        .filter((v) => typeof v === "string")
+        .filter(
+          /** @param {unknown} v @returns {v is string} */ (v) =>
+            typeof v === "string",
+        )
         .map((v) => v.slice(0, 1000))
         .slice(-100);
     }
     if (Array.isArray(t.transcricao)) {
       estado.terminal.transcricao = t.transcricao
         .filter(
-          (e) =>
-            e && (e.t === "cmd" || e.t === "out") && typeof e.v === "string",
+          /** @param {unknown} e @returns {e is EntradaTranscricao} */ (e) =>
+            ehRegistro(e) &&
+            (e.t === "cmd" || e.t === "out") &&
+            typeof e.v === "string",
         )
         .map((e) => ({ t: e.t, v: e.v.slice(0, 6000) }))
         .slice(-300);
     }
     estado.terminal.rascunho = textoSalvo(t.rascunho, 1000) ?? "";
-    if (t.programa && typeof t.programa === "object") {
+    if (ehRegistro(t.programa)) {
       const p = t.programa;
+      /** @param {string} n */
       const nomeValido = (n) => /^[A-Za-z_$][\w$]*$/.test(n);
-      if (p.variaveis && typeof p.variaveis === "object") {
+      if (ehRegistro(p.variaveis)) {
         for (const [nome, valor] of Object.entries(p.variaveis).slice(0, 50)) {
           if (!nomeValido(nome)) continue;
           try {
             if (JSON.stringify(valor).length <= 4000) {
-              estado.terminal.programa.variaveis[nome] = valor;
+              estado.terminal.programa.variaveis[nome] =
+                /** @type {ValorPersistido} */ (valor);
             }
           } catch {
             /* valor não serializável: fora */
@@ -116,10 +318,13 @@ function sanitizarEstado(bruto) {
       }
       if (Array.isArray(p.constantes)) {
         estado.terminal.programa.constantes = p.constantes
-          .filter((n) => typeof n === "string" && nomeValido(n))
+          .filter(
+            /** @param {unknown} n @returns {n is string} */ (n) =>
+              typeof n === "string" && nomeValido(n),
+          )
           .slice(0, 50);
       }
-      if (p.funcoes && typeof p.funcoes === "object") {
+      if (ehRegistro(p.funcoes)) {
         for (const [nome, fonte] of Object.entries(p.funcoes).slice(0, 20)) {
           const texto = textoSalvo(fonte, 2000);
           if (nomeValido(nome) && texto !== null) {
@@ -128,7 +333,7 @@ function sanitizarEstado(bruto) {
         }
       }
     }
-    if (t.aguardandoInput && typeof t.aguardandoInput === "object") {
+    if (ehRegistro(t.aguardandoInput)) {
       const pergunta = textoSalvo(t.aguardandoInput.pergunta, 500);
       const resto = textoSalvo(t.aguardandoInput.resto, 2000);
       if (pergunta !== null && resto !== null) {
@@ -136,13 +341,13 @@ function sanitizarEstado(bruto) {
       }
     }
   }
-  if (bruto.markdown && typeof bruto.markdown === "object") {
+  if (ehRegistro(bruto.markdown)) {
     for (const lang of ["pt", "en"]) {
       const texto = textoSalvo(bruto.markdown[lang], 20000);
       if (texto !== null) estado.markdown[lang] = texto;
     }
   }
-  if (bruto.jogo && typeof bruto.jogo === "object") {
+  if (ehRegistro(bruto.jogo)) {
     const recorde = Math.trunc(Number(bruto.jogo.recorde));
     // Recorde antigo era em pontos (10 por mordida); o da Cobrinha
     // é o tamanho dela. Valor grande demais cai pra conversão.
@@ -166,6 +371,12 @@ function sanitizarEstado(bruto) {
     if (Number.isFinite(volume)) {
       estado.jogo.volume = Math.min(1, Math.max(0, volume));
     }
+    /**
+     * @param {unknown} valor
+     * @param {number} min
+     * @param {number} max
+     * @param {number} padrao
+     */
     const quantidade = (valor, min, max, padrao) => {
       const numero = Math.trunc(Number(valor));
       return Number.isFinite(numero)
@@ -175,13 +386,21 @@ function sanitizarEstado(bruto) {
     estado.jogo.comidas = quantidade(bruto.jogo.comidas, 1, 8, 2);
     estado.jogo.obstaculos = quantidade(bruto.jogo.obstaculos, 0, 12, 2);
     const partida = bruto.jogo.partida;
+    /**
+     * @param {unknown} lista
+     * @param {number} min
+     * @param {number} max
+     * @returns {lista is CelulaJogo[]}
+     */
     const celulasValidas = (lista, min, max) =>
       Array.isArray(lista) &&
       lista.length >= min &&
       lista.length <= max &&
       lista.every(
         (c) =>
-          c &&
+          ehRegistro(c) &&
+          typeof c.x === "number" &&
+          typeof c.y === "number" &&
           Number.isInteger(c.x) &&
           Number.isInteger(c.y) &&
           c.x >= 0 &&
@@ -190,19 +409,20 @@ function sanitizarEstado(bruto) {
           c.y < 18,
       );
     if (
-      partida &&
-      typeof partida === "object" &&
+      ehRegistro(partida) &&
       celulasValidas(partida.cobra, 3, 324) &&
       celulasValidas(partida.comidas, 1, 8) &&
       celulasValidas(partida.obstaculos, 0, 12) &&
-      partida.dir &&
+      ehRegistro(partida.dir) &&
+      typeof partida.dir.x === "number" &&
+      typeof partida.dir.y === "number" &&
       [partida.dir.x, partida.dir.y].every((v) => [-1, 0, 1].includes(v)) &&
       Math.abs(partida.dir.x) + Math.abs(partida.dir.y) === 1
     ) {
       const tempo = Number(partida.tempo);
       estado.jogo.partida = {
         cobra: partida.cobra,
-        dir: partida.dir,
+        dir: /** @type {CelulaJogo} */ (partida.dir),
         comidas: partida.comidas,
         obstaculos: partida.obstaculos,
         tempo: Number.isFinite(tempo) ? Math.min(Math.max(tempo, 0), 86400) : 0,
@@ -218,7 +438,7 @@ function sanitizarEstado(bruto) {
     if (typeof bruto.grafoFoco === "string") {
       estado.grafoFoco = bruto.grafoFoco.slice(0, 160);
     }
-    if (bruto.grafoVista && typeof bruto.grafoVista === "object") {
+    if (ehRegistro(bruto.grafoVista)) {
       const k = Number(bruto.grafoVista.k);
       const x = Number(bruto.grafoVista.x);
       const y = Number(bruto.grafoVista.y);
@@ -231,7 +451,7 @@ function sanitizarEstado(bruto) {
         estado.grafoVista.y = Math.min(6000, Math.max(-6000, y));
     }
   }
-  if (bruto.pdf && typeof bruto.pdf === "object") {
+  if (ehRegistro(bruto.pdf)) {
     const pagina = Math.trunc(Number(bruto.pdf.pagina));
     const escala = Number(bruto.pdf.escala);
     if (Number.isFinite(pagina) && pagina >= 1) {
@@ -240,7 +460,7 @@ function sanitizarEstado(bruto) {
     if (Number.isFinite(escala)) {
       estado.pdf.escala = Math.min(4, Math.max(0.6, escala));
     }
-    for (const eixo of ["x", "y"]) {
+    for (const eixo of /** @type {("x" | "y")[]} */ (["x", "y"])) {
       const valor = bruto.pdf[eixo];
       if (typeof valor === "number" && Number.isFinite(valor)) {
         estado.pdf[eixo] = Math.min(6000, Math.max(-6000, valor));
@@ -249,7 +469,8 @@ function sanitizarEstado(bruto) {
   }
   // Frentes paralelas (não fases): estado antigo migra — "ia" era o
   // Vectora, "agora" era o briefing, "inicio" cai no produto principal.
-  const frenteMigrada = {
+  /** @type {{ [frente: string]: FrenteTrajetoria }} */
+  const frentesMigradas = {
     vectora: "vectora",
     sistemas: "sistemas",
     jogos: "jogos",
@@ -258,16 +479,27 @@ function sanitizarEstado(bruto) {
     ia: "vectora",
     agora: "briefing",
     inicio: "vectora",
-  }[bruto.trajetoria];
+  };
+  const frenteMigrada = frentesMigradas[String(bruto.trajetoria)];
   if (frenteMigrada) estado.trajetoria = frenteMigrada;
-  if (bruto.formulario && typeof bruto.formulario === "object") {
-    for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
+  if (ehRegistro(bruto.formulario)) {
+    for (const campo of /** @type {("nome" | "email" | "whatsapp" | "mensagem")[]} */ ([
+      "nome",
+      "email",
+      "whatsapp",
+      "mensagem",
+    ])) {
       estado.formulario[campo] =
         textoSalvo(bruto.formulario[campo], 5000) ?? "";
     }
   }
-  if (["nome", "stack", "tipo"].includes(bruto.ordenacao)) {
-    estado.ordenacao = bruto.ordenacao;
+  const ordenacaoBruta = bruto.ordenacao;
+  if (
+    ordenacaoBruta === "nome" ||
+    ordenacaoBruta === "stack" ||
+    ordenacaoBruta === "tipo"
+  ) {
+    estado.ordenacao = ordenacaoBruta;
   }
   return estado;
 }
@@ -284,9 +516,10 @@ function carregarEstado() {
   }
 }
 const estado = carregarEstado();
+/** @type {number | null} */
 let salvarTimer = null;
 function salvarEstado() {
-  clearTimeout(salvarTimer);
+  if (salvarTimer !== null) clearTimeout(salvarTimer);
   salvarTimer = null;
   try {
     localStorage.setItem(ESTADO_CHAVE, JSON.stringify(estado));
@@ -298,12 +531,12 @@ function salvarEstado() {
   }
 }
 function salvarEstadoAgendado() {
-  clearTimeout(salvarTimer);
+  if (salvarTimer !== null) clearTimeout(salvarTimer);
   // Serializar o estado inteiro (código, transcrição, markdown)
   // fora do caminho do clique/digitação: debounce + idle. Quem
   // fechar a página antes disso cai no flush do pagehide.
   salvarTimer = setTimeout(() => {
-    if (window.requestIdleCallback) {
+    if ("requestIdleCallback" in window) {
       requestIdleCallback(salvarEstado, { timeout: 1000 });
     } else {
       salvarEstado();
@@ -326,6 +559,7 @@ let idioma =
 estado.idioma = idioma;
 const en = () => idioma === "en";
 
+/** @type {{ [texto: string]: string }} */
 const traducoes = {
   "Bruno Soares — Engenheiro de Software e IA Aplicada":
     "Bruno Soares — Software Engineer & Applied AI",
@@ -513,12 +747,14 @@ function traduzirEstaticos() {
       },
     },
   );
+  /** @type {Node[]} */
   const nos = [];
   while (walker.nextNode()) nos.push(walker.currentNode);
   for (const no of nos) {
-    const chave = no.textContent.replace(/\s+/g, " ").trim();
+    const textoNo = no.textContent ?? "";
+    const chave = textoNo.replace(/\s+/g, " ").trim();
     if (mapa[chave]) {
-      no.textContent = no.textContent.replace(
+      no.textContent = textoNo.replace(
         /^(\s*)[\s\S]*?(\s*)$/,
         `$1${mapa[chave]}$2`,
       );
@@ -672,23 +908,35 @@ raiz.dataset.tema = estado.tema;
 const ICONE_SOL =
   '<circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />';
 const ICONE_LUA = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />';
+/** @param {Tema} novo */
 function aplicarTema(novo) {
   estado.tema = novo;
   raiz.dataset.tema = novo;
-  document.getElementById("tema-icone").innerHTML =
-    novo === "escuro" ? ICONE_SOL : ICONE_LUA;
+  exigirElemento(
+    document.getElementById("tema-icone"),
+    "#tema-icone",
+  ).innerHTML = novo === "escuro" ? ICONE_SOL : ICONE_LUA;
   salvarEstado();
-  window.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
+  janela.monaco?.editor?.setTheme(novo === "claro" ? "vs" : "brunosrz");
 }
-document.getElementById("tema-icone").innerHTML =
+exigirElemento(document.getElementById("tema-icone"), "#tema-icone").innerHTML =
   estado.tema === "escuro" ? ICONE_SOL : ICONE_LUA;
-document.getElementById("botao-tema").addEventListener("click", () => {
+exigirElemento(
+  document.getElementById("botao-tema"),
+  "#botao-tema",
+).addEventListener("click", () => {
   aplicarTema(estado.tema === "escuro" ? "claro" : "escuro");
 });
 
 // ---------- Labs no header (igual ao lab tanstack) ----------
-const labsBotao = document.getElementById("nav-labs-botao");
-const labsMenu = document.getElementById("labs-menu");
+const labsBotao = exigirElemento(
+  document.getElementById("nav-labs-botao"),
+  "#nav-labs-botao",
+);
+const labsMenu = exigirElemento(
+  document.getElementById("labs-menu"),
+  "#labs-menu",
+);
 function fecharLabs() {
   labsMenu.hidden = true;
   labsBotao.setAttribute("aria-expanded", "false");
@@ -699,7 +947,11 @@ labsBotao.addEventListener("click", () => {
   labsBotao.setAttribute("aria-expanded", String(abrir));
 });
 document.addEventListener("click", (e) => {
-  if (!labsMenu.hidden && !e.target.closest(".nav-labs")) fecharLabs();
+  if (
+    !labsMenu.hidden &&
+    !(e.target instanceof Element && e.target.closest(".nav-labs"))
+  )
+    fecharLabs();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !labsMenu.hidden) {
@@ -712,8 +964,16 @@ for (const item of labsMenu.querySelectorAll("a")) {
 }
 
 // ---------- menu mobile (layout do header original) ----------
-const menuBotao = document.querySelector(".menu-botao");
-const navegacao = document.getElementById("navegacao");
+const menuBotao = exigirElemento(
+  /** @type {HTMLButtonElement | null} */ (
+    document.querySelector(".menu-botao")
+  ),
+  ".menu-botao",
+);
+const navegacao = exigirElemento(
+  document.getElementById("navegacao"),
+  "#navegacao",
+);
 function rotularMenu() {
   const aberto = navegacao.classList.contains("aberta");
   menuBotao.setAttribute(
@@ -759,7 +1019,10 @@ for (const el of document.querySelectorAll(".revela")) observador.observe(el);
 
 // ---------- cards de projetos ----------
 function desenharProjetos() {
-  document.getElementById("grade-projetos").innerHTML = projetos
+  exigirElemento(
+    document.getElementById("grade-projetos"),
+    "#grade-projetos",
+  ).innerHTML = projetos
     .map(
       (p) => `
     <article class="card">
@@ -773,7 +1036,10 @@ function desenharProjetos() {
     </article>`,
     )
     .join("");
-  document.getElementById("carrossel-trilho").innerHTML = projetos
+  exigirElemento(
+    document.getElementById("carrossel-trilho"),
+    "#carrossel-trilho",
+  ).innerHTML = projetos
     .map(
       (p) => `
     <article class="carrossel-item">
@@ -785,7 +1051,10 @@ function desenharProjetos() {
     .join("");
   // Carrossel infinito igual ao do hotel: trilho triplicado, começa
   // no meio e volta pro meio ao passar das pontas.
-  const trilho = document.getElementById("carrossel-trilho");
+  const trilho = exigirElemento(
+    document.getElementById("carrossel-trilho"),
+    "#carrossel-trilho",
+  );
   trilho.innerHTML = trilho.innerHTML + trilho.innerHTML + trilho.innerHTML;
   // Cópias do loop são duplicação de implementação, não conteúdo:
   // aria-hidden + clone declarado (a captura conta à parte).
@@ -804,13 +1073,26 @@ function desenharProjetos() {
 desenharProjetos();
 
 // ---------- carrossel: setas (padrão do hotel) ----------
-const trilhoCarrossel = document.getElementById("carrossel-trilho");
-const passoCarrossel = () =>
-  (trilhoCarrossel.querySelector(".carrossel-item")?.offsetWidth ?? 340) + 16;
-document.querySelector(".carrossel-seta.esq").addEventListener("click", () => {
+const trilhoCarrossel = exigirElemento(
+  document.getElementById("carrossel-trilho"),
+  "#carrossel-trilho",
+);
+const passoCarrossel = () => {
+  const item = /** @type {HTMLElement | null} */ (
+    trilhoCarrossel.querySelector(".carrossel-item")
+  );
+  return (item?.offsetWidth ?? 340) + 16;
+};
+exigirElemento(
+  document.querySelector(".carrossel-seta.esq"),
+  ".carrossel-seta.esq",
+).addEventListener("click", () => {
   trilhoCarrossel.scrollBy({ left: -passoCarrossel(), behavior: "smooth" });
 });
-document.querySelector(".carrossel-seta.dir").addEventListener("click", () => {
+exigirElemento(
+  document.querySelector(".carrossel-seta.dir"),
+  ".carrossel-seta.dir",
+).addEventListener("click", () => {
   trilhoCarrossel.scrollBy({ left: passoCarrossel(), behavior: "smooth" });
 });
 trilhoCarrossel.addEventListener("scroll", () => {
@@ -829,14 +1111,22 @@ trilhoCarrossel.addEventListener("scroll", () => {
 // Inicialização pesada (Monaco/xterm/pdfjs) roda depois da pintura,
 // fora do caminho do clique, e o salvamento vai no debounce (o
 // flush no pagehide garante a permanência mesmo fechando rápido).
+/**
+ * @param {AbaPlayground} aba
+ * @param {{ focar?: boolean }} [opcoes]
+ */
 function ativarAba(aba, { focar = false } = {}) {
   if (!ABAS.includes(aba)) aba = "editor";
   if (estado.aba === "jogo" && aba !== "jogo") Cobrinha.pausar();
   estado.aba = aba;
-  for (const botao of document.querySelectorAll("[data-aba]")) {
+  for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+    document.querySelectorAll("[data-aba]")
+  )) {
     botao.setAttribute("aria-selected", String(botao.dataset.aba === aba));
   }
-  for (const painel of document.querySelectorAll("[data-painel]")) {
+  for (const painel of /** @type {NodeListOf<HTMLElement>} */ (
+    document.querySelectorAll("[data-painel]")
+  )) {
     painel.hidden = painel.dataset.painel !== aba;
   }
   document.getElementById("anti-flash-aba")?.remove();
@@ -858,9 +1148,13 @@ function ativarAba(aba, { focar = false } = {}) {
     }, 0);
   });
 }
-for (const botao of document.querySelectorAll("[data-aba]")) {
+for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+  document.querySelectorAll("[data-aba]")
+)) {
   botao.addEventListener("click", () => {
-    ativarAba(botao.dataset.aba, { focar: true });
+    ativarAba(/** @type {AbaPlayground} */ (botao.dataset.aba), {
+      focar: true,
+    });
     salvarEstadoAgendado();
   });
 }
@@ -946,34 +1240,57 @@ function desenharTrajetoria() {
     paradas.findIndex((parada) => parada.id === estado.trajetoria),
   );
   const parada = paradas[indice];
-  for (const botao of document.querySelectorAll("[data-parada]")) {
+  for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+    document.querySelectorAll("[data-parada]")
+  )) {
     botao.setAttribute(
       "aria-pressed",
       String(botao.dataset.parada === parada.id),
     );
   }
-  document.getElementById("trajetoria-marco").textContent = parada.marco[i];
-  document.getElementById("trajetoria-titulo").textContent = parada.titulo[i];
-  document.getElementById("trajetoria-texto").textContent = parada.texto[i];
-  document.getElementById("trajetoria-tags").innerHTML = (
-    en() ? parada.tagsEn : parada.tags
-  )
+  exigirElemento(
+    document.getElementById("trajetoria-marco"),
+    "#trajetoria-marco",
+  ).textContent = parada.marco[i];
+  exigirElemento(
+    document.getElementById("trajetoria-titulo"),
+    "#trajetoria-titulo",
+  ).textContent = parada.titulo[i];
+  exigirElemento(
+    document.getElementById("trajetoria-texto"),
+    "#trajetoria-texto",
+  ).textContent = parada.texto[i];
+  exigirElemento(
+    document.getElementById("trajetoria-tags"),
+    "#trajetoria-tags",
+  ).innerHTML = (en() ? parada.tagsEn : parada.tags)
     .map((tag) => `<span class="badge">${tag}</span>`)
     .join("");
-  const link = document.getElementById("trajetoria-link");
+  const link = exigirElemento(
+    /** @type {HTMLAnchorElement | null} */ (
+      document.getElementById("trajetoria-link")
+    ),
+    "#trajetoria-link",
+  );
   link.href = parada.link;
   link.textContent = parada.linkTexto[i];
 }
-for (const botao of document.querySelectorAll("[data-parada]")) {
+for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+  document.querySelectorAll("[data-parada]")
+)) {
   botao.addEventListener("click", () => {
-    estado.trajetoria = botao.dataset.parada;
+    estado.trajetoria = /** @type {FrenteTrajetoria} */ (botao.dataset.parada);
     salvarEstadoAgendado();
     desenharTrajetoria();
   });
   botao.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const botoes = [...document.querySelectorAll("[data-parada]")];
+    const botoes = [
+      .../** @type {NodeListOf<HTMLElement>} */ (
+        document.querySelectorAll("[data-parada]")
+      ),
+    ];
     const proximo =
       botoes[
         Math.min(
@@ -988,7 +1305,10 @@ for (const botao of document.querySelectorAll("[data-parada]")) {
 desenharTrajetoria();
 
 // ---------- gráfico SVG na mão ----------
-const svgGrafico = document.getElementById("grafico-svg");
+const svgGrafico = exigirElemento(
+  /** @type {SVGSVGElement | null} */ (document.getElementById("grafico-svg")),
+  "#grafico-svg",
+);
 const maximo = Math.max(...tecnologias.map((t) => t.valor));
 svgGrafico.innerHTML = tecnologias
   .map((t, i) => {
@@ -1004,7 +1324,10 @@ svgGrafico.innerHTML = tecnologias
 
 // Card flutuante ao passar o mouse, igual ao tooltip do Recharts no
 // lab tanstack: destaque da coluna + nome da linguagem e "repos : N".
-const figuraGrafico = svgGrafico.closest(".grafico");
+const figuraGrafico = exigirElemento(
+  /** @type {HTMLElement | null} */ (svgGrafico.closest(".grafico")),
+  ".grafico",
+);
 const destaqueGrafico = document.createElementNS(
   "http://www.w3.org/2000/svg",
   "rect",
@@ -1053,12 +1376,14 @@ svgGrafico.addEventListener("pointerleave", () => {
 });
 
 // ---------- tabela ordenável ----------
-const corpoTabela = document.querySelector("#tabela-repos tbody");
+const corpoTabela = exigirElemento(
+  document.querySelector("#tabela-repos tbody"),
+  "#tabela-repos tbody",
+);
 function desenharTabela() {
-  const dados = estado.ordenacao
-    ? [...repos].sort((a, b) =>
-        a[estado.ordenacao].localeCompare(b[estado.ordenacao]),
-      )
+  const ordenacao = estado.ordenacao;
+  const dados = ordenacao
+    ? [...repos].sort((a, b) => a[ordenacao].localeCompare(b[ordenacao]))
     : repos;
   corpoTabela.innerHTML = dados
     .map(
@@ -1068,18 +1393,35 @@ function desenharTabela() {
     .join("");
 }
 desenharTabela();
-for (const botao of document.querySelectorAll("[data-ordena]")) {
+for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+  document.querySelectorAll("[data-ordena]")
+)) {
   botao.addEventListener("click", () => {
-    estado.ordenacao = botao.dataset.ordena;
+    estado.ordenacao = /** @type {OrdenacaoRepos} */ (botao.dataset.ordena);
     salvarEstado();
     desenharTabela();
   });
 }
 
 // ---------- formulário validado na mão ----------
-const form = document.getElementById("form-contato");
-for (const campo of ["nome", "email", "whatsapp", "mensagem"]) {
-  const input = form.querySelector(`[name="${campo}"]`);
+const form = exigirElemento(
+  /** @type {HTMLFormElement | null} */ (
+    document.getElementById("form-contato")
+  ),
+  "#form-contato",
+);
+for (const campo of /** @type {("nome" | "email" | "whatsapp" | "mensagem")[]} */ ([
+  "nome",
+  "email",
+  "whatsapp",
+  "mensagem",
+])) {
+  const input = exigirElemento(
+    /** @type {HTMLInputElement | HTMLTextAreaElement | null} */ (
+      form.querySelector(`[name="${campo}"]`)
+    ),
+    `[name="${campo}"]`,
+  );
   input.value = estado.formulario[campo];
   input.addEventListener("input", () => {
     estado.formulario[campo] = input.value;
@@ -1090,10 +1432,16 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   const dados = new FormData(form);
   let valido = true;
+  /**
+   * @param {string} campo
+   * @param {boolean} ok
+   * @param {string} mensagem
+   */
   const checar = (campo, ok, mensagem) => {
-    form.querySelector(`[data-erro="${campo}"]`).textContent = ok
-      ? ""
-      : mensagem;
+    exigirElemento(
+      form.querySelector(`[data-erro="${campo}"]`),
+      `[data-erro="${campo}"]`,
+    ).textContent = ok ? "" : mensagem;
     if (!ok) valido = false;
   };
   checar(
@@ -1119,19 +1467,27 @@ form.addEventListener("submit", (e) => {
     String(dados.get("mensagem") || "").trim().length >= 10,
     en() ? "Message is too short." : "Mensagem muito curta.",
   );
-  document.getElementById("form-ok").hidden = !valido;
+  exigirElemento(document.getElementById("form-ok"), "#form-ok").hidden =
+    !valido;
 });
 
 // ---------- dialog ----------
-const dialog = document.getElementById("dialog-contato");
+const dialog = exigirElemento(
+  /** @type {HTMLDialogElement | null} */ (
+    document.getElementById("dialog-contato")
+  ),
+  "#dialog-contato",
+);
 for (const botao of document.querySelectorAll("[data-abre-dialog]")) {
   botao.addEventListener("click", () => dialog.showModal());
 }
-document
-  .getElementById("fecha-dialog")
-  .addEventListener("click", () => dialog.close());
+exigirElemento(
+  document.getElementById("fecha-dialog"),
+  "#fecha-dialog",
+).addEventListener("click", () => dialog.close());
 
 // ---------- playground: Monaco ----------
+/** @type {{ [arquivo: string]: { linguagem: string, codigo: string, codigoEn: string, saida?: string, saidaEn?: string } }} */
 const arquivos = {
   briefing: {
     linguagem: "typescript",
@@ -2273,6 +2629,7 @@ function codigoAtual() {
   const arquivo = arquivos[arquivoAtual];
   return en() ? arquivo.codigoEn : arquivo.codigo;
 }
+/** @param {string} valor */
 function guardarCodigo(valor) {
   estado.codigos[arquivoAtual] ??= {};
   estado.codigos[arquivoAtual][idioma] = valor;
@@ -2281,7 +2638,7 @@ function guardarCodigo(valor) {
 function monacoFallback() {
   // Sem Monaco (pacote local não carregou), o editor vira textarea editável —
   // a feature continua funcionando em vez de mostrar área vazia.
-  const caixa = document.getElementById("monaco");
+  const caixa = exigirElemento(document.getElementById("monaco"), "#monaco");
   if (caixa.querySelector("textarea")) return;
   const area = document.createElement("textarea");
   area.className = "editor-fallback";
@@ -2291,13 +2648,14 @@ function monacoFallback() {
   area.value = codigoAtual();
   area.addEventListener("input", () => guardarCodigo(area.value));
   caixa.append(area);
-  window.__monacoFallback = area;
+  janela.__monacoFallback = area;
 }
 // O Monaco não traz GDScript nas linguagens básicas: registra
 // a linguagem com tokenizer Monarch próprio (keywords, tipos,
 // anotações @export/@onready, comentários com # e strings).
 function registrarGdscript() {
-  const monaco = window.monaco;
+  const monaco = janela.monaco;
+  if (!monaco) return;
   if (monaco.languages.getLanguages().some((l) => l.id === "gdscript")) return;
   monaco.languages.register({
     id: "gdscript",
@@ -2394,12 +2752,13 @@ function registrarGdscript() {
   });
 }
 function iniciarMonaco() {
-  if (window.__monacoEditor) {
-    window.__monacoEditor.layout();
+  if (janela.__monacoEditor) {
+    janela.__monacoEditor.layout();
     return;
   }
   if (monacoIniciado) return;
-  if (!window.require) {
+  const requireAmd = janela.require;
+  if (!requireAmd) {
     monacoFallback();
     return;
   }
@@ -2410,17 +2769,19 @@ function iniciarMonaco() {
     "../node_modules/monaco-editor/min/",
     import.meta.url,
   ).href;
-  window.MonacoEnvironment = { baseUrl: baseMonaco };
-  window.require.config({ paths: { vs: `${baseMonaco}vs` } });
-  window.require(
+  janela.MonacoEnvironment = { baseUrl: baseMonaco };
+  requireAmd.config({ paths: { vs: `${baseMonaco}vs` } });
+  requireAmd(
     ["vs/editor/editor.main"],
     () => {
+      const monaco = janela.monaco;
+      if (!monaco) return;
       registrarGdscript();
       const arquivo = arquivos[arquivoAtual];
       const codigoInicial = codigoAtual();
       // Tema do Monaco na paleta do site, pra não parecer uma caixa
       // cinza colada dentro da janela zinc/azul.
-      window.monaco.editor.defineTheme("brunosrz", {
+      monaco.editor.defineTheme("brunosrz", {
         base: "vs-dark",
         inherit: true,
         rules: [
@@ -2443,8 +2804,8 @@ function iniciarMonaco() {
           "editorWidget.border": "#2b2b31",
         },
       });
-      window.__monacoEditor = window.monaco.editor.create(
-        document.getElementById("monaco"),
+      const editor = monaco.editor.create(
+        exigirElemento(document.getElementById("monaco"), "#monaco"),
         {
           value: codigoInicial,
           language: arquivo.linguagem,
@@ -2467,8 +2828,9 @@ function iniciarMonaco() {
           scrollBeyondLastLine: false,
         },
       );
-      window.__monacoEditor.onDidChangeModelContent(() => {
-        guardarCodigo(window.__monacoEditor.getValue());
+      janela.__monacoEditor = editor;
+      editor.onDidChangeModelContent(() => {
+        guardarCodigo(editor.getValue());
       });
     },
     () => {
@@ -2480,28 +2842,35 @@ function iniciarMonaco() {
 // A aba restaurada é ativada no fim do arquivo (ativarAba), que
 // inicializa Monaco/saída/terminal/PDF conforme a aba salva.
 function mostrarArquivo() {
-  for (const b of document.querySelectorAll("[data-arquivo]")) {
+  for (const b of /** @type {NodeListOf<HTMLElement>} */ (
+    document.querySelectorAll("[data-arquivo]")
+  )) {
     b.setAttribute("aria-selected", String(b.dataset.arquivo === arquivoAtual));
   }
   const arquivo = arquivos[arquivoAtual];
-  if (window.__monacoEditor) {
-    const modelo = window.__monacoEditor.getModel();
-    window.monaco.editor.setModelLanguage(modelo, arquivo.linguagem);
-    window.__monacoEditor.setValue(codigoAtual());
-  } else if (window.__monacoFallback) {
-    window.__monacoFallback.value = codigoAtual();
+  if (janela.__monacoEditor) {
+    const modelo = janela.__monacoEditor.getModel();
+    janela.monaco?.editor.setModelLanguage(modelo, arquivo.linguagem);
+    janela.__monacoEditor.setValue(codigoAtual());
+  } else if (janela.__monacoFallback) {
+    janela.__monacoFallback.value = codigoAtual();
   }
 }
 mostrarArquivo();
-for (const botao of document.querySelectorAll("[data-arquivo]")) {
+for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+  document.querySelectorAll("[data-arquivo]")
+)) {
   botao.addEventListener("click", () => {
-    arquivoAtual = botao.dataset.arquivo;
+    arquivoAtual = /** @type {ArquivoPlayground} */ (botao.dataset.arquivo);
     estado.arquivo = arquivoAtual;
     salvarEstado();
     mostrarArquivo();
   });
 }
-document.getElementById("resetar-codigo").addEventListener("click", () => {
+exigirElemento(
+  document.getElementById("resetar-codigo"),
+  "#resetar-codigo",
+).addEventListener("click", () => {
   if (estado.codigos[arquivoAtual]) {
     delete estado.codigos[arquivoAtual][idioma];
     if (!Object.keys(estado.codigos[arquivoAtual]).length) {
@@ -2541,8 +2910,11 @@ const temaTerminal = {
   brightCyan: "#a5f3fc",
   brightWhite: "#ffffff",
 };
+/** @type {TerminalXterm | null} */
 let saidaTerm = null;
+/** @type {FitAddonXterm | null} */
 let saidaFit = null;
+/** @type {Promise<void> | null} */
 let saidaPromessa = null;
 let saidaPlaceholder = !estado.saida;
 function iniciarSaida() {
@@ -2551,8 +2923,12 @@ function iniciarSaida() {
     return Promise.resolve();
   }
   if (saidaPromessa) return saidaPromessa;
-  const caixa = document.getElementById("saida-xterm");
-  if (!window.Terminal) {
+  const caixa = exigirElemento(
+    document.getElementById("saida-xterm"),
+    "#saida-xterm",
+  );
+  const ConstrutorTerminal = janela.Terminal;
+  if (!ConstrutorTerminal) {
     // Sem xterm local, cai num <pre> com scroll interno bem feito.
     if (!caixa.querySelector(".saida-fallback")) {
       const pre = document.createElement("pre");
@@ -2576,7 +2952,7 @@ function iniciarSaida() {
     } catch {
       /* segue com a stack de reserva */
     }
-    saidaTerm = new window.Terminal({
+    saidaTerm = new ConstrutorTerminal({
       convertEol: true,
       allowTransparency: true,
       disableStdin: true,
@@ -2593,14 +2969,16 @@ function iniciarSaida() {
       scrollback: 1000,
       theme: temaTerminal,
     });
-    if (window.FitAddon) {
-      saidaFit = new window.FitAddon.FitAddon();
+    const pacoteFitAddon = janela.FitAddon;
+    if (pacoteFitAddon) {
+      saidaFit = new pacoteFitAddon.FitAddon();
       saidaTerm.loadAddon(saidaFit);
     }
     saidaTerm.open(caixa);
     saidaFit?.fit();
-    if (saidaFit && window.ResizeObserver) {
-      new ResizeObserver(() => saidaFit.fit()).observe(caixa);
+    const fitSaida = saidaFit;
+    if (fitSaida && window.ResizeObserver) {
+      new ResizeObserver(() => fitSaida.fit()).observe(caixa);
     }
     if (estado.saida) {
       // Última execução restaurada, colorida do mesmo jeito.
@@ -2618,6 +2996,7 @@ function iniciarSaida() {
   })();
   return saidaPromessa;
 }
+/** @param {string} texto */
 function colorirSaida(texto) {
   // ANSI no espírito de cargo/terminal: comando em azul, ok verde,
   // gate âmbar, plano azul, erro vermelho.
@@ -2652,13 +3031,19 @@ function mostrarPlaceholderSaida() {
     saidaTerm.reset();
     saidaTerm.writeln(`\x1b[38;2;113;113;122m${texto}\x1b[0m`);
   } else {
-    const pre = document.querySelector("#saida-xterm .saida-fallback");
+    const pre = /** @type {HTMLElement | null} */ (
+      document.querySelector("#saida-xterm .saida-fallback")
+    );
     if (pre) {
       pre.textContent = texto;
       pre.style.color = "";
     }
   }
 }
+/**
+ * @param {string} texto
+ * @param {boolean} [erro]
+ */
 async function escreverSaida(texto, erro = false) {
   saidaPlaceholder = false;
   estado.saida = { texto, erro };
@@ -2672,7 +3057,9 @@ async function escreverSaida(texto, erro = false) {
     saidaTerm.scrollToBottom();
     return;
   }
-  const pre = document.querySelector("#saida-xterm .saida-fallback");
+  const pre = /** @type {HTMLElement | null} */ (
+    document.querySelector("#saida-xterm .saida-fallback")
+  );
   if (pre) {
     pre.textContent = texto;
     pre.style.color = erro ? "#f87171" : "";
@@ -2716,6 +3103,11 @@ function comandoEditor() {
 }
 // Apaga comentários e strings preservando linha/coluna, pra
 // validação estrutural não tropeçar em chave dentro de texto.
+/**
+ * @param {string} codigo
+ * @param {string} linguagem
+ * @returns {ResultadoMascara}
+ */
 function mascararCodigo(codigo, linguagem) {
   const resultado = codigo.split("");
   const comentarioLinha = ["python", "gdscript"].includes(linguagem)
@@ -2729,12 +3121,14 @@ function mascararCodigo(codigo, linguagem) {
         : linguagem === "go"
           ? ['"', "`"]
           : ['"'];
+  /** @param {number} inicio @param {number} fim */
   const apagar = (inicio, fim) => {
     for (let i = inicio; i < fim; i++) {
       if (codigo[i] !== "\n") resultado[i] = " ";
     }
   };
   let indice = 0;
+  /** @type {ErroMascara | null} */
   let erro = null;
   while (indice < codigo.length) {
     if (codigo.startsWith(comentarioLinha, indice)) {
@@ -2792,22 +3186,40 @@ function mascararCodigo(codigo, linguagem) {
   }
   return { texto: resultado.join(""), erro };
 }
+/**
+ * @param {string} codigo
+ * @param {number} indice
+ * @returns {{ linha: number, coluna: number }}
+ */
 function posicaoNoCodigo(codigo, indice) {
   const linhas = codigo.slice(0, indice).split("\n");
-  return { linha: linhas.length, coluna: linhas.at(-1).length + 1 };
+  return { linha: linhas.length, coluna: (linhas.at(-1) ?? "").length + 1 };
 }
+/**
+ * @param {string} codigo
+ * @param {string} mascarado
+ * @returns {{ indice: number, token: string, linha: number, coluna: number } | null}
+ */
 function primeiroTrechoSignificativo(codigo, mascarado) {
   const achado = mascarado.match(/\S/);
-  if (!achado) return null;
+  if (!achado || achado.index === undefined) return null;
   const indice = achado.index;
   const token =
     codigo.slice(indice).match(/^[A-Za-z_À-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ]*|^\S/)?.[0] ??
     "EOF";
   return { indice, token, ...posicaoNoCodigo(codigo, indice) };
 }
+/**
+ * @param {string} codigo
+ * @param {string} mascarado
+ * @returns {{ esperado: string | null, encontrado: string, linha: number, coluna: number } | null}
+ */
 function verificarDelimitadores(codigo, mascarado) {
+  /** @type {{ [char: string]: string }} */
   const fechamentoDe = { "(": ")", "[": "]", "{": "}" };
+  /** @type {{ [char: string]: string }} */
   const aberturaDe = { ")": "(", "]": "[", "}": "{" };
+  /** @type {{ char: string, linha: number, coluna: number }[]} */
   const pilha = [];
   for (let i = 0; i < mascarado.length; i++) {
     const char = mascarado[i];
@@ -2841,8 +3253,14 @@ function verificarDelimitadores(codigo, mascarado) {
 // (import, extends, package...) e expressões com operador-palavra
 // (x is None, x instanceof Foo). Em Go, campo de struct/interface
 // ("Nome string") é legítimo e fica fora da checagem.
+/**
+ * @param {string} mascarado
+ * @param {string} linguagem
+ * @returns {{ linha: number, coluna: number, token: string, colunaSegunda: number, tokenSegunda: string } | null}
+ */
 function linhaDeTextoSolto(mascarado, linguagem) {
-  const permitidas = {
+  /** @type {{ [linguagem: string]: Set<string> }} */
+  const permitidasPorLinguagem = {
     typescript: new Set(
       "const let var function class interface type enum import export return if else for while do switch case default try catch finally throw new await async static public private protected readonly abstract declare namespace module extends implements break continue debugger typeof void delete yield".split(
         " ",
@@ -2868,14 +3286,17 @@ function linhaDeTextoSolto(mascarado, linguagem) {
         " ",
       ),
     ),
-  }[linguagem];
-  const operadores = {
+  };
+  const permitidas = permitidasPorLinguagem[linguagem] ?? new Set();
+  /** @type {{ [linguagem: string]: Set<string> }} */
+  const operadoresPorLinguagem = {
     typescript: new Set(["instanceof", "in", "of"]),
     rust: new Set(["as", "in"]),
     python: new Set(["and", "or", "not", "is", "in"]),
     gdscript: new Set(["and", "or", "not", "is", "in", "as"]),
     go: new Set(),
-  }[linguagem];
+  };
+  const operadores = operadoresPorLinguagem[linguagem] ?? new Set();
   const identificador = "[A-Za-z_$À-ÖØ-öø-ÿ][\\w$À-ÖØ-öø-ÿ]*";
   const variasPalavras = new RegExp(
     `^${identificador}(?:\\s+${identificador})+$`,
@@ -2883,6 +3304,7 @@ function linhaDeTextoSolto(mascarado, linguagem) {
   const palavraSozinha = new RegExp(`^${identificador}$`);
   let profundidadeParenteses = 0;
   let profundidadeChaves = 0;
+  /** @type {number | null} */
   let profundidadeTipo = null;
   const linhas = mascarado.split("\n");
   for (let i = 0; i < linhas.length; i++) {
@@ -2932,6 +3354,12 @@ function linhaDeTextoSolto(mascarado, linguagem) {
 }
 // Indentação de Python/GDScript: bloco depois de dois-pontos,
 // dedent casando com nível conhecido, sem misturar tab e espaço.
+/**
+ * @param {string} codigo
+ * @param {string} mascarado
+ * @param {string} linguagem
+ * @returns {{ tipo: "mistura" | "bloco" | "inesperado" | "desrecuo" | "dois-pontos", linha: number, coluna: number } | null}
+ */
 function erroDeIndentacao(codigo, mascarado, linguagem) {
   const cabecalhos =
     linguagem === "python"
@@ -2940,6 +3368,7 @@ function erroDeIndentacao(codigo, mascarado, linguagem) {
   const linhasOriginais = codigo.split("\n");
   const linhas = mascarado.split("\n");
   const niveis = [0];
+  /** @type {LinhaAnteriorIndentacao | null} */
   let anterior = null;
   let profundidade = 0;
   for (let i = 0; i < linhas.length; i++) {
@@ -2950,9 +3379,11 @@ function erroDeIndentacao(codigo, mascarado, linguagem) {
       (conteudo.match(/[\])}]/g)?.length ?? 0);
     if (profundidade > 0 || anterior?.continuacao) {
       profundidade = Math.max(0, profundidade + delta);
+      /** @type {number} */
+      const recuoAnterior = anterior?.recuo ?? 0;
       anterior = {
         linha: i + 1,
-        recuo: anterior?.recuo ?? 0,
+        recuo: recuoAnterior,
         // Condição quebrada em várias linhas fecha com "):" —
         // é essa linha que abre o bloco, no recuo da abertura.
         bloco: profundidade === 0 && /:\s*$/.test(conteudo),
@@ -2960,7 +3391,7 @@ function erroDeIndentacao(codigo, mascarado, linguagem) {
       };
       continue;
     }
-    const prefixo = linhasOriginais[i].match(/^[\t ]*/)[0];
+    const prefixo = linhasOriginais[i].match(/^[\t ]*/)?.[0] ?? "";
     if (prefixo.includes("\t") && prefixo.includes(" ")) {
       return { tipo: "mistura", linha: i + 1, coluna: 1 };
     }
@@ -2971,14 +3402,14 @@ function erroDeIndentacao(codigo, mascarado, linguagem) {
     if (anterior?.bloco && recuo <= anterior.recuo) {
       return { tipo: "bloco", linha: i + 1, coluna: recuo + 1 };
     }
-    if (recuo > niveis.at(-1)) {
+    if (recuo > (niveis.at(-1) ?? 0)) {
       if (!anterior?.bloco) {
         return { tipo: "inesperado", linha: i + 1, coluna: recuo + 1 };
       }
       niveis.push(recuo);
-    } else if (recuo < niveis.at(-1)) {
-      while (niveis.length > 1 && recuo < niveis.at(-1)) niveis.pop();
-      if (recuo !== niveis.at(-1)) {
+    } else if (recuo < (niveis.at(-1) ?? 0)) {
+      while (niveis.length > 1 && recuo < (niveis.at(-1) ?? 0)) niveis.pop();
+      if (recuo !== (niveis.at(-1) ?? 0)) {
         return { tipo: "desrecuo", linha: i + 1, coluna: recuo + 1 };
       }
     }
@@ -3009,17 +3440,28 @@ function erroDeIndentacao(codigo, mascarado, linguagem) {
   }
   return null;
 }
+/**
+ * @param {string} codigo
+ * @param {number} linha
+ * @param {number} [coluna]
+ * @param {number} [tamanho]
+ */
 function trechoDoErro(codigo, linha, coluna = 1, tamanho = 1) {
   const texto = codigo.split("\n")[linha - 1] ?? "";
   const numero = String(linha);
   return `${numero} | ${texto}\n${" ".repeat(numero.length)} | ${" ".repeat(Math.max(0, coluna - 1))}${"^".repeat(Math.max(1, tamanho))}`;
 }
+/**
+ * @param {string} codigo
+ * @returns {string | null}
+ */
 function validarCodigoEditor(codigo) {
   const linguagem = arquivos[arquivoAtual].linguagem;
   const arquivo = nomeArquivoEditor();
   const comando = comandoEditor();
   const mascarado = mascararCodigo(codigo, linguagem);
   const primeiro = primeiroTrechoSignificativo(codigo, mascarado.texto);
+  /** @param {string} detalhe */
   const erro = (detalhe) => `${comando}\n${detalhe}`;
   const vazio = en()
     ? "empty code; nothing to run"
@@ -3303,13 +3745,22 @@ const PACOTE_GDSCRIPT = new URL(
   "../node_modules/@gdscript-analyzer/wasm/gdscript_wasm.js",
   import.meta.url,
 ).href;
+/** @type {Promise<ModuloTreeSitter> | null} */
 let treeSitterPromessa = null;
+/** @type {{ [linguagem: string]: GramaticaTreeSitter }} */
 const gramaticasCarregadas = {};
+/** @type {AnalisadorGdscript | null} */
 let analisadorGdscript = null;
+/**
+ * @param {string} linguagem
+ * @returns {Promise<ParserTreeSitter | AnalisadorGdscript>}
+ */
 async function carregarParser(linguagem) {
   if (linguagem === "gdscript") {
     if (!analisadorGdscript) {
-      const modulo = await import(PACOTE_GDSCRIPT);
+      const modulo = /** @type {ModuloGdscript} */ (
+        await import(PACOTE_GDSCRIPT)
+      );
       await modulo.default();
       analisadorGdscript = new modulo.Analyzer();
     }
@@ -3317,7 +3768,9 @@ async function carregarParser(linguagem) {
   }
   if (!treeSitterPromessa) {
     treeSitterPromessa = (async () => {
-      const modulo = await import(`${PACOTE_TREE_SITTER}/tree-sitter.js`);
+      const modulo = /** @type {ModuloTreeSitter} */ (
+        await import(`${PACOTE_TREE_SITTER}/tree-sitter.js`)
+      );
       await modulo.Parser.init({
         locateFile: () => `${PACOTE_TREE_SITTER}/tree-sitter.wasm`,
       });
@@ -3339,6 +3792,10 @@ async function carregarParser(linguagem) {
   return parser;
 }
 // Primeiro nó de erro da árvore, com linha/coluna (1-based).
+/**
+ * @param {NoTreeSitter} no
+ * @returns {{ linha: number, coluna: number, tamanho: number, faltando: string | null } | null}
+ */
 function primeiroErroTreeSitter(no) {
   if (no.isError || no.isMissing || no.type === "ERROR") {
     return {
@@ -3357,21 +3814,29 @@ function primeiroErroTreeSitter(no) {
 // Parse de verdade: devolve o erro formatado na linguagem, ou
 // null se parseou. Lança se o pacote não entregar o parser — quem
 // chama decide o fallback honesto.
+/**
+ * @param {string} codigo
+ * @returns {Promise<string | null>}
+ */
 async function erroDeParse(codigo) {
   const linguagem = arquivos[arquivoAtual].linguagem;
   const arquivo = nomeArquivoEditor();
   const comando = comandoEditor();
   const parser = await carregarParser(linguagem);
+  /** @type {number} */
   let linha;
+  /** @type {number} */
   let coluna;
   let tamanho = 1;
+  /** @type {string | null} */
   let faltando = null;
   if (linguagem === "gdscript") {
     // Diagnóstico real do analisador: só severidade de erro
     // barra a execução; aviso (divisão inteira etc.) não.
     const uri = "inmemory://player_fighter.gd";
-    parser.openDocument(uri, codigo, null);
-    const diagnostico = parser
+    const analisador = /** @type {AnalisadorGdscript} */ (parser);
+    analisador.openDocument(uri, codigo, null);
+    const diagnostico = analisador
       .diagnostics(uri)
       .find((d) => d.severity === "error");
     if (!diagnostico) return null;
@@ -3389,7 +3854,7 @@ async function erroDeParse(codigo) {
       `   at: GDScript::reload (res://${arquivo}:${linha})`
     );
   } else {
-    const arvore = parser.parse(codigo);
+    const arvore = /** @type {ParserTreeSitter} */ (parser).parse(codigo);
     if (!arvore.rootNode.hasError) return null;
     const erro = primeiroErroTreeSitter(arvore.rootNode);
     if (!erro) return null;
@@ -3432,12 +3897,17 @@ async function erroDeParse(codigo) {
     `   at: GDScript::reload (res://${arquivo}:${linha})`
   );
 }
-const botaoRodar = document.getElementById("rodar-codigo");
+const botaoRodar = exigirElemento(
+  /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("rodar-codigo")
+  ),
+  "#rodar-codigo",
+);
 botaoRodar.addEventListener("click", async () => {
-  const codigo = window.__monacoEditor
-    ? window.__monacoEditor.getValue()
-    : window.__monacoFallback
-      ? window.__monacoFallback.value
+  const codigo = janela.__monacoEditor
+    ? janela.__monacoEditor.getValue()
+    : janela.__monacoFallback
+      ? janela.__monacoFallback.value
       : codigoAtual();
   const linguagem = arquivos[arquivoAtual].linguagem;
   // Estrutural primeiro: vazio/texto solto/sem ponto de entrada
@@ -3474,11 +3944,17 @@ botaoRodar.addEventListener("click", async () => {
     // saída é simulada como o comando real do exemplo (cargo
     // run, python3, go run, godot), guardada junto do arquivo.
     const arquivo = arquivos[arquivoAtual];
-    escreverSaida(avisoReserva + (en() ? arquivo.saidaEn : arquivo.saida));
+    escreverSaida(
+      avisoReserva + (en() ? (arquivo.saidaEn ?? "") : (arquivo.saida ?? "")),
+    );
     return;
   }
+  /** @type {string[]} */
   const linhas = [];
-  const consoleFalso = { log: (...args) => linhas.push(args.join(" ")) };
+  const consoleFalso = {
+    /** @param {unknown[]} args */
+    log: (...args) => linhas.push(args.join(" ")),
+  };
   try {
     const executavel = codigo.replace(/export function/g, "function");
     new Function("console", executavel)(consoleFalso);
@@ -3490,7 +3966,7 @@ botaoRodar.addEventListener("click", async () => {
             : "(sem saída — defina um console.log)")),
     );
   } catch (erro) {
-    escreverSaida(`${en() ? "Error" : "Erro"}: ${erro.message}`, true);
+    escreverSaida(`${en() ? "Error" : "Erro"}: ${mensagemDeErro(erro)}`, true);
   }
 });
 
@@ -3501,13 +3977,15 @@ botaoRodar.addEventListener("click", async () => {
 // brincar (help lista) e modo JS que roda JavaScript no navegador
 // como o console do inspetor — soma, variável, console.log.
 let terminalIniciado = false;
+/** @param {boolean} [focar] */
 async function iniciarTerminal(focar = false) {
   if (terminalIniciado) {
-    if (focar) window.__termLab?.focus();
+    if (focar) janela.__termLab?.focus();
     return;
   }
-  const caixa = document.getElementById("xterm");
-  if (!window.Terminal) {
+  const caixa = exigirElemento(document.getElementById("xterm"), "#xterm");
+  const ConstrutorTerminal = janela.Terminal;
+  if (!ConstrutorTerminal) {
     caixa.textContent = en()
       ? "Terminal failed to load (local package)."
       : "Terminal não carregou (pacote local).";
@@ -3521,7 +3999,7 @@ async function iniciarTerminal(focar = false) {
   } catch {
     /* segue com a stack de reserva */
   }
-  const term = new window.Terminal({
+  const term = new ConstrutorTerminal({
     convertEol: true,
     allowTransparency: true,
     fontFamily:
@@ -3536,21 +4014,25 @@ async function iniciarTerminal(focar = false) {
     scrollback: 500,
     theme: temaTerminal,
   });
+  /** @type {FitAddonXterm | null} */
   let fit = null;
-  if (window.FitAddon) {
-    fit = new window.FitAddon.FitAddon();
+  const pacoteFitAddon = janela.FitAddon;
+  if (pacoteFitAddon) {
+    fit = new pacoteFitAddon.FitAddon();
     term.loadAddon(fit);
   }
-  window.__termLab = term;
+  janela.__termLab = term;
   term.open(caixa);
   fit?.fit();
-  if (fit && window.ResizeObserver) {
-    new ResizeObserver(() => fit.fit()).observe(caixa);
+  const fitTerminal = fit;
+  if (fitTerminal && window.ResizeObserver) {
+    new ResizeObserver(() => fitTerminal.fit()).observe(caixa);
   }
   // Restaurar a aba no reload não rouba o foco (nem rola a página);
   // clicar na aba, sim.
   if (focar) term.focus();
   // Cores ANSI na paleta do site, compartilhadas pelos comandos.
+  /** @type {{ [nome: string]: (texto: string | null) => string }} */
   const cor = {
     cinza: (s) => `\x1b[38;2;161;161;170m${s}\x1b[0m`,
     azul: (s) => `\x1b[38;2;112;186;255m${s}\x1b[0m`,
@@ -3567,6 +4049,7 @@ async function iniciarTerminal(focar = false) {
   let modoJs = false;
   // input() esperando a próxima linha como resposta (programação
   // básica, mais abaixo); prompt vira "> " enquanto espera.
+  /** @type {AguardandoInput | null} */
   let aguardandoInput = null;
   // Cursor dentro da linha (índice em pontos de código): setas
   // laterais movem, inserir/apagar acontece onde o cursor está,
@@ -3591,6 +4074,7 @@ async function iniciarTerminal(focar = false) {
     );
   };
   // Troca linha/cursor, persiste o rascunho e redesenha.
+  /** @param {string} nova @param {number} [novoCursor] */
   const definirLinha = (nova, novoCursor = [...nova].length) => {
     linha = nova;
     cursor = Math.max(0, Math.min(novoCursor, [...linha].length));
@@ -3598,6 +4082,10 @@ async function iniciarTerminal(focar = false) {
     salvarEstadoAgendado();
     redesenhar();
   };
+  /**
+   * @param {"cmd" | "out"} t
+   * @param {string} v
+   */
   const registrar = (t, v) => {
     estado.terminal.transcricao ??= [];
     estado.terminal.transcricao.push({ t, v });
@@ -3606,12 +4094,14 @@ async function iniciarTerminal(focar = false) {
     estado.terminal.rascunho = linha;
     salvarEstado();
   };
+  /** @param {string} texto */
   const imprimir = (texto) => {
     term.writeln(texto);
     registrar("out", texto);
   };
   // Saída que chega depois do prompt (Promise resolvida): escreve
   // por cima da linha atual e redesenha o prompt com o rascunho.
+  /** @param {string} texto */
   const imprimirAssincrono = (texto) => {
     term.write(`\r\x1b[K${texto}\r\n`);
     registrar("out", texto);
@@ -3651,6 +4141,11 @@ async function iniciarTerminal(focar = false) {
   // variável declarada sobrevive entre execuções e erro não quebra
   // o terminal. É a página do próprio visitante — mesmo poder (e
   // mesmo risco) do console que ele já tem no navegador.
+  /**
+   * @param {unknown} v
+   * @param {number} [nivel]
+   * @returns {string}
+   */
   const formatarValor = (v, nivel = 0) => {
     if (typeof v === "string") return nivel ? JSON.stringify(v) : `'${v}'`;
     if (v === null) return "null";
@@ -3671,7 +4166,8 @@ async function iniciarTerminal(focar = false) {
       return `[ ${itens}${v.length > 20 ? ", …" : ""} ]`;
     }
     if (typeof v === "object") {
-      if (typeof v.then === "function") return "Promise { <pending> }";
+      if (typeof (/** @type {{ then?: unknown }} */ (v).then) === "function")
+        return "Promise { <pending> }";
       try {
         const json = JSON.stringify(v, null, nivel ? 0 : 2);
         if (json) return json.length > 800 ? `${json.slice(0, 800)}…` : json;
@@ -3682,29 +4178,39 @@ async function iniciarTerminal(focar = false) {
     }
     return String(v);
   };
+  /** @param {unknown[]} args */
   const formatarLog = (args) =>
     args.map((a) => (typeof a === "string" ? a : formatarValor(a))).join(" ");
+  /** @param {string} codigo */
   function rodarJs(codigo) {
+    /** @type {string[]} */
     const linhas = [];
     const consoleFalso = {
+      /** @param {unknown[]} a */
       log: (...a) => {
         linhas.push(formatarLog(a));
       },
+      /** @param {unknown[]} a */
       info: (...a) => {
         linhas.push(formatarLog(a));
       },
+      /** @param {unknown[]} a */
       debug: (...a) => {
         linhas.push(cor.cinza(formatarLog(a)));
       },
+      /** @param {unknown[]} a */
       warn: (...a) => {
         linhas.push(cor.ambar(formatarLog(a)));
       },
+      /** @param {unknown[]} a */
       error: (...a) => {
         linhas.push(cor.vermelho(formatarLog(a)));
       },
+      /** @param {unknown} v */
       dir: (v) => {
         linhas.push(formatarValor(v));
       },
+      /** @param {unknown} v */
       table: (v) => {
         linhas.push(formatarValor(v));
       },
@@ -3741,8 +4247,10 @@ async function iniciarTerminal(focar = false) {
       const resultado = avaliar(consoleFalso, projetos, transformado);
       if (resultado && typeof resultado.then === "function") {
         resultado.then(
-          (v) => imprimirAssincrono(cor.cinza("← ") + formatarValor(v)),
-          (e) => imprimirAssincrono(cor.vermelho(`← ${formatarValor(e)}`)),
+          /** @param {unknown} v */ (v) =>
+            imprimirAssincrono(cor.cinza("← ") + formatarValor(v)),
+          /** @param {unknown} e */ (e) =>
+            imprimirAssincrono(cor.vermelho(`← ${formatarValor(e)}`)),
         );
       }
       linhas.push(cor.cinza("← ") + formatarValor(resultado));
@@ -3773,6 +4281,7 @@ async function iniciarTerminal(focar = false) {
   // Variáveis da programação básica (interpretador mais abaixo,
   // depois da matemática): restauradas do estado e sincronizadas
   // com o escopo da matemática — a = 5 vale pros dois lados.
+  /** @type {{ [nome: string]: ValorPrograma }} */
   const variaveisProg = { ...estado.terminal.programa.variaveis };
   const constantesProg = new Set(estado.terminal.programa.constantes);
 
@@ -3783,13 +4292,18 @@ async function iniciarTerminal(focar = false) {
   // a sintaxe daqui), parser próprio dá conta do mesmo conjunto.
   // Convenções de escola: log é base 10 (ln é o natural) e
   // sin/cos/tan trabalham em graus — sin(30) = 0,5.
+  /** @type {{ [nome: string]: ValorMatematico }} */
   const escopoMatematica = {};
   for (const [nome, valor] of Object.entries(variaveisProg)) {
     if (typeof valor === "number") escopoMatematica[nome] = valor;
   }
+  /** @type {ValorMatematico | null} */
   let ultimoResultado = null;
+  /** @param {number} x */
   const paraRadianos = (x) => (x * Math.PI) / 180;
+  /** @param {number} x */
   const paraGraus = (x) => (x * 180) / Math.PI;
+  /** @param {number} n */
   const fatorial = (n) => {
     if (!Number.isInteger(n) || n < 0 || n > 170) {
       throw new Error(
@@ -3802,6 +4316,7 @@ async function iniciarTerminal(focar = false) {
     for (let i = 2; i <= n; i += 1) resultado *= i;
     return resultado;
   };
+  /** @type {{ [nome: string]: FuncaoMatematicaPropria }} */
   const funcoesMatematica = {
     sqrt: Math.sqrt,
     raiz: Math.sqrt,
@@ -3828,7 +4343,9 @@ async function iniciarTerminal(focar = false) {
     fatorial,
     fat: fatorial,
   };
+  /** @type {{ [nome: string]: number }} */
   const constantesMatematica = { pi: Math.PI, e: Math.E, tau: Math.PI * 2 };
+  /** @param {number} n */
   const formatarNumero = (n) => {
     if (Number.isNaN(n)) {
       throw new Error(
@@ -3845,6 +4362,7 @@ async function iniciarTerminal(focar = false) {
     if (!en()) texto = texto.replace(".", ",");
     return texto;
   };
+  /** @param {ValorMatematico} v */
   const formatarResultado = (v) => {
     if (typeof v === "number") return formatarNumero(v);
     if (v && typeof v === "object" && "re" in v && "im" in v) {
@@ -3858,15 +4376,17 @@ async function iniciarTerminal(focar = false) {
     }
     return String(v);
   };
+  /** @param {unknown} erro */
   const erroMatematica = (erro) =>
     cor.vermelho(
       en()
-        ? `math: ${erro.message} — try help math`
-        : `matemática: ${erro.message} — tenta help matematica`,
+        ? `math: ${mensagemDeErro(erro)} — try help math`
+        : `matemática: ${mensagemDeErro(erro)} — tenta help matematica`,
     );
   // x entre dois operandos é multiplicação: 2x10, 2 x 10,
   // 3x(1+2), (1+2)x3. Em equação x é a incógnita (2x+4=10,
   // 2x(x+1)=0), por isso tentarEquacao desliga o alias.
+  /** @param {string} texto @param {boolean} [aliasX] */
   const normalizarExpressao = (texto, aliasX = true) => {
     const base = texto
       .trim()
@@ -3888,6 +4408,11 @@ async function iniciarTerminal(focar = false) {
   // no fim (50% = 0,5) e as funções acima. Vírgula separa
   // argumento (log(8,2)); se isso não fechar, tenta vírgula
   // decimal (2,5+1).
+  /**
+   * @param {string} original
+   * @param {boolean} [virgulaDecimal]
+   * @returns {number}
+   */
   function avaliarExpressaoPropria(original, virgulaDecimal = false) {
     const expr = virgulaDecimal
       ? original.replace(/(\d),(\d)/g, "$1.$2")
@@ -3907,6 +4432,7 @@ async function iniciarTerminal(focar = false) {
           : `não consegui ler "${original}"`,
       );
     };
+    /** @returns {number} */
     function primario() {
       const atual = olhar();
       if (atual === undefined) falhar();
@@ -3932,6 +4458,7 @@ async function iniciarTerminal(focar = false) {
         const id = casaNome[0];
         if (olhar() === "(") {
           pos += 1;
+          /** @type {number[]} */
           const args = [];
           if (olhar() !== ")") {
             args.push(expressao());
@@ -3959,7 +4486,7 @@ async function iniciarTerminal(focar = false) {
                 : "ainda não há resultado anterior",
             );
           }
-          return ultimoResultado;
+          return /** @type {number} */ (ultimoResultado);
         }
         if (typeof escopoMatematica[id] === "number") {
           return escopoMatematica[id];
@@ -3971,6 +4498,7 @@ async function iniciarTerminal(focar = false) {
       }
       return falhar();
     }
+    /** @returns {number} */
     function potencia() {
       let base = primario();
       for (;;) {
@@ -3992,6 +4520,7 @@ async function iniciarTerminal(focar = false) {
       }
       return base;
     }
+    /** @returns {number} */
     function unario() {
       const atual = olhar();
       if (atual === "-") {
@@ -4004,6 +4533,7 @@ async function iniciarTerminal(focar = false) {
       }
       return potencia();
     }
+    /** @returns {number} */
     function termo() {
       let v = unario();
       for (;;) {
@@ -4021,6 +4551,7 @@ async function iniciarTerminal(focar = false) {
       }
       return v;
     }
+    /** @returns {number} */
     function expressao() {
       let v = termo();
       for (;;) {
@@ -4037,22 +4568,24 @@ async function iniciarTerminal(focar = false) {
     if (olhar() !== undefined) falhar();
     return valor;
   }
+  /** @param {string} original @returns {ValorMatematico} */
   function calcularExpressao(original) {
     const expr = normalizarExpressao(original);
-    if (window.math?.evaluate) {
+    const mathJs = janela.math;
+    if (mathJs?.evaluate) {
       try {
         const escopo = {
           ...funcoesMatematica,
           ...escopoMatematica,
           // sqrt do math.js devolve complexo (sqrt(-1) = i);
           // o Math.sqrt da reserva devolveria NaN.
-          sqrt: window.math.sqrt,
-          raiz: window.math.sqrt,
+          sqrt: mathJs.sqrt,
+          raiz: mathJs.sqrt,
           ...(ultimoResultado === null
             ? {}
             : { ans: ultimoResultado, resultado: ultimoResultado }),
         };
-        const valor = window.math.evaluate(expr.replace(/;/g, ","), escopo);
+        const valor = mathJs.evaluate(expr.replace(/;/g, ","), escopo);
         if (
           typeof valor !== "number" &&
           !(valor && typeof valor === "object" && "re" in valor)
@@ -4079,7 +4612,9 @@ async function iniciarTerminal(focar = false) {
       }
     }
   }
+  /** @param {string} texto */
   const numeroSolto = (texto) => Number(texto.replace(",", "."));
+  /** @param {string} texto @returns {string | null} */
   function tentarRegra(texto) {
     const limpo = texto
       .toLowerCase()
@@ -4129,14 +4664,17 @@ async function iniciarTerminal(focar = false) {
         const [a, b, c, d] = lados.map((l) =>
           l === "x" ? null : numeroSolto(l),
         );
+        // Exatamente um lado é x; os outros três são números.
         const x =
-          a === null
+          a === null && b !== null && c !== null && d !== null
             ? (b * c) / d
-            : b === null
+            : b === null && a !== null && c !== null && d !== null
               ? (a * d) / c
-              : c === null
+              : c === null && a !== null && b !== null && d !== null
                 ? (a * d) / b
-                : (b * c) / a;
+                : a !== null && b !== null && c !== null
+                  ? (b * c) / a
+                  : Number.NaN;
         ultimoResultado = x;
         return `${cor.cinza("← ")}${formatarNumero(x)}`;
       }
@@ -4150,6 +4688,7 @@ async function iniciarTerminal(focar = false) {
     }
     return null;
   }
+  /** @param {string} texto @returns {string | null} */
   function tentarEquacao(texto) {
     const semPrefixo = texto.replace(
       /^(?:equa[cç][aã]o(?: de segundo grau)?|equation)\s+/i,
@@ -4173,7 +4712,9 @@ async function iniciarTerminal(focar = false) {
       return null; // x no denominador: proporção já tratou o caso simples
     }
     const [esquerda, direita] = expr.split("=");
+    /** @param {number} valor */
     const f = (valor) => {
+      /** @param {string} lado */
       const substituir = (lado) =>
         lado
           .replace(/(\d)\s*x/g, "$1*x")
@@ -4202,6 +4743,7 @@ async function iniciarTerminal(focar = false) {
           : "aqui só equação de primeiro e segundo grau",
       );
     }
+    /** @param {number} v */
     const limpar = (v) => (Math.abs(v) < 1e-12 ? 0 : v);
     a = limpar(a);
     b = limpar(b);
@@ -4249,6 +4791,7 @@ async function iniciarTerminal(focar = false) {
           `x2 = ${formatarNumero(x2)}`,
         ].join("\n");
   }
+  /** @param {string} texto */
   function calcularMatematica(texto) {
     const regra = tentarRegra(texto);
     if (regra !== null) return regra;
@@ -4262,8 +4805,8 @@ async function iniciarTerminal(focar = false) {
     const porcentagem = limpo.match(/^(.+?)%\s+(?:de|of)\s+(.+)$/);
     if (porcentagem) {
       const valor =
-        (calcularExpressao(porcentagem[1]) / 100) *
-        calcularExpressao(porcentagem[2]);
+        (Number(calcularExpressao(porcentagem[1])) / 100) *
+        Number(calcularExpressao(porcentagem[2]));
       ultimoResultado = valor;
       return `${cor.cinza("← ")}${formatarResultado(valor)}`;
     }
@@ -4321,6 +4864,7 @@ async function iniciarTerminal(focar = false) {
     "to",
     "as",
   ]);
+  /** @param {string} texto */
   function ehMatematica(texto) {
     const limpo = texto
       .toLowerCase()
@@ -4354,7 +4898,8 @@ async function iniciarTerminal(focar = false) {
     // Só sequestra a linha se todo nome for de matemática —
     // "2 bananas" continua comando não encontrado.
     return (semAlias.match(/[a-z_][a-z0-9_]*/g) ?? []).every(
-      (nome) => nomesMatematica.has(nome) || nome in escopoMatematica,
+      /** @param {string} nome */ (nome) =>
+        nomesMatematica.has(nome) || nome in escopoMatematica,
     );
   }
   const textoAjudaMatematica = () =>
@@ -4397,19 +4942,29 @@ async function iniciarTerminal(focar = false) {
   // Interpretador próprio pequeno, sem eval, com limite de passos
   // e de saída pra um while infinito não travar a página. Erro
   // imprime e segue o jogo; variável e função persistem no reload.
+  /** @param {string} pt @param {string} textoEn */
   const erroProg = (pt, textoEn) => new Error(en() ? textoEn : pt);
+  /** @param {string} s */
   const semAcento = (s) =>
     s
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "");
+  /**
+   * @param {ValorPrograma} v
+   * @returns {v is FuncaoProg}
+   */
   const ehFuncaoProg = (v) =>
-    Boolean(v && typeof v === "object" && v.__progFuncao);
+    Boolean(
+      v && typeof v === "object" && /** @type {FuncaoProg} */ (v).__progFuncao,
+    );
+  /** @param {ValorPrograma | undefined} v */
   const tipoProg = (v) => {
     if (v === null || v === undefined) return en() ? "null" : "nulo";
     if (Array.isArray(v)) return en() ? "list" : "lista";
     if (ehFuncaoProg(v) || typeof v === "function")
       return en() ? "function" : "função";
+    /** @type {{ [tipo: string]: string }} */
     const mapa = en()
       ? {
           number: "number",
@@ -4425,6 +4980,11 @@ async function iniciarTerminal(focar = false) {
         };
     return mapa[typeof v] ?? typeof v;
   };
+  /**
+   * @param {ValorPrograma | undefined} v
+   * @param {boolean} [detalhado]
+   * @returns {string}
+   */
   const formatarProg = (v, detalhado = false) => {
     if (typeof v === "string") return detalhado ? JSON.stringify(v) : v;
     if (v === null || v === undefined) return en() ? "null" : "nulo";
@@ -4448,6 +5008,7 @@ async function iniciarTerminal(focar = false) {
     }
     return String(v);
   };
+  /** @param {ValorPrograma | undefined} v */
   const verdadeiroProg = (v) =>
     !(
       v === false ||
@@ -4458,11 +5019,22 @@ async function iniciarTerminal(focar = false) {
       (Array.isArray(v) && v.length === 0)
     );
 
+  /** @param {string} codigo @returns {TokenProg[]} */
   function tokenizarProg(codigo) {
+    /** @type {TokenProg[]} */
     const tokens = [];
     let i = 0;
+    /**
+     * @param {TokenProg["tipo"]} tipo
+     * @param {string | number} valor
+     * @param {number} inicio
+     * @param {number} fim
+     * @param {{ [campo: string]: string | number }} [extra]
+     */
     const empurrar = (tipo, valor, inicio, fim, extra = {}) =>
-      tokens.push({ tipo, valor, inicio, fim, ...extra });
+      tokens.push(
+        /** @type {TokenProg} */ ({ tipo, valor, inicio, fim, ...extra }),
+      );
     while (i < codigo.length) {
       const c = codigo[i];
       if (c === " " || c === "\t" || c === "\n" || c === "\r") {
@@ -4488,8 +5060,9 @@ async function iniciarTerminal(focar = false) {
         const casa = codigo
           .slice(i)
           .match(/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/);
-        i += casa[0].length;
-        empurrar("numero", Number(casa[0]), inicio, i);
+        const textoCasa = casa?.[0] ?? "";
+        i += textoCasa.length;
+        empurrar("numero", Number(textoCasa), inicio, i);
         // 2x10 multiplica aqui também, igual na matemática.
         if (
           (codigo[i] === "x" || codigo[i] === "X") &&
@@ -4541,8 +5114,9 @@ async function iniciarTerminal(focar = false) {
       }
       if (/[\p{L}_$]/u.test(c)) {
         const casa = codigo.slice(i).match(/^[\p{L}_$][\p{L}\p{N}_$]*/u);
-        i += casa[0].length;
-        empurrar("nome", casa[0], inicio, i);
+        const textoCasa = casa?.[0] ?? "";
+        i += textoCasa.length;
+        empurrar("nome", textoCasa, inicio, i);
         continue;
       }
       const duplo = codigo.slice(i, i + 2);
@@ -4582,6 +5156,7 @@ async function iniciarTerminal(focar = false) {
     return tokens;
   }
 
+  /** @param {string} codigo @returns {DeclaracaoProg[]} */
   function analisarProg(codigo) {
     const tokens = tokenizarProg(codigo);
     let pos = 0;
@@ -4589,16 +5164,25 @@ async function iniciarTerminal(focar = false) {
     let dentroColon = 0;
     const atual = () => tokens[pos];
     const olhar = (n = 1) => tokens[Math.min(pos + n, tokens.length - 1)];
+    /** @param {string} s @param {TokenProg} [t] */
     const ehSimbolo = (s, t = atual()) => t.tipo === "simbolo" && t.valor === s;
-    const ehPalavra = (...palavras) =>
-      atual().tipo === "nome" && palavras.includes(semAcento(atual().valor));
+    /** @param {string[]} palavras */
+    const ehPalavra = (...palavras) => {
+      const tokenAtual = atual();
+      return (
+        tokenAtual.tipo === "nome" &&
+        palavras.includes(semAcento(tokenAtual.valor))
+      );
+    };
     const consumir = () => tokens[pos++];
+    /** @param {TokenProg} t */
     const descrever = (t) =>
       t.tipo === "fim"
         ? en()
           ? "end of line"
           : "fim da linha"
         : `"${t.valor}"`;
+    /** @param {string} s */
     const esperarSimbolo = (s) => {
       if (!ehSimbolo(s)) {
         throw erroProg(
@@ -4612,6 +5196,7 @@ async function iniciarTerminal(focar = false) {
       while (ehSimbolo(";")) pos += 1;
     };
 
+    /** @returns {DeclaracaoProg[]} */
     function bloco() {
       if (ehSimbolo("{")) {
         pos += 1;
@@ -4629,6 +5214,8 @@ async function iniciarTerminal(focar = false) {
         // de um if dentro do for cairia dentro do if.
         if (dentroChaves > 0 || dentroColon > 0) return [declaracao()];
         dentroColon += 1;
+        /** @type {DeclaracaoProg[]} */
+        /** @type {DeclaracaoProg[]} */
         const stmts = [];
         pularSeparadores();
         while (
@@ -4644,6 +5231,7 @@ async function iniciarTerminal(focar = false) {
       }
       return [declaracao()];
     }
+    /** @returns {DeclaracaoProg[]} */
     function lista() {
       const stmts = [];
       pularSeparadores();
@@ -4653,8 +5241,10 @@ async function iniciarTerminal(focar = false) {
       }
       return stmts;
     }
+    /** @returns {ParametroProg[]} */
     function parametros() {
       esperarSimbolo("(");
+      /** @type {ParametroProg[]} */
       const params = [];
       if (!ehSimbolo(")")) {
         for (;;) {
@@ -4664,7 +5254,8 @@ async function iniciarTerminal(focar = false) {
               `parameter needs a name, found ${descrever(atual())}`,
             );
           }
-          const nome = consumir().valor;
+          const nome = /** @type {string} */ (consumir().valor);
+          /** @type {ExpressaoProg | null} */
           let padrao = null;
           if (ehSimbolo("=")) {
             pos += 1;
@@ -4678,11 +5269,13 @@ async function iniciarTerminal(focar = false) {
       esperarSimbolo(")");
       return params;
     }
+    /** @returns {DeclaracaoProg} */
     function analisarSe() {
       consumir(); // if / se / elif
       const condicao = expressao();
       const entao = bloco();
       pularSeparadores();
+      /** @type {DeclaracaoProg[] | null} */
       let senao = null;
       if (ehPalavra("elif")) {
         senao = [analisarSe()];
@@ -4692,6 +5285,7 @@ async function iniciarTerminal(focar = false) {
       }
       return { tipo: "se", condicao, entao, senao };
     }
+    /** @returns {DeclaracaoProg} */
     function analisarPara() {
       consumir(); // for / para
       // JS: for (let i = 0; i < 5; i++) { ... }
@@ -4711,6 +5305,7 @@ async function iniciarTerminal(focar = false) {
           pos += 1;
           const inicio = ehSimbolo(";") ? null : declaracao();
           esperarSimbolo(";");
+          /** @type {ExpressaoProg} */
           const condicao = ehSimbolo(";")
             ? { tipo: "bool", valor: true }
             : expressao();
@@ -4726,7 +5321,7 @@ async function iniciarTerminal(focar = false) {
           "usage: for i in range(5): print(i)",
         );
       }
-      const variavel = consumir().valor;
+      const variavel = /** @type {string} */ (consumir().valor);
       if (ehPalavra("in", "em")) {
         consumir();
         const iteravel = expressao();
@@ -4743,6 +5338,7 @@ async function iniciarTerminal(focar = false) {
         }
         consumir();
         const ate = expressao();
+        /** @type {ExpressaoProg | null} */
         let passo = null;
         if (ehPalavra("step", "passo")) {
           consumir();
@@ -4762,10 +5358,14 @@ async function iniciarTerminal(focar = false) {
         "usage: for i in range(5): print(i) — or for i = 1 to 5: print(i)",
       );
     }
+    /** @returns {DeclaracaoProg} */
     function declaracao() {
       pularSeparadores();
       if (ehPalavra("let", "const", "var")) {
-        const constante = semAcento(consumir().valor) === "const";
+        const constante =
+          semAcento(/** @type {string} */ (consumir().valor)) === "const";
+        /** @type {{ nome: string, valor: ExpressaoProg }[]} */
+        /** @type {{ nome: string, valor: ExpressaoProg }[]} */
         const itens = [];
         for (;;) {
           if (atual().tipo !== "nome") {
@@ -4774,7 +5374,8 @@ async function iniciarTerminal(focar = false) {
               `variable needs a name, found ${descrever(atual())}`,
             );
           }
-          const nome = consumir().valor;
+          const nome = /** @type {string} */ (consumir().valor);
+          /** @type {ExpressaoProg} */
           let valor = { tipo: "nulo" };
           if (ehSimbolo("=")) {
             pos += 1;
@@ -4800,7 +5401,7 @@ async function iniciarTerminal(focar = false) {
       ) {
         const inicio = atual().inicio;
         consumir();
-        const nome = consumir().valor;
+        const nome = /** @type {string} */ (consumir().valor);
         const params = parametros();
         const corpo = bloco();
         return {
@@ -4813,6 +5414,7 @@ async function iniciarTerminal(focar = false) {
       }
       if (ehPalavra("return", "retorne", "retorna")) {
         consumir();
+        /** @type {ExpressaoProg} */
         const valor =
           atual().tipo === "fim" ||
           ehSimbolo(";") ||
@@ -4832,18 +5434,22 @@ async function iniciarTerminal(focar = false) {
       }
       return { tipo: "expressao", expr: expressao() };
     }
+    /** @returns {ExpressaoProg} */
     function expressao() {
       const esq = ou();
       if (
         atual().tipo === "simbolo" &&
-        ["=", "+=", "-=", "*=", "/=", "%="].includes(atual().valor) &&
+        ["=", "+=", "-=", "*=", "/=", "%="].includes(
+          /** @type {string} */ (atual().valor),
+        ) &&
         ["nome", "indice", "propriedade"].includes(esq.tipo)
       ) {
-        const op = consumir().valor;
+        const op = /** @type {string} */ (consumir().valor);
         return { tipo: "atribuicao", alvo: esq, op, valor: expressao() };
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function ou() {
       let esq = e();
       while (ehPalavra("or", "ou") || ehSimbolo("||")) {
@@ -4852,6 +5458,7 @@ async function iniciarTerminal(focar = false) {
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function e() {
       let esq = comparacao();
       while (ehPalavra("and", "e") || ehSimbolo("&&")) {
@@ -4860,14 +5467,17 @@ async function iniciarTerminal(focar = false) {
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function comparacao() {
       let esq = soma();
       for (;;) {
         if (
           atual().tipo === "simbolo" &&
-          ["==", "!=", "<", "<=", ">", ">="].includes(atual().valor)
+          ["==", "!=", "<", "<=", ">", ">="].includes(
+            /** @type {string} */ (atual().valor),
+          )
         ) {
-          const op = consumir().valor;
+          const op = /** @type {string} */ (consumir().valor);
           esq = { tipo: "binario", op, esq, dir: soma() };
         } else if (ehPalavra("in", "em")) {
           consumir();
@@ -4876,22 +5486,24 @@ async function iniciarTerminal(focar = false) {
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function soma() {
       let esq = termo();
       while (ehSimbolo("+") || ehSimbolo("-")) {
-        const op = consumir().valor;
+        const op = /** @type {string} */ (consumir().valor);
         esq = { tipo: "binario", op, esq, dir: termo() };
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function termo() {
       let esq = unario();
       for (;;) {
         if (
           atual().tipo === "simbolo" &&
-          ["*", "/", "//", "%"].includes(atual().valor)
+          ["*", "/", "//", "%"].includes(/** @type {string} */ (atual().valor))
         ) {
-          const op = consumir().valor;
+          const op = /** @type {string} */ (consumir().valor);
           esq = { tipo: "binario", op, esq, dir: unario() };
         } else if (
           // Multiplicação implícita contida: 2(3+4), 2pi, (2)(3).
@@ -4899,7 +5511,9 @@ async function iniciarTerminal(focar = false) {
             ["numero", "texto", "grupo", "lista"].includes(esq.tipo)) ||
           (esq.tipo === "numero" &&
             atual().tipo === "nome" &&
-            (["pi", "e", "tau"].includes(semAcento(atual().valor)) ||
+            (["pi", "e", "tau"].includes(
+              semAcento(/** @type {string} */ (atual().valor)),
+            ) ||
               atual().valor in variaveisProg))
         ) {
           esq = { tipo: "binario", op: "*", esq, dir: unario() };
@@ -4907,9 +5521,10 @@ async function iniciarTerminal(focar = false) {
       }
       return esq;
     }
+    /** @returns {ExpressaoProg} */
     function unario() {
       if (ehSimbolo("-") || ehSimbolo("+")) {
-        const op = consumir().valor;
+        const op = /** @type {string} */ (consumir().valor);
         return { tipo: "unario", op, valor: unario() };
       }
       if (ehSimbolo("!") || ehPalavra("not", "nao")) {
@@ -4917,15 +5532,16 @@ async function iniciarTerminal(focar = false) {
         return { tipo: "unario", op: "not", valor: unario() };
       }
       if ((ehSimbolo("++") || ehSimbolo("--")) && olhar().tipo === "nome") {
-        const op = consumir().valor;
+        const op = /** @type {string} */ (consumir().valor);
         return {
           tipo: "incremento",
-          nome: consumir().valor,
+          nome: /** @type {string} */ (consumir().valor),
           delta: op === "++" ? 1 : -1,
         };
       }
       return potencia();
     }
+    /** @returns {ExpressaoProg} */
     function potencia() {
       const base = posfixo();
       if (ehSimbolo("**") || ehSimbolo("^")) {
@@ -4934,11 +5550,13 @@ async function iniciarTerminal(focar = false) {
       }
       return base;
     }
+    /** @returns {ExpressaoProg} */
     function posfixo() {
       let no = primario();
       for (;;) {
         if (ehSimbolo("(")) {
           pos += 1;
+          /** @type {ExpressaoProg[]} */
           const args = [];
           if (!ehSimbolo(")")) {
             args.push(expressao());
@@ -4952,6 +5570,7 @@ async function iniciarTerminal(focar = false) {
           no = { tipo: "chamada", funcao: no, args };
         } else if (ehSimbolo("[")) {
           pos += 1;
+          /** @type {ExpressaoProg | null} */
           const de = ehSimbolo(":") ? null : expressao();
           if (ehSimbolo(":")) {
             pos += 1;
@@ -4970,9 +5589,13 @@ async function iniciarTerminal(focar = false) {
               `expected a name after the dot, found ${descrever(atual())}`,
             );
           }
-          no = { tipo: "propriedade", objeto: no, nome: consumir().valor };
+          no = {
+            tipo: "propriedade",
+            objeto: no,
+            nome: /** @type {string} */ (consumir().valor),
+          };
         } else if ((ehSimbolo("++") || ehSimbolo("--")) && no.tipo === "nome") {
-          const op = consumir().valor;
+          const op = /** @type {string} */ (consumir().valor);
           no = {
             tipo: "incremento",
             nome: no.nome,
@@ -4982,6 +5605,7 @@ async function iniciarTerminal(focar = false) {
       }
       return no;
     }
+    /** @returns {ExpressaoProg} */
     function primario() {
       const t = atual();
       if (t.tipo === "numero") {
@@ -5016,6 +5640,8 @@ async function iniciarTerminal(focar = false) {
         ) {
           const params = parametros();
           esperarSimbolo("=>");
+          /** @type {DeclaracaoProg[]} */
+          /** @type {DeclaracaoProg[]} */
           const corpo = ehSimbolo("{")
             ? bloco()
             : [{ tipo: "retorno", valor: expressao() }];
@@ -5042,6 +5668,7 @@ async function iniciarTerminal(focar = false) {
       }
       if (ehSimbolo("[")) {
         pos += 1;
+        /** @type {ExpressaoProg[]} */
         const itens = [];
         if (!ehSimbolo("]")) {
           itens.push(expressao());
@@ -5056,6 +5683,7 @@ async function iniciarTerminal(focar = false) {
       }
       if (ehSimbolo("{")) {
         pos += 1;
+        /** @type {{ chave: string, valor: ExpressaoProg }[]} */
         const itens = [];
         if (!ehSimbolo("}")) {
           for (;;) {
@@ -5095,14 +5723,19 @@ async function iniciarTerminal(focar = false) {
         }
         if (["function", "def", "funcao"].includes(palavra)) {
           consumir();
-          const nome = atual().tipo === "nome" ? consumir().valor : null;
+          const nome =
+            atual().tipo === "nome"
+              ? /** @type {string} */ (consumir().valor)
+              : null;
           const params = parametros();
           const corpo = bloco();
           return { tipo: "funcaoExpr", nome, params, corpo };
         }
         if (ehSimbolo("=>", olhar())) {
-          const nome = consumir().valor;
+          const nome = /** @type {string} */ (consumir().valor);
           consumir(); // =>
+          /** @type {DeclaracaoProg[]} */
+          /** @type {DeclaracaoProg[]} */
           const corpo = ehSimbolo("{")
             ? bloco()
             : [{ tipo: "retorno", valor: expressao() }];
@@ -5131,12 +5764,18 @@ async function iniciarTerminal(focar = false) {
     return stmts;
   }
 
+  /** @type {AmbienteProg} */
   const ambienteGlobalProg = {
     vars: variaveisProg,
     constantes: constantesProg,
     pai: null,
   };
   function salvarPrograma() {
+    /**
+     * @param {ValorPrograma} v
+     * @param {number} [nivel]
+     * @returns {ValorPersistido}
+     */
     const persistivel = (v, nivel = 0) => {
       if (v === null || typeof v === "boolean" || typeof v === "string")
         return v;
@@ -5153,7 +5792,9 @@ async function iniciarTerminal(focar = false) {
       }
       return null;
     };
+    /** @type {{ [nome: string]: ValorPersistido }} */
     const variaveis = {};
+    /** @type {{ [nome: string]: string }} */
     const funcoes = {};
     for (const [nome, valor] of Object.entries(variaveisProg).slice(0, 50)) {
       if (ehFuncaoProg(valor)) {
@@ -5171,12 +5812,20 @@ async function iniciarTerminal(focar = false) {
     estado.terminal.programa = programa;
     salvarEstado();
   }
+  /**
+   * @param {AmbienteProg} env
+   * @param {string} nome
+   * @returns {AmbienteProg | null}
+   */
   const buscarAmbiente = (env, nome) => {
-    for (let e = env; e; e = e.pai) {
+    /** @type {AmbienteProg | null} */
+    let e = env;
+    for (; e; e = e.pai) {
       if (nome in e.vars) return e;
     }
     return null;
   };
+  /** @param {AmbienteProg} env @param {string} nome @param {ValorPrograma} valor @returns {ValorPrograma} */
   function atribuirProg(env, nome, valor) {
     const dono = buscarAmbiente(env, nome) ?? env;
     if (dono.constantes.has(nome)) {
@@ -5191,6 +5840,7 @@ async function iniciarTerminal(focar = false) {
     }
     return valor;
   }
+  /** @param {AmbienteProg} env @param {string} nome @returns {ValorPrograma} */
   function lerNomeProg(env, nome) {
     const dono = buscarAmbiente(env, nome);
     if (dono) return dono.vars[nome];
@@ -5212,6 +5862,7 @@ async function iniciarTerminal(focar = false) {
       `unknown variable: ${nome} — create it with ${nome} = value`,
     );
   }
+  /** @param {ValorPrograma} v @param {string} contexto @returns {number} */
   const numeroProg = (v, contexto) => {
     if (typeof v === "number") return v;
     if (typeof v === "boolean") return v ? 1 : 0;
@@ -5220,6 +5871,7 @@ async function iniciarTerminal(focar = false) {
       `${contexto} needs a number, got ${tipoProg(v)}`,
     );
   };
+  /** @param {string} op @param {ValorPrograma} esq @param {ValorPrograma} dir @returns {ValorPrograma} */
   function aplicarOperador(op, esq, dir) {
     if (op === "==" || op === "!=") {
       const igual = JSON.stringify(esq ?? null) === JSON.stringify(dir ?? null);
@@ -5251,12 +5903,12 @@ async function iniciarTerminal(focar = false) {
         );
       }
       return op === "<"
-        ? esq < dir
+        ? /** @type {number} */ (esq) < /** @type {number} */ (dir)
         : op === "<="
-          ? esq <= dir
+          ? /** @type {number} */ (esq) <= /** @type {number} */ (dir)
           : op === ">"
-            ? esq > dir
-            : esq >= dir;
+            ? /** @type {number} */ (esq) > /** @type {number} */ (dir)
+            : /** @type {number} */ (esq) >= /** @type {number} */ (dir);
     }
     if (op === "+") {
       if (typeof esq === "string" || typeof dir === "string") {
@@ -5301,6 +5953,7 @@ async function iniciarTerminal(focar = false) {
     if (op === "**") return a ** b;
     throw erroProg(`operador desconhecido: ${op}`, `unknown operator: ${op}`);
   }
+  /** @param {FuncaoProg} funcao @param {ValorPrograma[]} args @param {ContextoProg} ctx @returns {ValorPrograma} */
   function chamarFuncaoProg(funcao, args, ctx) {
     if (ctx.profundidade >= 100) {
       throw erroProg(
@@ -5315,29 +5968,35 @@ async function iniciarTerminal(focar = false) {
         `${funcao.nome ?? "function"} expects ${funcao.params.length} argument(s), got ${args.length}`,
       );
     }
+    /** @type {AmbienteProg} */
     const env = { vars: {}, constantes: new Set(), pai: funcao.env };
     funcao.params.forEach((param, i) => {
       env.vars[param.nome] =
-        i < args.length ? args[i] : avaliarProg(param.padrao, env, ctx);
+        i < args.length
+          ? args[i]
+          : avaliarProg(/** @type {ExpressaoProg} */ (param.padrao), env, ctx);
     });
     ctx.profundidade += 1;
     try {
       executarListaProg(funcao.corpo, env, ctx);
       return null;
     } catch (sinal) {
-      if (sinal && sinal.__sinal === "retorno") return sinal.valor;
+      const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+      if (sinalProg && sinalProg.__sinal === "retorno")
+        return /** @type {ValorPrograma} */ (sinalProg.valor);
       throw sinal;
     } finally {
       ctx.profundidade -= 1;
     }
   }
+  /** @param {ValorPrograma} objeto @param {string} nome @param {ValorPrograma[]} args @returns {ValorPrograma} */
   function metodoProg(objeto, nome, args) {
     const metodo = semAcento(nome);
     if (typeof objeto === "string") {
       if (["upper", "maiusculas"].includes(metodo)) return objeto.toUpperCase();
       if (["lower", "minusculas"].includes(metodo)) return objeto.toLowerCase();
       if (["strip", "trim"].includes(metodo)) return objeto.trim();
-      if (metodo === "split") return objeto.split(args[0] ?? " ");
+      if (metodo === "split") return objeto.split(String(args[0] ?? " "));
       if (metodo === "replace") {
         return objeto.replaceAll(String(args[0] ?? ""), String(args[1] ?? ""));
       }
@@ -5352,7 +6011,9 @@ async function iniciarTerminal(focar = false) {
       }
       if (["pop", "remover"].includes(metodo)) return objeto.pop() ?? null;
       if (["join", "juntar"].includes(metodo)) {
-        return objeto.map((item) => formatarProg(item)).join(args[0] ?? ", ");
+        return objeto
+          .map((item) => formatarProg(item))
+          .join(String(args[0] ?? ", "));
       }
       if (["includes", "contem"].includes(metodo))
         return objeto.includes(args[0]);
@@ -5365,14 +6026,18 @@ async function iniciarTerminal(focar = false) {
         return objeto;
       }
     }
-    if (objeto && typeof objeto === "object" && ehFuncaoProg(objeto[nome])) {
-      return objeto[nome];
+    if (objeto && typeof objeto === "object") {
+      const registro = /** @type {{ [chave: string]: ValorPrograma }} */ (
+        objeto
+      );
+      if (ehFuncaoProg(registro[nome])) return registro[nome];
     }
     throw erroProg(
       `${tipoProg(objeto)} não tem método ${nome}`,
       `${tipoProg(objeto)} has no method ${nome}`,
     );
   }
+  /** @type {{ [nome: string]: FuncaoEmbutidaProg }} */
   const funcoesEmbutidasProg = {
     print: (args, ctx) => {
       if (ctx.saida.length >= 200) {
@@ -5391,7 +6056,7 @@ async function iniciarTerminal(focar = false) {
         'input goes straight in the line: name = input("Your name? ")',
       );
     },
-    ler: () => funcoesEmbutidasProg.input(),
+    ler: (args, ctx) => funcoesEmbutidasProg.input(args, ctx),
     len: (args) => {
       const v = args[0];
       if (typeof v === "string" || Array.isArray(v)) return v.length;
@@ -5442,6 +6107,7 @@ async function iniciarTerminal(focar = false) {
       const salto = numeroProg(passo, "range");
       if (salto === 0)
         throw erroProg("range com passo zero", "range with zero step");
+      /** @type {number[]} */
       const lista = [];
       for (let v = inicio; salto > 0 ? v < fim : v > fim; v += salto) {
         lista.push(v);
@@ -5463,7 +6129,11 @@ async function iniciarTerminal(focar = false) {
     maior: (args, ctx) => funcoesEmbutidasProg.max(args, ctx),
     sum: (args) => {
       const lista = Array.isArray(args[0]) ? args[0] : args;
-      return lista.reduce((total, v) => total + numeroProg(v, "sum"), 0);
+      return lista.reduce(
+        /** @param {number} total @param {ValorPrograma} v */ (total, v) =>
+          total + numeroProg(v, "sum"),
+        0,
+      );
     },
     soma: (args, ctx) => funcoesEmbutidasProg.sum(args, ctx),
     sorted: (args) => {
@@ -5483,6 +6153,7 @@ async function iniciarTerminal(focar = false) {
         : [...String(args[0] ?? "")].reverse().join(""),
     inverter: (args, ctx) => funcoesEmbutidasProg.reversed(args, ctx),
   };
+  /** @param {ExpressaoProg} no @param {AmbienteProg} env @param {ContextoProg} ctx @returns {ValorPrograma} */
   function avaliarProg(no, env, ctx) {
     ctx.passos += 1;
     if (ctx.passos > 50000) {
@@ -5499,8 +6170,10 @@ async function iniciarTerminal(focar = false) {
       case "nulo":
         return null;
       case "ftexto":
-        return no.valor.replace(/\{([^{}]+)\}/g, (_m, expr) =>
-          formatarProg(avaliarExpressaoProg(expr, env, ctx)),
+        return no.valor.replace(
+          /\{([^{}]+)\}/g,
+          /** @param {string} _m @param {string} expr */ (_m, expr) =>
+            formatarProg(avaliarExpressaoProg(expr, env, ctx)),
         );
       case "lista":
         return no.itens.map((item) => avaliarProg(item, env, ctx));
@@ -5561,20 +6234,36 @@ async function iniciarTerminal(focar = false) {
         if (no.alvo.tipo === "nome") {
           return atribuirProg(env, no.alvo.nome, valor);
         }
-        const objeto = avaliarProg(no.alvo.objeto, env, ctx);
+        const objeto = avaliarProg(
+          /** @type {{ objeto: ExpressaoProg }} */ (no.alvo).objeto,
+          env,
+          ctx,
+        );
         if (no.alvo.tipo === "indice") {
-          const indice = avaliarProg(no.alvo.indice, env, ctx);
+          const indice = avaliarProg(
+            /** @type {ExpressaoProg} */ (no.alvo.indice),
+            env,
+            ctx,
+          );
           if (Array.isArray(objeto)) {
-            objeto[indice < 0 ? objeto.length + indice : indice] = valor;
+            objeto[
+              /** @type {number} */ (indice) < 0
+                ? objeto.length + /** @type {number} */ (indice)
+                : /** @type {number} */ (indice)
+            ] = valor;
             return valor;
           }
           if (objeto && typeof objeto === "object") {
-            objeto[indice] = valor;
+            /** @type {{ [chave: string]: ValorPrograma }} */ (objeto)[
+              String(indice)
+            ] = valor;
             return valor;
           }
         }
         if (objeto && typeof objeto === "object") {
-          objeto[no.alvo.nome] = valor;
+          /** @type {{ [chave: string]: ValorPrograma }} */ (objeto)[
+            /** @type {{ nome: string }} */ (no.alvo).nome
+          ] = valor;
           return valor;
         }
         throw erroProg(
@@ -5584,22 +6273,30 @@ async function iniciarTerminal(focar = false) {
       }
       case "indice": {
         const objeto = avaliarProg(no.objeto, env, ctx);
-        const indice = avaliarProg(no.indice, env, ctx);
+        const indice = avaliarProg(
+          /** @type {ExpressaoProg} */ (no.indice),
+          env,
+          ctx,
+        );
         if (typeof objeto === "string" || Array.isArray(objeto)) {
           const posicao =
             typeof indice === "number" && indice < 0
               ? objeto.length + indice
               : indice;
-          if (!(posicao in objeto)) {
+          if (!(String(posicao) in Object(objeto))) {
             throw erroProg(
               `índice fora do alcance: ${formatarProg(indice)}`,
               `index out of range: ${formatarProg(indice)}`,
             );
           }
-          return objeto[posicao];
+          return objeto[/** @type {number} */ (posicao)];
         }
         if (objeto && typeof objeto === "object") {
-          return objeto[indice] ?? null;
+          return (
+            /** @type {{ [chave: string]: ValorPrograma }} */ (objeto)[
+              String(indice)
+            ] ?? null
+          );
         }
         throw erroProg(
           `${tipoProg(objeto)} não tem índice`,
@@ -5616,7 +6313,10 @@ async function iniciarTerminal(focar = false) {
         }
         const de = no.de ? avaliarProg(no.de, env, ctx) : undefined;
         const ate = no.ate ? avaliarProg(no.ate, env, ctx) : undefined;
-        return objeto.slice(de, ate);
+        return objeto.slice(
+          /** @type {number | undefined} */ (de),
+          /** @type {number | undefined} */ (ate),
+        );
       }
       case "propriedade": {
         const objeto = avaliarProg(no.objeto, env, ctx);
@@ -5626,7 +6326,11 @@ async function iniciarTerminal(focar = false) {
           }
         }
         if (objeto && typeof objeto === "object") {
-          return objeto[no.nome] ?? null;
+          return (
+            /** @type {{ [chave: string]: ValorPrograma }} */ (objeto)[
+              no.nome
+            ] ?? null
+          );
         }
         throw erroProg(
           `${tipoProg(objeto)} não tem propriedade ${no.nome}`,
@@ -5654,8 +6358,13 @@ async function iniciarTerminal(focar = false) {
         }
         const callee = avaliarProg(no.funcao, env, ctx);
         if (ehFuncaoProg(callee)) return chamarFuncaoProg(callee, args, ctx);
-        if (callee?.__embutida) {
-          return funcoesEmbutidasProg[callee.__embutida](args, ctx);
+        const embutida =
+          callee && typeof callee === "object" && !Array.isArray(callee)
+            ? /** @type {{ [chave: string]: ValorPrograma }} */ (callee)
+                .__embutida
+            : undefined;
+        if (typeof embutida === "string") {
+          return funcoesEmbutidasProg[embutida](args, ctx);
         }
         const nome =
           no.funcao.tipo === "nome"
@@ -5668,18 +6377,21 @@ async function iniciarTerminal(focar = false) {
       }
       default:
         throw erroProg(
-          `nó desconhecido: ${no.tipo}`,
-          `unknown node: ${no.tipo}`,
+          `nó desconhecido: ${/** @type {{ tipo: string }} */ (no).tipo}`,
+          `unknown node: ${/** @type {{ tipo: string }} */ (no).tipo}`,
         );
     }
   }
+  /** @param {string} codigo @param {AmbienteProg} env @param {ContextoProg} ctx @returns {ValorPrograma} */
   function avaliarExpressaoProg(codigo, env, ctx) {
     const stmts = analisarProg(codigo);
-    if (stmts.length !== 1 || stmts[0].tipo !== "expressao") {
+    const primeiro = stmts[0];
+    if (stmts.length !== 1 || primeiro.tipo !== "expressao") {
       throw erroProg("expressão inválida", "invalid expression");
     }
-    return avaliarProg(stmts[0].expr, env, ctx);
+    return avaliarProg(primeiro.expr, env, ctx);
   }
+  /** @param {DeclaracaoProg} no @param {AmbienteProg} env @param {ContextoProg} ctx @returns {ValorPrograma | null} */
   function executarNoProg(no, env, ctx) {
     ctx.passos += 1;
     if (ctx.passos > 50000) {
@@ -5692,6 +6404,7 @@ async function iniciarTerminal(focar = false) {
       case "expressao":
         return avaliarProg(no.expr, env, ctx);
       case "declaracao": {
+        /** @type {ValorPrograma | null} */
         let ultimo = null;
         for (const item of no.itens) {
           if (
@@ -5736,8 +6449,9 @@ async function iniciarTerminal(focar = false) {
           try {
             executarListaProg(no.corpo, env, ctx);
           } catch (sinal) {
-            if (sinal?.__sinal === "pare") break;
-            if (sinal?.__sinal === "continue") continue;
+            const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+            if (sinalProg?.__sinal === "pare") break;
+            if (sinalProg?.__sinal === "continue") continue;
             throw sinal;
           }
         }
@@ -5758,8 +6472,9 @@ async function iniciarTerminal(focar = false) {
           try {
             executarListaProg(no.corpo, env, ctx);
           } catch (sinal) {
-            if (sinal?.__sinal === "pare") break;
-            if (sinal?.__sinal === "continue") continue;
+            const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+            if (sinalProg?.__sinal === "pare") break;
+            if (sinalProg?.__sinal === "continue") continue;
             throw sinal;
           }
         }
@@ -5771,8 +6486,9 @@ async function iniciarTerminal(focar = false) {
           try {
             executarListaProg(no.corpo, env, ctx);
           } catch (sinal) {
-            if (sinal?.__sinal === "pare") break;
-            if (sinal?.__sinal !== "continue") throw sinal;
+            const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+            if (sinalProg?.__sinal === "pare") break;
+            if (sinalProg?.__sinal !== "continue") throw sinal;
           }
           if (no.passo) avaliarProg(no.passo, env, ctx);
         }
@@ -5783,12 +6499,14 @@ async function iniciarTerminal(focar = false) {
           try {
             executarListaProg(no.corpo, env, ctx);
           } catch (sinal) {
-            if (sinal?.__sinal === "pare") break;
-            if (sinal?.__sinal !== "continue") throw sinal;
+            const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+            if (sinalProg?.__sinal === "pare") break;
+            if (sinalProg?.__sinal !== "continue") throw sinal;
           }
         }
         return null;
       case "funcao": {
+        /** @type {FuncaoProg} */
         const funcao = {
           __progFuncao: true,
           nome: no.nome,
@@ -5808,12 +6526,20 @@ async function iniciarTerminal(focar = false) {
         throw { __sinal: "continue" };
       default:
         throw erroProg(
-          `declaração desconhecida: ${no.tipo}`,
-          `unknown statement: ${no.tipo}`,
+          `declaração desconhecida: ${/** @type {{ tipo: string }} */ (no).tipo}`,
+          `unknown statement: ${/** @type {{ tipo: string }} */ (no).tipo}`,
         );
     }
   }
+  /**
+   * @param {DeclaracaoProg[]} stmts
+   * @param {AmbienteProg} env
+   * @param {ContextoProg} ctx
+   * @param {boolean} [topo]
+   * @returns {ValorPrograma | null}
+   */
   function executarListaProg(stmts, env, ctx, topo = false) {
+    /** @type {ValorPrograma | null} */
     let ultimo = null;
     for (const no of stmts) {
       ultimo = executarNoProg(no, env, ctx);
@@ -5834,7 +6560,7 @@ async function iniciarTerminal(focar = false) {
         const nome =
           no.tipo === "declaracao"
             ? no.itens[no.itens.length - 1].nome
-            : no.expr.alvo.nome;
+            : /** @type {{ alvo: { nome: string } }} */ (no.expr).alvo.nome;
         ctx.saida.push(`${nome} = ${formatarProg(ultimo, true)}`);
       } else if (no.tipo === "funcao") {
         ctx.saida.push(
@@ -5848,25 +6574,30 @@ async function iniciarTerminal(focar = false) {
     }
     return ultimo;
   }
+  /** @param {string} codigo */
   function executarCodigoProg(codigo) {
+    /** @type {ContextoProg} */
     const ctx = { saida: [], passos: 0, profundidade: 0 };
     try {
       executarListaProg(analisarProg(codigo), ambienteGlobalProg, ctx, true);
     } catch (sinal) {
-      if (sinal?.__sinal === "retorno") {
+      const sinalProg = /** @type {SinalProgLancado | null} */ (sinal);
+      if (sinalProg?.__sinal === "retorno") {
         throw erroProg(
           "return só dentro de função",
           "return only works inside a function",
         );
       }
-      if (sinal?.__sinal === "pare" || sinal?.__sinal === "continue") {
+      if (sinalProg?.__sinal === "pare" || sinalProg?.__sinal === "continue") {
         throw erroProg(
           "break/continue só dentro de for/while",
           "break/continue only work inside for/while",
         );
       }
       // Saída parcial antes do erro não se perde.
-      if (ctx.saida.length) sinal.saidaParcial = ctx.saida.join("\n");
+      if (ctx.saida.length)
+        /** @type {SinalProgLancado} */ (sinal).saidaParcial =
+          ctx.saida.join("\n");
       throw sinal;
     }
     return ctx.saida.join("\n");
@@ -5875,7 +6606,9 @@ async function iniciarTerminal(focar = false) {
   // texto, pergunta na tela e a próxima linha digitada vira a
   // resposta (substituída como texto no código e executada).
   const PLACEHOLDER_INPUT = "\u0000resposta\u0000";
+  /** @param {string} codigo @returns {{ inicio: number, fim: number, argumento: string } | null} */
   function encontrarInput(codigo) {
+    /** @type {string | null} */
     let aspas = null;
     for (let i = 0; i < codigo.length; i += 1) {
       const c = codigo[i];
@@ -5893,6 +6626,7 @@ async function iniciarTerminal(focar = false) {
       if (i > 0 && /[\p{L}\p{N}_$.]/u.test(codigo[i - 1])) continue;
       const abre = i + casa[0].length - 1;
       let profundidade = 0;
+      /** @type {string | null} */
       let aspasInternas = null;
       for (let j = abre; j < codigo.length; j += 1) {
         const cj = codigo[j];
@@ -5918,6 +6652,7 @@ async function iniciarTerminal(focar = false) {
     }
     return null;
   }
+  /** @param {string} codigo @returns {null} */
   function processarProgramacao(codigo) {
     const pedido = encontrarInput(codigo);
     if (pedido) {
@@ -5940,6 +6675,7 @@ async function iniciarTerminal(focar = false) {
       let pergunta = en() ? "Type: " : "Digite: ";
       if (pedido.argumento.trim()) {
         try {
+          /** @type {ContextoProg} */
           const ctx = { saida: [], passos: 0, profundidade: 0 };
           pergunta = formatarProg(
             avaliarExpressaoProg(pedido.argumento, ambienteGlobalProg, ctx),
@@ -5962,18 +6698,20 @@ async function iniciarTerminal(focar = false) {
       const saida = executarCodigoProg(codigo);
       if (saida) imprimir(saida);
     } catch (erro) {
-      if (erro.saidaParcial) imprimir(erro.saidaParcial);
+      const erroLancado = /** @type {ErroComMensagem} */ (erro);
+      if (erroLancado.saidaParcial) imprimir(erroLancado.saidaParcial);
       imprimir(
         cor.vermelho(
           en()
-            ? `error: ${erro.message} — try help programming`
-            : `erro: ${erro.message} — tenta help programacao`,
+            ? `error: ${mensagemDeErro(erro)} — try help programming`
+            : `erro: ${mensagemDeErro(erro)} — tenta help programacao`,
         ),
       );
     }
     salvarPrograma();
     return null;
   }
+  /** @param {string} texto */
   function ehProgramacaoForte(texto) {
     const limpo = texto.trim();
     if (
@@ -6009,6 +6747,7 @@ async function iniciarTerminal(focar = false) {
     if (/^(f?["'`]|\[)/.test(limpo)) return true;
     return false;
   }
+  /** @param {string} texto */
   function ehProgramacao(texto) {
     if (ehProgramacaoForte(texto)) return true;
     const limpo = texto.trim();
@@ -6073,12 +6812,14 @@ async function iniciarTerminal(focar = false) {
   }
 
   // ---------- comandos ----------
+  /** @param {string} s */
   const normalizar = (s) =>
     s
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/[^a-z0-9]/g, "");
+  /** @param {string} alvo */
   const acharProjeto = (alvo) => {
     const n = normalizar(alvo);
     if (!n) return null;
@@ -6088,6 +6829,7 @@ async function iniciarTerminal(focar = false) {
       null
     );
   };
+  /** @type {{ [nome: string]: string }} */
   const links = {
     github: "https://github.com/brunosrz",
     youtube: "https://www.youtube.com/@machiatodev",
@@ -6187,6 +6929,7 @@ async function iniciarTerminal(focar = false) {
   // Argumento solto de comando de programação: print oi imprime
   // "oi", upper bruno vira BRUNO, mas print nome usa a variável
   // se ela existir e print 2+2 calcula.
+  /** @param {string} args */
   const argumentoProg = (args) => {
     const limpo = args.trim();
     if (!limpo) return null;
@@ -6197,6 +6940,7 @@ async function iniciarTerminal(focar = false) {
     if (/[+\-*/%^<>=!&|]/.test(limpo)) return limpo;
     return JSON.stringify(limpo);
   };
+  /** @param {string} nome @returns {ComandoTerminal} */
   const comandoProg = (nome) => ({
     comArgumento: true,
     run: (args) => {
@@ -6207,6 +6951,7 @@ async function iniciarTerminal(focar = false) {
     },
   });
 
+  /** @type {{ [nome: string]: ComandoTerminal }} */
   const comandos = {
     help: {
       alias: ["ajuda"],
@@ -6477,6 +7222,7 @@ async function iniciarTerminal(focar = false) {
       alias: ["theme"],
       comArgumento: true,
       run: (args) => {
+        /** @type {{ [nome: string]: Tema }} */
         const mapa = {
           claro: "claro",
           light: "claro",
@@ -6621,6 +7367,7 @@ async function iniciarTerminal(focar = false) {
           : "não tem pra onde sair: é um portfólio. help lista o que dá pra fazer aqui dentro.",
     },
   };
+  /** @param {string} chave */
   const acharComando = (chave) =>
     comandos[chave] ||
     Object.values(comandos).find((c) => c.alias?.includes(chave)) ||
@@ -6630,6 +7377,7 @@ async function iniciarTerminal(focar = false) {
     ...Object.values(comandos).flatMap((c) => c.alias ?? []),
   ];
 
+  /** @param {string} nome @param {string} texto */
   function naoEncontrado(nome, texto) {
     // Matemática já foi tentada antes daqui; o que sobra com cara
     // de código é JavaScript: aponta pro js.
@@ -6659,6 +7407,7 @@ async function iniciarTerminal(focar = false) {
 
   // Executa uma linha digitada; devolve true se limpou a tela
   // (aí o prompt não ganha a linha em branco de respiro).
+  /** @param {string} digitado */
   function executar(digitado) {
     const texto = digitado.trim();
     // input() esperando: a linha é a resposta, não comando —
@@ -6742,6 +7491,7 @@ async function iniciarTerminal(focar = false) {
 
   // Tab completa comando e subargumento conhecido; com vários
   // candidatos, completa o prefixo comum ou lista as opções.
+  /** @type {{ [nome: string]: () => string[] }} */
   const subCompletaveis = {
     projetos: () => projetos.map((p) => p.nome),
     projects: () => projetos.map((p) => p.nome),
@@ -6761,7 +7511,9 @@ async function iniciarTerminal(focar = false) {
     if (!parcial) return;
     const espaco = parcial.indexOf(" ");
     let base = "";
+    /** @type {string} */
     let prefixo;
+    /** @type {string[]} */
     let candidatos;
     if (espaco === -1) {
       prefixo = parcial.toLowerCase();
@@ -6775,6 +7527,7 @@ async function iniciarTerminal(focar = false) {
       candidatos = opcoes.filter((c) => c.toLowerCase().startsWith(prefixo));
     }
     if (!candidatos.length) return;
+    /** @param {string} valor */
     const aplicar = (valor) => definirLinha(valor);
     if (candidatos.length === 1) {
       const unico = candidatos[0];
@@ -6800,10 +7553,12 @@ async function iniciarTerminal(focar = false) {
   // Edição de linha de verdade: cursor anda com ←/→ (e Home/End,
   // Ctrl+A/E, Ctrl+←/→ por palavra), inserir e apagar acontecem
   // onde o cursor está. Sequência de escape nunca vira texto.
+  /** @param {number} novo */
   const moverCursor = (novo) => {
     cursor = Math.max(0, Math.min(novo, [...linha].length));
     redesenhar();
   };
+  /** @param {number} de */
   const inicioPalavra = (de) => {
     const pontos = [...linha];
     let i = de;
@@ -6811,6 +7566,7 @@ async function iniciarTerminal(focar = false) {
     while (i > 0 && pontos[i - 1] !== " ") i -= 1;
     return i;
   };
+  /** @param {number} de */
   const fimPalavra = (de) => {
     const pontos = [...linha];
     let i = de;
@@ -6818,10 +7574,12 @@ async function iniciarTerminal(focar = false) {
     while (i < pontos.length && pontos[i] !== " ") i += 1;
     return i;
   };
+  /** @param {string} sequencia */
   function tratarEscape(sequencia) {
     // CSI: ESC [ parâmetros final · SS3: ESC O final · Alt+tecla.
     // Parse manual: regex com ESC literal cai em
     // noControlCharactersInRegex (\x1b e \u001b idem).
+    /** @type {string | undefined} */
     let final;
     let parametros = "";
     const lastChar = sequencia.at(-1) ?? "";
@@ -6897,6 +7655,7 @@ async function iniciarTerminal(focar = false) {
     while (i < dados.length) {
       if (dados[i] === "\x1b") {
         const resto = dados.slice(i);
+        /** @type {string | null} */
         let casa = null;
         if (resto.startsWith("\x1b[")) {
           let end = 2;
@@ -6919,7 +7678,7 @@ async function iniciarTerminal(focar = false) {
         i += casa.length;
         continue;
       }
-      const tecla = String.fromCodePoint(dados.codePointAt(i));
+      const tecla = String.fromCodePoint(dados.codePointAt(i) ?? 0);
       i += tecla.length;
       if (tecla === "\r" || tecla === "\n") {
         const digitado = linha;
@@ -6998,6 +7757,7 @@ async function iniciarTerminal(focar = false) {
 // Parte pura (sem DOM) pra dar pra testar o layout fora do
 // navegador: posição inicial em setores por hierarquia, passo
 // de física e enquadramento de câmera.
+/** @param {string} texto */
 function hashGrafo(texto) {
   let h = 2166136261;
   for (let i = 0; i < texto.length; i++) {
@@ -7007,10 +7767,15 @@ function hashGrafo(texto) {
   return ((h >>> 0) % 2000) / 1000 - 1; // -1..1 determinístico
 }
 
+/**
+ * @param {DadosGrafo} dados
+ * @returns {LayoutGrafo}
+ */
 function criarLayoutGrafo(dados) {
+  /** @type {Map<string, NoGrafo>} */
   const porId = new Map();
   const nos = dados.nos.map((bruto, indice) => {
-    const no = {
+    const no = /** @type {NoGrafo} */ ({
       ...bruto,
       profundidade: 0,
       repo: bruto.id,
@@ -7027,7 +7792,7 @@ function criarLayoutGrafo(dados) {
       vy: 0,
       fixoX: null,
       fixoY: null,
-    };
+    });
     porId.set(no.id, no);
     return no;
   });
@@ -7040,6 +7805,7 @@ function criarLayoutGrafo(dados) {
     no.carga = -(3 + no.raio * no.raio * 0.032);
     no.raizCarga = Math.sqrt(Math.abs(no.carga));
   }
+  /** @param {NoGrafo} no @returns {number} */
   const contarDescendentes = (no) => {
     no.descendentes =
       1 +
@@ -7057,12 +7823,21 @@ function criarLayoutGrafo(dados) {
   // no setor do pai, pra fora. A física só afrouxa e arruma —
   // ninguém nasce sorteado por cima do outro.
   const distanciaBase = [305, 108, 70, 52, 40, 34];
+  /**
+   * @param {NoGrafo} no
+   * @param {number} x
+   * @param {number} y
+   * @param {number} angulo
+   * @param {number} setor
+   */
   const posicionar = (no, x, y, angulo, setor) => {
     no.x = x;
     no.y = y;
     no.ancoraX = x;
     no.ancoraY = y;
-    const filhos = no.filhos.map((id) => porId.get(id)).filter(Boolean);
+    const filhos = no.filhos
+      .map((id) => porId.get(id))
+      .filter((filho) => filho !== undefined);
     if (!filhos.length) return;
     const pesos = filhos.map((filho) => Math.sqrt(filho.descendentes));
     const total = pesos.reduce((soma, peso) => soma + peso, 0) || 1;
@@ -7090,15 +7865,24 @@ function criarLayoutGrafo(dados) {
   raiz.fixoX = 450;
   raiz.fixoY = 280;
 
+  /** @type {LigacaoGrafo[]} */
   const ligacoes = [];
+  /** @type {Map<string, Set<string>>} */
   const vizinhos = new Map(nos.map((no) => [no.id, new Set()]));
+  /**
+   * @param {NoGrafo | undefined} de
+   * @param {NoGrafo | undefined} para
+   * @param {string} tipo
+   * @param {number} distancia
+   * @param {number} forca
+   */
   const ligar = (de, para, tipo, distancia, forca) => {
     if (!de || !para || de === para) return;
     ligacoes.push({ de, para, tipo, distancia, forca });
     de.grau++;
     para.grau++;
-    vizinhos.get(de.id).add(para.id);
-    vizinhos.get(para.id).add(de.id);
+    vizinhos.get(de.id)?.add(para.id);
+    vizinhos.get(para.id)?.add(de.id);
   };
   for (const no of nos) {
     if (!no.pai) continue;
@@ -7158,6 +7942,10 @@ function criarLayoutGrafo(dados) {
 // cluster), molas das ligações e âncora fraca na posição
 // inicial pra repo não fugir do setor dele. Tudo em arrays
 // tipados — é a física leve que segura 934 nós sem biblioteca.
+/**
+ * @param {LayoutGrafo} layout
+ * @param {number} alfa
+ */
 function passoFisicaGrafo(layout, alfa) {
   const f = layout.fisica;
   const total = layout.nos.length;
@@ -7165,8 +7953,8 @@ function passoFisicaGrafo(layout, alfa) {
     const no = layout.nos[i];
     f.fixo[i] = no.fixoX !== null ? 1 : 0;
     if (f.fixo[i]) {
-      f.x[i] = no.fixoX;
-      f.y[i] = no.fixoY;
+      f.x[i] = no.fixoX ?? 0;
+      f.y[i] = no.fixoY ?? 0;
       f.vx[i] = 0;
       f.vy[i] = 0;
     }
@@ -7275,6 +8063,12 @@ function passoFisicaGrafo(layout, alfa) {
   }
 }
 
+/**
+ * @param {NoGrafo[]} nos
+ * @param {number} [margem]
+ * @param {number} [kMaximo]
+ * @returns {VistaGrafo}
+ */
 function enquadrarNosGrafo(nos, margem = 76, kMaximo = 5.5) {
   if (!nos.length) return { k: 1, x: 0, y: 0 };
   let minX = Infinity;
@@ -7304,10 +8098,17 @@ function enquadrarNosGrafo(nos, margem = 76, kMaximo = 5.5) {
 }
 // [grafo-fisica:fim]
 
-const grafoSvg = document.getElementById("grafo-svg");
+const grafoSvg = exigirElemento(
+  /** @type {SVGSVGElement | null} */ (document.getElementById("grafo-svg")),
+  "#grafo-svg",
+);
+/** @type {DadosGrafo | null} */
 let grafoDados = null;
+/** @type {LayoutGrafo | null} */
 let grafoLayout = null;
+/** @type {{ [id: string]: NoGrafoBruto }} */
 let grafoPorId = {};
+/** @type {{ [id: string]: string }} */
 const grafoIdsAntigos = {
   bot: "vectora-bot",
   make: "vectora",
@@ -7315,19 +8116,28 @@ const grafoIdsAntigos = {
   // brunosrz.com saiu do grafo; quem estava nele cai no ZyrisEngine.
   "brunosrz-com": "zyris",
 };
-let noSelecionado = grafoIdsAntigos[estado.grafoNo] ?? estado.grafoNo;
+/** @type {string | null} */
+let noSelecionado = grafoIdsAntigos[estado.grafoNo ?? ""] ?? estado.grafoNo;
+/** @type {string | null} */
 let grafoFocoId = estado.grafoFoco;
 let grafoVista = { ...estado.grafoVista };
 let grafoIniciado = false;
 let grafoCarregando = false;
 let grafoErro = false;
+/** @type {string | null} */
 let grafoPendente = null;
+/** @type {EntradaHistoricoGrafo[]} */
 let grafoHistorico = [];
+/** @type {string | null} */
 let grafoHoverId = null;
 let grafoAlfa = 0;
+/** @type {number | null} */
 let grafoQuadroFisica = null;
+/** @type {number | null} */
 let grafoAnimacaoCamera = null;
+/** @type {Map<string, HTMLElement>} */
 const grafoElementosNo = new Map();
+/** @type {{ ligacao: LigacaoGrafo, el: HTMLElement }[]} */
 let grafoElementosAresta = [];
 const grafoCoresRepo = [
   "#3399ff",
@@ -7340,6 +8150,7 @@ const grafoCoresRepo = [
   "#94a3b8",
 ];
 
+/** @param {unknown} s */
 const escGrafo = (s) =>
   String(s)
     .replace(/&/g, "&amp;")
@@ -7355,7 +8166,9 @@ function salvarGrafo() {
   salvarEstadoAgendado();
 }
 
+/** @param {string} tipo */
 function rotuloTipoGrafo(tipo) {
+  /** @type {{ [tipo: string]: string[] }} */
   const rotulos = {
     hub: ["ecossistema", "ecosystem"],
     repo: ["repositório", "repository"],
@@ -7372,6 +8185,7 @@ function rotuloTipoGrafo(tipo) {
   return en() ? par[1] : par[0];
 }
 
+/** @param {NoGrafoBruto} no */
 function descricaoNoGrafo(no) {
   if (no.descricao) return en() ? no.descricao.en : no.descricao.pt;
   const linguagens = no.linguagens.map((l) => l.nome).join(", ");
@@ -7381,9 +8195,11 @@ function descricaoNoGrafo(no) {
   return `${rotuloTipoGrafo(no.tipo)} em ${no.caminho || no.nome}, com ${no.arquivos} arquivos de código${linguagens ? ` (${linguagens})` : ""}${no.filhos.length ? ` e ${no.filhos.length} itens dentro` : ""}.`;
 }
 
+/** @param {string | null} id @returns {NoGrafoBruto[]} */
 function ancestraisGrafo(id) {
+  /** @type {NoGrafoBruto[]} */
   const caminho = [];
-  let atual = grafoPorId[id];
+  let atual = id ? grafoPorId[id] : null;
   while (atual) {
     caminho.unshift(atual);
     atual = atual.pai ? grafoPorId[atual.pai] : null;
@@ -7399,8 +8215,10 @@ function aplicarVistaGrafo() {
       `translate(${grafoVista.x} ${grafoVista.y}) scale(${grafoVista.k})`,
     );
   }
-  document.getElementById("grafo-zoom-nivel").textContent =
-    `${Math.round(grafoVista.k * 100)}%`;
+  exigirElemento(
+    document.getElementById("grafo-zoom-nivel"),
+    "#grafo-zoom-nivel",
+  ).textContent = `${Math.round(grafoVista.k * 100)}%`;
   // Rótulo aparece por nível de zoom, como no Obsidian: repo
   // sempre, módulo profundo só quando a câmera chega perto.
   const nivel =
@@ -7429,6 +8247,10 @@ function cancelarCameraGrafo() {
   grafoAnimacaoCamera = null;
 }
 
+/**
+ * @param {VistaGrafo} destino
+ * @param {number} [duracao]
+ */
 function animarCameraGrafo(destino, duracao = 780) {
   cancelarCameraGrafo();
   const inicio = { ...grafoVista };
@@ -7439,6 +8261,7 @@ function animarCameraGrafo(destino, duracao = 780) {
     return;
   }
   const comeco = performance.now();
+  /** @param {number} agora */
   const quadro = (agora) => {
     const t = Math.min(1, (agora - comeco) / duracao);
     const suave = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -7458,6 +8281,12 @@ function animarCameraGrafo(destino, duracao = 780) {
   grafoAnimacaoCamera = requestAnimationFrame(quadro);
 }
 
+/**
+ * @param {number} fator
+ * @param {number} [cx]
+ * @param {number} [cy]
+ * @param {boolean} [animar]
+ */
 function zoomGrafo(fator, cx = 450, cy = 280, animar = false) {
   const kNovo = Math.min(8, Math.max(0.16, grafoVista.k * fator));
   const razao = kNovo / grafoVista.k;
@@ -7476,23 +8305,26 @@ function zoomGrafo(fator, cx = 450, cy = 280, animar = false) {
   }
 }
 
+/**
+ * @param {string} id
+ * @param {boolean} [animar]
+ */
 function enquadrarNoGrafo(id, animar = true) {
   if (!grafoLayout) return;
-  const no = grafoLayout.porId.get(id);
+  const layout = grafoLayout;
+  const no = layout.porId.get(id);
   if (!no) return;
   grafoFocoId = id;
   if (no.profundidade === 0) {
-    animarCameraGrafo(
-      enquadrarNosGrafo(grafoLayout.nos, 34, 1.1),
-      animar ? 780 : 0,
-    );
+    animarCameraGrafo(enquadrarNosGrafo(layout.nos, 34, 1.1), animar ? 780 : 0);
     return;
   }
-  const ids = new Set([id, ...(grafoLayout.vizinhos.get(id) ?? [])]);
+  const ids = new Set([id, ...(layout.vizinhos.get(id) ?? [])]);
   const alvos = [...ids]
-    .map((alvo) => grafoLayout.porId.get(alvo))
-    .filter(Boolean);
-  const kMaximo = [1.1, 1.2, 1.9, 2.7, 3.8, 4.8][Math.min(no.profundidade, 5)];
+    .map((alvo) => layout.porId.get(alvo))
+    .filter((alvo) => alvo !== undefined);
+  const kMaximo =
+    [1.1, 1.2, 1.9, 2.7, 3.8, 4.8][Math.min(no.profundidade, 5)] ?? 4.8;
   animarCameraGrafo(enquadrarNosGrafo(alvos, 92, kMaximo), animar ? 780 : 0);
 }
 
@@ -7500,6 +8332,7 @@ function enquadrarNoGrafo(id, animar = true) {
 // ancestrais e cada trecho pai→filho da cadeia. O destaque do
 // hover/seleção acende a linha em todo o caminho, não só no
 // primeiro trecho até o vizinho direto.
+/** @param {string | null} id */
 function caminhoAteRaizGrafo(id) {
   const nos = new Set();
   const trechos = new Set();
@@ -7517,7 +8350,7 @@ function atualizarDestaqueGrafo() {
   const caminhoSelecionado = caminhoAteRaizGrafo(noSelecionado);
   const caminhoHover = caminhoAteRaizGrafo(grafoHoverId);
   const vizinhosSelecionado = new Set([
-    ...(grafoLayout.vizinhos.get(noSelecionado) ?? []),
+    ...(grafoLayout.vizinhos.get(noSelecionado ?? "") ?? []),
     ...caminhoSelecionado.nos,
   ]);
   const vizinhosHover = new Set([
@@ -7551,6 +8384,10 @@ function atualizarDestaqueGrafo() {
   }
 }
 
+/**
+ * @param {string} id
+ * @param {{ zoom?: boolean, historico?: boolean, animar?: boolean }} [opcoes]
+ */
 function selecionarNoGrafo(
   id,
   { zoom = true, historico = true, animar = true } = {},
@@ -7575,7 +8412,7 @@ function selecionarNoGrafo(
 
 function voltarGrafo() {
   const anterior = grafoHistorico.pop();
-  if (anterior && grafoLayout?.porId.has(anterior.no)) {
+  if (anterior && grafoLayout?.porId.has(anterior.no ?? "")) {
     noSelecionado = anterior.no;
     grafoFocoId = anterior.foco;
     atualizarDestaqueGrafo();
@@ -7585,13 +8422,16 @@ function voltarGrafo() {
     salvarGrafo();
     return;
   }
-  const pai = grafoPorId[noSelecionado]?.pai;
+  const pai = grafoPorId[noSelecionado ?? ""]?.pai;
   if (pai) selecionarNoGrafo(pai, { historico: false });
   else if (grafoLayout) enquadrarNoGrafo(grafoLayout.raiz.id);
 }
 
 function desenharTrilhaGrafo() {
-  const trilha = document.getElementById("grafo-trilha");
+  const trilha = exigirElemento(
+    document.getElementById("grafo-trilha"),
+    "#grafo-trilha",
+  );
   const caminho = ancestraisGrafo(noSelecionado);
   trilha.innerHTML = caminho
     .map(
@@ -7599,25 +8439,42 @@ function desenharTrilhaGrafo() {
         `${i ? '<span class="separador">›</span>' : ""}<button data-trilha="${escGrafo(no.id)}" class="${no.id === noSelecionado ? "atual" : ""}">${escGrafo(no.nome)}</button>`,
     )
     .join("");
-  for (const botao of trilha.querySelectorAll("[data-trilha]")) {
+  for (const botao of /** @type {NodeListOf<HTMLElement>} */ (
+    trilha.querySelectorAll("[data-trilha]")
+  )) {
     botao.addEventListener("click", () =>
-      selecionarNoGrafo(botao.dataset.trilha),
+      selecionarNoGrafo(/** @type {string} */ (botao.dataset.trilha)),
     );
   }
-  const voltar = document.getElementById("grafo-voltar");
-  voltar.disabled = !grafoHistorico.length && !grafoPorId[noSelecionado]?.pai;
+  const voltar = exigirElemento(
+    /** @type {HTMLButtonElement | null} */ (
+      document.getElementById("grafo-voltar")
+    ),
+    "#grafo-voltar",
+  );
+  voltar.disabled =
+    !grafoHistorico.length && !grafoPorId[noSelecionado ?? ""]?.pai;
   voltar.textContent = en() ? "← Back" : "← Voltar";
-  document.getElementById("grafo-centralizar").textContent = en()
-    ? "Fit all"
-    : "Ver tudo";
-  const busca = document.getElementById("grafo-busca");
+  exigirElemento(
+    document.getElementById("grafo-centralizar"),
+    "#grafo-centralizar",
+  ).textContent = en() ? "Fit all" : "Ver tudo";
+  const busca = exigirElemento(
+    /** @type {HTMLInputElement | null} */ (
+      document.getElementById("grafo-busca")
+    ),
+    "#grafo-busca",
+  );
   busca.placeholder = en() ? "Search the graph" : "Buscar no grafo";
   busca.setAttribute("aria-label", busca.placeholder);
 }
 
 function detalheGrafo() {
-  const detalhe = document.getElementById("grafo-detalhe");
-  const no = grafoPorId[noSelecionado];
+  const detalhe = exigirElemento(
+    document.getElementById("grafo-detalhe"),
+    "#grafo-detalhe",
+  );
+  const no = grafoPorId[noSelecionado ?? ""];
   if (!no || !grafoDados) return;
   const deps = grafoDados.arestas
     .filter((a) => a.de === no.id && grafoPorId[a.para])
@@ -7625,6 +8482,7 @@ function detalheGrafo() {
   const dependentes = grafoDados.arestas
     .filter((a) => a.para === no.id && grafoPorId[a.de])
     .map((a) => grafoPorId[a.de]);
+  /** @param {NoGrafoBruto[]} lista */
   const chips = (lista) =>
     lista
       .map(
@@ -7654,7 +8512,7 @@ function detalheGrafo() {
           `${no.filhos.length} ${en() ? "items" : "itens"}`,
         ]
       : null,
-  ].filter(Boolean);
+  ].filter((item) => item !== null);
   detalhe.innerHTML = `
     <span class="grafo-tipo">${escGrafo(rotuloTipoGrafo(no.tipo))}</span>
     <h3>${escGrafo(no.nome)}</h3>
@@ -7686,8 +8544,12 @@ function detalheGrafo() {
       <button class="pg-acao" data-zoom-no="${escGrafo(no.id)}">${en() ? "Zoom here" : "Dar zoom aqui"} →</button>
       <a href="${escGrafo(no.link)}" target="_blank" rel="noreferrer">${en() ? "View on GitHub" : "Ver no GitHub"} →</a>
     </div>`;
-  for (const chip of detalhe.querySelectorAll("[data-chip]")) {
-    chip.addEventListener("click", () => selecionarNoGrafo(chip.dataset.chip));
+  for (const chip of /** @type {NodeListOf<HTMLElement>} */ (
+    detalhe.querySelectorAll("[data-chip]")
+  )) {
+    chip.addEventListener("click", () =>
+      selecionarNoGrafo(/** @type {string} */ (chip.dataset.chip)),
+    );
   }
   detalhe
     .querySelector("[data-zoom-no]")
@@ -7696,10 +8558,16 @@ function detalheGrafo() {
 
 function textosGrafo() {
   if (!grafoDados || !grafoLayout) return;
-  document.getElementById("grafo-meta").textContent = en()
+  exigirElemento(
+    document.getElementById("grafo-meta"),
+    "#grafo-meta",
+  ).textContent = en()
     ? `${grafoDados.nos.length} nodes · ${grafoLayout.ligacoes.length} links · real data`
     : `${grafoDados.nos.length} nós · ${grafoLayout.ligacoes.length} ligações · dados reais`;
-  document.getElementById("grafo-status").textContent = en()
+  exigirElemento(
+    document.getElementById("grafo-status"),
+    "#grafo-status",
+  ).textContent = en()
     ? `Generated ${grafoDados.geradoEm} from local clones (tools/gerar-grafo.py). Every node on one screen: click and the camera zooms to it and its neighbors; drag a node or the background, wheel zooms, Esc goes back.`
     : `Gerado em ${grafoDados.geradoEm} dos clones locais (tools/gerar-grafo.py). Todos os nós na mesma tela: clique e a câmera dá zoom nele e nos vizinhos; arraste um nó ou o fundo, roda dá zoom, Esc volta.`;
 }
@@ -7752,7 +8620,9 @@ function aquecerFisicaGrafo(alfa = 0.24) {
 }
 
 function montarGrafo() {
+  if (!grafoLayout) return;
   const repos = grafoLayout.raiz.filhos;
+  /** @param {NoGrafo} no */
   const corDoNo = (no) => {
     if (no.profundidade === 0) return "#3399ff";
     const indice = Math.max(0, repos.indexOf(no.repo));
@@ -7780,14 +8650,25 @@ function montarGrafo() {
     .join("");
   grafoSvg.innerHTML = `<g id="grafo-mundo"><g id="grafo-arestas">${arestas}</g><g id="grafo-nos">${nos}</g></g>`;
   grafoElementosNo.clear();
-  for (const el of grafoSvg.querySelectorAll("[data-no]")) {
-    grafoElementosNo.set(el.dataset.no, el);
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (
+    grafoSvg.querySelectorAll("[data-no]")
+  )) {
+    if (el.dataset.no) grafoElementosNo.set(el.dataset.no, el);
   }
-  grafoElementosAresta = [...grafoSvg.querySelectorAll("[data-aresta]")].map(
-    (el) => ({ ligacao: grafoLayout.ligacoes[Number(el.dataset.aresta)], el }),
-  );
+  const layoutMontado = grafoLayout;
+  grafoElementosAresta = [
+    .../** @type {NodeListOf<HTMLElement>} */ (
+      grafoSvg.querySelectorAll("[data-aresta]")
+    ),
+  ].map((el) => ({
+    ligacao: layoutMontado.ligacoes[Number(el.dataset.aresta)],
+    el,
+  }));
   // Busca nasce dos nós reais, não de lista estática no markup.
-  document.getElementById("grafo-busca-lista").innerHTML = grafoLayout.nos
+  exigirElemento(
+    document.getElementById("grafo-busca-lista"),
+    "#grafo-busca-lista",
+  ).innerHTML = grafoLayout.nos
     .map(
       (no) =>
         `<option value="${escGrafo(`${no.nome} — ${no.id}`)}">${escGrafo(`${no.nome} — ${no.id}`)}</option>`,
@@ -7814,7 +8695,10 @@ function estadoVazioGrafo() {
         ? "Loading graph…"
         : "Carregando grafo…";
   }
-  document.getElementById("grafo-detalhe").innerHTML = grafoErro
+  exigirElemento(
+    document.getElementById("grafo-detalhe"),
+    "#grafo-detalhe",
+  ).innerHTML = grafoErro
     ? `<h3>${en() ? "Graph unavailable" : "Grafo indisponível"}</h3>
        <p>${
          en()
@@ -7853,22 +8737,24 @@ function iniciarGrafo() {
       if (!dados || !Array.isArray(dados.nos) || !dados.nos.length) {
         throw new Error("grafo vazio");
       }
-      grafoDados = dados;
-      grafoPorId = Object.fromEntries(dados.nos.map((no) => [no.id, no]));
-      grafoLayout = criarLayoutGrafo(dados);
+      const dadosGrafo = /** @type {DadosGrafo} */ (dados);
+      grafoDados = dadosGrafo;
+      grafoPorId = Object.fromEntries(dadosGrafo.nos.map((no) => [no.id, no]));
+      grafoLayout = criarLayoutGrafo(dadosGrafo);
       // Assenta a física antes da primeira pintura do grafo:
       // ele já nasce montadinho, e continua respirando um pouco
       // na tela até parar, como o Obsidian.
       for (let i = 0; i < 150; i++) {
         passoFisicaGrafo(grafoLayout, 0.55 * 0.002 ** (i / 150));
       }
-      if (!grafoLayout.porId.has(noSelecionado)) {
+      if (!grafoLayout.porId.has(noSelecionado ?? "")) {
         noSelecionado =
           grafoPendente && grafoLayout.porId.has(grafoPendente)
             ? grafoPendente
             : grafoLayout.raiz.id;
       }
-      if (!grafoLayout.porId.has(grafoFocoId)) grafoFocoId = noSelecionado;
+      if (!grafoLayout.porId.has(grafoFocoId ?? ""))
+        grafoFocoId = noSelecionado;
       grafoIniciado = true;
       montarGrafo();
       if (grafoPendente && grafoLayout.porId.has(grafoPendente)) {
@@ -7884,7 +8770,7 @@ function iniciarGrafo() {
         aplicarVistaGrafo();
         salvarGrafo();
       } else {
-        enquadrarNoGrafo(noSelecionado, false);
+        enquadrarNoGrafo(noSelecionado ?? "", false);
         salvarGrafo();
       }
       grafoPendente = null;
@@ -7893,7 +8779,10 @@ function iniciarGrafo() {
     .catch(() => {
       grafoErro = true;
       estadoVazioGrafo();
-      document.getElementById("grafo-status").textContent = en()
+      exigirElemento(
+        document.getElementById("grafo-status"),
+        "#grafo-status",
+      ).textContent = en()
         ? "grafo.json did not load (serve the folder over HTTP); without it there is no graph to show."
         : "grafo.json não carregou (sirva a pasta via HTTP); sem ele, não há grafo pra mostrar.";
     })
@@ -7902,14 +8791,22 @@ function iniciarGrafo() {
     });
 }
 
-document.getElementById("grafo-voltar").addEventListener("click", voltarGrafo);
-document
-  .getElementById("grafo-zoom-mais")
-  .addEventListener("click", () => zoomGrafo(1.3, 450, 280, true));
-document
-  .getElementById("grafo-zoom-menos")
-  .addEventListener("click", () => zoomGrafo(1 / 1.3, 450, 280, true));
-document.getElementById("grafo-centralizar").addEventListener("click", () => {
+exigirElemento(
+  document.getElementById("grafo-voltar"),
+  "#grafo-voltar",
+).addEventListener("click", voltarGrafo);
+exigirElemento(
+  document.getElementById("grafo-zoom-mais"),
+  "#grafo-zoom-mais",
+).addEventListener("click", () => zoomGrafo(1.3, 450, 280, true));
+exigirElemento(
+  document.getElementById("grafo-zoom-menos"),
+  "#grafo-zoom-menos",
+).addEventListener("click", () => zoomGrafo(1 / 1.3, 450, 280, true));
+exigirElemento(
+  document.getElementById("grafo-centralizar"),
+  "#grafo-centralizar",
+).addEventListener("click", () => {
   if (!grafoLayout) {
     iniciarGrafo();
     return;
@@ -7923,22 +8820,32 @@ document.getElementById("grafo-centralizar").addEventListener("click", () => {
   desenharTrilhaGrafo();
   salvarGrafo();
 });
-document.getElementById("grafo-busca").addEventListener("change", (e) => {
-  const valor = e.target.value;
+const buscaGrafo = exigirElemento(
+  /** @type {HTMLInputElement | null} */ (
+    document.getElementById("grafo-busca")
+  ),
+  "#grafo-busca",
+);
+buscaGrafo.addEventListener("change", () => {
+  const valor = buscaGrafo.value;
   if (!grafoLayout) {
-    grafoPendente = valor.includes(" — ") ? valor.split(" — ").pop() : null;
+    grafoPendente = valor.includes(" — ")
+      ? (valor.split(" — ").pop() ?? null)
+      : null;
     iniciarGrafo();
-    e.target.value = "";
+    buscaGrafo.value = "";
     return;
   }
-  const id = valor.includes(" — ") ? valor.split(" — ").pop() : valor;
+  const id = valor.includes(" — ")
+    ? (valor.split(" — ").pop() ?? valor)
+    : valor;
   const no =
     grafoPorId[id] ??
     Object.values(grafoPorId).find(
       (n) => n.nome.toLowerCase() === valor.trim().toLowerCase(),
     );
   if (!no) return;
-  e.target.value = "";
+  buscaGrafo.value = "";
   selecionarNoGrafo(no.id);
 });
 grafoSvg.addEventListener("keydown", (e) => {
@@ -7946,14 +8853,18 @@ grafoSvg.addEventListener("keydown", (e) => {
     voltarGrafo();
     return;
   }
-  const el = e.target.closest?.("[data-no]");
+  const el = /** @type {HTMLElement | null} */ (
+    e.target instanceof Element ? e.target.closest("[data-no]") : null
+  );
   if (el && (e.key === "Enter" || e.key === " ")) {
     e.preventDefault();
-    selecionarNoGrafo(el.dataset.no);
+    selecionarNoGrafo(/** @type {string} */ (el.dataset.no));
   }
 });
 grafoSvg.addEventListener("pointerover", (e) => {
-  const el = e.target.closest?.("[data-no]");
+  const el = /** @type {HTMLElement | null} */ (
+    e.target instanceof Element ? e.target.closest("[data-no]") : null
+  );
   const id = el?.dataset.no ?? null;
   if (id !== grafoHoverId) {
     grafoHoverId = id;
@@ -7980,8 +8891,11 @@ grafoSvg.addEventListener(
 // Arrastar: nó puxa o nó (e a física responde), fundo move a
 // câmera, dois dedos dão pinch. Clique sem arrastar seleciona
 // e a câmera voa até o nó e os vizinhos.
+/** @type {Map<number, { x: number, y: number }>} */
 const grafoPonteiros = new Map();
+/** @type {ArrastoGrafo | null} */
 let grafoArrasto = null;
+/** @type {PinchGrafo | null} */
 let grafoPinch = null;
 grafoSvg.addEventListener("pointerdown", (e) => {
   grafoSvg.setPointerCapture?.(e.pointerId);
@@ -7996,15 +8910,21 @@ grafoSvg.addEventListener("pointerdown", (e) => {
     grafoArrasto = null;
     return;
   }
-  const el = e.target.closest?.("[data-no]");
+  const el = /** @type {HTMLElement | null} */ (
+    e.target instanceof Element ? e.target.closest("[data-no]") : null
+  );
   grafoArrasto = {
     x: e.clientX,
     y: e.clientY,
     vista: { ...grafoVista },
     moveu: false,
     noId: el?.dataset.no ?? null,
-    noX: el ? grafoLayout?.porId.get(el.dataset.no)?.x : null,
-    noY: el ? grafoLayout?.porId.get(el.dataset.no)?.y : null,
+    noX: el
+      ? grafoLayout?.porId.get(/** @type {string} */ (el.dataset.no))?.x
+      : null,
+    noY: el
+      ? grafoLayout?.porId.get(/** @type {string} */ (el.dataset.no))?.y
+      : null,
   };
 });
 grafoSvg.addEventListener("pointermove", (e) => {
@@ -8050,8 +8970,8 @@ grafoSvg.addEventListener("pointermove", (e) => {
     ? grafoLayout?.porId.get(grafoArrasto.noId)
     : null;
   if (no && no.profundidade > 0) {
-    no.fixoX = grafoArrasto.noX + dx / grafoVista.k;
-    no.fixoY = grafoArrasto.noY + dy / grafoVista.k;
+    no.fixoX = (grafoArrasto.noX ?? 0) + dx / grafoVista.k;
+    no.fixoY = (grafoArrasto.noY ?? 0) + dy / grafoVista.k;
     posicionarGrafo();
     aquecerFisicaGrafo(0.3);
   } else {
@@ -8063,7 +8983,10 @@ grafoSvg.addEventListener("pointermove", (e) => {
     aplicarVistaGrafo();
   }
 });
-for (const evento of ["pointerup", "pointercancel"]) {
+for (const evento of /** @type {("pointerup" | "pointercancel")[]} */ ([
+  "pointerup",
+  "pointercancel",
+])) {
   grafoSvg.addEventListener(evento, (e) => {
     const eraPinch = Boolean(grafoPinch);
     grafoPonteiros.delete(e.pointerId);
@@ -8093,28 +9016,44 @@ for (const evento of ["pointerup", "pointercancel"]) {
 // ---------- playground: markdown simples ----------
 // Parser por blocos (título, citação, lista, tabela, código, parágrafo)
 // com inline seguro: tudo escapado antes de virar HTML.
+/** @param {string} texto @returns {string} */
 function renderMarkdown(texto) {
+  /** @param {string} s */
   const escapar = (s) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  /** @param {string} url */
   const urlSegura = (url) =>
     /^(https?:\/\/|mailto:|#|\/|\.)/i.test(url)
       ? url.replace(/"/g, "%22")
       : "#";
+  /** @param {string} s */
   const inline = (s) => {
+    /** @type {string[]} */
     const codigos = [];
     const withMarkers = escapar(s)
-      .replace(/`([^`]+)`/g, (_m, codigo) => {
-        codigos.push(codigo);
-        return `\u0000${codigos.length - 1}\u0000`;
-      })
+      .replace(
+        /`([^`]+)`/g,
+        /** @param {string} _m @param {string} codigo */ (_m, codigo) => {
+          codigos.push(codigo);
+          return `\u0000${codigos.length - 1}\u0000`;
+        },
+      )
       .replace(
         /!\[([^\]]*)\]\(([^)\s]+)\)/g,
-        (_m, alt, url) =>
+        /** @param {string} _m @param {string} alt @param {string} url */ (
+          _m,
+          alt,
+          url,
+        ) =>
           `<img src="${urlSegura(url)}" alt="${alt.replace(/"/g, "&quot;")}">`,
       )
       .replace(
         /\[([^\]]+)\]\(([^)\s]+)\)/g,
-        (_m, rotulo, url) =>
+        /** @param {string} _m @param {string} rotulo @param {string} url */ (
+          _m,
+          rotulo,
+          url,
+        ) =>
           `<a href="${urlSegura(url)}" target="_blank" rel="noreferrer">${rotulo}</a>`,
       )
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -8148,12 +9087,14 @@ function renderMarkdown(texto) {
     }
     return result;
   };
+  /** @param {string} linha */
   const celulas = (linha) =>
     linha
       .trim()
       .replace(/^\||\|$/g, "")
       .split("|")
       .map((celula) => celula.trim());
+  /** @param {string} linha */
   const ehSeparadorTabela = (linha) =>
     linha.includes("-") && celulas(linha).every((c) => /^:?-{3,}:?$/.test(c));
 
@@ -8223,6 +9164,7 @@ function renderMarkdown(texto) {
         corpo.push(celulas(linhas[i]));
         i += 1;
       }
+      /** @param {string} tag @param {string | undefined} valor @param {number} coluna */
       const celula = (tag, valor, coluna) =>
         `<${tag} style="text-align:${alinhamentos[coluna] ?? "left"}">${inline(valor ?? "")}</${tag}>`;
       html.push(
@@ -8243,7 +9185,7 @@ function renderMarkdown(texto) {
       const padrao = ordenada ? itemOl : itemUl;
       const itens = [];
       while (i < linhas.length && padrao.test(linhas[i])) {
-        itens.push(`<li>${inline(linhas[i].match(padrao)[1])}</li>`);
+        itens.push(`<li>${inline(linhas[i].match(padrao)?.[1] ?? "")}</li>`);
         i += 1;
       }
       html.push(
@@ -8293,8 +9235,16 @@ const markdownPadrao = {
 
 > A promise is not delivery: we measure.`,
 };
-const fonteMarkdown = document.getElementById("markdown-fonte");
-const saidaMarkdown = document.getElementById("markdown-saida");
+const fonteMarkdown = exigirElemento(
+  /** @type {HTMLTextAreaElement | null} */ (
+    document.getElementById("markdown-fonte")
+  ),
+  "#markdown-fonte",
+);
+const saidaMarkdown = exigirElemento(
+  document.getElementById("markdown-saida"),
+  "#markdown-saida",
+);
 const atualizarMarkdown = () => {
   saidaMarkdown.innerHTML = renderMarkdown(fonteMarkdown.value);
 };
@@ -8304,7 +9254,10 @@ fonteMarkdown.addEventListener("input", () => {
   salvarEstadoAgendado();
   atualizarMarkdown();
 });
-document.getElementById("resetar-markdown").addEventListener("click", () => {
+exigirElemento(
+  document.getElementById("resetar-markdown"),
+  "#resetar-markdown",
+).addEventListener("click", () => {
   delete estado.markdown[idioma];
   salvarEstado();
   fonteMarkdown.value = markdownPadrao[idioma];
@@ -8317,6 +9270,7 @@ atualizarMarkdown();
 // títulos, parágrafos, listas, métricas, tabelas e rodapé com
 // paginação — navegação anterior/próxima e zoom fazem sentido.
 // Cada página nasce da altura do conteúdo, não de folha A4 fixa.
+/** @type {{ pt: RelatorioPdf, en: RelatorioPdf }} */
 const relatorioPdf = {
   pt: {
     rodape: "briefing — relatório técnico",
@@ -8638,7 +9592,9 @@ const relatorioPdf = {
   },
 };
 
+/** @param {string} texto */
 function escaparTextoPdf(texto) {
+  /** @type {{ [caractere: string]: string }} */
   const trocas = {
     "—": "\\227",
     "–": "\\226",
@@ -8654,7 +9610,7 @@ function escaparTextoPdf(texto) {
     .map((caractere) => {
       if (trocas[caractere]) return trocas[caractere];
       if ("()\\".includes(caractere)) return `\\${caractere}`;
-      const codigo = caractere.codePointAt(0);
+      const codigo = caractere.codePointAt(0) ?? 0;
       // WinAnsi: acentos do português entram como escape octal, e o
       // stream continua ASCII puro — Length e offsets não quebram.
       if (codigo >= 32 && codigo <= 126) return caractere;
@@ -8664,11 +9620,19 @@ function escaparTextoPdf(texto) {
     .join("");
 }
 
+/**
+ * @param {string} texto
+ * @param {number} largura
+ * @param {number} tamanho
+ * @param {boolean} [negrito]
+ * @returns {string[]}
+ */
 function quebrarLinhasPdf(texto, largura, tamanho, negrito = false) {
   const maximo = Math.max(
     8,
     Math.floor(largura / (tamanho * (negrito ? 0.54 : 0.5))),
   );
+  /** @type {string[]} */
   const linhas = [];
   let atual = "";
   for (const palavra of texto.split(/\s+/)) {
@@ -8683,6 +9647,7 @@ function quebrarLinhasPdf(texto, largura, tamanho, negrito = false) {
   return linhas.length ? linhas : [""];
 }
 
+/** @param {RelatorioPdf} relatorio */
 function gerarPdfRelatorio(relatorio) {
   const larguraPagina = 560;
   const margem = 42;
@@ -8693,6 +9658,7 @@ function gerarPdfRelatorio(relatorio) {
   const fundoLeve = "0.96 0.96 0.97";
   const linhaGrade = "0.85 0.85 0.88";
 
+  /** @param {BlocoRelatorioPdf} bloco */
   const alturaBloco = (bloco) => {
     const [tipo] = bloco;
     if (tipo === "capa") {
@@ -8743,11 +9709,21 @@ function gerarPdfRelatorio(relatorio) {
   const conteudos = relatorio.paginas.map((blocos, indicePagina) => {
     const alturaPagina =
       40 + blocos.reduce((soma, bloco) => soma + alturaBloco(bloco), 0) + 36;
+    /** @type {string[]} */
     const ops = [];
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {string} fonte
+     * @param {number} tamanho
+     * @param {string} cor
+     * @param {string} conteudo
+     */
     const texto = (x, y, fonte, tamanho, cor, conteudo) =>
       ops.push(
         `BT /${fonte} ${tamanho} Tf ${cor} rg ${x.toFixed(1)} ${y.toFixed(1)} Td (${escaparTextoPdf(conteudo)}) Tj ET`,
       );
+    /** @param {number} x @param {number} y @param {number} largura @param {number} altura @param {string} cor */
     const retangulo = (x, y, largura, altura, cor) =>
       ops.push(
         `${cor} rg ${x.toFixed(1)} ${y.toFixed(1)} ${largura.toFixed(1)} ${altura.toFixed(1)} re f`,
@@ -8894,6 +9870,7 @@ function gerarPdfRelatorio(relatorio) {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>",
   );
   let pdf = "%PDF-1.4\n";
+  /** @type {number[]} */
   const offsets = [];
   objetos.forEach((objeto, indice) => {
     offsets.push(pdf.length);
@@ -8908,7 +9885,9 @@ function gerarPdfRelatorio(relatorio) {
 }
 
 let pdfIniciado = false;
+/** @type {ModuloPdfjs | null} */
 let pdfjsModulo = null;
+/** @type {DocumentoPdf | null} */
 let pdfDocumento = null;
 let pdfPagina = 1;
 // Câmera do PDF, igual à do grafo: o viewport (.pdf-corpo) tem
@@ -8918,24 +9897,34 @@ let pdfPagina = 1;
 // posicionado por transform, então zoom/pan nunca mudam o
 // tamanho do card — era esse o bug do zoom antigo, que
 // redesenhava o canvas maior e o card crescia junto.
+/** @type {VistaPdf} */
 let pdfVista = { zoom: 1, x: null, y: null };
+/** @type {TamanhoPaginaPdf | null} */
 let pdfPaginaTamanho = null; // { largura, altura } em pt
 let pdfGeracao = 0;
 let pdfControlesProntos = false;
+/** @type {number | null} */
 let pdfControlesTimer = null;
 let pdfRenderizando = false;
 let pdfRenderPendente = false;
+/** @type {number | null} */
 let pdfRenderTimer = null;
+/** @type {Map<number, { x: number, y: number }>} */
 const pdfPonteiros = new Map();
+/** @type {ArrastoPdf | null} */
 let pdfArrasto = null;
+/** @type {PinchPdf | null} */
 let pdfPinch = null;
 
 const PDF_ZOOM_MIN = 0.6;
 const PDF_ZOOM_MAX = 4;
 const PDF_MARGEM = 26; // respiro em volta da página no zoom 1
 
+/** @returns {HTMLElement | null} */
 function corpoPdf() {
-  return document.querySelector(".pdf-corpo");
+  return /** @type {HTMLElement | null} */ (
+    document.querySelector(".pdf-corpo")
+  );
 }
 
 // Quanto a página precisa encolher pra caber inteira no viewport
@@ -8962,7 +9951,7 @@ function ajustePdf() {
 // tudo sem perder a página de vista.
 function limitarVistaPdf() {
   const medida = ajustePdf();
-  if (!medida) return null;
+  if (!medida || !pdfPaginaTamanho) return null;
   const exibidaLargura =
     pdfPaginaTamanho.largura * medida.ajuste * pdfVista.zoom;
   const exibidaAltura = pdfPaginaTamanho.altura * medida.ajuste * pdfVista.zoom;
@@ -8980,29 +9969,43 @@ function limitarVistaPdf() {
       ? (medida.largura - exibidaLargura) / 2
       : Math.min(
           PDF_MARGEM,
-          Math.max(medida.largura - exibidaLargura - PDF_MARGEM, pdfVista.x),
+          Math.max(
+            medida.largura - exibidaLargura - PDF_MARGEM,
+            pdfVista.x ?? 0,
+          ),
         );
   pdfVista.y =
     exibidaAltura + PDF_MARGEM * 2 <= medida.altura
       ? (medida.altura - exibidaAltura) / 2
       : Math.min(
           PDF_MARGEM,
-          Math.max(medida.altura - exibidaAltura - PDF_MARGEM, pdfVista.y),
+          Math.max(medida.altura - exibidaAltura - PDF_MARGEM, pdfVista.y ?? 0),
         );
   return medida;
 }
 
 function aplicarVistaPdf() {
   const medida = limitarVistaPdf();
-  if (!medida) return;
-  const canvas = document.getElementById("pdf-canvas");
+  if (!medida || !pdfPaginaTamanho) return;
+  const canvas = exigirElemento(
+    document.getElementById("pdf-canvas"),
+    "#pdf-canvas",
+  );
   canvas.style.width = `${pdfPaginaTamanho.largura * medida.ajuste}px`;
   canvas.style.height = `${pdfPaginaTamanho.altura * medida.ajuste}px`;
   canvas.style.transform = `translate(${pdfVista.x}px, ${pdfVista.y}px) scale(${pdfVista.zoom})`;
-  document.getElementById("pdf-zoom-mais").disabled =
-    pdfVista.zoom >= PDF_ZOOM_MAX;
-  document.getElementById("pdf-zoom-menos").disabled =
-    pdfVista.zoom <= PDF_ZOOM_MIN;
+  exigirElemento(
+    /** @type {HTMLButtonElement | null} */ (
+      document.getElementById("pdf-zoom-mais")
+    ),
+    "#pdf-zoom-mais",
+  ).disabled = pdfVista.zoom >= PDF_ZOOM_MAX;
+  exigirElemento(
+    /** @type {HTMLButtonElement | null} */ (
+      document.getElementById("pdf-zoom-menos")
+    ),
+    "#pdf-zoom-menos",
+  ).disabled = pdfVista.zoom <= PDF_ZOOM_MIN;
 }
 
 function salvarVistaPdf() {
@@ -9019,6 +10022,11 @@ function salvarVistaPdf() {
 // ou centro da tela nos botões): o ponto da página sob a âncora
 // fica parado, igual ao zoom do grafo. O transform responde na
 // hora; o redesenho em resolução maior vem depois, com debounce.
+/**
+ * @param {number} fator
+ * @param {number} [px]
+ * @param {number} [py]
+ */
 function zoomPdf(fator, px, py) {
   const medida = limitarVistaPdf();
   if (!medida) return;
@@ -9032,8 +10040,8 @@ function zoomPdf(fator, px, py) {
   const razao = novoZoom / pdfVista.zoom;
   pdfVista = {
     zoom: novoZoom,
-    x: ancoraX - (ancoraX - pdfVista.x) * razao,
-    y: ancoraY - (ancoraY - pdfVista.y) * razao,
+    x: ancoraX - (ancoraX - (pdfVista.x ?? 0)) * razao,
+    y: ancoraY - (ancoraY - (pdfVista.y ?? 0)) * razao,
   };
   aplicarVistaPdf();
   salvarVistaPdf();
@@ -9042,7 +10050,7 @@ function zoomPdf(fator, px, py) {
 }
 
 function agendarRenderPdf() {
-  clearTimeout(pdfRenderTimer);
+  if (pdfRenderTimer !== null) clearTimeout(pdfRenderTimer);
   pdfRenderTimer = setTimeout(() => desenharPdf(pdfGeracao), 180);
 }
 
@@ -9050,11 +10058,12 @@ function agendarRenderPdf() {
 // o mouse, tocar ou focar pelo teclado, e somem depois de um
 // tempo parado. Enquanto o mouse está sobre os controles ou o
 // foco está neles, eles não somem.
+/** @param {{ agendar?: boolean }} [opcoes] */
 function mostrarControlesPdf({ agendar = true } = {}) {
-  const corpo = document.querySelector(".pdf-corpo");
+  const corpo = corpoPdf();
   if (!corpo) return;
   corpo.classList.add("controles-visiveis");
-  clearTimeout(pdfControlesTimer);
+  if (pdfControlesTimer !== null) clearTimeout(pdfControlesTimer);
   if (!agendar) return;
   pdfControlesTimer = setTimeout(() => {
     const sobreControles = corpo.querySelector(".pdf-controles:hover");
@@ -9065,7 +10074,7 @@ function mostrarControlesPdf({ agendar = true } = {}) {
 }
 
 function esconderControlesPdf() {
-  clearTimeout(pdfControlesTimer);
+  if (pdfControlesTimer !== null) clearTimeout(pdfControlesTimer);
   document.querySelector(".pdf-corpo")?.classList.remove("controles-visiveis");
 }
 
@@ -9100,11 +10109,11 @@ function prepararControlesPdf() {
         zoom: novoZoom,
         x:
           ancoraX -
-          (ancoraX - pdfPinch.vista.x) * razao +
+          (ancoraX - (pdfPinch.vista.x ?? 0)) * razao +
           (centro.x - pdfPinch.centro.x),
         y:
           ancoraY -
-          (ancoraY - pdfPinch.vista.y) * razao +
+          (ancoraY - (pdfPinch.vista.y ?? 0)) * razao +
           (centro.y - pdfPinch.centro.y),
       };
       aplicarVistaPdf();
@@ -9118,8 +10127,8 @@ function prepararControlesPdf() {
     if (!pdfArrasto.moveu && Math.hypot(dx, dy) <= 4) return;
     pdfArrasto.moveu = true;
     corpo.classList.add("arrastando");
-    pdfVista.x = pdfArrasto.vistaX + dx;
-    pdfVista.y = pdfArrasto.vistaY + dy;
+    pdfVista.x = (pdfArrasto.vistaX ?? 0) + dx;
+    pdfVista.y = (pdfArrasto.vistaY ?? 0) + dy;
     aplicarVistaPdf();
   });
   corpo.addEventListener("pointerleave", (evento) => {
@@ -9127,7 +10136,10 @@ function prepararControlesPdf() {
     if (!corpo.matches(":focus-within")) esconderControlesPdf();
   });
   corpo.addEventListener("pointerdown", (evento) => {
-    if (evento.target.closest(".pdf-controles")) {
+    if (
+      evento.target instanceof Element &&
+      evento.target.closest(".pdf-controles")
+    ) {
       mostrarControlesPdf();
       return;
     }
@@ -9159,7 +10171,10 @@ function prepararControlesPdf() {
       moveu: false,
     };
   });
-  for (const nomeEvento of ["pointerup", "pointercancel"]) {
+  for (const nomeEvento of /** @type {("pointerup" | "pointercancel")[]} */ ([
+    "pointerup",
+    "pointercancel",
+  ])) {
     corpo.addEventListener(nomeEvento, (evento) => {
       const eraPinch = Boolean(pdfPinch);
       pdfPonteiros.delete(evento.pointerId);
@@ -9207,7 +10222,12 @@ function prepararControlesPdf() {
     mostrarControlesPdf({ agendar: false }),
   );
   corpo.addEventListener("focusout", (evento) => {
-    if (!corpo.contains(evento.relatedTarget)) mostrarControlesPdf();
+    if (
+      !(evento.relatedTarget instanceof Node) ||
+      !corpo.contains(evento.relatedTarget)
+    ) {
+      mostrarControlesPdf();
+    }
   });
   // Viewport mudou de tamanho (janela, aba reaberta): a página
   // se reajusta ao novo encaixe e redesenha na resolução certa,
@@ -9221,6 +10241,7 @@ function prepararControlesPdf() {
   }
 }
 
+/** @param {number} geracao */
 async function desenharPdf(geracao) {
   if (!pdfDocumento) return;
   // Um render por vez: zoom/pan durante o desenho só marca
@@ -9247,17 +10268,34 @@ async function desenharPdf(geracao) {
       (medida ? medida.ajuste : 1) * Math.max(1, pdfVista.zoom) * dpr,
     );
     const viewport = pagina.getViewport({ scale: escalaRender });
-    const canvas = document.getElementById("pdf-canvas");
+    const canvas = exigirElemento(
+      /** @type {HTMLCanvasElement | null} */ (
+        document.getElementById("pdf-canvas")
+      ),
+      "#pdf-canvas",
+    );
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
     await pagina.render({ canvas, viewport }).promise;
     if (geracao !== pdfGeracao) return;
-    document.getElementById("pdf-pagina").textContent = en()
+    exigirElemento(
+      document.getElementById("pdf-pagina"),
+      "#pdf-pagina",
+    ).textContent = en()
       ? `Page ${pdfPagina} of ${pdfDocumento.numPages}`
       : `Página ${pdfPagina} de ${pdfDocumento.numPages}`;
-    document.getElementById("pdf-anterior").disabled = pdfPagina <= 1;
-    document.getElementById("pdf-proxima").disabled =
-      pdfPagina >= pdfDocumento.numPages;
+    exigirElemento(
+      /** @type {HTMLButtonElement | null} */ (
+        document.getElementById("pdf-anterior")
+      ),
+      "#pdf-anterior",
+    ).disabled = pdfPagina <= 1;
+    exigirElemento(
+      /** @type {HTMLButtonElement | null} */ (
+        document.getElementById("pdf-proxima")
+      ),
+      "#pdf-proxima",
+    ).disabled = pdfPagina >= pdfDocumento.numPages;
   } finally {
     pdfRenderizando = false;
     if (pdfRenderPendente) {
@@ -9270,7 +10308,10 @@ async function desenharPdf(geracao) {
 async function carregarPdf() {
   if (!pdfjsModulo) return;
   const geracao = ++pdfGeracao;
-  const aviso = document.getElementById("pdf-aviso");
+  const aviso = exigirElemento(
+    document.getElementById("pdf-aviso"),
+    "#pdf-aviso",
+  );
   try {
     const bytes = new TextEncoder().encode(
       gerarPdfRelatorio(relatorioPdf[en() ? "en" : "pt"]),
@@ -9295,8 +10336,8 @@ async function carregarPdf() {
   } catch (erro) {
     if (geracao !== pdfGeracao) return;
     aviso.textContent = en()
-      ? `PDF failed to load (local package): ${erro.message}`
-      : `PDF não carregou (pacote local): ${erro.message}`;
+      ? `PDF failed to load (local package): ${mensagemDeErro(erro)}`
+      : `PDF não carregou (pacote local): ${mensagemDeErro(erro)}`;
   }
 }
 
@@ -9314,6 +10355,7 @@ async function iniciarPdf() {
   // Trocar de página mantém o zoom e volta o pan pro começo da
   // página (centrada/no topo); zoom dos botões ancora no centro
   // do viewport, como a roda ancora no cursor.
+  /** @param {number} novaPagina */
   const trocarPaginaPdf = (novaPagina) => {
     if (!pdfDocumento || novaPagina === pdfPagina) return;
     pdfPagina = novaPagina;
@@ -9323,21 +10365,34 @@ async function iniciarPdf() {
     mostrarControlesPdf();
     desenharPdf(pdfGeracao);
   };
-  document.getElementById("pdf-anterior").addEventListener("click", () => {
+  exigirElemento(
+    document.getElementById("pdf-anterior"),
+    "#pdf-anterior",
+  ).addEventListener("click", () => {
     trocarPaginaPdf(Math.max(1, pdfPagina - 1));
   });
-  document.getElementById("pdf-proxima").addEventListener("click", () => {
+  exigirElemento(
+    document.getElementById("pdf-proxima"),
+    "#pdf-proxima",
+  ).addEventListener("click", () => {
     if (!pdfDocumento) return;
     trocarPaginaPdf(Math.min(pdfDocumento.numPages, pdfPagina + 1));
   });
-  document.getElementById("pdf-zoom-mais").addEventListener("click", () => {
+  exigirElemento(
+    document.getElementById("pdf-zoom-mais"),
+    "#pdf-zoom-mais",
+  ).addEventListener("click", () => {
     zoomPdf(1.25);
   });
-  document.getElementById("pdf-zoom-menos").addEventListener("click", () => {
+  exigirElemento(
+    document.getElementById("pdf-zoom-menos"),
+    "#pdf-zoom-menos",
+  ).addEventListener("click", () => {
     zoomPdf(1 / 1.25);
   });
   try {
-    pdfjsModulo = await import("../node_modules/pdfjs-dist/build/pdf.min.mjs");
+    const caminhoPdfjs = "../node_modules/pdfjs-dist/build/pdf.min.mjs";
+    pdfjsModulo = /** @type {ModuloPdfjs} */ (await import(caminhoPdfjs));
     pdfjsModulo.GlobalWorkerOptions.workerSrc = new URL(
       "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
       import.meta.url,
@@ -9345,9 +10400,12 @@ async function iniciarPdf() {
     await carregarPdf();
   } catch (erro) {
     pdfIniciado = false; // pacote local falhou: tentar de novo ao reabrir a aba
-    document.getElementById("pdf-aviso").textContent = en()
-      ? `PDF failed to load (local package): ${erro.message}`
-      : `PDF não carregou (pacote local): ${erro.message}`;
+    exigirElemento(
+      document.getElementById("pdf-aviso"),
+      "#pdf-aviso",
+    ).textContent = en()
+      ? `PDF failed to load (local package): ${mensagemDeErro(erro)}`
+      : `PDF não carregou (pacote local): ${mensagemDeErro(erro)}`;
   }
 }
 
@@ -9380,29 +10438,82 @@ const Cobrinha = (() => {
     "audio/musica-03.ogg",
   ];
   const dom = {
-    canvas: document.getElementById("jogo-canvas"),
-    pontos: document.getElementById("jogo-pontos"),
-    recorde: document.getElementById("jogo-recorde"),
-    tempo: document.getElementById("jogo-tempo"),
-    melhorTempo: document.getElementById("jogo-melhor-tempo"),
-    alternar: document.getElementById("jogo-alternar"),
-    reiniciar: document.getElementById("jogo-reiniciar"),
-    mudo: document.getElementById("jogo-mudo"),
-    status: document.getElementById("jogo-status"),
-    comidas: document.getElementById("jogo-comidas"),
-    comidasValor: document.getElementById("jogo-comidas-valor"),
-    obstaculos: document.getElementById("jogo-obstaculos"),
-    obstaculosValor: document.getElementById("jogo-obstaculos-valor"),
-    volume: document.getElementById("jogo-volume"),
-    volumeValor: document.getElementById("jogo-volume-valor"),
+    canvas: exigirElemento(
+      /** @type {HTMLCanvasElement | null} */ (
+        document.getElementById("jogo-canvas")
+      ),
+      "#jogo-canvas",
+    ),
+    pontos: exigirElemento(
+      document.getElementById("jogo-pontos"),
+      "#jogo-pontos",
+    ),
+    recorde: exigirElemento(
+      document.getElementById("jogo-recorde"),
+      "#jogo-recorde",
+    ),
+    tempo: exigirElemento(document.getElementById("jogo-tempo"), "#jogo-tempo"),
+    melhorTempo: exigirElemento(
+      document.getElementById("jogo-melhor-tempo"),
+      "#jogo-melhor-tempo",
+    ),
+    alternar: exigirElemento(
+      document.getElementById("jogo-alternar"),
+      "#jogo-alternar",
+    ),
+    reiniciar: exigirElemento(
+      document.getElementById("jogo-reiniciar"),
+      "#jogo-reiniciar",
+    ),
+    mudo: exigirElemento(document.getElementById("jogo-mudo"), "#jogo-mudo"),
+    status: exigirElemento(
+      document.getElementById("jogo-status"),
+      "#jogo-status",
+    ),
+    comidas: exigirElemento(
+      /** @type {HTMLInputElement | null} */ (
+        document.getElementById("jogo-comidas")
+      ),
+      "#jogo-comidas",
+    ),
+    comidasValor: exigirElemento(
+      document.getElementById("jogo-comidas-valor"),
+      "#jogo-comidas-valor",
+    ),
+    obstaculos: exigirElemento(
+      /** @type {HTMLInputElement | null} */ (
+        document.getElementById("jogo-obstaculos")
+      ),
+      "#jogo-obstaculos",
+    ),
+    obstaculosValor: exigirElemento(
+      document.getElementById("jogo-obstaculos-valor"),
+      "#jogo-obstaculos-valor",
+    ),
+    volume: exigirElemento(
+      /** @type {HTMLInputElement | null} */ (
+        document.getElementById("jogo-volume")
+      ),
+      "#jogo-volume",
+    ),
+    volumeValor: exigirElemento(
+      document.getElementById("jogo-volume-valor"),
+      "#jogo-volume-valor",
+    ),
   };
-  const ctx = dom.canvas.getContext("2d");
+  const ctx = /** @type {CanvasRenderingContext2D} */ (
+    dom.canvas.getContext("2d")
+  );
+  /** @type {PartidaCobrinha | null} */
   let partida = null;
   let lado = 0;
+  /** @type {HTMLAudioElement | null} */
   let musica = null;
   let segundoExibido = -1;
 
+  /** @param {number} valor @param {number} min @param {number} max */
   const limitar = (valor, min, max) => Math.min(max, Math.max(min, valor));
+  /** @param {number} segundos */
   const formatarTempo = (segundos) =>
     `${Math.floor(segundos / 60)}:${String(Math.floor(segundos % 60)).padStart(2, "0")}`;
 
@@ -9462,7 +10573,10 @@ const Cobrinha = (() => {
   }
 
   // ----- tabuleiro: geração nas quantidades configuradas -----
+  /** @param {{ interior?: boolean, longeDaCabeca?: boolean }} [opcoes] @returns {CelulaJogo[]} */
+  /** @param {{ interior?: boolean, longeDaCabeca?: boolean }} [opcoes] */
   function celulasLivres({ interior = false, longeDaCabeca = false } = {}) {
+    if (!partida) return [];
     const ocupadas = new Set(
       [...partida.cobra, ...partida.comidas, ...partida.obstaculos].map(
         (p) => `${p.x},${p.y}`,
@@ -9492,6 +10606,7 @@ const Cobrinha = (() => {
     }
     return livres;
   }
+  /** @param {{ interior?: boolean, longeDaCabeca?: boolean }} [opcoes] */
   function sortearCelula(opcoes) {
     const livres = celulasLivres(opcoes);
     if (!livres.length) return null;
@@ -9500,6 +10615,7 @@ const Cobrinha = (() => {
   // Ajusta comidas/obstáculos no tabuleiro pra quantidade das
   // opções — vale na geração, ao restaurar e ao mexer no controle.
   function sincronizarEntidades() {
+    if (!partida) return;
     while (partida.comidas.length > estado.jogo.comidas) {
       partida.comidas.pop();
     }
@@ -9545,6 +10661,7 @@ const Cobrinha = (() => {
     const salva = estado.jogo.partida;
     if (!salva) return false;
     novaPartida();
+    if (!partida) return false;
     partida.cobra = salva.cobra.map((p) => ({ ...p }));
     partida.dir = { ...salva.dir };
     partida.comidas = salva.comidas.map((p) => ({ ...p }));
@@ -9554,9 +10671,10 @@ const Cobrinha = (() => {
     sincronizarEntidades();
     return true;
   }
+  /** @returns {PartidaCobrinha} */
   function garantirPartida() {
     if (!partida && !restaurarPartida()) novaPartida();
-    return partida;
+    return /** @type {PartidaCobrinha} */ (partida);
   }
   function salvarPartida() {
     if (!partida) return;
@@ -9616,6 +10734,7 @@ const Cobrinha = (() => {
     dom.canvas.height = Math.round(largura * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  /** @param {number} celula */
   function desenharFundo(celula) {
     // Quadriculado do original, escurecido pra paleta do site.
     for (let x = 0; x < GRADE; x++) {
@@ -9625,7 +10744,9 @@ const Cobrinha = (() => {
       }
     }
   }
+  /** @param {number} celula */
   function desenharEntidades(celula) {
+    if (!partida) return;
     // Obstáculos cinza, como o Obstaculo.png dele.
     for (const obstaculo of partida.obstaculos) {
       ctx.fillStyle = "#808080";
@@ -9657,7 +10778,10 @@ const Cobrinha = (() => {
       ctx.restore();
     }
   }
+  /** @param {number} celula */
   function desenharCobra(celula) {
+    if (!partida) return;
+    const dir = partida.dir;
     // Cobrinha verde do sprite dele, cabeça com olhos.
     partida.cobra.forEach((parte, i) => {
       const margem = celula * 0.06;
@@ -9680,11 +10804,11 @@ const Cobrinha = (() => {
           ctx.beginPath();
           ctx.arc(
             (parte.x + 0.5) * celula +
-              partida.dir.x * celula * 0.16 -
-              partida.dir.y * celula * 0.18 * sinal,
+              dir.x * celula * 0.16 -
+              dir.y * celula * 0.18 * sinal,
             (parte.y + 0.5) * celula +
-              partida.dir.y * celula * 0.16 +
-              partida.dir.x * celula * 0.18 * sinal,
+              dir.y * celula * 0.16 +
+              dir.x * celula * 0.18 * sinal,
             celula * 0.09,
             0,
             Math.PI * 2,
@@ -9694,6 +10818,7 @@ const Cobrinha = (() => {
       }
     });
   }
+  /** @param {string} texto @param {number} larguraMaxima */
   function quebrarTexto(texto, larguraMaxima) {
     const linhas = [];
     let linha = "";
@@ -9710,7 +10835,7 @@ const Cobrinha = (() => {
     return linhas;
   }
   function desenharOverlay() {
-    if (partida.fase === "jogando") return;
+    if (!partida || partida.fase === "jogando") return;
     const t = textos().overlay;
     const titulo = partida.fase === "fim" ? t.fim : t.pausado;
     const subtitulo =
@@ -9783,6 +10908,10 @@ const Cobrinha = (() => {
     sincronizarOpcoes();
     desenhar();
   }
+  /**
+   * @param {"comidas" | "obstaculos"} tipo
+   * @param {string} valorBruto
+   */
   function definirQuantidade(tipo, valorBruto) {
     const { min, max } = LIMITES[tipo];
     const valor = Math.trunc(Number(valorBruto));
@@ -9792,6 +10921,7 @@ const Cobrinha = (() => {
     salvarPartida();
     atualizarHud();
   }
+  /** @param {string} valorBruto */
   function definirVolume(valorBruto) {
     const valor = Number(valorBruto) / 100;
     estado.jogo.volume = Number.isFinite(valor) ? limitar(valor, 0, 1) : 0.5;
@@ -9805,6 +10935,7 @@ const Cobrinha = (() => {
 
   // ----- partida em movimento: passo, ritmo e fim -----
   function encerrarPartida() {
+    if (!partida) return;
     partida.fase = "fim";
     cancelAnimationFrame(partida.raf);
     pausarMusica();
@@ -9813,6 +10944,7 @@ const Cobrinha = (() => {
     atualizarHud();
   }
   function passo() {
+    if (!partida) return;
     const proxima = partida.fila.shift();
     if (proxima) partida.dir = proxima;
     const cabeca = {
@@ -9849,7 +10981,9 @@ const Cobrinha = (() => {
     salvarPartida();
   }
   // Ritmo fixo do timer do original, acelerando de leve com o tamanho.
-  const intervaloPasso = () => Math.max(80, 160 - partida.cobra.length * 2);
+  const intervaloPasso = () =>
+    Math.max(80, 160 - (partida?.cobra.length ?? 3) * 2);
+  /** @param {number} agora */
   function laco(agora) {
     if (partida?.fase !== "jogando") return;
     const dt = Math.min(agora - partida.ultimoQuadro, 250);
@@ -9878,7 +11012,7 @@ const Cobrinha = (() => {
   // ----- fluxo: começar pausado, pausar, reiniciar -----
   function continuar() {
     garantirPartida();
-    if (partida.fase === "jogando") return;
+    if (!partida || partida.fase === "jogando") return;
     if (partida.fase === "fim") {
       // Partida nova nasce pausada, tabuleiro já gerado.
       novaPartida();
@@ -9903,11 +11037,13 @@ const Cobrinha = (() => {
   }
   function alternar() {
     garantirPartida();
+    if (!partida) return;
     if (partida.fase === "jogando") pausar();
     else continuar();
   }
   function reiniciar() {
     garantirPartida();
+    if (!partida) return;
     cancelAnimationFrame(partida.raf);
     pausarMusica();
     // Reiniciar encerra a partida atual: recordes dela consolidam
@@ -9923,8 +11059,10 @@ const Cobrinha = (() => {
     dimensionar();
     atualizarHud();
   }
+  /** @param {CelulaJogo} dir */
   function virar(dir) {
     garantirPartida();
+    if (!partida) return;
     if (partida.fase === "fim") {
       continuar();
       return;
@@ -9951,14 +11089,15 @@ const Cobrinha = (() => {
     else if (partida?.fase === "jogando") tocarMusica();
     atualizarHud();
   });
-  dom.comidas.addEventListener("input", (e) =>
-    definirQuantidade("comidas", e.target.value),
+  dom.comidas.addEventListener("input", () =>
+    definirQuantidade("comidas", dom.comidas.value),
   );
-  dom.obstaculos.addEventListener("input", (e) =>
-    definirQuantidade("obstaculos", e.target.value),
+  dom.obstaculos.addEventListener("input", () =>
+    definirQuantidade("obstaculos", dom.obstaculos.value),
   );
-  dom.volume.addEventListener("input", (e) => definirVolume(e.target.value));
+  dom.volume.addEventListener("input", () => definirVolume(dom.volume.value));
 
+  /** @type {{ [tecla: string]: CelulaJogo }} */
   const DIRECOES = {
     ArrowUp: { x: 0, y: -1 },
     ArrowDown: { x: 0, y: 1 },
@@ -9989,6 +11128,7 @@ const Cobrinha = (() => {
       alternar();
     }
   });
+  /** @type {{ x: number, y: number } | null} */
   let toque = null;
   dom.canvas.addEventListener(
     "touchstart",
@@ -10072,7 +11212,9 @@ async function iniciarLit() {
         super();
         this.hora = "";
         this.emIngles = false;
+        /** @type {number | null} */
         this.relogio = null;
+        /** @type {MutationObserver | null} */
         this.observadorIdioma = null;
       }
 
@@ -10088,7 +11230,7 @@ async function iniciarLit() {
       }
 
       disconnectedCallback() {
-        clearInterval(this.relogio);
+        if (this.relogio !== null) clearInterval(this.relogio);
         this.observadorIdioma?.disconnect();
         super.disconnectedCallback();
       }
@@ -10133,14 +11275,21 @@ iniciarLit();
 function aplicarIdioma() {
   raiz.lang = en() ? "en" : "pt-BR";
   // Texto fixo "PT / EN": o azul marca o idioma ativo.
-  document.getElementById("idioma-pt").classList.toggle("seletor-ativo", !en());
-  document.getElementById("idioma-en").classList.toggle("seletor-ativo", en());
-  document
-    .getElementById("seletor-idioma")
-    .setAttribute(
-      "aria-label",
-      en() ? "Mudar idioma para português" : "Switch language to English",
-    );
+  exigirElemento(
+    document.getElementById("idioma-pt"),
+    "#idioma-pt",
+  ).classList.toggle("seletor-ativo", !en());
+  exigirElemento(
+    document.getElementById("idioma-en"),
+    "#idioma-en",
+  ).classList.toggle("seletor-ativo", en());
+  exigirElemento(
+    document.getElementById("seletor-idioma"),
+    "#seletor-idioma",
+  ).setAttribute(
+    "aria-label",
+    en() ? "Mudar idioma para português" : "Switch language to English",
+  );
   traduzirEstaticos();
   desenharProjetos();
   desenharTrajetoria();
@@ -10154,7 +11303,10 @@ function aplicarIdioma() {
   atualizarPdfIdioma();
   if (saidaPlaceholder) mostrarPlaceholderSaida();
 }
-document.getElementById("seletor-idioma").addEventListener("click", () => {
+exigirElemento(
+  document.getElementById("seletor-idioma"),
+  "#seletor-idioma",
+).addEventListener("click", () => {
   idioma = en() ? "pt" : "en";
   estado.idioma = idioma;
   salvarEstado();

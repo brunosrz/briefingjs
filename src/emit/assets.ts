@@ -14,9 +14,8 @@ import {
   type ClassifiedAsset,
   classifyAsset,
 } from "../core/security.js";
-import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+import { type GraphRawNode, isJsonObject } from "../vtypes/index.js";
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 
 export interface CollectAssetsOptions {
@@ -151,7 +150,7 @@ export function collectAssets(
       for (const item of v) walk(item);
       return;
     }
-    const o = v as Obj;
+    const o = v as GraphRawNode;
     const img = isObj(o.image) ? o.image : isObj(o.image) ? o.image : null;
     if (img && typeof img.src === "string" && img.src)
       adicionar({ src: img.src, path: img.src, kind: "image" });

@@ -6,9 +6,13 @@
 // (extra no .fig ou expected ausente) é limitação declared, nunca
 // passe disfarçado: o gate só passa com tudo casado e igual.
 
-import { isJsonObject, type JsonObject } from "../vtypes/index.js";
+import {
+  type FigGuid,
+  type FigNodeChange,
+  figGuid,
+  isJsonObject,
+} from "../vtypes/index.js";
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 const str = (v: unknown): string | null =>
   typeof v === "string" && v !== "" ? v : null;
@@ -16,10 +20,10 @@ const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : null;
 
 export interface FigNode {
-  guid: string;
+  guid: FigGuid;
   type: string;
   name: string;
-  parentGuid: string | null;
+  parentGuid: FigGuid | null;
   position: string;
   width: number | null;
   height: number | null;
@@ -49,7 +53,7 @@ export interface FigNode {
   fillGeometry: FigPathGeometry[];
   /** Decoded strokeGeometry paths (commandsBlob resolved via blobs). */
   strokeGeometry: FigPathGeometry[];
-  raw: Obj;
+  raw: FigNodeChange;
 }
 
 /**
@@ -86,7 +90,10 @@ function blobBytes(blobs: unknown[], index: number | null): Uint8Array | null {
   return null;
 }
 
-function decodePathGeometry(path: Obj, blobs: unknown[]): FigPathGeometry {
+function decodePathGeometry(
+  path: FigNodeChange,
+  blobs: unknown[],
+): FigPathGeometry {
   const commandsBlob =
     typeof path.commandsBlob === "number" && Number.isInteger(path.commandsBlob)
       ? path.commandsBlob
@@ -201,9 +208,10 @@ function fontStyleOf(value: unknown): string | null {
   return isObj(value) ? str(value.style) : null;
 }
 
-export function guidKey(guid: unknown): string {
-  if (isObj(guid)) return `${guid.sessionID ?? "?"}:${guid.localID ?? "?"}`;
-  return String(guid ?? "?");
+export function guidKey(guid: unknown): FigGuid {
+  if (isObj(guid))
+    return figGuid(`${guid.sessionID ?? "?"}:${guid.localID ?? "?"}`);
+  return figGuid(String(guid ?? "?"));
 }
 
 /** Nós planos do .fig decodificado (mensagem.nodeChanges do readFig). */
@@ -412,7 +420,7 @@ export const SVG_SHAPE_TAGS = new Set([
 const isSvgShape = (exp: ExpectedNode): boolean =>
   exp.insideSvg && exp.tag !== null && SVG_SHAPE_TAGS.has(exp.tag);
 
-function selectorOf(no: Obj): string {
+function selectorOf(no: FigNodeChange): string {
   const tag = str(no.tag) ?? "div";
   // O emissor nomeia pelo id do DOM (nomeDoNo: tag#id.classes). No
   // modelo do componente esse id mora em `id`; na tela do gabarito
@@ -433,7 +441,7 @@ function selectorOf(no: Obj): string {
   return `${tag}${domId ? `#${domId}` : ""}${classes.length ? `.${classes.join(".")}` : ""}`;
 }
 
-function rectOf(no: Obj): {
+function rectOf(no: FigNodeChange): {
   width: number | null;
   height: number | null;
   x: number | null;
@@ -449,7 +457,7 @@ function rectOf(no: Obj): {
 }
 
 function expectedFromTree(
-  no: Obj,
+  no: FigNodeChange,
   componentNames: Map<string, string>,
   idPrefix: string,
   inheritedHidden = false,
@@ -502,7 +510,7 @@ function expectedFromTree(
   const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
   const visibleChildren = children.filter((filho) => filho.hidden !== true);
   const childFit = (
-    filho: Obj,
+    filho: FigNodeChange,
   ): { scale: number; originX: number; originY: number } | null => {
     if (!/auto|scroll/.test(overflowX)) return scrollFit;
     if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
@@ -651,7 +659,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       });
     }
   } else if (entities.length) {
-    const byParent = new Map<string, Obj[]>();
+    const byParent = new Map<string, FigNodeChange[]>();
     for (const e of entities) {
       const pai = str(e.parentId);
       if (!pai) continue;
@@ -660,7 +668,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       byParent.set(pai, lista);
     }
     const montar = (
-      e: Obj,
+      e: FigNodeChange,
       inheritedHidden = false,
       insideSvg = false,
     ): ExpectedNode => {

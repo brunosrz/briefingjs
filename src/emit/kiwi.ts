@@ -44,13 +44,9 @@ export interface KiwiSchema {
   definitions: KiwiDefinition[];
 }
 
-export type KiwiValue =
-  | boolean
-  | number
-  | string
-  | Uint8Array // field byte[]
-  | KiwiValue[]
-  | { [field: string]: KiwiValue };
+import type { FigValue } from "../vtypes/fig.js";
+
+export type KiwiValue = FigValue;
 
 // No schema binário, primitivo é id negativo e definição é o índice
 // dela na lista (0, 1, 2...). A ordem desta tabela é o formato.

@@ -45,9 +45,13 @@ import {
 } from "../core/security.js";
 import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
 import {
+  type FigNodeChange,
+  type GraphRaw,
+  type GraphRawNode,
   isJsonObject,
-  type JsonObject,
   type ManifestExtra,
+  type RawCaptureBundle,
+  type RawCaptureNode,
   type RunMetadata,
 } from "../vtypes/index.js";
 import { collectAssets } from "./assets.js";
@@ -66,14 +70,13 @@ import { generateReport, generateReportPdf } from "./report.js";
 export type { FigNode, FigNodeMap };
 export { FIGMA_REAL_EVIDENCE, FIGMA_REAL_NOT_PROVED };
 
-type Obj = JsonObject;
 const isObj = isJsonObject;
 
 /** Narrow a raw bundle object into CaptureBundle, failing loudly. */
-function assertCaptureBundle(value: Obj): CaptureBundle {
+function assertCaptureBundle(value: RawCaptureBundle): CaptureBundle {
   if (!Array.isArray(value.screens) || !isJsonObject(value.project))
     throw new Error("bundle sem screens/project: forma CaptureBundle inválida");
-  return value as Obj & CaptureBundle;
+  return value as RawCaptureBundle & CaptureBundle;
 }
 
 export interface EngineArtifact {
@@ -324,7 +327,7 @@ export async function inspectFigPaints(
       );
       return ((maior ?? 0) + 0.05) / ((menor ?? 0) + 0.05);
     };
-    const porGuid = new Map<string, Obj>();
+    const porGuid = new Map<string, FigNodeChange>();
     for (const node of nodes)
       if (isObj(node) && node.guid)
         porGuid.set(JSON.stringify(node.guid), node);
@@ -338,7 +341,10 @@ export async function inspectFigPaints(
         for (const mode of node.variableSetModes)
           if (isObj(mode) && mode.id && typeof mode.name === "string")
             modesPorId.set(JSON.stringify(mode.id), mode.name);
-    const valorVariavel = (variavel: Obj, mode: string): Cor | null => {
+    const valorVariavel = (
+      variavel: FigNodeChange,
+      mode: string,
+    ): Cor | null => {
       const valores =
         isObj(variavel.variableDataValues) &&
         Array.isArray(variavel.variableDataValues.entries)
@@ -358,7 +364,7 @@ export async function inspectFigPaints(
       }
       return null;
     };
-    const variavelDoPaint = (paint: Obj): Obj | null => {
+    const variavelDoPaint = (paint: FigNodeChange): FigNodeChange | null => {
       const alias =
         isObj(paint.colorVar) &&
         isObj(paint.colorVar.value) &&
@@ -367,7 +373,7 @@ export async function inspectFigPaints(
           : null;
       return alias ? (porGuid.get(JSON.stringify(alias)) ?? null) : null;
     };
-    const corDoPaint = (paint: Obj, mode: string): Cor | null => {
+    const corDoPaint = (paint: FigNodeChange, mode: string): Cor | null => {
       const variavel = variavelDoPaint(paint);
       const base = variavel
         ? (valorVariavel(variavel, mode) ??
@@ -385,10 +391,10 @@ export async function inspectFigPaints(
     const pagina = nodes.find(
       (n) => isObj(n) && n.type === "VARIABLE" && n.name === "page",
     );
-    const fundoDoPai = (node: Obj, mode: string): Cor | null => {
-      let atual: Obj | undefined = node;
+    const fundoDoPai = (node: FigNodeChange, mode: string): Cor | null => {
+      let atual: FigNodeChange | undefined = node;
       for (let i = 0; i < 40 && atual; i++) {
-        const pai: Obj | undefined = isObj(atual.parentIndex)
+        const pai: FigNodeChange | undefined = isObj(atual.parentIndex)
           ? porGuid.get(JSON.stringify(atual.parentIndex.guid))
           : undefined;
         if (!pai) break;
@@ -419,10 +425,10 @@ export async function inspectFigPaints(
     // model text has no themed screen ancestor — the instance
     // mode governs it — so it is still judged in every mode,
     // which is what catches text bound to a background token.
-    const screenModeOf = (node: Obj): string | null => {
-      let atual: Obj | undefined = node;
+    const screenModeOf = (node: FigNodeChange): string | null => {
+      let atual: FigNodeChange | undefined = node;
       for (let i = 0; i < 40 && atual; i++) {
-        const pai: Obj | undefined = isObj(atual.parentIndex)
+        const pai: FigNodeChange | undefined = isObj(atual.parentIndex)
           ? porGuid.get(JSON.stringify(atual.parentIndex.guid))
           : undefined;
         if (!pai) break;
@@ -540,25 +546,28 @@ export async function decodeFigStrings(
 
 // --- adaptação grafo -> bundle antigo (quando não vem bundle) ------
 
-function isOldBundle(v: unknown): v is Obj {
+function isOldBundle(v: unknown): v is RawCaptureBundle {
   return isObj(v) && Array.isArray(v.screens) && isObj(v.theme);
 }
 
 /** Bundle antigo mínimo a partir do grafo, pra emissão não travar
  * quando o builder novo entrega só o grafo. Geometria/texto/estilo
  * vêm dos nós; o que não existe não é inventado. */
-export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
+export function graphToOldBundle(
+  graph: unknown,
+  name = "briefing",
+): RawCaptureBundle {
   const root = isObj(graph) ? graph : {};
   const list = Array.isArray(root.nodes)
     ? root.nodes
     : Array.isArray(root.entities)
       ? root.entities
       : [];
-  const byId = new Map<string, Obj>();
+  const byId = new Map<string, GraphRawNode>();
   for (const item of list)
     if (isObj(item) && typeof item.id === "string") byId.set(item.id, item);
-  const childrenOf = new Map<string, Obj[]>();
-  const roots: Obj[] = [];
+  const childrenOf = new Map<string, GraphRawNode[]>();
+  const roots: GraphRawNode[] = [];
   for (const item of list) {
     if (!isObj(item)) continue;
     if (Array.isArray(item.children) && item.children.length) {
@@ -572,7 +581,7 @@ export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
       childrenOf.set(parent, arr);
     } else roots.push(item);
   }
-  const toNo = (v: Obj): Obj => {
+  const toNo = (v: GraphRawNode): RawCaptureNode => {
     const rect = isObj(v.rect) ? v.rect : isObj(v.rect) ? v.rect : null;
     const kids = [
       ...(Array.isArray(v.children) ? v.children.filter(isObj) : []),
@@ -594,14 +603,23 @@ export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
         : typeof v.text === "string"
           ? { text: v.text }
           : {}),
-      styles: isObj(v.styles)
-        ? v.styles
-        : isObj(v.style)
-          ? v.style
-          : isObj(v.styles)
-            ? v.styles
-            : {},
-      ...(isObj(payload.attributes) ? { attributes: payload.attributes } : {}),
+      styles: Object.fromEntries(
+        Object.entries(
+          isObj(v.styles) ? v.styles : isObj(v.style) ? v.style : {},
+        ).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      ),
+      ...(isObj(payload.attributes)
+        ? {
+            attributes: Object.fromEntries(
+              Object.entries(payload.attributes).filter(
+                (entry): entry is [string, string] =>
+                  typeof entry[1] === "string",
+              ),
+            ),
+          }
+        : {}),
       ...(rect
         ? {
             rect: {
@@ -1034,7 +1052,7 @@ export async function emitAll(
 }
 
 /** Compat com os stubs anteriores (bundle.ts/report.ts re-exportam). */
-export function emptyBundle(builder: string): Obj {
+export function emptyBundle(builder: string): GraphRaw {
   return {
     version: 1,
     entities: [],
