@@ -4,11 +4,11 @@ status: em andamento
 atualizado: 2026-12-26
 ---
 
-# Briefing
+# briefingjs — visão de produto
 
 **Código ⇄ Figma sem redesenhar.** Código como fonte da verdade, Figma como espelho editável.
 
-O briefingjs leva um projeto existente ao Figma e pretende trazer as decisões visuais de volta ao código. O nome é uma escolha de marca; o produto trata de converter e relacionar código, interface renderizada e documento Figma.
+**briefingjs** é o nome do produto. Este documento é o briefing interno de visão e critérios, não a página inicial nem o pitch deck. briefingjs leva um projeto existente ao Figma e pretende trazer as decisões visuais de volta ao código.
 
 ## O problema
 
