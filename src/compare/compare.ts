@@ -458,7 +458,7 @@ function componentOf(v: GraphRawNode): GraphNode["component"] {
  * Normaliza qualquer entrada conhecida pra lista plana de nós:
  * - grafo novo: { nodes: [...] } (children ou parentId)
  * - entidades: { entities: [...] }
- * - bundle antigo: { screens: [{rota,tamanho,raiz}], componentes }
+ * - bundle antigo: { telas: [{rota,tamanho,raiz}], componentes }
  * - gabarito: qualquer um acima + { theme, counts, provenance }
  */
 export function normalizeGraph(input: unknown): NormalizedGraph {
@@ -871,7 +871,7 @@ function compareNode(
   opts: { papelReconhecido?: boolean } = {},
 ) {
   // Canvas/recognizer (monaco/xterm/pdf/grafico) casa por papel,
-  // caixa e text: estilo interno, token e hash do bitmap são da
+  // caixa e texto: estilo interno, token e hash do bitmap são da
   // biblioteca/instante, não do front — comparar isso reprovaria
   // fallback sem CDN contra o editor real com o mesmo conteúdo.
   const papel = opts.papelReconhecido === true;

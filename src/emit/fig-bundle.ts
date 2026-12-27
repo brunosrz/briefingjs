@@ -1611,7 +1611,7 @@ function isTextLeaf(node: CaptureNode): boolean {
   if (node.children.length !== 0 || !node.text) return false;
   if (TEXT_TAGS.has(node.tag)) return true;
   // Folha com texto fora da lista (div de título, dd, option...)
-  // também é text: virar FRAME apagava o conteúdo no .fig.
+  // também é texto: virar FRAME apagava o conteúdo no .fig.
   return !NON_TEXT_TAGS.has(node.tag);
 }
 
@@ -2605,7 +2605,7 @@ function measureNode(
   const originX = padLeft + border.horizontal / 2;
   const originY = padTop + border.vertical / 2;
 
-  // --- altura definida (antes dos children: justify distribui nela) ---
+  // --- altura definida (antes dos filhos: justify distribui nela) ---
   const cssHeightRaw = node.styles.height?.trim();
   let cssHeight =
     cssHeightRaw && cssHeightRaw !== "auto"
@@ -4965,7 +4965,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
     };
     ctx.nodes.push(frame);
-    // Retângulo de fundo literal atrás da root: fill do frame, este
+    // Retângulo de fundo literal atrás da raiz: fill do frame, este
     // retângulo e fill da raiz são camadas literais independentes
     // da cor do tema, então nenhuma resolução única de paint na
     // importação inverte a tela.
@@ -5028,7 +5028,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
           : paint;
       });
     }
-    // Modo do tema ancorado em TODO nó da tela, não só frame/root:
+    // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
     // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias
     // também: o mode da instância governa o conteúdo do símbolo.

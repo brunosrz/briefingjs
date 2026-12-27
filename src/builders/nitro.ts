@@ -2131,7 +2131,7 @@ function scriptExtrator(): string {
         (tag === "dialog" && !el.open);
       const offDocument = !hardHidden &&
         (rect.x + rect.width <= 0 || rect.y + rect.height <= 0);
-      // Caixa de recorte pros children: overflow que recorta/rola
+      // Caixa de recorte pros filhos: overflow que recorta/rola
       // limita o eixo; visible não limita (o pai pode limitar).
       const clipsAxis = (v) => v === "hidden" || v === "clip" || v === "auto" || v === "scroll";
       let clip = ctx.clip;
@@ -2790,7 +2790,7 @@ interface CaptureDriver {
 
 // Playwright: contexto NOVO por tela, com colorScheme, locale,
 // fuso e reduced-motion do motor — determinismo de verdade, não
-// só script. Contexto reusado vazava storage entre screens: o estado
+// só script. Contexto reusado vazava storage entre telas: o estado
 // declared de uma tela (aba ativa persistida em localStorage)
 // contaminava a tela base seguinte, que nascia com o painel do
 // estado anterior aberto. Tela isolada = estado só onde declared.

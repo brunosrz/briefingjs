@@ -856,7 +856,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
   }
   // Gabarito: componentes[].id é o id do grafo (componente:hash),
   // mas telas/modelo referenciam o id do bundle guardado em
-  // modelo.component (componente-1). Mapear os dois pro nome.
+  // modelo.componente (componente-1). Mapear os dois pro nome.
   const gabComp = isObj(reference) ? reference : {};
   if (Array.isArray(gabComp.components))
     for (const comp of gabComp.components.filter(isObj)) {
