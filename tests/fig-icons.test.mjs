@@ -14,7 +14,7 @@ const no = (tag, extra = {}) => ({
   ...extra,
 });
 
-function bundleWith(root) {
+function bundleWith(root, width = 1366, height = 768) {
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
@@ -33,7 +33,7 @@ function bundleWith(root) {
       {
         route: "/",
         title: "t",
-        size: { name: "wide", width: 1366, height: 768 },
+        size: { name: "wide", width, height },
         root,
       },
     ],
@@ -373,7 +373,11 @@ describe("fig icons", () => {
     const table = mensagem.nodeChanges.find((n) =>
       n.name.includes("tabela-repos"),
     );
-    expect(table.size.x).toBeCloseTo(386, 0);
+    // Cabe na largura interna com respiro de ~3%, centrada:
+    // 386 * 0,97 de largura, metade do respiro de cada lado.
+    expect(table.size.x).toBeCloseTo(386 * 0.97, 0);
+    expect(table.transform.m02).toBeCloseTo((386 * 0.03) / 2, 0);
+    expect(table.transform.m02 + table.size.x).toBeLessThan(386);
     const topics = mensagem.nodeChanges.find(
       (n) => n.type === "TEXT" && n.textData.characters === "Topics",
     );
@@ -404,5 +408,145 @@ describe("fig icons", () => {
       (n) => n.type === "TEXT" && n.textData.characters === "01",
     );
     expect(text.textAutoResize).toBe("WIDTH_AND_HEIGHT");
+  });
+
+  test("linha de abas larga no wrap com scroll escala pra caber com respiro", () => {
+    const tab = (text, x) =>
+      no("button", {
+        classes: ["pg-aba"],
+        text,
+        rect: { x, y: 104, width: 110, height: 40 },
+        styles: { "font-size": "14px", "line-height": "20px" },
+      });
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("div", {
+          classes: ["pg-abas"],
+          rect: { x: 17, y: 100, width: 386, height: 48 },
+          styles: { overflow: "auto", "overflow-x": "auto" },
+          children: [
+            tab("HTML", 17),
+            tab("CSS", 135),
+            tab("JS", 253),
+            tab("Jogo", 371),
+          ],
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    const tabs = mensagem.nodeChanges.filter((n) => n.name === "button.pg-aba");
+    expect(tabs).toHaveLength(4);
+    // Extensão 464px escala pra 97% dos 386 internos, centrada:
+    // primeira aba com respiro à esquerda, Jogo inteira dentro.
+    expect(tabs[0].transform.m02).toBeCloseTo((386 * 0.03) / 2, 0);
+    const last = tabs[3];
+    expect(last.transform.m02 + last.size.x).toBeCloseTo(
+      386 - (386 * 0.03) / 2,
+      0,
+    );
+    expect(last.size.x).toBeLessThan(110);
+  });
+
+  test("trilha longa de carrossel no wrap com scroll mantém o corte", () => {
+    const card = (x) =>
+      no("article", {
+        classes: ["card"],
+        rect: { x, y: 100, width: 200, height: 180 },
+      });
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("div", {
+          classes: ["carrossel-trilha"],
+          rect: { x: 17, y: 100, width: 386, height: 180 },
+          styles: { overflow: "auto", "overflow-x": "auto" },
+          children: [card(17), card(233), card(449), card(665)],
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    const cards = mensagem.nodeChanges.filter((n) => n.name === "article.card");
+    expect(cards).toHaveLength(4);
+    // Escala necessária abaixo de 0,75: item não encolhe, a
+    // trilha segue cortada como no navegador.
+    expect(cards[0].size.x).toBeCloseTo(200, 0);
+    expect(cards[3].transform.m02 + cards[3].size.x).toBeGreaterThan(386);
+  });
+
+  test("seta absoluta meio fora do frame entra com respiro de 2px", () => {
+    const arrow = (classes, x) =>
+      no("button", {
+        classes,
+        rect: { x, y: 100, width: 48, height: 48 },
+        styles: { position: "absolute" },
+      });
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("div", {
+          classes: ["carrossel"],
+          rect: { x: 0, y: 80, width: 420, height: 200 },
+          children: [
+            arrow(["carrossel-seta", "esq"], -20),
+            arrow(["carrossel-seta", "dir"], 392),
+            // Mais da metade fora: vazamento por desenho, fica.
+            arrow(["carrossel-seta", "longe"], -30),
+          ],
+        }),
+        no("div", {
+          classes: ["carrossel-clip"],
+          rect: { x: 0, y: 320, width: 420, height: 200 },
+          styles: { overflow: "hidden" },
+          children: [arrow(["carrossel-seta", "clipada"], -20)],
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    const byClass = (name) =>
+      mensagem.nodeChanges.find((n) => n.name.includes(name));
+    expect(byClass("esq").transform.m02).toBeCloseTo(2, 0);
+    expect(byClass("dir").transform.m02).toBeCloseTo(420 - 2 - 48, 0);
+    expect(byClass("longe").transform.m02).toBeCloseTo(-30, 0);
+    // Pai que clipa: clamp não desclipa, posição capturada fica.
+    expect(byClass("clipada").transform.m02).toBeCloseTo(-20, 0);
+  });
+
+  test("rótulo curto com letter-spacing colado no pai ganha respiro de 2px", () => {
+    const label = (text, x) =>
+      no("span", {
+        classes: ["contato-marca"],
+        text,
+        rect: { x, y: 100, width: 24, height: 14 },
+        styles: {
+          "font-size": "9px",
+          "line-height": "14.4px",
+          "letter-spacing": "0.9px",
+        },
+      });
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("div", {
+          classes: ["contato-item"],
+          rect: { x: 17, y: 100, width: 300, height: 60 },
+          children: [label("01", 17)],
+        }),
+        no("div", {
+          classes: ["contato-item", "com-padding"],
+          rect: { x: 17, y: 180, width: 300, height: 60 },
+          styles: { "padding-left": "16px" },
+          children: [label("02", 33)],
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    const textOf = (characters) =>
+      mensagem.nodeChanges.find(
+        (n) => n.type === "TEXT" && n.textData.characters === characters,
+      );
+    // Colado na borda do pai: +2px. Já inset pelo padding: fica.
+    expect(textOf("01").transform.m02).toBeCloseTo(2, 0);
+    expect(textOf("02").transform.m02).toBeCloseTo(16, 0);
   });
 });

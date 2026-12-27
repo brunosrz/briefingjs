@@ -1611,7 +1611,7 @@ function isTextLeaf(node: CaptureNode): boolean {
   if (node.children.length !== 0 || !node.text) return false;
   if (TEXT_TAGS.has(node.tag)) return true;
   // Folha com texto fora da lista (div de título, dd, option...)
-  // também é texto: virar FRAME apagava o conteúdo no .fig.
+  // também é text: virar FRAME apagava o conteúdo no .fig.
   return !NON_TEXT_TAGS.has(node.tag);
 }
 
@@ -2038,6 +2038,16 @@ interface Box extends Size {
   children: PlacedChild[];
 }
 
+// Ajuste de scroll-fit de um wrap: escala aplicada aos filhos em
+// fluxo, borda esquerda do conteúdo capturado (coordenada da
+// página) e onde essa borda pousa dentro do pai (relativo).
+interface ScrollFit {
+  scale: number;
+  contentLeft: number;
+  targetLeft: number;
+  members: Set<CaptureNode>;
+}
+
 interface Viewport {
   width: number;
   height: number;
@@ -2067,11 +2077,21 @@ const SCALED_STYLE_PROPS = [
   "height",
 ];
 
-// Região com scroll horizontal não existe num frame estático: filho
-// único mais largo que o wrap overflow-x:auto (tabela de repos a
-// 420px) escala pra caber — geometria, fonte e padding juntos, como
-// zoom out. Trilha com vários filhos (carrossel) mantém o corte:
-// cada item cabe, a trilha rola por desenho.
+// Região com scroll horizontal não existe num frame estático:
+// conteúdo mais largo que o wrap overflow-x:auto escala pra caber
+// na largura interna com respiro — geometria, fonte e padding
+// juntos, como zoom out. Vale pro filho único (tabela de repos a
+// 420px) e pra linha única de filhos (abas do Playground, com a
+// última cortada). Trilha longa (carrossel) mantém o corte: cada
+// item cabe, a trilha rola por desenho, e encolher abaixo da
+// escala mínima da linha destruiria a leitura dos itens.
+const SCROLL_FIT_BREATHING = 0.03;
+const SCROLL_FIT_MIN_SINGLE = 0.4;
+const SCROLL_FIT_MIN_ROW = 0.75;
+// Controle absoluto meio fora do frame (seta do carrossel) entra
+// inteiro com este respiro da borda; rótulo curto com
+// letter-spacing colado na borda esquerda do pai ganha o mesmo.
+const EDGE_BREATHING_PX = 2;
 function scaleNodeStyles(node: CaptureNode, scale: number): CaptureNode {
   const styles = { ...node.styles };
   for (const prop of SCALED_STYLE_PROPS) {
@@ -2375,41 +2395,111 @@ function measureNode(
   // Retângulo do navegador manda: posição dos filhos é o retângulo
   // deles menos o do pai (scroll em 0 na captura).
   if (node.rect) {
+    const parentRect = node.rect;
     const angle = rotationOf(node) || (options.ancestorRotation ?? 0);
     const realSize = angle
-      ? unrotatedSize(node.rect.width, node.rect.height, angle)
-      : { width: node.rect.width, height: node.rect.height };
+      ? unrotatedSize(parentRect.width, parentRect.height, angle)
+      : { width: parentRect.width, height: parentRect.height };
     const rawChildren = effectiveChildren(node);
-    const visibleChildren = rawChildren.filter((child) => !child.hidden);
-    const scrollFitScale = (child: CaptureNode): number => {
-      const overflowX = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""}`;
-      if (!/auto|scroll/.test(overflowX)) return 1;
-      if (visibleChildren.length !== 1 || visibleChildren[0] !== child)
-        return 1;
-      const childWidth = child.rect?.width ?? 0;
-      const wrapWidth = node.rect?.width ?? 0;
-      if (!childWidth || !wrapWidth || childWidth <= wrapWidth + 2) return 1;
-      const scale = wrapWidth / childWidth;
-      return scale >= 0.4 ? scale : 1;
-    };
-    const children = rawChildren.map((rawChild) => {
-      const scale = scrollFitScale(rawChild);
-      const child = scale < 1 ? scaleNodeStyles(rawChild, scale) : rawChild;
-      const measured = measureNode(
-        rawChild,
-        node.rect?.width ?? availableWidth,
-        viewport,
-        {
-          fill: false,
-          ...(angle ? { ancestorRotation: angle } : {}),
-        },
+    const overflowX = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""}`;
+    const parentClips = /hidden|clip|auto|scroll/.test(
+      `${overflowX} ${node.styles["overflow-y"] ?? ""}`,
+    );
+
+    // Scroll-fit: filho único ou linha única de filhos em fluxo
+    // mais larga que a largura interna do wrap com scroll escala
+    // pra caber com respiro, centrada na caixa de conteúdo. Linha
+    // única = todos os filhos dividem uma faixa vertical comum;
+    // duas fileiras (grid que quebra) não escalam. Abaixo da
+    // escala mínima é trilha longa de carrossel: mantém o corte.
+    const scrollFit = ((): ScrollFit | null => {
+      if (!/auto|scroll/.test(overflowX)) return null;
+      const members = rawChildren.filter(
+        (child) => !child.hidden && !isAbsolute(child),
       );
+      if (!members.length || members.some((child) => !child.rect)) return null;
+      const lefts = members.map((child) => child.rect?.x ?? 0);
+      const rights = members.map(
+        (child) => (child.rect?.x ?? 0) + (child.rect?.width ?? 0),
+      );
+      const tops = members.map((child) => child.rect?.y ?? 0);
+      const bottoms = members.map(
+        (child) => (child.rect?.y ?? 0) + (child.rect?.height ?? 0),
+      );
+      const contentLeft = Math.min(...lefts);
+      const extent = Math.max(...rights) - contentLeft;
+      const innerWidth =
+        parentRect.width - padLeft - padRight - border.horizontal;
+      if (innerWidth <= 0 || extent <= innerWidth + 2) return null;
+      const single = members.length === 1;
+      const singleRow = single || Math.max(...tops) < Math.min(...bottoms);
+      if (!singleRow) return null;
+      const scale = (innerWidth * (1 - SCROLL_FIT_BREATHING)) / extent;
+      const minScale = single ? SCROLL_FIT_MIN_SINGLE : SCROLL_FIT_MIN_ROW;
+      if (scale < minScale || scale >= 1) return null;
+      const innerLeft = border.horizontal / 2 + padLeft;
+      return {
+        scale,
+        contentLeft,
+        targetLeft: innerLeft + (innerWidth - extent * scale) / 2,
+        members: new Set(members),
+      };
+    })();
+
+    // Clamp de borda: controle absoluto/fixed meio fora do frame
+    // (seta do carrossel sobre a borda) é cortado pelo clip do
+    // frame no Figma; entra inteiro com respiro. Só quando menos
+    // da metade está fora (o resto é vazamento por desenho ou
+    // painel fora da tela) e o pai não clipa (com clip do pai,
+    // mover dentro do frame não descliparia nada).
+    const edgeClampDelta = (child: CaptureNode): number => {
+      if (angle || parentClips || !isAbsolute(child) || !child.rect) return 0;
+      const width = child.rect.width;
+      if (width <= 0 || width > viewport.width - EDGE_BREATHING_PX * 2)
+        return 0;
+      const left = child.rect.x;
+      const right = left + width;
+      if (left < 0 && -left < width / 2) return EDGE_BREATHING_PX - left;
+      if (right > viewport.width && right - viewport.width < width / 2)
+        return viewport.width - EDGE_BREATHING_PX - right;
+      return 0;
+    };
+
+    // Respiro de rótulo: texto curto com letter-spacing colado na
+    // borda esquerda do pai (01/02/03 do contato) perde o respiro
+    // do glifo na métrica do Figma e nasce cortado; ganha 2px.
+    // Texto centrado/à direita não encosta o glifo na borda.
+    const labelInsetDelta = (child: CaptureNode, relX: number): number => {
+      if (angle || relX < 0 || relX >= EDGE_BREATHING_PX) return 0;
+      const text = child.text?.trim() ?? "";
+      if (!text || text.length > 12 || text.includes("\n")) return 0;
+      if (!isTextLeaf(child)) return 0;
+      const align = child.styles["text-align"];
+      if (align === "center" || align === "right" || align === "end") return 0;
+      const fontPx = px(child.styles["font-size"]) ?? 16;
+      const tracking =
+        px(child.styles["letter-spacing"], { fontSize: fontPx }) ?? 0;
+      return tracking > 0 ? EDGE_BREATHING_PX : 0;
+    };
+
+    const children = rawChildren.map((rawChild) => {
+      const fit = scrollFit?.members.has(rawChild) ? scrollFit : null;
+      const scale = fit?.scale ?? 1;
+      const child = scale < 1 ? scaleNodeStyles(rawChild, scale) : rawChild;
+      const measured = measureNode(rawChild, parentRect.width, viewport, {
+        fill: false,
+        ...(angle ? { ancestorRotation: angle } : {}),
+      });
       const box = scale < 1 ? scaleBox(measured, scale) : measured;
-      let x = child.rect ? child.rect.x - (node.rect?.x ?? 0) : padLeft;
-      let y = child.rect ? child.rect.y - (node.rect?.y ?? 0) : padTop;
-      if (angle && child.rect && node.rect) {
+      let x =
+        fit && rawChild.rect
+          ? fit.targetLeft + (rawChild.rect.x - fit.contentLeft) * scale
+          : child.rect
+            ? child.rect.x - parentRect.x
+            : padLeft;
+      let y = child.rect ? child.rect.y - parentRect.y : padTop;
+      if (angle && child.rect) {
         // Centro do filho no AABB do pai -> espaço sem rotação.
-        const parentRect = node.rect;
         const centerAabbX =
           child.rect.x +
           child.rect.width / 2 -
@@ -2424,6 +2514,9 @@ function measureNode(
         const centerY = centerAabbX * sin + centerAabbY * cos;
         x = centerX + realSize.width / 2 - box.width / 2;
         y = centerY + realSize.height / 2 - box.height / 2;
+      } else {
+        x += edgeClampDelta(rawChild);
+        if (!fit) x += labelInsetDelta(rawChild, x);
       }
       return { node: child, x, y, box };
     });
@@ -2476,7 +2569,7 @@ function measureNode(
   const originX = padLeft + border.horizontal / 2;
   const originY = padTop + border.vertical / 2;
 
-  // --- altura definida (antes dos filhos: justify distribui nela) ---
+  // --- altura definida (antes dos children: justify distribui nela) ---
   const cssHeightRaw = node.styles.height?.trim();
   let cssHeight =
     cssHeightRaw && cssHeightRaw !== "auto"
@@ -4679,7 +4772,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
     };
     ctx.nodes.push(frame);
-    // Retângulo de fundo literal atrás da raiz: fill do frame, este
+    // Retângulo de fundo literal atrás da root: fill do frame, este
     // retângulo e fill da raiz são camadas literais independentes
     // da cor do tema, então nenhuma resolução única de paint na
     // importação inverte a tela.
@@ -4742,7 +4835,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
           : paint;
       });
     }
-    // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
+    // Modo do tema ancorado em TODO nó da tela, não só frame/root:
     // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias
     // também: o mode da instância governa o conteúdo do símbolo.

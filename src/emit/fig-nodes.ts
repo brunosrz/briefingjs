@@ -11,6 +11,7 @@ import {
   type FigNodeChange,
   figGuid,
   isJsonObject,
+  type JsonObject,
 } from "../vtypes/index.js";
 
 const isObj = isJsonObject;
@@ -456,19 +457,256 @@ function rectOf(no: FigNodeChange): {
   };
 }
 
+// Espelho dos ajustes mobile do emissor (measureNode): scroll-fit
+// com respiro, clamp de controle absoluto na borda do frame e
+// respiro de rótulo curto com letter-spacing. A geometria esperada
+// sofre a mesma transformação afim que a emissão aplica, senão
+// fig.rect/fig.size reprovam o ajuste certo. Constantes iguais às
+// do emissor por contrato, não por import (módulos independentes).
+const SCROLL_FIT_BREATHING = 0.03;
+const SCROLL_FIT_MIN_SINGLE = 0.4;
+const SCROLL_FIT_MIN_ROW = 0.75;
+const EDGE_BREATHING_PX = 2;
+
+interface ExpectedTransform {
+  scale: number;
+  originX: number;
+  originY: number;
+  shiftX: number;
+  shiftY: number;
+}
+
+const applyTransformX = (
+  transform: ExpectedTransform | null,
+  value: number,
+): number =>
+  transform
+    ? transform.originX +
+      (value - transform.originX) * transform.scale +
+      transform.shiftX
+    : value;
+const applyTransformY = (
+  transform: ExpectedTransform | null,
+  value: number,
+): number =>
+  transform
+    ? transform.originY +
+      (value - transform.originY) * transform.scale +
+      transform.shiftY
+    : value;
+
+// Gabarito and graph entities both carry styles (or style).
+function stylesOf(no: FigNodeChange): JsonObject | null {
+  return isObj(no.styles) ? no.styles : isObj(no.style) ? no.style : null;
+}
+
+function childrenOfObj(no: FigNodeChange): FigNodeChange[] {
+  return Array.isArray(no.children)
+    ? no.children.filter((v): v is FigNodeChange => isObj(v))
+    : [];
+}
+
+function pxToken(raw: unknown, fontSize = 16): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw !== "string") return null;
+  const match = raw.trim().match(/^(-?[\d.]+)(px|rem|em|pt)?$/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount)) return null;
+  if (match[2] === "rem") return amount * 16;
+  if (match[2] === "em") return amount * fontSize;
+  if (match[2] === "pt") return amount * (4 / 3);
+  return amount;
+}
+
+function paddingSideOf(styles: JsonObject | null, side: string): number {
+  const direct = pxToken(styles?.[`padding-${side}`]);
+  if (direct !== null) return direct;
+  const shorthand = str(styles?.padding);
+  if (!shorthand) return 0;
+  const parts = shorthand
+    .trim()
+    .split(/\s+/)
+    .map((part) => pxToken(part));
+  if (!parts.length || parts.length > 4 || parts.some((part) => part === null))
+    return 0;
+  const values = parts as number[];
+  const expanded =
+    values.length === 1
+      ? [values[0], values[0], values[0], values[0]]
+      : values.length === 2
+        ? [values[0], values[1], values[0], values[1]]
+        : values.length === 3
+          ? [values[0], values[1], values[2], values[1]]
+          : values;
+  const index = ["top", "right", "bottom", "left"].indexOf(side);
+  return expanded[index] ?? 0;
+}
+
+function borderSideOf(styles: JsonObject | null): number {
+  const style = str(styles?.["border-style"]);
+  if (style === "none" || style === "hidden") return 0;
+  return pxToken(styles?.["border-width"]) ?? 0;
+}
+
+const NON_TEXT_TAGS = new Set(
+  "img input textarea select canvas svg path circle ellipse rect line polyline polygon br hr iframe video audio ::before ::after".split(
+    " ",
+  ),
+);
+
+// Transformação que o emissor aplica a este filho (scroll-fit,
+// clamp ou respiro de rótulo), composta com a herdada do ancestral.
+function childTransform(
+  parent: FigNodeChange,
+  child: FigNodeChange,
+  siblings: FigNodeChange[],
+  inherited: ExpectedTransform | null,
+  frameWidth: number | null,
+): ExpectedTransform | null {
+  const parentRect = rectOf(parent);
+  const childRect = rectOf(child);
+  const parentStyles = stylesOf(parent);
+  const childStyles = stylesOf(child);
+  const overflowX = `${str(parentStyles?.overflow) ?? ""} ${str(parentStyles?.["overflow-x"]) ?? ""}`;
+  const parentClips = /hidden|clip|auto|scroll/.test(
+    `${overflowX} ${str(parentStyles?.["overflow-y"]) ?? ""}`,
+  );
+  const isAbsolute = (no: FigNodeChange): boolean => {
+    const position = str(stylesOf(no)?.position);
+    return position === "absolute" || position === "fixed";
+  };
+  let localScale = 1;
+  let localX: ((value: number) => number) | null = null;
+  let relX =
+    childRect.x !== null && parentRect.x !== null
+      ? childRect.x - parentRect.x
+      : null;
+  let fitted = false;
+
+  if (
+    /auto|scroll/.test(overflowX) &&
+    parentRect.x !== null &&
+    parentRect.width !== null
+  ) {
+    const members = siblings.filter(
+      (sibling) => sibling.hidden !== true && !isAbsolute(sibling),
+    );
+    const memberRects = members.map((member) => rectOf(member));
+    if (
+      members.includes(child) &&
+      memberRects.every(
+        (rect) =>
+          rect.x !== null &&
+          rect.y !== null &&
+          rect.width !== null &&
+          rect.height !== null,
+      )
+    ) {
+      const lefts = memberRects.map((rect) => rect.x ?? 0);
+      const rights = memberRects.map(
+        (rect) => (rect.x ?? 0) + (rect.width ?? 0),
+      );
+      const tops = memberRects.map((rect) => rect.y ?? 0);
+      const bottoms = memberRects.map(
+        (rect) => (rect.y ?? 0) + (rect.height ?? 0),
+      );
+      const contentLeft = Math.min(...lefts);
+      const extent = Math.max(...rights) - contentLeft;
+      const padLeft = paddingSideOf(parentStyles, "left");
+      const padRight = paddingSideOf(parentStyles, "right");
+      const borderSide = borderSideOf(parentStyles);
+      const innerWidth = parentRect.width - padLeft - padRight - borderSide * 2;
+      const single = members.length === 1;
+      const singleRow = single || Math.max(...tops) < Math.min(...bottoms);
+      if (innerWidth > 0 && extent > innerWidth + 2 && singleRow) {
+        const scale = (innerWidth * (1 - SCROLL_FIT_BREATHING)) / extent;
+        const minScale = single ? SCROLL_FIT_MIN_SINGLE : SCROLL_FIT_MIN_ROW;
+        if (scale >= minScale && scale < 1) {
+          fitted = true;
+          localScale = scale;
+          const innerLeft = borderSide + padLeft;
+          const targetLeft =
+            parentRect.x + innerLeft + (innerWidth - extent * scale) / 2;
+          localX = (value) => targetLeft + (value - contentLeft) * scale;
+          relX =
+            targetLeft +
+            ((childRect.x ?? contentLeft) - contentLeft) * scale -
+            parentRect.x;
+        }
+      }
+    }
+  }
+
+  if (!fitted) {
+    let delta = 0;
+    if (
+      !parentClips &&
+      isAbsolute(child) &&
+      childRect.x !== null &&
+      childRect.width !== null &&
+      frameWidth !== null &&
+      childRect.width > 0 &&
+      childRect.width <= frameWidth - EDGE_BREATHING_PX * 2
+    ) {
+      const left = childRect.x;
+      const right = left + childRect.width;
+      if (left < 0 && -left < childRect.width / 2)
+        delta = EDGE_BREATHING_PX - left;
+      else if (right > frameWidth && right - frameWidth < childRect.width / 2)
+        delta = frameWidth - EDGE_BREATHING_PX - right;
+    }
+    if (delta !== 0) {
+      localX = (value) => value + delta;
+      if (relX !== null) relX += delta;
+    }
+    const text = str(child.text)?.trim() ?? "";
+    const align = str(childStyles?.["text-align"]);
+    const fontPx = pxToken(childStyles?.["font-size"]) ?? 16;
+    const tracking = pxToken(childStyles?.["letter-spacing"], fontPx) ?? 0;
+    if (
+      relX !== null &&
+      relX >= 0 &&
+      relX < EDGE_BREATHING_PX &&
+      text.length > 0 &&
+      text.length <= 12 &&
+      !text.includes("\n") &&
+      childrenOfObj(child).length === 0 &&
+      !NON_TEXT_TAGS.has(str(child.tag) ?? "") &&
+      align !== "center" &&
+      align !== "right" &&
+      align !== "end" &&
+      tracking > 0
+    ) {
+      const baseLocalX = localX;
+      localX = (value) =>
+        (baseLocalX ? baseLocalX(value) : value) + EDGE_BREATHING_PX;
+    }
+  }
+
+  if (!localX && localScale === 1) return inherited;
+  const originX = childRect.x ?? parentRect.x ?? 0;
+  const originY = childRect.y ?? parentRect.y ?? 0;
+  return {
+    scale: (inherited?.scale ?? 1) * localScale,
+    originX,
+    originY,
+    shiftX:
+      applyTransformX(inherited, localX ? localX(originX) : originX) - originX,
+    shiftY: applyTransformY(inherited, originY) - originY,
+  };
+}
+
 function expectedFromTree(
   no: FigNodeChange,
   componentNames: Map<string, string>,
   idPrefix: string,
   inheritedHidden = false,
   insideSvg = false,
-  scrollFit: { scale: number; originX: number; originY: number } | null = null,
+  transform: ExpectedTransform | null = null,
+  frameWidth: number | null = null,
 ): ExpectedNode {
-  const children = Array.isArray(no.children)
-    ? no.children.filter(isObj)
-    : Array.isArray(no.children)
-      ? no.children.filter(isObj)
-      : [];
+  const children = childrenOfObj(no);
   const componenteId = str(no.component) ?? str(no.componentId);
   const componentName =
     (isObj(no.component) ? str(no.component.name) : null) ??
@@ -478,14 +716,7 @@ function expectedFromTree(
     // gabarito é o id antigo do bundle (componente-2).
     (str(no.id) ? (componentNames.get(`node:${no.id}`) ?? null) : null);
   const rect = rectOf(no);
-  // Gabarito carries estilos, graph entities carry styles.
-  const styles = isObj(no.styles)
-    ? no.styles
-    : isObj(no.styles)
-      ? no.styles
-      : isObj(no.style)
-        ? no.style
-        : null;
+  const styles = stylesOf(no);
   // Paint order (same rule as the emitter): stable, numeric
   // z-index of a positioned element, auto/non-positioned as 0.
   const position = str(styles?.position);
@@ -504,43 +735,15 @@ function expectedFromTree(
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
-  // Scroll-fit mirror of the emitter: a single child wider than
-  // its overflow-x:auto wrap ships scaled to fit (table at
-  // 420px), so expected geometry scales with it.
-  const overflowX = `${str(styles?.overflow) ?? ""} ${str(styles?.["overflow-x"]) ?? ""}`;
-  const visibleChildren = children.filter((filho) => filho.hidden !== true);
-  const childFit = (
-    filho: FigNodeChange,
-  ): { scale: number; originX: number; originY: number } | null => {
-    if (!/auto|scroll/.test(overflowX)) return scrollFit;
-    if (visibleChildren.length !== 1 || visibleChildren[0] !== filho)
-      return scrollFit;
-    const childRect = rectOf(filho);
-    if (!childRect.width || !rect.width || childRect.width <= rect.width + 2)
-      return scrollFit;
-    const scale = rect.width / childRect.width;
-    if (scale < 0.4) return scrollFit;
-    return {
-      scale: (scrollFit?.scale ?? 1) * scale,
-      originX: childRect.x ?? rect.x ?? 0,
-      originY: childRect.y ?? rect.y ?? 0,
-    };
-  };
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
     tag: str(no.tag),
-    text: str(no.text) ?? str(no.text),
-    width: rect.width === null ? null : rect.width * (scrollFit?.scale ?? 1),
-    height: rect.height === null ? null : rect.height * (scrollFit?.scale ?? 1),
-    x:
-      rect.x === null || !scrollFit
-        ? rect.x
-        : scrollFit.originX + (rect.x - scrollFit.originX) * scrollFit.scale,
-    y:
-      rect.y === null || !scrollFit
-        ? rect.y
-        : scrollFit.originY + (rect.y - scrollFit.originY) * scrollFit.scale,
+    text: str(no.text),
+    width: rect.width === null ? null : rect.width * (transform?.scale ?? 1),
+    height: rect.height === null ? null : rect.height * (transform?.scale ?? 1),
+    x: rect.x === null ? null : applyTransformX(transform, rect.x),
+    y: rect.y === null ? null : applyTransformY(transform, rect.y),
     overflow:
       (styles
         ? [styles.overflow, styles["overflow-x"], styles["overflow-y"]]
@@ -556,7 +759,8 @@ function expectedFromTree(
         `${idPrefix}/${i}`,
         hidden,
         insideSvg || str(no.tag) === "svg",
-        childFit(filho),
+        childTransform(no, filho, children, transform, frameWidth),
+        frameWidth,
       ),
     ),
     collapses: componentName !== null,
@@ -601,7 +805,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
   }
   // Gabarito: componentes[].id é o id do grafo (componente:hash),
   // mas telas/modelo referenciam o id do bundle guardado em
-  // modelo.componente (componente-1). Mapear os dois pro nome.
+  // modelo.component (componente-1). Mapear os dois pro nome.
   const gabComp = isObj(reference) ? reference : {};
   if (Array.isArray(gabComp.components))
     for (const comp of gabComp.components.filter(isObj)) {
@@ -648,6 +852,10 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
                 root,
                 componentNames,
                 `frame:${route}@${nomeTamanho}/root`,
+                false,
+                false,
+                null,
+                num(size.width),
               ),
             ]
           : [],
@@ -671,6 +879,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       e: FigNodeChange,
       inheritedHidden = false,
       insideSvg = false,
+      transform: ExpectedTransform | null = null,
+      frameWidth: number | null = null,
     ): ExpectedNode => {
       const children = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
@@ -681,11 +891,19 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         e.id as string,
         inheritedHidden,
         insideSvg,
+        transform,
+        frameWidth,
       );
       return {
         ...base,
         children: children.map((filho) =>
-          montar(filho, base.hidden, insideSvg || base.tag === "svg"),
+          montar(
+            filho,
+            base.hidden,
+            insideSvg || base.tag === "svg",
+            childTransform(e, filho, children, transform, frameWidth),
+            frameWidth,
+          ),
         ),
       };
     };
@@ -706,7 +924,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         componentName: null,
         children: (byParent.get(e.id as string) ?? [])
           .filter((f) => f.kind === "no")
-          .map((child) => montar(child)),
+          .map((child) => montar(child, false, false, null, rectOf(e).width)),
         collapses: false,
         insideSvg: false,
         explicitZ: null,
@@ -740,16 +958,16 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         hidden: model?.hidden === true,
         componentName: name,
         children: model
-          ? (Array.isArray(model.children)
-              ? model.children.filter(isObj)
-              : []
-            ).map((filho, i) =>
+          ? childrenOfObj(model).map((filho, i, children) =>
               expectedFromTree(
                 filho,
                 componentNames,
                 `${id}#model/${i}`,
                 model.hidden === true,
                 str(model.tag) === "svg",
+                // Modelo mede no viewport largo fixo do emissor.
+                childTransform(model, filho, children, null, 1366),
+                1366,
               ),
             )
           : [],
@@ -779,16 +997,15 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         hidden: model?.hidden === true,
         componentName: str(e.name),
         children: model
-          ? (Array.isArray(model.children)
-              ? model.children.filter(isObj)
-              : []
-            ).map((filho, i) =>
+          ? childrenOfObj(model).map((filho, i, children) =>
               expectedFromTree(
                 filho,
                 componentNames,
                 `${e.id}#model/${i}`,
                 model.hidden === true,
                 str(model.tag) === "svg",
+                childTransform(model, filho, children, null, 1366),
+                1366,
               ),
             )
           : [],
@@ -1982,10 +2199,12 @@ export function buildFigNodeMap(
     }
   }
 
-  // Scroll clip: a clipping frame whose single visible child is
-  // wider than the frame cuts that child's right column in a
-  // static frame (Topics at 420px). The emitter scales it to
-  // fit; a multi-child track (carousel) clips by design.
+  // Scroll clip: a clipping frame whose content is wider than
+  // the frame cuts the right side in a static frame (Topics
+  // column at 420px, last Playground tab). The emitter scales a
+  // single child or a single row of children to fit with
+  // breathing room; a long track (carousel, below the row's
+  // minimum scale) clips by design and stays exempt.
   for (const node of nodes) {
     if (
       !node.clipsContent ||
@@ -1997,17 +2216,53 @@ export function buildFigNodeMap(
     const visibleChildren = (childrenOf.get(node.guid) ?? []).filter(
       (child) => effectivelyVisible(child) && child.width && child.height,
     );
-    if (visibleChildren.length !== 1) continue;
-    const child = visibleChildren[0] as FigNode;
-    if ((child.width ?? 0) <= node.width + 8) continue;
+    if (!visibleChildren.length) continue;
+    if (visibleChildren.length === 1) {
+      const child = visibleChildren[0] as FigNode;
+      if ((child.width ?? 0) <= node.width + 8) continue;
+      addAggregated(
+        `scrollClip|${node.name}|${child.name}`,
+        layoutFinding(
+          child,
+          "fig.scrollClip",
+          `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
+          `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+          `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
+        ),
+        frameOf(node)?.name,
+      );
+      continue;
+    }
+    const singleRow =
+      Math.max(...visibleChildren.map((child) => child.y)) <
+      Math.min(
+        ...visibleChildren.map((child) => child.y + (child.height ?? 0)),
+      );
+    if (!singleRow) continue;
+    const contentLeft = Math.min(...visibleChildren.map((child) => child.x));
+    const contentRight = Math.max(
+      ...visibleChildren.map((child) => child.x + (child.width ?? 0)),
+    );
+    const extent = contentRight - contentLeft;
+    // Padding não viaja no .fig: a borda esquerda do conteúdo
+    // aproxima o inset interno (padding simétrico).
+    const innerWidth = node.width - 2 * Math.max(0, contentLeft);
+    if (innerWidth <= 0 || extent <= innerWidth + 8) continue;
+    const fitScale = (innerWidth * (1 - SCROLL_FIT_BREATHING)) / extent;
+    if (fitScale < SCROLL_FIT_MIN_ROW) continue;
+    const cutChild = visibleChildren.reduce((rightmost, child) =>
+      child.x + (child.width ?? 0) > rightmost.x + (rightmost.width ?? 0)
+        ? child
+        : rightmost,
+    );
     addAggregated(
-      `scrollClip|${node.name}|${child.name}`,
+      `scrollClip|${node.name}|${cutChild.name}`,
       layoutFinding(
-        child,
+        cutChild,
         "fig.scrollClip",
-        `conteúdo cabendo nos ${Math.round(node.width)}px de ${node.name} (escalado pra caber)`,
-        `${child.name} com ${Math.round(child.width ?? 0)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
-        `coluna cortada no .fig: ${child.name} mais largo que ${node.name} sem scroll no frame estático`,
+        `linha cabendo nos ${Math.round(node.width)}px de ${node.name} (escalada pra caber com respiro)`,
+        `linha de ${visibleChildren.length} filhos com ${Math.round(extent)}px dentro de ${node.name} (${Math.round(node.width)}px, clipsContent) em ${frameOf(node)?.name ?? "?"}`,
+        `último item da linha cortado no .fig: ${cutChild.name} fora de ${node.name} sem scroll no frame estático`,
       ),
       frameOf(node)?.name,
     );
@@ -2039,6 +2294,42 @@ export function buildFigNodeMap(
         "label curto com letter-spacing em WIDTH_AND_HEIGHT",
         `${node.name} "${node.text.trim()}" com textAutoResize ${node.textAutoResize ?? "?"} em ${frameOf(node)?.name ?? "?"}`,
         `número/label cortado no .fig: "${node.text.trim()}" em caixa HEIGHT com letter-spacing`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Label inset: a short letter-spaced label glued to its
+  // parent's left edge (01/02/03) loses the glyph's left
+  // breathing under Figma metrics; the emitter shifts it 2px.
+  // The wrapper frame of a padded/painted text shares the TEXT
+  // name and is exempt: its own placement carries the inset.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      node.rotated ||
+      !node.text?.trim() ||
+      node.text.trim().length > 12 ||
+      node.text.includes("\n") ||
+      (node.letterSpacingPx ?? 0) <= 0 ||
+      node.x < -0.5 ||
+      node.x >= EDGE_BREATHING_PX - 0.01
+    )
+      continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (!parent || parent.type === "CANVAS" || parent.name === node.name)
+      continue;
+    const align = str(node.raw.textAlignHorizontal);
+    if (align === "CENTER" || align === "RIGHT") continue;
+    addAggregated(
+      `labelInset|${node.name}|${node.text.trim()}`,
+      layoutFinding(
+        node,
+        "fig.labelInset",
+        `label curto com letter-spacing com respiro de ${EDGE_BREATHING_PX}px da borda esquerda do pai`,
+        `${node.name} "${node.text.trim()}" em x ${Math.round(node.x)}px dentro de ${parent.name} em ${frameOf(node)?.name ?? "?"}`,
+        `número/label colado na borda no .fig: "${node.text.trim()}" sem respiro à esquerda em ${parent.name}`,
       ),
       frameOf(node)?.name,
     );
@@ -2702,7 +2993,8 @@ export function buildFigNodeMap(
   // (mobile sections wider than 420). Scroll/clip regions
   // (carousel track, table wrap, tabs) clip by design and are
   // exempt through their clipping ancestor; decorative bleed
-  // up to 8px (carousel arrow over the edge) is design too.
+  // up to 8px is design too (an absolute control further out is
+  // clamped inside by the emitter, so it never reaches here).
   // WIDTH_AND_HEIGHT text is measured by estimated glyph width,
   // since Figma expands the box to the real glyphs on import.
   const frameLeakReported = new Set<string>();

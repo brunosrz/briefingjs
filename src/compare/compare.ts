@@ -458,7 +458,7 @@ function componentOf(v: GraphRawNode): GraphNode["component"] {
  * Normaliza qualquer entrada conhecida pra lista plana de nós:
  * - grafo novo: { nodes: [...] } (children ou parentId)
  * - entidades: { entities: [...] }
- * - bundle antigo: { telas: [{rota,tamanho,raiz}], componentes }
+ * - bundle antigo: { screens: [{rota,tamanho,raiz}], componentes }
  * - gabarito: qualquer um acima + { theme, counts, provenance }
  */
 export function normalizeGraph(input: unknown): NormalizedGraph {
@@ -871,7 +871,7 @@ function compareNode(
   opts: { papelReconhecido?: boolean } = {},
 ) {
   // Canvas/recognizer (monaco/xterm/pdf/grafico) casa por papel,
-  // caixa e texto: estilo interno, token e hash do bitmap são da
+  // caixa e text: estilo interno, token e hash do bitmap são da
   // biblioteca/instante, não do front — comparar isso reprovaria
   // fallback sem CDN contra o editor real com o mesmo conteúdo.
   const papel = opts.papelReconhecido === true;
@@ -4373,6 +4373,146 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           text: "01",
           rect: { x: 40, y: 540, width: 24, height: 14 },
           children: [],
+        });
+      },
+    ),
+    make(
+      "scroll-clip-tabs-row",
+      "linha de abas mais larga que o wrap com clip: última aba cortada no mobile",
+      "fig.scrollClip",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(70),
+          type: "FRAME",
+          name: "div.pg-abas",
+          parentIndex: { guid: guid(3), position: "0070" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 386, y: 48 },
+          visible: true,
+          frameMaskDisabled: false,
+        });
+        const tabNames = ["HTML", "CSS", "JS", "Jogo"];
+        tabNames.forEach((_tabName, index) => {
+          nodes.push({
+            guid: guid(71 + index),
+            type: "FRAME",
+            name: "button.pg-aba",
+            parentIndex: {
+              guid: guid(70),
+              position: String(71 + index).padStart(4, "0"),
+            },
+            transform: {
+              m00: 1,
+              m01: 0,
+              m02: index * 118,
+              m10: 0,
+              m11: 1,
+              m12: 4,
+            },
+            size: { x: 110, y: 40 },
+            visible: true,
+          });
+        });
+        referenceChildren(reference).push({
+          id: "no:div.pg-abas",
+          tag: "div",
+          classes: ["pg-abas"],
+          styles: { "overflow-x": "auto" },
+          rect: { x: 40, y: 540, width: 386, height: 48 },
+          children: tabNames.map((tabName, index) => ({
+            id: `no:button.pg-aba-${tabName}`,
+            tag: "button",
+            classes: ["pg-aba"],
+            text: tabName,
+            rect: {
+              x: 40 + index * 118,
+              y: 544,
+              width: 110,
+              height: 40,
+            },
+            children: [],
+          })),
+        });
+      },
+    ),
+    make(
+      "frame-leak-carousel-arrow",
+      "seta absoluta do carrossel meio fora do frame: cortada na borda",
+      "fig.frameLeakX",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(75),
+          type: "FRAME",
+          name: "button.carrossel-seta",
+          parentIndex: { guid: guid(3), position: "0075" },
+          transform: { m00: 1, m01: 0, m02: -20, m10: 0, m11: 1, m12: 540 },
+          size: { x: 48, y: 48 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:button.carrossel-seta",
+          tag: "button",
+          classes: ["carrossel-seta"],
+          styles: { position: "absolute" },
+          rect: { x: -20, y: 540, width: 48, height: 48 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "label-inset-contato-numero",
+      "01 com letter-spacing colado na borda esquerda do pai: sem respiro",
+      "fig.labelInset",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(76),
+            type: "FRAME",
+            name: "div.contato-item",
+            parentIndex: { guid: guid(3), position: "0076" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 300, y: 60 },
+            visible: true,
+          },
+          {
+            guid: guid(77),
+            type: "TEXT",
+            name: "span.contato-marca",
+            parentIndex: { guid: guid(76), position: "0077" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+            size: { x: 24, y: 14 },
+            visible: true,
+            textData: { characters: "01" },
+            fontName: {
+              family: "Roboto Mono",
+              style: "Regular",
+              postscript: "",
+            },
+            fontSize: 9,
+            lineHeight: { value: 14, units: "PIXELS" },
+            letterSpacing: { value: 0.9, units: "PIXELS" },
+            textAutoResize: "WIDTH_AND_HEIGHT",
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:div.contato-item",
+          tag: "div",
+          classes: ["contato-item"],
+          rect: { x: 40, y: 540, width: 300, height: 60 },
+          children: [
+            {
+              id: "no:span.contato-marca",
+              tag: "span",
+              classes: ["contato-marca"],
+              text: "01",
+              styles: { "font-size": "9px", "letter-spacing": "0.9px" },
+              rect: { x: 40, y: 540, width: 24, height: 14 },
+              children: [],
+            },
+          ],
         });
       },
     ),

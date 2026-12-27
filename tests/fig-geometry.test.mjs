@@ -147,6 +147,141 @@ describe("fig geometry (decoded .fig vs reference)", () => {
   });
 });
 
+describe("fig geometry mobile adjustments mirror", () => {
+  test("scroll-fit row, edge clamp and label inset expected geometry matches emission", () => {
+    // Abas: extensão 464 num wrap de 386 escala pra 97% centrada.
+    const scale = (386 * 0.97) / 464;
+    const targetLeft = (386 - 464 * scale) / 2;
+    const tabNode = (index) =>
+      node(
+        5 + index,
+        "FRAME",
+        "button.pg-aba",
+        4,
+        targetLeft + index * 118 * scale,
+        4,
+        110 * scale,
+        40 * scale,
+      );
+    const nodes = [
+      node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+      node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+      node(2, "FRAME", "/ · mobile", 1, 0, 0, 420, 840, {
+        frameMaskDisabled: false,
+      }),
+      node(3, "FRAME", "body", 2, 0, 0, 420, 840),
+      node(4, "FRAME", "div.pg-abas", 3, 17, 100, 386, 48, {
+        frameMaskDisabled: false,
+      }),
+      tabNode(0),
+      tabNode(1),
+      tabNode(2),
+      tabNode(3),
+      node(9, "FRAME", "div.carrossel", 3, 0, 280, 420, 120),
+      // Seta capturada em x -20, emitida clampada em x 2.
+      node(10, "FRAME", "button.carrossel-seta", 9, 2, 20, 48, 48),
+      node(11, "FRAME", "div.contato-item", 3, 17, 460, 300, 60),
+      // Rótulo capturado colado no pai, emitido com respiro de 2px.
+      node(12, "TEXT", "span.contato-marca", 11, 2, 0, 24, 14, {
+        textData: { characters: "01" },
+        fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+        fontSize: 9,
+        lineHeight: { value: 14, units: "PIXELS" },
+        letterSpacing: { value: 0.9, units: "PIXELS" },
+        textAutoResize: "WIDTH_AND_HEIGHT",
+      }),
+    ];
+    const reference = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "mobile", width: 420, height: 840 },
+          root: {
+            id: "no:body",
+            tag: "body",
+            classes: [],
+            rect: { x: 0, y: 0, width: 420, height: 840 },
+            children: [
+              {
+                id: "no:div.pg-abas",
+                tag: "div",
+                classes: ["pg-abas"],
+                styles: { "overflow-x": "auto" },
+                rect: { x: 17, y: 100, width: 386, height: 48 },
+                children: [0, 1, 2, 3].map((index) => ({
+                  id: `no:button.pg-aba-${index}`,
+                  tag: "button",
+                  classes: ["pg-aba"],
+                  rect: {
+                    x: 17 + index * 118,
+                    y: 104,
+                    width: 110,
+                    height: 40,
+                  },
+                  children: [],
+                })),
+              },
+              {
+                id: "no:div.carrossel",
+                tag: "div",
+                classes: ["carrossel"],
+                rect: { x: 0, y: 280, width: 420, height: 120 },
+                children: [
+                  {
+                    id: "no:button.carrossel-seta",
+                    tag: "button",
+                    classes: ["carrossel-seta"],
+                    styles: { position: "absolute" },
+                    rect: { x: -20, y: 300, width: 48, height: 48 },
+                    children: [],
+                  },
+                ],
+              },
+              {
+                id: "no:div.contato-item",
+                tag: "div",
+                classes: ["contato-item"],
+                rect: { x: 17, y: 460, width: 300, height: 60 },
+                children: [
+                  {
+                    id: "no:span.contato-marca",
+                    tag: "span",
+                    classes: ["contato-marca"],
+                    text: "01",
+                    styles: {
+                      "font-size": "9px",
+                      "letter-spacing": "0.9px",
+                    },
+                    rect: { x: 17, y: 460, width: 24, height: 14 },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      components: [],
+    };
+    const { findings } = buildFigNodeMap(
+      figNodesOf({ nodeChanges: nodes }),
+      null,
+      reference,
+    );
+    const failures = fields(findings);
+    for (const field of [
+      "fig.rect.x",
+      "fig.rect.y",
+      "fig.size.width",
+      "fig.size.height",
+      "fig.scrollClip",
+      "fig.frameLeakX",
+      "fig.labelInset",
+    ])
+      expect(failures).not.toContain(field);
+  });
+});
+
 describe("fig layout mutations (real-Figma defects)", () => {
   test("every planted defect is caught by its check; faithful passes", () => {
     const results = runFigLayoutMutations();
@@ -191,6 +326,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "pseudo-outside-frame",
       "scroll-clip-table-topics",
       "label-auto-width-contato-numero",
+      "scroll-clip-tabs-row",
+      "frame-leak-carousel-arrow",
+      "label-inset-contato-numero",
       "chart-geometry-compressed-labels",
       "image-paint-raw-svg",
     ]);
