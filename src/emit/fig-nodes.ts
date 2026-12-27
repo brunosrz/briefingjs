@@ -22,6 +22,11 @@ export interface FigNode {
   position: string;
   width: number | null;
   height: number | null;
+  x: number;
+  y: number;
+  visible: boolean;
+  clipsContent: boolean;
+  stackMode: string | null;
   text: string | null;
   raw: Obj;
 }
@@ -43,6 +48,7 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
     const parent = isObj(bruto.parentIndex) ? bruto.parentIndex : null;
     const size = isObj(bruto.size) ? bruto.size : null;
     const textData = isObj(bruto.textData) ? bruto.textData : null;
+    const transform = isObj(bruto.transform) ? bruto.transform : null;
     nodes.push({
       guid: guidKey(bruto.guid),
       type: str(bruto.type) ?? "?",
@@ -51,6 +57,11 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
       position: str(parent?.position) ?? "",
       width: num(size?.x),
       height: num(size?.y),
+      x: num(transform?.m02) ?? 0,
+      y: num(transform?.m12) ?? 0,
+      visible: bruto.visible !== false,
+      clipsContent: bruto.frameMaskDisabled === false,
+      stackMode: str(bruto.stackMode),
       text: str(textData?.characters),
       raw: bruto,
     });
@@ -90,6 +101,9 @@ interface ExpectedNode {
   text: string | null;
   width: number | null;
   height: number | null;
+  x: number | null;
+  y: number | null;
+  overflow: string | null;
   componentName: string | null;
   children: ExpectedNode[];
   /** Instância colapsa a subárvore no .fig (overrides, sem filhos). */
@@ -117,7 +131,12 @@ function selectorOf(no: Obj): string {
   return `${tag}${domId ? `#${domId}` : ""}${classes.length ? `.${classes.join(".")}` : ""}`;
 }
 
-function rectOf(no: Obj): { width: number | null; height: number | null } {
+function rectOf(no: Obj): {
+  width: number | null;
+  height: number | null;
+  x: number | null;
+  y: number | null;
+} {
   const rect = isObj(no.rect)
     ? no.rect
     : isObj(no.retangulo)
@@ -126,6 +145,8 @@ function rectOf(no: Obj): { width: number | null; height: number | null } {
   return {
     width: num(rect?.width) ?? num(rect?.largura),
     height: num(rect?.height) ?? num(rect?.altura),
+    x: num(rect?.x),
+    y: num(rect?.y),
   };
 }
 
@@ -155,6 +176,14 @@ function expectedFromTree(
     text: str(no.texto) ?? str(no.text),
     width: rect.width,
     height: rect.height,
+    x: rect.x,
+    y: rect.y,
+    overflow:
+      (isObj(no.estilos)
+        ? [no.estilos.overflow, no.estilos["overflow-x"], no.estilos["overflow-y"]]
+            .filter((v): v is string => typeof v === "string")
+            .join(" ")
+        : null) || null,
     componentName,
     children: filhos.map((filho, i) =>
       expectedFromTree(filho, componentNames, `${idPrefix}/${i}`),
@@ -221,7 +250,12 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         tag: null,
         text: null,
         width: num(tamanho.largura),
-        height: null, // frame nasce com altura da página, não do viewport
+        // Altura do frame = altura da página capturada (raiz), nunca
+        // só o viewport: rodapé cortado reprova aqui.
+        height: raiz ? rectOf(raiz).height : null,
+        x: 0,
+        y: 0,
+        overflow: null,
         componentName: null,
         children: raiz
           ? [
@@ -265,6 +299,9 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         text: null,
         width: rectOf(e).width,
         height: null,
+        x: 0,
+        y: 0,
+        overflow: null,
         componentName: null,
         children: (byParent.get(e.id as string) ?? [])
           .filter((f) => f.kind === "no")
@@ -290,6 +327,9 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         text: modelo ? (str(modelo.texto) ?? str(modelo.text)) : null,
         width: null, // símbolo nasce na mediana das instâncias
         height: modelo ? rectOf(modelo).height : null,
+        x: modelo ? rectOf(modelo).x : null,
+        y: modelo ? rectOf(modelo).y : null,
+        overflow: null,
         componentName: nome,
         children: modelo
           ? (Array.isArray(modelo.filhos)
@@ -313,6 +353,9 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         text: modelo ? (str(modelo.texto) ?? str(modelo.text)) : null,
         width: null,
         height: modelo ? rectOf(modelo).height : null,
+        x: modelo ? rectOf(modelo).x : null,
+        y: modelo ? rectOf(modelo).y : null,
+        overflow: null,
         componentName: str(e.name),
         children: modelo
           ? (Array.isArray(modelo.filhos)
@@ -405,6 +448,7 @@ export function buildFigNodeMap(
   const containers: FigNodeMap["containers"] = [];
   const findings: FigStructuralFinding[] = [];
   const casados = new Set<string>();
+  const matchedPairs: { fig: FigNode; exp: ExpectedNode }[] = [];
 
   const divergencia = (
     exp: ExpectedNode,
@@ -425,6 +469,7 @@ export function buildFigNodeMap(
     });
 
   const conferirPar = (fig: FigNode, exp: ExpectedNode): void => {
+    matchedPairs.push({ fig, exp });
     if (fig.name !== exp.figName)
       divergencia(
         exp,
@@ -475,7 +520,7 @@ export function buildFigNodeMap(
       ["height", fig.height, exp.height],
     ] as const) {
       if (figValor === null || expValor === null || expValor === 0) continue;
-      const tolerancia = Math.max(8, expValor * 0.1);
+      const tolerancia = 2;
       if (Math.abs(figValor - expValor) > tolerancia)
         divergencia(
           exp,
@@ -483,7 +528,7 @@ export function buildFigNodeMap(
           `fig.size.${campo}`,
           `${Math.round(expValor)}px`,
           `${Math.round(figValor)}px`,
-          `tamanho do .fig divergente em ${exp.figName}: ${campo} esperado ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância estrutural ${Math.round(tolerancia)}px)`,
+          `tamanho do .fig divergente em ${exp.figName}: ${campo} esperado ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
         );
     }
   };
@@ -712,6 +757,193 @@ export function buildFigNodeMap(
         name: comp.figName,
         reason: "componente do grafo sem símbolo correspondente no .fig",
       });
+
+
+  // --- geometria renderizada -------------------------------------
+  // O olho do Bruno pegou o que o comparador não via: posição no
+  // .fig nunca era conferida. Rect absoluto (transform acumulado
+  // até o frame) × rect do gabarito, tolerância de 2px; sobrepo-
+  // sição de textos, contenção no frame, ocupação e Auto Layout
+  // (relayout no import) viram falha de erro.
+  const figAbs = (node: FigNode): { x: number; y: number } => {
+    let x = 0;
+    let y = 0;
+    let atual: FigNode | undefined = node;
+    const vistos = new Set<string>();
+    while (atual && !vistos.has(atual.guid)) {
+      vistos.add(atual.guid);
+      const pai: FigNode | undefined = atual.parentGuid
+        ? byGuid.get(atual.parentGuid)
+        : undefined;
+      if (!pai || pai.type === "CANVAS") break;
+      x += atual.x;
+      y += atual.y;
+      atual = pai;
+    }
+    return { x, y };
+  };
+  const frameOf = (node: FigNode): FigNode | null => {
+    let atual: FigNode | undefined = node;
+    const vistos = new Set<string>();
+    while (atual && !vistos.has(atual.guid)) {
+      vistos.add(atual.guid);
+      const pai: FigNode | undefined = atual.parentGuid
+        ? byGuid.get(atual.parentGuid)
+        : undefined;
+      if (!pai || pai.type === "CANVAS") return atual;
+      atual = pai;
+    }
+    return null;
+  };
+  const expById = new Map<string, ExpectedNode>();
+  const indexExp = (exp: ExpectedNode): void => {
+    if (!expById.has(exp.id)) expById.set(exp.id, exp);
+    for (const filho of exp.children) indexExp(filho);
+  };
+  for (const root of [...roots.telas, ...roots.componentes]) indexExp(root);
+  const rootExpOf = (exp: ExpectedNode): ExpectedNode | null => {
+    for (const root of roots.telas) {
+      let achou = false;
+      const andar = (n: ExpectedNode): void => {
+        if (n === exp) achou = true;
+        for (const f of n.children) andar(f);
+      };
+      andar(root);
+      if (achou) return root;
+    }
+    return null;
+  };
+  const textRects: {
+    fig: FigNode;
+    exp: ExpectedNode;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    frame: string;
+  }[] = [];
+  for (const { fig, exp } of matchedPairs) {
+    if (fig.stackMode && fig.stackMode !== "NONE")
+      divergencia(
+        exp,
+        fig,
+        "fig.autoLayout",
+        "geometria absoluta capturada, sem Auto Layout",
+        `stackMode ${fig.stackMode}`,
+        `Auto Layout no .fig relayouta no import e descarta a geometria capturada em ${exp.figName}`,
+      );
+    const root = rootExpOf(exp);
+    if (!root || exp === root) continue;
+    if (exp.x === null || exp.y === null) continue;
+    const abs = figAbs(fig);
+    // Gabarito: rect absoluto da página. Raiz da tela nasce em 0,0.
+    for (const [campo, figValor, expValor] of [
+      ["x", abs.x, exp.x],
+      ["y", abs.y, exp.y],
+    ] as const) {
+      if (Math.abs(figValor - expValor) > 2)
+        divergencia(
+          exp,
+          fig,
+          `fig.rect.${campo}`,
+          `${Math.round(expValor)}px`,
+          `${Math.round(figValor)}px`,
+          `posição do .fig divergente em ${exp.figName}: ${campo} esperado ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px`,
+        );
+    }
+    const frame = frameOf(fig);
+    if (
+      frame &&
+      fig.visible &&
+      fig.width !== null &&
+      fig.height !== null &&
+      frame.width !== null &&
+      frame.height !== null
+    ) {
+      const leakRight = abs.x + fig.width - frame.width;
+      const leakBottom = abs.y + fig.height - frame.height;
+      const expLeakRight =
+        exp.x + (exp.width ?? 0) - (root.width ?? frame.width);
+      const expLeakBottom =
+        exp.y + (exp.height ?? 0) - (root.height ?? frame.height);
+      if (leakRight - Math.max(0, expLeakRight) > 2 || abs.x < -2)
+        divergencia(
+          exp,
+          fig,
+          "fig.containment.x",
+          `dentro do frame ${frame.name}`,
+          `x ${Math.round(abs.x)}..${Math.round(abs.x + fig.width)} em frame de ${Math.round(frame.width)}px`,
+          `nó vazando do frame no .fig: ${exp.figName}`,
+        );
+      if (leakBottom - Math.max(0, expLeakBottom) > 2 || abs.y < -2)
+        divergencia(
+          exp,
+          fig,
+          "fig.containment.y",
+          `dentro do frame ${frame.name} (rodapé visível)`,
+          `y ${Math.round(abs.y)}..${Math.round(abs.y + fig.height)} em frame de ${Math.round(frame.height)}px`,
+          `nó cortado pelo frame no .fig: ${exp.figName}`,
+        );
+    }
+    if (
+      exp.overflow &&
+      /hidden|clip|auto|scroll/.test(exp.overflow) &&
+      !fig.clipsContent &&
+      fig.type === "FRAME"
+    )
+      divergencia(
+        exp,
+        fig,
+        "fig.clip",
+        `clip do overflow (${exp.overflow})`,
+        "frameMaskDisabled (sem clip)",
+        `overflow do gabarito sem clip no .fig: ${exp.figName} vaza no Figma`,
+      );
+    if (fig.type === "TEXT" && fig.visible && fig.width && fig.height)
+      textRects.push({
+        fig,
+        exp,
+        x: abs.x,
+        y: abs.y,
+        w: fig.width,
+        h: fig.height,
+        frame: frame?.guid ?? "",
+      });
+  }
+  for (let a = 0; a < textRects.length; a++)
+    for (let b = a + 1; b < textRects.length; b++) {
+      const A = textRects[a] as (typeof textRects)[number];
+      const B = textRects[b] as (typeof textRects)[number];
+      if (A.frame !== B.frame) continue;
+      const overlapX = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x);
+      const overlapY = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y);
+      if (overlapX <= 2 || overlapY <= 2) continue;
+      const area = overlapX * overlapY;
+      const menor = Math.min(A.w * A.h, B.w * B.h);
+      if (area <= menor * 0.04) continue;
+      // Isenção só pelo delta: sobreposição que já existia no
+      // gabarito, na mesma magnitude, não é erro novo.
+      const expOverlapX =
+        Math.min(
+          (A.exp.x ?? 0) + (A.exp.width ?? 0),
+          (B.exp.x ?? 0) + (B.exp.width ?? 0),
+        ) - Math.max(A.exp.x ?? 0, B.exp.x ?? 0);
+      const expOverlapY =
+        Math.min(
+          (A.exp.y ?? 0) + (A.exp.height ?? 0),
+          (B.exp.y ?? 0) + (B.exp.height ?? 0),
+        ) - Math.max(A.exp.y ?? 0, B.exp.y ?? 0);
+      const expArea = Math.max(0, expOverlapX) * Math.max(0, expOverlapY);
+      if (area <= expArea * 1.1 + 4) continue;
+      divergencia(
+        A.exp,
+        A.fig,
+        "fig.textOverlap",
+        "textos sem sobreposição nova",
+        `"${A.exp.figName}" sobre "${B.exp.figName}" (${Math.round(overlapX)}×${Math.round(overlapY)}px)`,
+        `textos sobrepostos no .fig: ${A.exp.figName} × ${B.exp.figName}`,
+      );
+    }
 
   if (unmatchedFig.length || unmatchedExpected.length)
     findings.push({

@@ -3797,7 +3797,7 @@ export function briefingjsDevReload(options: {
         breakpoints: [{ name: "wide", width: 1366, height: 768 }],
         themes: capture.themes.map((tema) => tema.name),
         locales: capture.locales.map((idioma) => idioma.name),
-        outputDir: resolve(root, options.output ?? "export"),
+        outputDir: resolve(root, options.output ?? join("export", "site")),
         capture,
       } as ResolvedSite;
       const { captura } = await captureProduction(site, options.url, {

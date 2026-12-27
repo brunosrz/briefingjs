@@ -129,8 +129,8 @@ describe("planScreens (combinatória com teto)", () => {
     expect(telas.length).toBe(10);
     const doEstado = telas.filter((t) => t.state?.name === "playground-grafo");
     expect(doEstado.map((t) => t.variantName).sort()).toEqual([
-      "wide·claro·pt-BR·playground-grafo",
       "mobile·claro·pt-BR·playground-grafo",
+      "wide·claro·pt-BR·playground-grafo",
     ]);
   });
 
@@ -665,11 +665,11 @@ describe("captura real: animação, reconhecedores, repetição", () => {
       expect(plugin.apply).toBe("serve");
       await plugin.handleHotUpdate({ file: join(root, "index.html") });
       const gravado = JSON.parse(
-        readFileSync(join(root, "briefing", "dev-capture.json"), "utf8"),
+        readFileSync(join(root, "export", "site", "dev-capture.json"), "utf8"),
       );
       expect(gravado.gabarito).toBe(false);
       expect(gravado.rotulo).toContain("NÃO é gabarito");
-      expect(existsSync(join(root, "briefing", "dev-capture.json"))).toBe(true);
+      expect(existsSync(join(root, "export", "site", "dev-capture.json"))).toBe(true);
     } finally {
       await servidor.close();
     }
