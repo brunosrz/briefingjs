@@ -4101,6 +4101,11 @@ function emitirNo(
       x: finito(Math.max(1, tamanho.largura - padEsq - padDir), 1),
       y: finito(Math.max(1, tamanho.altura - padTopo - padBaixo), 1),
     };
+    // Inset shrinks the text box by the padding: a one-line label
+    // that fit the full box wraps in the content box under Figma
+    // metrics (CI, real JetBrains Mono loaded). Auto-width lets
+    // Figma size by the glyph, same as box-paint buttons.
+    if (singleLineText) campos.textAutoResize = "WIDTH_AND_HEIGHT";
     campos.strokePaints = [];
     aplicarFilhoFlex(fundoCampos, no, paiFlex);
     ctx.nodes.push(fundoCampos);

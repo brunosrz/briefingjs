@@ -222,5 +222,7 @@ describe("fig icons", () => {
     expect(text.transform.m02).toBeCloseTo(11.2, 1);
     // (38 - 19.712) / 2: mesma linha do span de Labs/Contato.
     expect(text.transform.m12).toBeCloseTo(9.14, 1);
+    // Caixa inset pelo padding não quebra label de uma linha.
+    expect(text.textAutoResize).toBe("WIDTH_AND_HEIGHT");
   });
 });
