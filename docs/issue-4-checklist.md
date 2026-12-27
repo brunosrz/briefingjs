@@ -429,3 +429,12 @@ Critério de pronto do comparador (§10):
   nos dois modos, coleção Theme com modos Claro/Escuro. Meta da
   issue fechada no implementável; resta merge do Bruno e
   decisões §11 nos padrões seguros.
+
+- `.fig` unido multipágina (insight do Bruno, 2026-12-26): um
+  arquivo só com uma página por lab/rota/stack, coleção única
+  quando os tokens são os mesmos e coleções `Theme (página)`
+  quando diferem, aviso ao passar de 3 páginas (limite do
+  plano gratuito), CLI `briefingjs merge name=folder…` e
+  conferência página a página relendo o arquivo
+  (`src/emit/merged.ts`, regressão `tests/fig-merged.test.mjs`).
+  Importação do unido no Figma real (Vectora) pendente.

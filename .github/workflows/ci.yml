@@ -45,6 +45,9 @@ jobs:
       # caminho morto no validador quebra aqui, não na máquina
       # de quem roda local.
       - name: Build-check dos labs
+        # Captura tela a tela leva minutos; timeout explícito
+        # pra travar alto em vez de pendurar o job.
+        timeout-minutes: 30
         run: scons build-check
       # Relatório do comparador sobe mesmo com build-check
       # vermelho: é ele que diz qual tela/nó falhou. Os dois

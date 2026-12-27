@@ -234,3 +234,30 @@ frame recolorindo fundo + textos + cards, gráfico visível nos
 dois modos e coleção Theme com modos Claro/Escuro. **Figma real
 provado nesta rodada** para o lab html; o lab tanstack não foi
 reimportado nesta rodada.
+
+## `.fig` unido multipágina
+
+Insight do Bruno em 2026-12-26: cada lab/projeto gera o seu
+arquivo, mas dá pra unir todos num `.fig` só, um por página —
+o plano gratuito do Figma aceita 3 páginas por arquivo, então
+dois labs cabem num arquivo publicado em vez de dois
+rascunhos. `mergeFigPages` (`old/builder/src/fig-bundle.ts`)
+funde as mensagens Kiwi: cada bundle vira uma página (CANVAS)
+nomeada, GUIDs remapeados pra sessão própria por página (sem
+colisão), `commandsBlob` deslocado, imagens unidas e uma
+página interna só pras variáveis. Coleção de variáveis: tokens
+iguais (nome + valores claro/escuro) entre páginas viram
+coleção única `Theme` e os paints de todas apontam pra ela;
+tokens diferentes mantêm coleções separadas renomeadas
+`Theme (página)`, sem conflito no painel. Passar de 3 páginas
+emite mesmo assim, com aviso explícito do limite do plano
+gratuito. CLI: `briefingjs merge lab-html=labs/html
+lab-tanstack=labs/tanstack --output briefingjs-merged.fig`
+(lê `bundle.json` da pasta ou de `pasta/briefing/`).
+Conferência página a página em `src/emit/merged.ts`
+(`verifyMergedFig`): páginas na ordem, frames/componentes por
+página, coleções sem nome repetido, GUID sem duplicata, pai
+existente e contraste por modo, relendo o arquivo emitido.
+Regressão em `tests/fig-merged.test.mjs`. Importação do arquivo
+unido no Figma real (equipe Vectora) é a prova que falta nesta
+rodada — até lá, **não provado**.
