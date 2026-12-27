@@ -134,11 +134,7 @@ def _manifests():
     raiz instala tudo, dependência compartilhada uma vez só no
     node_modules da raiz — nada de node_modules repetido por lab.
     """
-    return (
-        ["package.json"]
-        + sorted(glob.glob("packages/*/package.json"))
-        + sorted(glob.glob("labs/*/package.json"))
-    )
+    return ["package.json"] + sorted(glob.glob("labs/*/package.json"))
 
 
 def _impressao_dependencias():
@@ -473,6 +469,24 @@ def fazer_install(target, source, env):
     for extra in ("package.json", "briefingjs.schema.json"):
         if os.path.isfile(extra):
             shutil.copy2(extra, os.path.join(destino, extra))
+    # Dependência de runtime: sem o playwright junto, o binário
+    # instalado só funciona dentro do repo (doctor acusa
+    # "playwright não resolvível" em qualquer outro projeto).
+    # Copia desreferenciado (bun linka via symlink em .bun/);
+    # playwright-core é dependência do playwright, vai ao lado.
+    origem_playwright = os.path.realpath(os.path.join("node_modules", "playwright"))
+    origem_core = os.path.realpath(
+        os.path.join(os.path.dirname(origem_playwright), "playwright-core")
+    )
+    if not os.path.isdir(origem_playwright) or not os.path.isdir(origem_core):
+        print("playwright/playwright-core ausentes — bun install não trouxe")
+        return 1
+    shutil.copytree(
+        origem_playwright, os.path.join(destino, "node_modules", "playwright")
+    )
+    shutil.copytree(
+        origem_core, os.path.join(destino, "node_modules", "playwright-core")
+    )
     os.makedirs(os.path.dirname(binario), exist_ok=True)
     with open(binario, "w", encoding="utf-8") as arquivo:
         arquivo.write(

@@ -69,3 +69,64 @@ test("sem componentes reprova", () => {
     validarProva(semComponentes).some((f) => f.includes("componentes")),
   );
 });
+
+// Regressão do layout antigo: validar-prova chamava a CLI e o
+// codec num caminho que não existe mais e o build-check quebrava
+// na máquina do Bruno sem nenhum teste pegar. Varre o código e a
+// config (fora de old/, labs/ e docs históricos) atrás de
+// referência morta e fixa os caminhos atuais do validador.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  CLI_COMPILADA,
+  CODEC_FIG,
+  CODEC_FIG_BUNDLE,
+  saidaDoLab,
+} from "./validar-prova.mjs";
+
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
+const MORTOS = [
+  ["packages", "builder"].join("/"),
+  ["--exigir", "navegador"].join("-"),
+];
+
+function arquivosDe(base) {
+  const caminho = join(RAIZ, base);
+  if (statSync(caminho).isFile()) return [caminho];
+  return readdirSync(caminho).flatMap((nome) =>
+    ["node_modules", "dist", "dist-test"].includes(nome)
+      ? []
+      : arquivosDe(join(base, nome)),
+  );
+}
+
+test("sem referência ao layout antigo no código e na config", () => {
+  const alvos = [
+    "src",
+    "tools",
+    "tests",
+    ".github",
+    "SConstruct",
+    "package.json",
+    "biome.json",
+    "tsconfig.json",
+  ].flatMap(arquivosDe);
+  const achados = [];
+  for (const arquivo of alvos) {
+    const texto = readFileSync(arquivo, "utf8");
+    for (const morto of MORTOS)
+      if (texto.includes(morto)) achados.push(`${arquivo}: ${morto}`);
+  }
+  assert.deepEqual(achados, []);
+});
+
+test("validador aponta pro layout atual (CLI, codec, saída do lab)", () => {
+  assert.ok(CLI_COMPILADA.endsWith(join("dist/src/cli/index.js")));
+  assert.ok(CODEC_FIG.endsWith(join("dist/old/builder/src/fig.js")));
+  assert.ok(
+    CODEC_FIG_BUNDLE.endsWith(join("dist/old/builder/src/fig-bundle.js")),
+  );
+  assert.ok(saidaDoLab("html").endsWith(join("labs/html/briefing")));
+  assert.ok(saidaDoLab("tanstack").endsWith(join("labs/tanstack/briefing")));
+});

@@ -41,6 +41,11 @@ jobs:
         run: scons test
       - name: Build de todas as peças
         run: scons build
+      # Build-check inteiro (labs html+tanstack + equivalência):
+      # caminho morto no validador quebra aqui, não na máquina
+      # de quem roda local.
+      - name: Build-check dos labs
+        run: scons build-check
       - name: Dist (artefatos)
         run: scons dist
       - uses: actions/upload-artifact@v4
