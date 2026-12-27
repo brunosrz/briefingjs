@@ -63,7 +63,21 @@ export const monacoHandler: LibHandler<MonacoState> = {
   emit: (node, state) => {
     const { text: _collapsedText, ...rest } = node;
     const dark = state.theme !== "vs" && state.theme !== "hc-light";
-    const lines = state.code.split("\n");
+    // Viewport only: the bundle carries the whole model, but the
+    // drawing is the visible editor box — every line in HEIGHT
+    // wrapped and grew over the next panel. Same line budget the
+    // emitter applies to a recognized editor node (21px lines,
+    // 13px mono chars), gutter included.
+    const allLines = state.code.split("\n");
+    const maxLines = node.rect?.height
+      ? Math.max(1, Math.floor(node.rect.height / 21))
+      : allLines.length;
+    const maxChars = node.rect?.width
+      ? Math.max(8, Math.floor(node.rect.width / (13 * 0.6)))
+      : Number.POSITIVE_INFINITY;
+    const lines = allLines
+      .slice(0, maxLines)
+      .map((line) => line.slice(0, maxChars));
     const gutter: CaptureNode = {
       tag: "div",
       classes: ["lib-monaco-gutter"],
@@ -89,7 +103,7 @@ export const monacoHandler: LibHandler<MonacoState> = {
         "white-space": "pre",
         overflow: "hidden",
       },
-      text: state.code,
+      text: lines.join("\n"),
       children: [],
     };
     return {

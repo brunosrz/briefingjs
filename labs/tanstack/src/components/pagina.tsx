@@ -596,7 +596,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
                         data-ordena="tipo"
                         onClick={() => set({ ordenacao: "tipo" })}
                       >
-                        Topics
+                        {t(idioma, "Tópicos")}
                       </button>
                     </th>
                   </tr>

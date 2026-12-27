@@ -918,6 +918,7 @@ export const CSS_PROPERTIES = [
   "padding-block-end",
   "grid-area",
   "color",
+  "accent-color",
   "background-color",
   "background-image",
   "opacity",

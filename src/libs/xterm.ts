@@ -37,6 +37,18 @@ export const xtermHandler: LibHandler<XtermState> = {
   },
   emit: (node, state) => {
     const { text: _collapsedText, ...rest } = node;
+    // Viewport only, same budget the emitter applies to a
+    // recognized terminal node (18px lines, 13px mono chars):
+    // the whole scrollback in HEIGHT grew over the next panel.
+    const maxLines = node.rect?.height
+      ? Math.max(1, Math.floor(node.rect.height / 18))
+      : state.lines.length;
+    const maxChars = node.rect?.width
+      ? Math.max(8, Math.floor(node.rect.width / (13 * 0.6)))
+      : Number.POSITIVE_INFINITY;
+    const visibleLines = state.lines
+      .slice(0, maxLines)
+      .map((line) => line.slice(0, maxChars));
     const screen: CaptureNode = {
       tag: "pre",
       classes: ["lib-xterm-screen"],
@@ -48,7 +60,7 @@ export const xtermHandler: LibHandler<XtermState> = {
         "white-space": "pre",
         overflow: "hidden",
       },
-      text: state.lines.join("\n"),
+      text: visibleLines.join("\n"),
       children: [],
     };
     const cursor: CaptureNode = {

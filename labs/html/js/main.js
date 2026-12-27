@@ -621,6 +621,7 @@ const traducoes = {
   "O Vectora é o produto principal: runtime de agentes e workbench de desenvolvimento em que cada passo vira evento observável e escrita só roda com aprovação humana. Começou no vectora-old, hoje é uma org com engine e Vectora Bot — e segue em desenvolvimento ativo.":
     "Vectora is the main product: an agent runtime and development workbench where every step becomes an observable event and writes only run with human approval. It started as vectora-old and is now an org with an engine and Vectora Bot — still in active development.",
   Dados: "Data",
+  Tópicos: "Topics",
   "Repos e tecnologias": "Repos and technologies",
   "Gráfico de repos públicos por linguagem principal":
     "Chart of public repos by primary language",

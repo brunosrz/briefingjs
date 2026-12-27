@@ -1647,7 +1647,15 @@ function scriptAcoes(state: CaptureState): string {
       }
       await esperar(120);
     }
-    return { path: location.pathname };
+    // Scroll de mira (scrollIntoView pra clicar) não é estado:
+    // sem ação scroll declarada, a captura nasce no topo — senão
+    // o sticky grudado entra com y=scrollY e flutua no meio do
+    // frame longo (cabeçalho sobre o Playground na prova mobile).
+    if (!state.actions.some((acao) => acao.type === "scroll")) {
+      window.scrollTo(0, 0);
+      await esperar(120);
+    }
+    return { path: location.pathname, scrollY: window.scrollY };
   })()`;
 }
 
@@ -1684,11 +1692,12 @@ function scriptExtrator(): string {
     "word-break",
     "text-overflow",
     "object-position",
+    "accent-color",
   ];
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name"];
+    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name","min","max","step","checked"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
     // Valor com cara de default mas semântico: overflow-x:auto do
     // trilho/tabela era descartado como "auto" e o Figma vazava o
@@ -2085,11 +2094,36 @@ function scriptExtrator(): string {
       // display:none não tem caixa: retângulo 0,0,0,0 sempre.
       // Somar o scroll inventava y=scrollY pro menu fechado e a
       // geometria do oculto mudava conforme o estado capturado.
+      // Fixed vive na viewport e sticky grudado também: somar o
+      // scroll inventava y=scrollY e o cabeçalho flutuava no meio
+      // da página longa. Fixed nasce na coordenada da viewport;
+      // sticky grudado (rect colado no top declarado com scroll)
+      // volta pra posição natural do documento (offsetParent).
+      const stickyTop = Number.parseFloat(cs.top);
+      const stuck =
+        cs.position === "sticky" &&
+        window.scrollY > 0 &&
+        Number.isFinite(stickyTop) &&
+        r.y <= stickyTop + 1;
+      let naturalY = null;
+      if (stuck) {
+        let acc = 0;
+        let cursor = el;
+        while (cursor && cursor !== document.body) {
+          acc += cursor.offsetTop || 0;
+          cursor = cursor.offsetParent;
+        }
+        naturalY = acc;
+      }
       const rect = displayNone || (ctx.hidden && r.width === 0 && r.height === 0)
         ? { x: 0, y: 0, width: 0, height: 0 }
         : {
-            x: r.x + window.scrollX + deslocX,
-            y: r.y + window.scrollY + deslocY,
+            x: r.x + (cs.position === "fixed" ? 0 : window.scrollX) + deslocX,
+            y: (cs.position === "fixed"
+              ? r.y
+              : naturalY !== null
+                ? naturalY
+                : r.y + window.scrollY) + deslocY,
             width: r.width, height: r.height,
           };
       const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
@@ -2097,7 +2131,7 @@ function scriptExtrator(): string {
         (tag === "dialog" && !el.open);
       const offDocument = !hardHidden &&
         (rect.x + rect.width <= 0 || rect.y + rect.height <= 0);
-      // Caixa de recorte pros filhos: overflow que recorta/rola
+      // Caixa de recorte pros children: overflow que recorta/rola
       // limita o eixo; visible não limita (o pai pode limitar).
       const clipsAxis = (v) => v === "hidden" || v === "clip" || v === "auto" || v === "scroll";
       let clip = ctx.clip;
@@ -2217,12 +2251,21 @@ function scriptExtrator(): string {
             "iframe cross-origin ou sem documento acessível: só o retângulo foi capturado");
         }
       } else {
+        // Filhos do fixed/sticky grudado herdam a mesma correção:
+        // sem o deslocamento, o pai volta ao topo e os filhos
+        // continuam flutuando em y+scrollY.
+        const childShiftY =
+          cs.position === "fixed" || naturalY !== null
+            ? rect.y - (r.y + window.scrollY + deslocY)
+            : 0;
+        const childShiftX =
+          cs.position === "fixed" ? -window.scrollX : 0;
         if (!shadow || shadowHasSlot)
-          converterFilhos(el, deslocX, deslocY, Boolean(shadow));
+          converterFilhos(el, deslocX + childShiftX, deslocY + childShiftY, Boolean(shadow));
         if (shadow) {
           register(path, tag, "shadow-dom", "capturado",
             "shadow DOM aberto atravessado; styles herdados do host");
-          converterFilhos(shadow, deslocX, deslocY, false);
+          converterFilhos(shadow, deslocX + childShiftX, deslocY + childShiftY, false);
         } else if (tag.includes("-") && el.children.length === 0 && !el.textContent?.trim()) {
           register(path, tag, "shadow-dom", "limitacao",
             "custom element sem children visíveis: shadow fechado (ou vazio) não é inspecionável");
@@ -2300,19 +2343,19 @@ function scriptExtrator(): string {
       if (reconhecido === "grafico") {
         try {
           const textos = [...el.querySelectorAll("text")].map((n) => ({
-            texto: (n.textContent || "").trim(),
+            text: (n.textContent || "").trim(),
             x: parseFloat(n.getAttribute("x") || "NaN"),
-          })).filter((t) => t.texto);
-          const valores = textos.filter((t) => /^\\d+(\\.\\d+)?$/.test(t.texto));
-          const rotulos = textos.filter((t) => !/^\\d+(\\.\\d+)?$/.test(t.texto));
+          })).filter((t) => t.text);
+          const valores = textos.filter((t) => /^\\d+(\\.\\d+)?$/.test(t.text));
+          const rotulos = textos.filter((t) => !/^\\d+(\\.\\d+)?$/.test(t.text));
           const serie = rotulos.map((rotulo) => {
             let melhor = null;
             for (const valor of valores) {
               const distancia = Math.abs(valor.x - rotulo.x);
               if (!melhor || distancia < melhor.distancia)
-                melhor = { distancia, value: parseFloat(valor.texto) };
+                melhor = { distancia, value: parseFloat(valor.text) };
             }
-            return { label: rotulo.texto, value: melhor ? melhor.value : 0 };
+            return { label: rotulo.text, value: melhor ? melhor.value : 0 };
           }).filter((d) => d.value > 0);
           if (serie.length)
             attributes["data-briefing-lib-series"] = JSON.stringify(serie).slice(0, 4000);
@@ -2744,7 +2787,7 @@ interface CaptureDriver {
 
 // Playwright: contexto NOVO por tela, com colorScheme, locale,
 // fuso e reduced-motion do motor — determinismo de verdade, não
-// só script. Contexto reusado vazava storage entre telas: o estado
+// só script. Contexto reusado vazava storage entre screens: o estado
 // declared de uma tela (aba ativa persistida em localStorage)
 // contaminava a tela base seguinte, que nascia com o painel do
 // estado anterior aberto. Tela isolada = estado só onde declared.

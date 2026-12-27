@@ -331,6 +331,10 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "label-inset-contato-numero",
       "chart-geometry-compressed-labels",
       "image-paint-raw-svg",
+      "sticky-header-floating",
+      "range-without-track",
+      "monaco-model-overflow",
+      "badge-text-growth-overflow",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);

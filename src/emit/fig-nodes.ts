@@ -404,6 +404,10 @@ interface ExpectedNode {
   paintZ: number;
   /** Recognizer role (grafico/grafo/monaco/xterm/pdf), if any. */
   recognized: string | null;
+  /** CSS position (sticky/fixed gates), when captured. */
+  position?: string | null;
+  /** input type (range gate), when captured. */
+  inputType?: string | null;
 }
 
 /** SVG shape tags that must become VECTOR nodes in the .fig. */
@@ -676,7 +680,12 @@ function childTransform(
       align !== "center" &&
       align !== "right" &&
       align !== "end" &&
-      tracking > 0
+      tracking > 0 &&
+      // Espelho do emissor: pílula com paint próprio já tem
+      // padding; respiro extra deslocava o badge.
+      [undefined, "", "transparent", "rgba(0, 0, 0, 0)"].includes(
+        str(childStyles?.["background-color"]) ?? undefined,
+      )
     ) {
       const baseLocalX = localX;
       localX = (value) =>
@@ -735,11 +744,17 @@ function expectedFromTree(
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
     styles?.visibility === "collapse";
+  const inputType = isObj(no.attributes) ? str(no.attributes.type) : null;
+  const nativeValueControl =
+    str(no.tag) === "input" &&
+    ["range", "checkbox", "radio", "file", "color"].includes(inputType ?? "");
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
     tag: str(no.tag),
-    text: str(no.text),
+    // Valor de controle nativo não é text: o slider desenha
+    // trilho/thumb, não o número como span fantasma.
+    text: nativeValueControl ? null : str(no.text),
     width: rect.width === null ? null : rect.width * (transform?.scale ?? 1),
     height: rect.height === null ? null : rect.height * (transform?.scale ?? 1),
     x: rect.x === null ? null : applyTransformX(transform, rect.x),
@@ -767,13 +782,22 @@ function expectedFromTree(
     insideSvg,
     explicitZ,
     paintZ: explicitZ ?? 0,
+    position: styles ? str(styles.position) : null,
+    inputType,
     recognized:
       (isObj(no.attributes)
         ? str(no.attributes["data-briefing-reconhecido"])
         : null) ??
       (isObj(no.payload) && isObj(no.payload.attributes)
         ? str(no.payload.attributes["data-briefing-reconhecido"])
-        : null),
+        : null) ??
+      // Modelo de componente no grafo pode perder attributes:
+      // a classe do editor/terminal é a identidade que sobra.
+      (Array.isArray(no.classes) && no.classes.includes("monaco-editor")
+        ? "monaco"
+        : Array.isArray(no.classes) && no.classes.includes("xterm")
+          ? "xterm"
+          : null),
   };
 }
 
@@ -1049,6 +1073,26 @@ export interface FigStructuralFinding {
 
 const normText = (t: string) => t.replace(/\s+/g, " ").trim();
 
+function isRecognizedEditor(exp: ExpectedNode): boolean {
+  return (
+    exp.recognized === "monaco" ||
+    exp.recognized === "xterm" ||
+    exp.figName.includes("monaco-editor") ||
+    exp.figName.includes(".xterm")
+  );
+}
+
+/** Editor/terminal reconhecido desenha só o viewport: cada linha
+ * emitida é prefixo da linha correspondente do modelo. */
+function recognizedViewportText(exp: ExpectedNode, figText: string): boolean {
+  if (!isRecognizedEditor(exp) || !exp.text) return false;
+  const modelLines = exp.text.split("\n");
+  const figLines = figText.split("\n");
+  return figLines.every((line, index) =>
+    (modelLines[index] ?? "").startsWith(line),
+  );
+}
+
 function score(fig: FigNode, exp: ExpectedNode): number {
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
@@ -1256,7 +1300,8 @@ export function buildFigNodeMap(
     if (
       fig.type === "TEXT" &&
       exp.text !== null &&
-      normText(fig.text ?? "") !== normText(exp.text)
+      normText(fig.text ?? "") !== normText(exp.text) &&
+      !recognizedViewportText(exp, fig.text ?? "")
     )
       divergencia(
         exp,
@@ -1320,6 +1365,15 @@ export function buildFigNodeMap(
     // layer behind the root, part of the screen frame itself,
     // not a graph node.
     const restantes = figFilhos.filter((child) => {
+      if (
+        exp.tag === "input" &&
+        exp.inputType === "range" &&
+        ["range-track", "range-fill", "range-thumb"].includes(child.name)
+      ) {
+        map[child.guid] = exp.id;
+        casados.add(child.guid);
+        return false;
+      }
       if (child.type === "RECTANGLE" && child.name === "screen-background") {
         map[child.guid] = exp.id;
         casados.add(child.guid);
@@ -1338,7 +1392,10 @@ export function buildFigNodeMap(
       const text = restantes[0];
       map[text.guid] = exp.id;
       casados.add(text.guid);
-      if (normText(text.text ?? "") !== normText(exp.text))
+      if (
+        normText(text.text ?? "") !== normText(exp.text) &&
+        !recognizedViewportText(exp, text.text ?? "")
+      )
         divergencia(
           exp,
           text,
@@ -1365,7 +1422,10 @@ export function buildFigNodeMap(
       if (sintetico?.type === "TEXT" && sintetico.name === "span") {
         map[sintetico.guid] = exp.id;
         casados.add(sintetico.guid);
-        if (normText(sintetico.text ?? "") !== normText(exp.text))
+        if (
+          normText(sintetico.text ?? "") !== normText(exp.text) &&
+          !recognizedViewportText(exp, sintetico.text ?? "")
+        )
           divergencia(
             exp,
             sintetico,
@@ -2371,6 +2431,160 @@ export function buildFigNodeMap(
         `gráfico comprimido no .fig: ${exp.figName} só com o text dos rótulos na caixa vazia`,
       ),
       frameOf(fig)?.name,
+    );
+  }
+
+  // Sticky/fixed position: scroll de mira na captura somava
+  // scrollY ao rect do sticky grudado e o cabeçalho flutuava no
+  // meio do frame longo — gabarito e .fig casavam no erro, então
+  // o gate confere a posição absoluta, não o casamento. Sticky
+  // de topo (header) nasce no topo do frame; fixed também vive
+  // na viewport, nunca a milhares de px do documento.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      (exp.position !== "sticky" && exp.position !== "fixed") ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const abs = figAbs(fig);
+    const frame = frameOf(fig);
+    const frameHeight = frame?.height ?? 0;
+    // Só o sticky/fixed ancorado no topo da página: y absoluto
+    // além de uma viewport é scroll vazado, não desenho.
+    if (abs.y <= 1024) continue;
+    addAggregated(
+      `stickyPosition|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.stickyPosition",
+        "sticky/fixed na posição natural (topo do frame)",
+        `${exp.figName} (${exp.position}) em y ${Math.round(abs.y)}px dentro de ${frame?.name ?? "?"} (${Math.round(frameHeight)}px)`,
+        `cabeçalho flutuando no .fig: ${exp.figName} sticky/fixed longe do topo por scroll residual da captura`,
+      ),
+      frame?.name,
+    );
+  }
+
+  // Range track: slider nativo sem trilho/thumb desenhados vira
+  // barra vazia com o valor como texto fantasma.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      exp.tag !== "input" ||
+      exp.inputType !== "range" ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const children = (childrenOf.get(fig.guid) ?? []).filter((child) =>
+      effectivelyVisible(child),
+    );
+    const parts = children.filter((child) =>
+      ["range-track", "range-fill", "range-thumb"].includes(child.name),
+    );
+    const valueText = children.some(
+      (child) => child.type === "TEXT" && child.text?.trim(),
+    );
+    if (parts.length >= 3 && !valueText) continue;
+    addAggregated(
+      `rangeTrack|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.rangeTrack",
+        "slider com trilho, preenchimento e thumb, sem texto de valor",
+        `${exp.figName} com ${parts.length} parte(s) de slider e texto de valor ${valueText ? "presente" : "ausente"} em ${frameOf(fig)?.name ?? "?"}`,
+        `slider sem trilho no .fig: ${exp.figName} como barra vazia`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Recognized editor/terminal viewport: modelo inteiro em
+  // HEIGHT quebra linha e cresce sobre o painel seguinte. O
+  // desenho é o viewport: linhas × lineHeight dentro da caixa,
+  // fonte mono do editor.
+  for (const { fig, exp } of matchedPairs) {
+    if (
+      !isRecognizedEditor(exp) ||
+      exp.hidden ||
+      !effectivelyVisible(fig) ||
+      !fig.width ||
+      !fig.height
+    )
+      continue;
+    const textNode =
+      fig.type === "TEXT"
+        ? fig
+        : (childrenOf.get(fig.guid) ?? []).find(
+            (child) => child.type === "TEXT" && effectivelyVisible(child),
+          );
+    if (!textNode?.text) continue;
+    const lineHeight = textNode.lineHeightPx ?? 21;
+    const lines = textNode.text.split("\n").length;
+    const mono = /mono/i.test(textNode.fontFamily ?? "");
+    if (lines * lineHeight <= fig.height + lineHeight && mono) continue;
+    addAggregated(
+      `recognizedViewport|${exp.figName}`,
+      layoutFinding(
+        fig,
+        "fig.recognizedViewport",
+        "editor/terminal reconhecido só com o viewport visível em mono",
+        `${exp.figName} com ${lines} linha(s) × ${Math.round(lineHeight)}px numa caixa de ${Math.round(fig.height)}px, fonte ${textNode.fontFamily ?? "?"} em ${frameOf(fig)?.name ?? "?"}`,
+        `código sobrepondo o painel no .fig: ${exp.figName} com o modelo inteiro fora da caixa`,
+      ),
+      frameOf(fig)?.name,
+    );
+  }
+
+  // Text growth bounds: WIDTH_AND_HEIGHT grows right from x;
+  // estimated glyph right edge must stay inside the painted
+  // parent box (pill/badge) and the frame.
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      node.rotated ||
+      node.textAutoResize !== "WIDTH_AND_HEIGHT" ||
+      !node.text?.trim() ||
+      node.text.includes("\n") ||
+      !node.width ||
+      !node.fontSize
+    )
+      continue;
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (!parent || parent.type === "CANVAS" || !parent.width) continue;
+    const glyph = estimateTextWidthPx(
+      node.text.trim(),
+      node.fontSize,
+      node.letterSpacingPx ?? 0,
+      node.fontFamily,
+    );
+    const right = node.x + glyph;
+    if (right <= parent.width + 2) continue;
+    // Pai sem paint próprio pode ser só agrupamento: só reprova
+    // quando o pai pinta caixa (badge/pílula/botão) ou o glifo
+    // vaza do frame.
+    const parentPaints = Array.isArray(parent.raw.fillPaints)
+      ? parent.raw.fillPaints.filter(isObj)
+      : [];
+    const frame = frameOf(node);
+    const abs = figAbs(node);
+    const leaksFrame = frame?.width ? abs.x + glyph > frame.width + 2 : false;
+    if (parentPaints.length === 0 && !leaksFrame) continue;
+    addAggregated(
+      `textGrowthBounds|${parent.name}|${node.text.trim().slice(0, 24)}`,
+      layoutFinding(
+        node,
+        "fig.textGrowthBounds",
+        "glifo estimado dentro da caixa pintada do pai e do frame",
+        `${node.name} "${node.text.trim().slice(0, 40)}" com glifo estimado de ${Math.round(glyph)}px terminando em ${Math.round(right)}px dentro de ${parent.name} (${Math.round(parent.width)}px) em ${frame?.name ?? "?"}`,
+        `badge/rótulo cortado no .fig: "${node.text.trim().slice(0, 40)}" atravessa a caixa de ${parent.name}`,
+      ),
+      frame?.name,
     );
   }
 

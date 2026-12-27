@@ -4598,6 +4598,157 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
       new Map([["abcd", "svg"]]),
     ),
+    make(
+      "sticky-header-floating",
+      "cabeçalho sticky com y=scrollY no meio do frame (fig e gabarito)",
+      "fig.stickyPosition",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(70),
+          type: "FRAME",
+          name: "header.topo",
+          parentIndex: { guid: guid(3), position: "0070" },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 2400 },
+          size: { x: 420, y: 65 },
+          visible: true,
+        });
+        referenceChildren(reference).push({
+          id: "no:header.topo",
+          tag: "header",
+          classes: ["topo"],
+          styles: { position: "sticky", top: "0px" },
+          rect: { x: 0, y: 2400, width: 420, height: 65 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "range-without-track",
+      "slider nativo como barra vazia com valor em texto",
+      "fig.rangeTrack",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(71),
+            type: "FRAME",
+            name: "input",
+            parentIndex: { guid: guid(3), position: "0071" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 200, y: 24 },
+            visible: true,
+          },
+          {
+            guid: guid(72),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(71), position: "0072" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+            size: { x: 20, y: 20 },
+            visible: true,
+            textData: { characters: "2" },
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 16,
+            lineHeight: { value: 20, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:input",
+          tag: "input",
+          classes: [],
+          attributes: { type: "range", min: "1", max: "8", value: "2" },
+          text: "2",
+          rect: { x: 40, y: 540, width: 200, height: 24 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "monaco-model-overflow",
+      "editor reconhecido com o modelo inteiro fora da caixa",
+      "fig.recognizedViewport",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const model = Array.from(
+          { length: 60 },
+          (_, i) => `linha ${i} do modelo`,
+        ).join("\n");
+        nodes.push({
+          guid: guid(73),
+          type: "TEXT",
+          name: "div.monaco-editor",
+          parentIndex: { guid: guid(3), position: "0073" },
+          transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+          size: { x: 384, y: 320 },
+          visible: true,
+          textData: { characters: model },
+          fontName: { family: "Inter", style: "Regular", postscript: "" },
+          fontSize: 16,
+          lineHeight: { value: 24, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        referenceChildren(reference).push({
+          id: "no:div.monaco-editor",
+          tag: "div",
+          classes: ["monaco-editor"],
+          attributes: { "data-briefing-reconhecido": "monaco" },
+          text: model,
+          rect: { x: 40, y: 540, width: 384, height: 320 },
+          children: [],
+        });
+      },
+    ),
+    make(
+      "badge-text-growth-overflow",
+      "texto WIDTH_AND_HEIGHT atravessando a pílula pintada",
+      "fig.textGrowthBounds",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(74),
+            type: "FRAME",
+            name: "span.badge",
+            parentIndex: { guid: guid(3), position: "0074" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 80, y: 24 },
+            visible: true,
+            fillPaints: [
+              {
+                type: "SOLID",
+                color: { r: 0.9, g: 0.9, b: 0.95, a: 1 },
+                visible: true,
+              },
+            ],
+          },
+          {
+            guid: guid(75),
+            type: "TEXT",
+            name: "span",
+            parentIndex: { guid: guid(74), position: "0075" },
+            transform: { m00: 1, m01: 0, m02: 10, m10: 0, m11: 1, m12: 3 },
+            size: { x: 60, y: 18 },
+            visible: true,
+            textData: { characters: "game-development" },
+            textAutoResize: "WIDTH_AND_HEIGHT",
+            fontName: { family: "Inter", style: "Regular", postscript: "" },
+            fontSize: 12,
+            lineHeight: { value: 18, units: "PIXELS" },
+            letterSpacing: { value: 0, units: "PIXELS" },
+          },
+        );
+        referenceChildren(reference).push({
+          id: "no:span.badge",
+          tag: "span",
+          classes: ["badge"],
+          text: "game-development",
+          rect: { x: 40, y: 540, width: 80, height: 24 },
+          children: [],
+        });
+      },
+    ),
   ];
 }
 

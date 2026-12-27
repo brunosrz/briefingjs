@@ -549,4 +549,58 @@ describe("fig icons", () => {
     expect(textOf("01").transform.m02).toBeCloseTo(2, 0);
     expect(textOf("02").transform.m02).toBeCloseTo(16, 0);
   });
+
+  test("slider range desenha trilho, preenchimento e thumb sem valor em texto", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("input", {
+          attributes: { type: "range", min: "0", max: "100", value: "50" },
+          text: "50",
+          rect: { x: 17, y: 100, width: 200, height: 24 },
+          styles: { "accent-color": "rgb(37, 99, 235)" },
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    const names = mensagem.nodeChanges.map((n) => n.name);
+    expect(names).toContain("range-track");
+    expect(names).toContain("range-fill");
+    expect(names).toContain("range-thumb");
+    const thumb = mensagem.nodeChanges.find((n) => n.name === "range-thumb");
+    expect(thumb.transform.m02).toBeCloseTo(92, 0);
+    expect(
+      mensagem.nodeChanges.some(
+        (n) => n.type === "TEXT" && n.textData.characters === "50",
+      ),
+    ).toBe(false);
+  });
+
+  test("monaco reconhecido emite só o viewport em mono", () => {
+    const model = Array.from({ length: 60 }, (_, i) => `linha ${i}`).join("\n");
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
+        no("div", {
+          classes: ["monaco-editor"],
+          attributes: { "data-briefing-reconhecido": "monaco" },
+          text: model,
+          rect: { x: 17, y: 100, width: 384, height: 320 },
+          styles: { "font-size": "16px" },
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root, 420, 840));
+    // Handler do head expande gutter + código: os dois cortam no
+    // viewport, e o código é o TEXT mono de 13px.
+    const texts = mensagem.nodeChanges.filter((n) => n.type === "TEXT");
+    expect(texts.length).toBeGreaterThanOrEqual(1);
+    for (const text of texts)
+      expect(text.textData.characters.split("\n").length).toBeLessThanOrEqual(
+        15,
+      );
+    const code = texts.find((n) => n.name.startsWith("pre."));
+    expect(code.fontName.family).toContain("Mono");
+    expect(code.fontSize).toBe(13);
+  });
 });

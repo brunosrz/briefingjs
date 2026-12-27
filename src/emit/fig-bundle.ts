@@ -1890,7 +1890,20 @@ function effectiveChildren(node: CaptureNode): CaptureNode[] {
     (node.attributes?.["data-briefing-reconhecido"] === "grafico" ||
       node.attributes?.["data-briefing-reconhecido"] === "grafo") &&
     Boolean(node.image);
-  if (!node.text || node.tag === "img" || isTextLeaf(node) || recognizedChart)
+  // Controle nativo: o valor (range/checkbox/radio) não é texto
+  // desenhado — como span ele virava número fantasma no slider.
+  const nativeControl =
+    node.tag === "input" &&
+    ["range", "checkbox", "radio", "file", "color"].includes(
+      (node.attributes?.type ?? "").toLowerCase(),
+    );
+  if (
+    !node.text ||
+    node.tag === "img" ||
+    isTextLeaf(node) ||
+    recognizedChart ||
+    nativeControl
+  )
     return children;
   const inherited: Record<string, string> = {};
   for (const prop of [
@@ -2473,7 +2486,7 @@ function measureNode(
       if (angle || relX < 0 || relX >= EDGE_BREATHING_PX) return 0;
       const text = child.text?.trim() ?? "";
       if (!text || text.length > 12 || text.includes("\n")) return 0;
-      if (!isTextLeaf(child)) return 0;
+      if (!isTextLeaf(child) || hasOwnBoxPaint(child)) return 0;
       const align = child.styles["text-align"];
       if (align === "center" || align === "right" || align === "end") return 0;
       const fontPx = px(child.styles["font-size"]) ?? 16;
@@ -3394,14 +3407,23 @@ function structuralPaths(
   const runs = collectTextRuns(node);
   if (runs) {
     texts.set(path, joinTextRuns(runs).characters);
-    if (node.tag === "img" && node.image) images.set(path, node);
+    if (node.image) images.set(path, node);
     return;
   }
+  // Espelho da emissão: filhos efetivos (span sintético incluso,
+  // gráfico reconhecido sem span de rótulos) e mesmo índice que
+  // box.children usa no currentPath. Alinhar por node.children ou
+  // por ordem de emissão deslocava todos os textos depois do
+  // gráfico — Run/DATA em tela pt e formulário fora de ordem.
+  const children = effectiveChildren(node);
+  const syntheticText = children.some(
+    (child) => !node.children.includes(child),
+  );
   if (isTextLeaf(node)) texts.set(path, node.text ?? "");
-  else if (node.text && node.tag !== "img")
+  else if (node.text && node.tag !== "img" && !syntheticText)
     texts.set(`${path}/#text`, node.text);
-  if (node.tag === "img" && node.image) images.set(path, node);
-  node.children.forEach((child, index) => {
+  if (node.image) images.set(path, node);
+  children.forEach((child, index) => {
     structuralPaths(
       child,
       `${path}/${child.tag}.${child.classes[0] ?? ""}[${index}]`,
@@ -3710,7 +3732,7 @@ function resolvePaints(
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
       guid: fields.guid as FigGuidParts,
-      path: ctx.imagePathQueue?.shift() ?? "",
+      path: ctx.currentPath ?? ctx.imagePathQueue?.shift() ?? "",
       src: node.image?.src ?? "",
     });
 
@@ -3778,6 +3800,7 @@ function resolvePaints(
 // glifo real. Título/parágrafo quebra dentro da caixa do pai com
 // auto-resize de altura, sem folga horizontal.
 interface TextMetrics {
+  size: Size;
   fontPx: number;
   glyphWidth: number;
   singleLine: boolean;
@@ -3827,7 +3850,7 @@ function textMetrics(
         (node.text?.trim().length ?? 0) <= 12 &&
         glyphWidth <= size.width * 1.3) ||
       hasOwnBoxPaint(node));
-  return { fontPx, glyphWidth, singleLine, autoWidth };
+  return { size, fontPx, glyphWidth, singleLine, autoWidth };
 }
 
 function emitTextFields(
@@ -3840,16 +3863,35 @@ function emitTextFields(
 ): void {
   const font = fontOf(node);
   const joined = runs ? joinTextRuns(runs) : null;
-  const characters = joined
+  // Editor/terminal reconhecido: o bundle guarda o modelo inteiro,
+  // mas o desenho é o viewport — modelo todo em HEIGHT quebrava
+  // linha, crescia sobre o painel SAÍDA e escondia código. Emite
+  // só as linhas que cabem na caixa, em mono do editor, sem wrap.
+  const recognized = node.attributes?.["data-briefing-reconhecido"];
+  const editorViewport = recognized === "monaco" || recognized === "xterm";
+  let characters = joined
     ? joined.characters
     : (node.text ?? "").replaceAll("\0", "");
+  if (editorViewport && !joined) {
+    const linePx = recognized === "monaco" ? 21 : 18;
+    const maxLines = Math.max(1, Math.floor(metrics.size.height / linePx));
+    const maxChars = Math.max(8, Math.floor(metrics.size.width / (13 * 0.6)));
+    characters = characters
+      .split("\n")
+      .slice(0, maxLines)
+      .map((line) => line.slice(0, maxChars))
+      .join("\n");
+    font.family = "Roboto Mono";
+    font.size = 13;
+  }
   fields.fontName = { family: font.family, style: font.style, postscript: "" };
   fields.fontSize = font.size;
   const declaredLineHeight = px(node.styles["line-height"], {
     fontSize: font.size,
   });
-  fields.lineHeight =
-    declaredLineHeight !== null && declaredLineHeight > 0
+  fields.lineHeight = editorViewport
+    ? { value: recognized === "monaco" ? 21 : 18, units: "PIXELS" }
+    : declaredLineHeight !== null && declaredLineHeight > 0
       ? declaredLineHeight < 4
         ? { value: declaredLineHeight * 100, units: "PERCENT" }
         : { value: declaredLineHeight, units: "PIXELS" }
@@ -3899,7 +3941,7 @@ function emitTextFields(
   if (ctx.collectingTexts)
     ctx.collectingTexts.push({
       guid: fields.guid as FigGuidParts,
-      path: ctx.textPathQueue?.shift() ?? "",
+      path: ctx.currentPath ?? ctx.textPathQueue?.shift() ?? "",
       characters,
     });
   const textData: FigNodeChange = {
@@ -3977,6 +4019,88 @@ const TEXT_FIELD_NAMES = [
   "paragraphIndent",
   "textData",
 ];
+
+// Controle nativo range: o navegador desenha trilho/thumb sem CSS
+// capturável — sem desenho próprio o slider virava barra vazia com
+// o valor como texto. Trilho + preenchimento + thumb pela fração
+// (value-min)/(max-min), cor do accent-color capturado.
+function emitRangeParts(
+  ctx: EmitContext,
+  node: CaptureNode,
+  parent: FigGuidParts,
+  size: Size,
+): void {
+  if (
+    node.tag !== "input" ||
+    (node.attributes?.type ?? "").toLowerCase() !== "range" ||
+    size.width <= 0 ||
+    size.height <= 0
+  )
+    return;
+  const min = Number(node.attributes?.min ?? 0);
+  const max = Number(node.attributes?.max ?? 100);
+  const value = Number(node.attributes?.value ?? node.text ?? min);
+  const fraction =
+    max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+  const accent =
+    styleColor(ctx, node.styles["accent-color"]) ??
+    ({ r: 0.15, g: 0.39, b: 0.92, a: 1 } as Rgba);
+  const trackY = Math.max(0, (size.height - 4) / 2);
+  const thumb = Math.min(16, size.height, size.width);
+  const parts: {
+    name: string;
+    type: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    color: Rgba;
+  }[] = [
+    {
+      name: "range-track",
+      type: "ROUNDED_RECTANGLE",
+      x: 0,
+      y: trackY,
+      width: size.width,
+      height: 4,
+      color: { r: 0.5, g: 0.5, b: 0.55, a: 0.45 },
+    },
+    {
+      name: "range-fill",
+      type: "ROUNDED_RECTANGLE",
+      x: 0,
+      y: trackY,
+      width: Math.max(4, fraction * size.width),
+      height: 4,
+      color: accent,
+    },
+    {
+      name: "range-thumb",
+      type: "ROUNDED_RECTANGLE",
+      x: fraction * Math.max(0, size.width - thumb),
+      y: Math.max(0, (size.height - thumb) / 2),
+      width: thumb,
+      height: thumb,
+      color: accent,
+    },
+  ];
+  parts.forEach((part, index) => {
+    const fields = commonFields(
+      ctx,
+      parent,
+      index,
+      part.type,
+      part.name,
+      { width: part.width, height: part.height },
+      part.x,
+      part.y,
+      !node.hidden,
+    );
+    fields.fillPaints = [solidPaint(part.color)];
+    fields.cornerRadius = part.name === "range-thumb" ? part.width / 2 : 2;
+    ctx.nodes.push(fields);
+  });
+}
 
 function emitNode(
   ctx: EmitContext,
@@ -4132,6 +4256,7 @@ function emitNode(
   applyFlexChild(fields, node, parentFlex);
   ctx.nodes.push(fields);
   const ownGuid = fields.guid as FigGuidParts;
+  emitRangeParts(ctx, node, ownGuid, size);
 
   if (!isText) {
     const previousSvgScale = ctx.currentSvgScale;
@@ -4185,8 +4310,28 @@ function emitSvgGeometry(
   // Geometria vive em coordenadas do viewBox; a caixa do nó é o
   // bbox capturado (stroke incluído). Escala e centra a linha
   // central na caixa em vez de largar coordenadas cruas na origem.
-  const scale = svgScale(ctx, node, size);
+  const baseScale = svgScale(ctx, node, size);
   const bounds = commandsBounds(geometry);
+  // A caixa capturada do path é o bbox da geometria, sem o stroke:
+  // contorno expandido vazava meia largura pra cada lado e o
+  // Figma cortava (logo "B" sem a borda esquerda). Encolhe a
+  // geometria pra geometria+stroke caberem na caixa.
+  const strokePx = paints.borderColor ? paints.borderWidth : 0;
+  const fit =
+    bounds && strokePx > 0
+      ? Math.min(
+          1,
+          Math.max(
+            0.1,
+            (size.width - strokePx) / (bounds.width * baseScale || 1),
+          ),
+          Math.max(
+            0.1,
+            (size.height - strokePx) / (bounds.height * baseScale || 1),
+          ),
+        )
+      : 1;
+  const scale = baseScale * fit;
   const dx = bounds
     ? (size.width - bounds.width * scale) / 2 - bounds.minX * scale
     : 0;
@@ -4331,11 +4476,17 @@ function wrapTextNode(
       : metrics.fontPx * 1.4;
   const contentWidth = Math.max(1, size.width - padLeft - padRight);
   const contentHeight = Math.max(1, size.height - padTop - padBottom);
+  // Crescimento WIDTH_AND_HEIGHT é pra direita a partir do x:
+  // texto centrado/à direita cuja métrica no Figma passa da caixa
+  // de conteúdo desloca o x pela folga, senão atravessa o padding
+  // e a borda da pílula (badge cortado na prova mobile).
+  const align = node.styles["text-align"];
   const textX =
-    padLeft +
-    (horizontalCenter && node.styles["text-align"] !== "center"
-      ? Math.max(0, (contentWidth - metrics.glyphWidth) / 2)
-      : 0);
+    align === "right" || align === "end"
+      ? Math.max(2, size.width - padRight - metrics.glyphWidth)
+      : horizontalCenter && align !== "center"
+        ? Math.max(2, padLeft + (contentWidth - metrics.glyphWidth) / 2)
+        : padLeft;
   const textY =
     padTop +
     (verticalCenter &&
