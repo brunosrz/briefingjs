@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type HTMLAttributes } from "react";
+import { type HTMLAttributes, useEffect, useRef, useState } from "react";
 import { t } from "../data";
-import { useLab, type Celula, type Idioma } from "../store";
+import { type Celula, type Idioma, useLab } from "../store";
 
 // ---------- playground: jogo (Cobrinha do Bruno, portada) ----------
 // Porte fiel do labs/html (que refez a Cobrinha em Godot dele,
@@ -24,7 +24,11 @@ const LIMITES = {
   comidas: { min: 1, max: 8 },
   obstaculos: { min: 0, max: 12 },
 } as const;
-const MUSICAS = ["/audio/musica-01.ogg", "/audio/musica-02.ogg", "/audio/musica-03.ogg"];
+const MUSICAS = [
+  "/audio/musica-01.ogg",
+  "/audio/musica-02.ogg",
+  "/audio/musica-03.ogg",
+];
 
 type Fase = "pronto" | "jogando" | "pausado" | "fim";
 
@@ -44,14 +48,20 @@ interface Partida {
   novoMelhorTempo: boolean;
 }
 
-const limitar = (valor: number, min: number, max: number) => Math.min(max, Math.max(min, valor));
+const limitar = (valor: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, valor));
 const formatarTempo = (segundos: number) =>
   `${Math.floor(segundos / 60)}:${String(Math.floor(segundos % 60)).padStart(2, "0")}`;
 
 function textos(idioma: Idioma) {
   return idioma === "en"
     ? {
-        alternar: { pronto: "Resume", jogando: "Pause", pausado: "Resume", fim: "Play again" },
+        alternar: {
+          pronto: "Resume",
+          jogando: "Pause",
+          pausado: "Resume",
+          fim: "Play again",
+        },
         status: {
           pronto: "Paused — press the arrow keys, WASD, or space to continue.",
           jogando: "Go! Mind the obstacles.",
@@ -70,7 +80,12 @@ function textos(idioma: Idioma) {
         som: "Mute",
       }
     : {
-        alternar: { pronto: "Continuar", jogando: "Pausar", pausado: "Continuar", fim: "Jogar de novo" },
+        alternar: {
+          pronto: "Continuar",
+          jogando: "Pausar",
+          pausado: "Continuar",
+          fim: "Jogar de novo",
+        },
         status: {
           pronto: "Pausado — aperte as setas, WASD ou espaço para continuar.",
           jogando: "Vai! Cuidado com os obstáculos.",
@@ -99,7 +114,12 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
   const musicaRef = useRef<HTMLAudioElement | null>(null);
   const segundoExibidoRef = useRef(-1);
   const salvarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [hud, setHud] = useState({ pontos: 3, tempo: 0, fase: "pronto" as Fase, novoRecorde: false });
+  const [hud, setHud] = useState({
+    pontos: 3,
+    tempo: 0,
+    fase: "pronto" as Fase,
+    novoRecorde: false,
+  });
   const txt = textos(idioma);
 
   const estadoJogo = () => useLab.getState().jogo;
@@ -107,41 +127,59 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     useLab.getState().set({ jogo: { ...estadoJogo(), ...patch } });
 
   // ----- tabuleiro: geração nas quantidades configuradas -----
-  function celulasLivres({ interior = false, longeDaCabeca = false } = {}): Celula[] {
-    const partida = partidaRef.current!;
+  function celulasLivres({
+    interior = false,
+    longeDaCabeca = false,
+  } = {}): Celula[] {
+    const partida = requireMatch();
     const ocupadas = new Set(
-      [...partida.cobra, ...partida.comidas, ...partida.obstaculos].map((p) => `${p.x},${p.y}`),
+      [...partida.cobra, ...partida.comidas, ...partida.obstaculos].map(
+        (p) => `${p.x},${p.y}`,
+      ),
     );
-    const cabeca = partida.cobra[0]!;
+    const cabeca = partida.cobra[0];
+    if (!cabeca) return [];
     const livres: Celula[] = [];
     for (let y = 0; y < GRADE; y++) {
       for (let x = 0; x < GRADE; x++) {
-        if (interior && (x === 0 || y === 0 || x === GRADE - 1 || y === GRADE - 1)) continue;
+        if (
+          interior &&
+          (x === 0 || y === 0 || x === GRADE - 1 || y === GRADE - 1)
+        )
+          continue;
         if (ocupadas.has(`${x},${y}`)) continue;
         // Obstáculo novo não nasce colado na cabeça: sem morte
         // instantânea ao continuar nem armadilha sem saída.
-        if (longeDaCabeca && Math.abs(x - cabeca.x) + Math.abs(y - cabeca.y) <= 2) continue;
+        if (
+          longeDaCabeca &&
+          Math.abs(x - cabeca.x) + Math.abs(y - cabeca.y) <= 2
+        )
+          continue;
         livres.push({ x, y });
       }
     }
     return livres;
   }
-  function sortearCelula(opcoes?: { interior?: boolean; longeDaCabeca?: boolean }) {
+  function sortearCelula(opcoes?: {
+    interior?: boolean;
+    longeDaCabeca?: boolean;
+  }) {
     const livres = celulasLivres(opcoes);
     if (!livres.length) return null;
-    return livres[Math.floor(Math.random() * livres.length)]!;
+    return livres[Math.floor(Math.random() * livres.length)] ?? null;
   }
   // Ajusta comidas/obstáculos no tabuleiro pra quantidade das
   // opções — vale na geração, ao restaurar e ao mexer no controle.
   function sincronizarEntidades() {
-    const partida = partidaRef.current!;
+    const partida = requireMatch();
     while (partida.comidas.length > estadoJogo().comidas) partida.comidas.pop();
     while (partida.comidas.length < estadoJogo().comidas) {
       const celula = sortearCelula();
       if (!celula) break;
       partida.comidas.push(celula);
     }
-    while (partida.obstaculos.length > estadoJogo().obstaculos) partida.obstaculos.pop();
+    while (partida.obstaculos.length > estadoJogo().obstaculos)
+      partida.obstaculos.pop();
     while (partida.obstaculos.length < estadoJogo().obstaculos) {
       // Obstáculos fora das bordas, como no gerar_obstaculos() dele.
       const celula = sortearCelula({ interior: true, longeDaCabeca: true });
@@ -176,7 +214,7 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     const salva = estadoJogo().partida;
     if (!salva) return false;
     novaPartida();
-    const partida = partidaRef.current!;
+    const partida = requireMatch();
     partida.cobra = salva.cobra.map((p) => ({ ...p }));
     partida.dir = { ...salva.dir };
     partida.comidas = salva.comidas.map((p) => ({ ...p }));
@@ -188,7 +226,14 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
   }
   function garantirPartida() {
     if (!partidaRef.current && !restaurarPartida()) novaPartida();
-    return partidaRef.current!;
+    return requireMatch();
+  }
+  // Partida que já nasceu: ausência aqui é bug de fluxo, não
+  // estado válido — erro explícito em vez de non-null assertion.
+  function requireMatch(): Partida {
+    const partida = partidaRef.current;
+    if (!partida) throw new Error("match not started");
+    return partida;
   }
   function gravarPartida() {
     const partida = partidaRef.current;
@@ -230,7 +275,9 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     const tempo = Math.round(partida.tempo * 10) / 10;
     partida.novoMelhorTempo = tempo > estadoJogo().melhorTempo;
     gravarJogo({
-      recorde: partida.novoRecorde ? partida.cobra.length : estadoJogo().recorde,
+      recorde: partida.novoRecorde
+        ? partida.cobra.length
+        : estadoJogo().recorde,
       melhorTempo: partida.novoMelhorTempo ? tempo : estadoJogo().melhorTempo,
     });
   }
@@ -304,7 +351,13 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
       ctx.shadowBlur = celula * 0.7;
       ctx.fillStyle = "#ef4444";
       ctx.beginPath();
-      ctx.arc((comida.x + 0.5) * celula, (comida.y + 0.5) * celula, celula * 0.32, 0, Math.PI * 2);
+      ctx.arc(
+        (comida.x + 0.5) * celula,
+        (comida.y + 0.5) * celula,
+        celula * 0.32,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
       ctx.restore();
     }
@@ -312,7 +365,9 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     partida.cobra.forEach((parte, i) => {
       const margem = celula * 0.06;
       ctx.fillStyle =
-        i === 0 ? "#53ef87" : `rgba(83, 239, 135, ${Math.max(0.4, 0.92 - i * 0.03)})`;
+        i === 0
+          ? "#53ef87"
+          : `rgba(83, 239, 135, ${Math.max(0.4, 0.92 - i * 0.03)})`;
       ctx.beginPath();
       ctx.roundRect(
         parte.x * celula + margem,
@@ -350,7 +405,10 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
           ? overlay.recorde
           : overlay.fimInstrucao
         : overlay.instrucao;
-    ctx.fillStyle = partida.fase === "fim" ? "rgba(16, 16, 19, 0.55)" : "rgba(16, 16, 19, 0.48)";
+    ctx.fillStyle =
+      partida.fase === "fim"
+        ? "rgba(16, 16, 19, 0.55)"
+        : "rgba(16, 16, 19, 0.48)";
     ctx.fillRect(0, 0, lado, lado);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -397,10 +455,15 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     });
     desenhar();
   }
-  function definirQuantidade(tipo: "comidas" | "obstaculos", valorBruto: string) {
+  function definirQuantidade(
+    tipo: "comidas" | "obstaculos",
+    valorBruto: string,
+  ) {
     const { min, max } = LIMITES[tipo];
     const valor = Math.trunc(Number(valorBruto));
-    gravarJogo({ [tipo]: Number.isFinite(valor) ? limitar(valor, min, max) : min });
+    gravarJogo({
+      [tipo]: Number.isFinite(valor) ? limitar(valor, min, max) : min,
+    });
     garantirPartida();
     sincronizarEntidades();
     salvarPartida();
@@ -428,7 +491,7 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
 
   // ----- partida em movimento: passo, ritmo e fim -----
   function encerrarPartida() {
-    const partida = partidaRef.current!;
+    const partida = requireMatch();
     partida.fase = "fim";
     cancelAnimationFrame(partida.raf);
     pausarMusica();
@@ -437,14 +500,18 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     atualizarHud();
   }
   function passo() {
-    const partida = partidaRef.current!;
+    const partida = requireMatch();
     const proxima = partida.fila.shift();
     if (proxima) partida.dir = proxima;
+    const currentHead = partida.cobra[0];
+    if (!currentHead) return;
     const cabeca = {
-      x: partida.cobra[0]!.x + partida.dir.x,
-      y: partida.cobra[0]!.y + partida.dir.y,
+      x: currentHead.x + partida.dir.x,
+      y: currentHead.y + partida.dir.y,
     };
-    const comidaIndex = partida.comidas.findIndex((c) => c.x === cabeca.x && c.y === cabeca.y);
+    const comidaIndex = partida.comidas.findIndex(
+      (c) => c.x === cabeca.x && c.y === cabeca.y,
+    );
     const comeu = comidaIndex >= 0;
     const corpo = comeu ? partida.cobra : partida.cobra.slice(0, -1);
     if (
@@ -472,16 +539,21 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     salvarPartida();
   }
   // Ritmo fixo do timer do original, acelerando de leve com o tamanho.
-  const intervaloPasso = () => Math.max(80, 160 - partidaRef.current!.cobra.length * 2);
+  const intervaloPasso = () =>
+    Math.max(80, 160 - requireMatch().cobra.length * 2);
   function laco(agora: number) {
     const partida = partidaRef.current;
-    if (!partida || partida.fase !== "jogando") return;
+    if (partida?.fase !== "jogando") return;
     const dt = Math.min(agora - partida.ultimoQuadro, 250);
     partida.ultimoQuadro = agora;
     partida.tempo += dt / 1000;
     partida.acumulador += dt;
     let passos = 0;
-    while (partida.acumulador >= intervaloPasso() && partida.fase === "jogando" && passos < 5) {
+    while (
+      partida.acumulador >= intervaloPasso() &&
+      partida.fase === "jogando" &&
+      passos < 5
+    ) {
       partida.acumulador -= intervaloPasso();
       passo();
       passos++;
@@ -489,7 +561,8 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     if (passos === 5) partida.acumulador = 0;
     if (partida.fase !== "jogando") return;
     // HUD só quando algo muda: passo novo ou segundo virado.
-    if (passos || Math.floor(partida.tempo) !== segundoExibidoRef.current) atualizarHud();
+    if (passos || Math.floor(partida.tempo) !== segundoExibidoRef.current)
+      atualizarHud();
     partida.raf = requestAnimationFrame(laco);
   }
 
@@ -513,7 +586,7 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
   }
   function pausar() {
     const partida = partidaRef.current;
-    if (!partida || partida.fase !== "jogando") return;
+    if (partida?.fase !== "jogando") return;
     partida.fase = "pausado";
     cancelAnimationFrame(partida.raf);
     pausarMusica();
@@ -526,8 +599,7 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
     else continuar();
   }
   function reiniciar() {
-    garantirPartida();
-    cancelAnimationFrame(partidaRef.current!.raf);
+    cancelAnimationFrame(garantirPartida().raf);
     pausarMusica();
     // Reiniciar encerra a partida atual: recordes dela consolidam
     // antes da nova nascer pausada.
@@ -552,13 +624,33 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
 
   // Entrada registrada uma vez, chamando sempre a versão atual
   // das ações (idioma/estado mudam sem re-registrar listener).
-  const acoesRef = useRef({ alternar, virar, pausar, desenhar, dimensionar });
-  acoesRef.current = { alternar, virar, pausar, desenhar, dimensionar };
+  const acoesRef = useRef({
+    alternar,
+    virar,
+    pausar,
+    desenhar,
+    dimensionar,
+    garantirPartida,
+    atualizarHud,
+    pausarMusica,
+    salvarPartida,
+  });
+  acoesRef.current = {
+    alternar,
+    virar,
+    pausar,
+    desenhar,
+    dimensionar,
+    garantirPartida,
+    atualizarHud,
+    pausarMusica,
+    salvarPartida,
+  };
 
   useEffect(() => {
-    garantirPartida();
-    dimensionar();
-    atualizarHud();
+    acoesRef.current.garantirPartida();
+    acoesRef.current.dimensionar();
+    acoesRef.current.atualizarHud();
     const canvas = canvasRef.current;
     const observador = canvas
       ? new ResizeObserver(() => {
@@ -583,7 +675,10 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
       // estado.aba === "jogo" do labs/html.
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const alvo = e.target;
-      if (alvo instanceof HTMLElement && alvo.closest("input, textarea, select, [contenteditable]")) {
+      if (
+        alvo instanceof HTMLElement &&
+        alvo.closest("input, textarea, select, [contenteditable]")
+      ) {
         return;
       }
       const dir = DIRECOES[e.key] ?? DIRECOES[e.key.toLowerCase()];
@@ -601,13 +696,18 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
 
     let toque: { x: number; y: number } | null = null;
     const aoTocar = (e: TouchEvent) => {
-      const toqueAtual = e.changedTouches[0]!;
+      const toqueAtual = e.changedTouches[0];
+      if (!toqueAtual) return;
       toque = { x: toqueAtual.clientX, y: toqueAtual.clientY };
     };
     const aoMoverToque = (e: TouchEvent) => e.preventDefault();
     const aoSoltarToque = (e: TouchEvent) => {
       if (!toque) return;
-      const toqueAtual = e.changedTouches[0]!;
+      const toqueAtual = e.changedTouches[0];
+      if (!toqueAtual) {
+        toque = null;
+        return;
+      }
       const dx = toqueAtual.clientX - toque.x;
       const dy = toqueAtual.clientY - toque.y;
       toque = null;
@@ -616,7 +716,9 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
         return;
       }
       acoesRef.current.virar(
-        Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) },
+        Math.abs(dx) > Math.abs(dy)
+          ? { x: Math.sign(dx), y: 0 }
+          : { x: 0, y: Math.sign(dy) },
       );
     };
     canvas?.addEventListener("touchstart", aoTocar, { passive: true });
@@ -635,8 +737,8 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
         if (partida.fase === "jogando") partida.fase = "pausado";
         cancelAnimationFrame(partida.raf);
       }
-      pausarMusica();
-      salvarPartida(true);
+      acoesRef.current.pausarMusica();
+      acoesRef.current.salvarPartida(true);
       observador?.disconnect();
       document.removeEventListener("keydown", aoTeclar);
       document.removeEventListener("visibilitychange", aoEsconder);
@@ -644,19 +746,20 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
       canvas?.removeEventListener("touchmove", aoMoverToque);
       canvas?.removeEventListener("touchend", aoSoltarToque);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Trocar o idioma redesenha o overlay na língua nova.
   useEffect(() => {
-    acoesRef.current.desenhar();
+    if (idioma) acoesRef.current.desenhar();
   }, [idioma]);
 
   const volume = Math.round(jogo.volume * 100);
   return (
     <div className="tab-painel pg-janela" data-painel="jogo" {...props}>
       <div className="pg-topo">
-        <span className="pg-titulo">{t(idioma, "~/brunosrz/playground/jogo")}</span>
+        <span className="pg-titulo">
+          {t(idioma, "~/brunosrz/playground/jogo")}
+        </span>
         <span className="pg-meta">canvas</span>
       </div>
       <div className="jogo-grade">
@@ -671,21 +774,29 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
           <div className="jogo-placar">
             <div>
               <p className="jogo-rotulo">{t(idioma, "Pontos")}</p>
-              <p className="jogo-numero" id="jogo-pontos">{hud.pontos}</p>
+              <p className="jogo-numero" id="jogo-pontos">
+                {hud.pontos}
+              </p>
             </div>
             <div>
               <p className="jogo-rotulo">{t(idioma, "Recorde")}</p>
               {/* Recorde/melhor tempo exibidos são os da partida
                   anterior: os desta só entram quando ela acaba. */}
-              <p className="jogo-numero" id="jogo-recorde">{jogo.recorde}</p>
+              <p className="jogo-numero" id="jogo-recorde">
+                {jogo.recorde}
+              </p>
             </div>
             <div>
               <p className="jogo-rotulo">{t(idioma, "Tempo")}</p>
-              <p className="jogo-numero" id="jogo-tempo">{formatarTempo(hud.tempo)}</p>
+              <p className="jogo-numero" id="jogo-tempo">
+                {formatarTempo(hud.tempo)}
+              </p>
             </div>
             <div>
               <p className="jogo-rotulo">{t(idioma, "Melhor tempo")}</p>
-              <p className="jogo-numero" id="jogo-melhor-tempo">{formatarTempo(jogo.melhorTempo)}</p>
+              <p className="jogo-numero" id="jogo-melhor-tempo">
+                {formatarTempo(jogo.melhorTempo)}
+              </p>
             </div>
           </div>
           <div className="jogo-opcoes">
@@ -700,7 +811,9 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
                 value={jogo.comidas}
                 onChange={(e) => definirQuantidade("comidas", e.target.value)}
               />
-              <output id="jogo-comidas-valor" htmlFor="jogo-comidas">{jogo.comidas}</output>
+              <output id="jogo-comidas-valor" htmlFor="jogo-comidas">
+                {jogo.comidas}
+              </output>
             </label>
             <label className="jogo-opcao">
               <span>{t(idioma, "Obstáculos")}</span>
@@ -711,9 +824,13 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
                 max={12}
                 step={1}
                 value={jogo.obstaculos}
-                onChange={(e) => definirQuantidade("obstaculos", e.target.value)}
+                onChange={(e) =>
+                  definirQuantidade("obstaculos", e.target.value)
+                }
               />
-              <output id="jogo-obstaculos-valor" htmlFor="jogo-obstaculos">{jogo.obstaculos}</output>
+              <output id="jogo-obstaculos-valor" htmlFor="jogo-obstaculos">
+                {jogo.obstaculos}
+              </output>
             </label>
             <label className="jogo-opcao">
               <span>Volume</span>
@@ -726,22 +843,42 @@ export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
                 value={volume}
                 onChange={(e) => definirVolume(e.target.value)}
               />
-              <output id="jogo-volume-valor" htmlFor="jogo-volume">{`${volume}%`}</output>
+              <output
+                id="jogo-volume-valor"
+                htmlFor="jogo-volume"
+              >{`${volume}%`}</output>
             </label>
           </div>
           <div className="jogo-acoes">
-            <button className="pg-acao" id="jogo-alternar" onClick={alternar}>
+            <button
+              type="button"
+              className="pg-acao"
+              id="jogo-alternar"
+              onClick={alternar}
+            >
               {txt.alternar[hud.fase]}
             </button>
-            <button className="pg-acao secundaria" id="jogo-reiniciar" onClick={reiniciar}>
+            <button
+              type="button"
+              className="pg-acao secundaria"
+              id="jogo-reiniciar"
+              onClick={reiniciar}
+            >
               {t(idioma, "Reiniciar")}
             </button>
-            <button className="pg-acao secundaria" id="jogo-mudo" onClick={alternarMudo}>
+            <button
+              type="button"
+              className="pg-acao secundaria"
+              id="jogo-mudo"
+              onClick={alternarMudo}
+            >
               {jogo.mudo ? txt.mudo : txt.som}
             </button>
           </div>
           <p className="dica" id="jogo-status" aria-live="polite">
-            {hud.fase === "fim" && hud.novoRecorde ? txt.status.fimRecorde : txt.status[hud.fase]}
+            {hud.fase === "fim" && hud.novoRecorde
+              ? txt.status.fimRecorde
+              : txt.status[hud.fase]}
           </p>
         </div>
         <div className="jogo-palco">

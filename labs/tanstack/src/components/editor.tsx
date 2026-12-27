@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState, type HTMLAttributes } from "react";
 import type * as MonacoNs from "monaco-editor";
+import {
+  type HTMLAttributes,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Node as TreeSitterNode } from "web-tree-sitter";
 import { t } from "../data";
-import { useLab, type Idioma } from "../store";
+import { type Idioma, useLab } from "../store";
 import { temaTerminal } from "./tema-terminal";
 import "@xterm/xterm/css/xterm.css";
 
 type Monaco = typeof MonacoNs;
 type EditorMonaco = MonacoNs.editor.IStandaloneCodeEditor;
-type TerminalSaida = InstanceType<
-  typeof import("@xterm/xterm").Terminal
->;
+type TerminalSaida = InstanceType<typeof import("@xterm/xterm").Terminal>;
 type FitSaida = InstanceType<typeof import("@xterm/addon-fit").FitAddon>;
 
 type ArquivoId = "briefing" | "vectora" | "imagens" | "healthcheck" | "ability";
@@ -1231,16 +1235,54 @@ function registrarGdscript(monaco: Monaco) {
   });
   monaco.languages.setMonarchTokensProvider("gdscript", {
     keywords: [
-      "extends", "class_name", "signal", "enum", "const", "var",
-      "func", "return", "if", "elif", "else", "for", "while",
-      "match", "when", "pass", "break", "continue", "and", "or",
-      "not", "in", "is", "as", "await", "static", "self", "super",
-      "true", "false", "null", "void",
+      "extends",
+      "class_name",
+      "signal",
+      "enum",
+      "const",
+      "var",
+      "func",
+      "return",
+      "if",
+      "elif",
+      "else",
+      "for",
+      "while",
+      "match",
+      "when",
+      "pass",
+      "break",
+      "continue",
+      "and",
+      "or",
+      "not",
+      "in",
+      "is",
+      "as",
+      "await",
+      "static",
+      "self",
+      "super",
+      "true",
+      "false",
+      "null",
+      "void",
     ],
     types: [
-      "int", "float", "bool", "String", "StringName", "Array",
-      "Dictionary", "Vector2", "Vector3", "Node", "Node2D",
-      "Node3D", "Resource", "PackedScene",
+      "int",
+      "float",
+      "bool",
+      "String",
+      "StringName",
+      "Array",
+      "Dictionary",
+      "Vector2",
+      "Vector3",
+      "Node",
+      "Node2D",
+      "Node3D",
+      "Resource",
+      "PackedScene",
     ],
     tokenizer: {
       root: [
@@ -1387,9 +1429,7 @@ function mascararCodigo(
     }
     // Char literal de Rust/Go ('x', '\n'); lifetime ('static) não casa.
     if (["rust", "go"].includes(linguagem) && codigo[indice] === "'") {
-      const charLiteral = codigo
-        .slice(indice)
-        .match(/^'(?:\\.|[^'\\\n])'/);
+      const charLiteral = codigo.slice(indice).match(/^'(?:\\.|[^'\\\n])'/);
       if (charLiteral) {
         apagar(indice, indice + charLiteral[0].length);
         indice += charLiteral[0].length;
@@ -1436,9 +1476,8 @@ function primeiroTrechoSignificativo(
   if (!achado) return null;
   const indice = achado.index ?? 0;
   const token =
-    codigo
-      .slice(indice)
-      .match(/^[A-Za-z_À-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ]*|^\S/)?.[0] ?? "EOF";
+    codigo.slice(indice).match(/^[A-Za-z_À-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ]*|^\S/)?.[0] ??
+    "EOF";
   return { indice, token, ...posicaoNoCodigo(codigo, indice) };
 }
 function verificarDelimitadores(
@@ -1503,40 +1542,44 @@ function linhaDeTextoSolto(
   colunaSegunda: number;
   tokenSegunda: string;
 } | null {
-  const permitidas: Set<string> = ({
-    typescript: new Set(
-      "const let var function class interface type enum import export return if else for while do switch case default try catch finally throw new await async static public private protected readonly abstract declare namespace module extends implements break continue debugger typeof void delete yield".split(
-        " ",
+  const permitidas: Set<string> = (
+    {
+      typescript: new Set(
+        "const let var function class interface type enum import export return if else for while do switch case default try catch finally throw new await async static public private protected readonly abstract declare namespace module extends implements break continue debugger typeof void delete yield".split(
+          " ",
+        ),
       ),
-    ),
-    rust: new Set(
-      "use fn struct enum impl trait const static mod pub type macro_rules extern async unsafe crate return if else for while loop match break continue let mut ref move dyn where true false".split(
-        " ",
+      rust: new Set(
+        "use fn struct enum impl trait const static mod pub type macro_rules extern async unsafe crate return if else for while loop match break continue let mut ref move dyn where true false".split(
+          " ",
+        ),
       ),
-    ),
-    python: new Set(
-      "import from def class return if elif else for while with try except finally raise assert pass break continue global nonlocal del yield await async lambda not True False None match case".split(
-        " ",
+      python: new Set(
+        "import from def class return if elif else for while with try except finally raise assert pass break continue global nonlocal del yield await async lambda not True False None match case".split(
+          " ",
+        ),
       ),
-    ),
-    gdscript: new Set(
-      "extends class_name signal enum const var func return if elif else for while match when pass break continue static await yield assert true false null".split(
-        " ",
+      gdscript: new Set(
+        "extends class_name signal enum const var func return if elif else for while match when pass break continue static await yield assert true false null".split(
+          " ",
+        ),
       ),
-    ),
-    go: new Set(
-      "package import type var const func return if else for switch select case default defer go break continue goto fallthrough".split(
-        " ",
+      go: new Set(
+        "package import type var const func return if else for switch select case default defer go break continue goto fallthrough".split(
+          " ",
+        ),
       ),
-    ),
-  } as Record<Linguagem, Set<string>>)[linguagem];
-  const operadores: Set<string> = ({
-    typescript: new Set(["instanceof", "in", "of"]),
-    rust: new Set(["as", "in"]),
-    python: new Set(["and", "or", "not", "is", "in"]),
-    gdscript: new Set(["and", "or", "not", "is", "in", "as"]),
-    go: new Set(),
-  } as Record<Linguagem, Set<string>>)[linguagem];
+    } as Record<Linguagem, Set<string>>
+  )[linguagem];
+  const operadores: Set<string> = (
+    {
+      typescript: new Set(["instanceof", "in", "of"]),
+      rust: new Set(["as", "in"]),
+      python: new Set(["and", "or", "not", "is", "in"]),
+      gdscript: new Set(["and", "or", "not", "is", "in", "as"]),
+      go: new Set(),
+    } as Record<Linguagem, Set<string>>
+  )[linguagem];
   const identificador = "[A-Za-z_$À-ÖØ-öø-ÿ][\\w$À-ÖØ-öø-ÿ]*";
   const variasPalavras = new RegExp(
     `^${identificador}(?:\\s+${identificador})+$`,
@@ -1553,11 +1596,7 @@ function linhaDeTextoSolto(
       variasPalavras.test(conteudo) ||
       (["python", "gdscript"].includes(linguagem) &&
         palavraSozinha.test(conteudo));
-    if (
-      solta &&
-      profundidadeParenteses === 0 &&
-      profundidadeTipo === null
-    ) {
+    if (solta && profundidadeParenteses === 0 && profundidadeTipo === null) {
       const palavras = conteudo.split(/\s+/);
       const temOperador = palavras.some((p) => operadores.has(p));
       if (!permitidas.has(palavras[0] ?? "") && !temOperador) {
@@ -1589,10 +1628,7 @@ function linhaDeTextoSolto(
         profundidadeTipo = profundidadeChaves + deltaChaves;
       }
       profundidadeChaves += deltaChaves;
-      if (
-        profundidadeTipo !== null &&
-        profundidadeChaves < profundidadeTipo
-      ) {
+      if (profundidadeTipo !== null && profundidadeChaves < profundidadeTipo) {
         profundidadeTipo = null;
       }
     }
@@ -1602,11 +1638,7 @@ function linhaDeTextoSolto(
 // Indentação de Python/GDScript: bloco depois de dois-pontos,
 // dedent casando com nível conhecido, sem misturar tab e espaço.
 type TipoErroIndentacao =
-  | "mistura"
-  | "bloco"
-  | "inesperado"
-  | "desrecuo"
-  | "dois-pontos";
+  "mistura" | "bloco" | "inesperado" | "desrecuo" | "dois-pontos";
 
 interface EstadoAnterior {
   linha: number;
@@ -1987,8 +2019,7 @@ function validarCodigoEditor(codigo: string): string | null {
 // disso pesa na abertura da página. Gramática WASM fica em cache
 // na memória; trocar de arquivo só carrega a gramática nova. Os
 // assets saem dos pacotes instalados via `?url` do Vite.
-let treeSitterPromessa: Promise<typeof import("web-tree-sitter")> | null =
-  null;
+let treeSitterPromessa: Promise<typeof import("web-tree-sitter")> | null = null;
 const gramaticasCarregadas: Partial<
   Record<Linguagem, import("web-tree-sitter").Language>
 > = {};
@@ -1999,8 +2030,9 @@ let analisadorGdscript: InstanceType<
 const urlGramatica = async (linguagem: Linguagem): Promise<string> => {
   switch (linguagem) {
     case "typescript":
-      return (await import("tree-sitter-wasms/out/tree-sitter-typescript.wasm?url"))
-        .default;
+      return (
+        await import("tree-sitter-wasms/out/tree-sitter-typescript.wasm?url")
+      ).default;
     case "rust":
       return (await import("tree-sitter-wasms/out/tree-sitter-rust.wasm?url"))
         .default;
@@ -2097,7 +2129,7 @@ async function erroDeParse(codigo: string): Promise<string | null> {
   }
   const parser = await carregarParserTreeSitter(linguagem);
   const arvore = parser.parse(codigo);
-  if (!arvore || !arvore.rootNode.hasError) return null;
+  if (!arvore?.rootNode.hasError) return null;
   const erro = primeiroErroTreeSitter(arvore.rootNode);
   if (!erro) return null;
   ({ linha, coluna, tamanho, faltando } = erro);
@@ -2423,9 +2455,8 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
       saidaTermRef.current.reset();
       saidaTermRef.current.writeln(`\x1b[38;2;113;113;122m${texto}\x1b[0m`);
     } else {
-      const pre = caixaSaidaRef.current?.querySelector<HTMLElement>(
-        ".saida-fallback",
-      );
+      const pre =
+        caixaSaidaRef.current?.querySelector<HTMLElement>(".saida-fallback");
       if (pre) {
         pre.textContent = texto;
         pre.style.color = "";
@@ -2446,9 +2477,8 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
         saidaTermRef.current.scrollToBottom();
         return;
       }
-      const pre = caixaSaidaRef.current?.querySelector<HTMLElement>(
-        ".saida-fallback",
-      );
+      const pre =
+        caixaSaidaRef.current?.querySelector<HTMLElement>(".saida-fallback");
       if (pre) {
         pre.textContent = texto;
         pre.style.color = erro ? "#f87171" : "";
@@ -2500,7 +2530,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
   // Troca de arquivo/idioma reflete no editor já montado; o
   // placeholder da saída acompanha o idioma, como no labs/html.
   useEffect(() => {
-    mostrarArquivo();
+    if (arquivo) mostrarArquivo();
     if (idiomaAnteriorRef.current !== idioma) {
       idiomaAnteriorRef.current = idioma;
       if (saidaPlaceholderRef.current) mostrarPlaceholderSaida();
@@ -2614,11 +2644,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
             disabled={rodando}
             onClick={() => void rodar()}
           >
-            {rodando
-              ? en()
-                ? "Parsing…"
-                : "Parseando…"
-              : t(idioma, "Rodar")}
+            {rodando ? (en() ? "Parsing…" : "Parseando…") : t(idioma, "Rodar")}
           </button>
         </span>
       </div>
@@ -2632,6 +2658,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
             key={aba.id}
             type="button"
             data-arquivo={aba.id}
+            role="tab"
             aria-selected={arquivo === aba.id}
             onClick={() => set({ arquivo: aba.id })}
           >
@@ -2644,6 +2671,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
           id="monaco"
           data-briefing-texto={codigoAtual()}
           ref={caixaMonacoRef}
+          role="application"
           aria-label={t(idioma, "Editor de código Monaco")}
         />
         <div className="editor-saida">
@@ -2651,6 +2679,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
           <div
             id="saida-xterm"
             ref={caixaSaidaRef}
+            role="log"
             aria-label={t(idioma, "Saída do código (terminal)")}
           />
         </div>

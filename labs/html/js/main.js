@@ -50,8 +50,7 @@ const estadoPadrao = () => ({
   formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
   ordenacao: null,
 });
-const textoSalvo = (v, max) =>
-  typeof v === "string" ? v.slice(0, max) : null;
+const textoSalvo = (v, max) => (typeof v === "string" ? v.slice(0, max) : null);
 function sanitizarEstado(bruto) {
   const padrao = estadoPadrao();
   if (!bruto || typeof bruto !== "object") return padrao;
@@ -94,9 +93,7 @@ function sanitizarEstado(bruto) {
       estado.terminal.transcricao = t.transcricao
         .filter(
           (e) =>
-            e &&
-            (e.t === "cmd" || e.t === "out") &&
-            typeof e.v === "string",
+            e && (e.t === "cmd" || e.t === "out") && typeof e.v === "string",
         )
         .map((e) => ({ t: e.t, v: e.v.slice(0, 6000) }))
         .slice(-300);
@@ -228,8 +225,10 @@ function sanitizarEstado(bruto) {
       if (Number.isFinite(k)) {
         estado.grafoVista.k = Math.min(8, Math.max(0.16, k));
       }
-      if (Number.isFinite(x)) estado.grafoVista.x = Math.min(6000, Math.max(-6000, x));
-      if (Number.isFinite(y)) estado.grafoVista.y = Math.min(6000, Math.max(-6000, y));
+      if (Number.isFinite(x))
+        estado.grafoVista.x = Math.min(6000, Math.max(-6000, x));
+      if (Number.isFinite(y))
+        estado.grafoVista.y = Math.min(6000, Math.max(-6000, y));
     }
   }
   if (bruto.pdf && typeof bruto.pdf === "object") {
@@ -393,7 +392,6 @@ const traducoes = {
     "Chart of public repos by primary language",
   "Repos públicos por linguagem principal · brunosrz + vectora-company (27 repos)":
     "Public repos by primary language · brunosrz + vectora-company (27 repos)",
-  Anterior: "Previous",
   Próximo: "Next",
   "Projetos em destaque": "Featured projects",
   Laboratório: "Lab",
@@ -499,18 +497,22 @@ const traducoesInversas = Object.fromEntries(
 
 function traduzirEstaticos() {
   const mapa = en() ? traducoes : traducoesInversas;
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-    acceptNode(no) {
-      const pai = no.parentElement;
-      if (
-        !pai ||
-        pai.closest("script, style, textarea, #xterm, #saida-xterm, #monaco")
-      ) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      return NodeFilter.FILTER_ACCEPT;
+  const walker = document.createTreeWalker(
+    document.body,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode(no) {
+        const pai = no.parentElement;
+        if (
+          !pai ||
+          pai.closest("script, style, textarea, #xterm, #saida-xterm, #monaco")
+        ) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
     },
-  });
+  );
   const nos = [];
   while (walker.nextNode()) nos.push(walker.currentNode);
   for (const no of nos) {
@@ -558,7 +560,8 @@ const projetos = [
     nome: "Vectora",
     logo: "imagens/vectora.svg",
     topics: ["ai-assistant", "developer-tools"],
-    textoEn: "A space to explore agent runtimes, development workbenches and AI under human control.",
+    textoEn:
+      "A space to explore agent runtimes, development workbenches and AI under human control.",
     texto:
       "Espaço para explorar runtimes de agentes, workbenches de desenvolvimento e IA sob controle humano.",
     link: "https://github.com/vectora-company/vectora",
@@ -567,7 +570,8 @@ const projetos = [
     nome: "briefing",
     logo: "imagens/briefing.svg",
     topics: ["figma"],
-    textoEn: "Code ⇄ Figma without redesigning: a Figma plugin, a builder that builds the whole app, a browser extension and a VS Code extension.",
+    textoEn:
+      "Code ⇄ Figma without redesigning: a Figma plugin, a builder that builds the whole app, a browser extension and a VS Code extension.",
     texto:
       "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.",
     link: "https://github.com/brunosrz/briefingjs",
@@ -576,43 +580,76 @@ const projetos = [
     nome: "bau-de-berries",
     logo: "imagens/bau-de-berries.webp",
     topics: ["social-network", "game-store"],
-    textoEn: "Social network for a game development group, on its way to becoming a game and asset store; a monorepo with a Workers backend.",
-    texto: "Rede social de um grupo de desenvolvimento de jogos, a caminho de virar loja de jogos e assets; monorepo com backend em Workers.",
+    textoEn:
+      "Social network for a game development group, on its way to becoming a game and asset store; a monorepo with a Workers backend.",
+    texto:
+      "Rede social de um grupo de desenvolvimento de jogos, a caminho de virar loja de jogos e assets; monorepo com backend em Workers.",
     link: "https://github.com/brunosrz/bau-de-berries",
   },
   {
     nome: "AbilitySystem",
     logo: "imagens/ability-system.svg",
     topics: ["game-development", "multiplayer"],
-    textoEn: "Open source, data-oriented framework for Godot 4.x in C++ and GDExtension: tag hierarchy, ability phases and multiplayer prediction.",
-    texto: "Framework open source, orientado a dados, para Godot 4.x em C++ e GDExtension: hierarquia de tags, fases de habilidades e predição multiplayer.",
+    textoEn:
+      "Open source, data-oriented framework for Godot 4.x in C++ and GDExtension: tag hierarchy, ability phases and multiplayer prediction.",
+    texto:
+      "Framework open source, orientado a dados, para Godot 4.x em C++ e GDExtension: hierarquia de tags, fases de habilidades e predição multiplayer.",
     link: "https://github.com/brunosrz/AbilitySystem",
   },
   {
     nome: "hotel",
     logo: "imagens/hotel.webp",
     topics: ["hotel", "landing-page"],
-    textoEn: "Redesign of the Casa Grande Hotel website: responsive HTML/CSS from Figma, with complete SEO.",
-    texto: "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.", textoEn: "Redesign of the Casa Grande Hotel website: responsive HTML/CSS from Figma, with complete SEO.",
+    textoEn:
+      "Redesign of the Casa Grande Hotel website: responsive HTML/CSS from Figma, with complete SEO.",
+    texto:
+      "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.",
     link: "https://github.com/brunosrz/hotel",
   },
   {
     nome: "Vectora Bot",
     logo: "imagens/vectora-bot.svg",
     topics: ["ai-agent", "self-hosted"],
-    textoEn: "Self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model.",
-    texto: "Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram, rodando o próprio modelo.",
+    textoEn:
+      "Self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model.",
+    texto:
+      "Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram, rodando o próprio modelo.",
     link: "https://github.com/vectora-company/vectora-bot",
   },
 ];
 
 const repos = [
-  { nome: "vectora", stack: "TanStack + Rust", tipo: "ai-assistant, developer-tools", tipoEn: "ai-assistant, developer-tools" },
+  {
+    nome: "vectora",
+    stack: "TanStack + Rust",
+    tipo: "ai-assistant, developer-tools",
+    tipoEn: "ai-assistant, developer-tools",
+  },
   { nome: "briefing", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
-  { nome: "bau-de-berries", stack: "TanStack + Workers", tipo: "social-network, game-store", tipoEn: "social-network, game-store" },
-  { nome: "AbilitySystem", stack: "C++ + GDExtension", tipo: "game-development, multiplayer", tipoEn: "game-development, multiplayer" },
-  { nome: "hotel", stack: "HTML + CSS", tipo: "hotel, landing-page", tipoEn: "hotel, landing-page" },
-  { nome: "vectora-bot", stack: "TypeScript + Bun", tipo: "ai-agent, self-hosted", tipoEn: "ai-agent, self-hosted" },
+  {
+    nome: "bau-de-berries",
+    stack: "TanStack + Workers",
+    tipo: "social-network, game-store",
+    tipoEn: "social-network, game-store",
+  },
+  {
+    nome: "AbilitySystem",
+    stack: "C++ + GDExtension",
+    tipo: "game-development, multiplayer",
+    tipoEn: "game-development, multiplayer",
+  },
+  {
+    nome: "hotel",
+    stack: "HTML + CSS",
+    tipo: "hotel, landing-page",
+    tipoEn: "hotel, landing-page",
+  },
+  {
+    nome: "vectora-bot",
+    stack: "TypeScript + Bun",
+    tipo: "ai-agent, self-hosted",
+    tipoEn: "ai-agent, self-hosted",
+  },
 ];
 
 // Contagem real via gh api em 26/12/2026: repos públicos (sem fork)
@@ -681,7 +718,13 @@ function rotularMenu() {
   const aberto = navegacao.classList.contains("aberta");
   menuBotao.setAttribute(
     "aria-label",
-    en() ? (aberto ? "Close menu" : "Open menu") : aberto ? "Fechar menu" : "Abrir menu",
+    en()
+      ? aberto
+        ? "Close menu"
+        : "Open menu"
+      : aberto
+        ? "Fechar menu"
+        : "Abrir menu",
   );
   menuBotao.setAttribute("aria-expanded", String(aberto));
 }
@@ -772,8 +815,10 @@ document.querySelector(".carrossel-seta.dir").addEventListener("click", () => {
 });
 trilhoCarrossel.addEventListener("scroll", () => {
   const largura = trilhoCarrossel.scrollWidth / 3;
-  if (trilhoCarrossel.scrollLeft < largura * 0.5) trilhoCarrossel.scrollLeft += largura;
-  else if (trilhoCarrossel.scrollLeft > largura * 1.5) trilhoCarrossel.scrollLeft -= largura;
+  if (trilhoCarrossel.scrollLeft < largura * 0.5)
+    trilhoCarrossel.scrollLeft += largura;
+  else if (trilhoCarrossel.scrollLeft > largura * 1.5)
+    trilhoCarrossel.scrollLeft -= largura;
 });
 
 // ---------- tabs do playground (aba ativa persiste) ----------
@@ -933,10 +978,7 @@ for (const botao of document.querySelectorAll("[data-parada]")) {
       botoes[
         Math.min(
           botoes.length - 1,
-          Math.max(
-            0,
-            botoes.indexOf(botao) + (e.key === "ArrowDown" ? 1 : -1),
-          ),
+          Math.max(0, botoes.indexOf(botao) + (e.key === "ArrowDown" ? 1 : -1)),
         )
       ];
     proximo.focus();
@@ -1019,7 +1061,10 @@ function desenharTabela() {
       )
     : repos;
   corpoTabela.innerHTML = dados
-    .map((r) => `<tr><td>${r.nome}</td><td>${r.stack}</td><td>${en() ? r.tipoEn : r.tipo}</td></tr>`)
+    .map(
+      (r) =>
+        `<tr><td>${r.nome}</td><td>${r.stack}</td><td>${en() ? r.tipoEn : r.tipo}</td></tr>`,
+    )
     .join("");
 }
 desenharTabela();
@@ -1046,24 +1091,45 @@ form.addEventListener("submit", (e) => {
   const dados = new FormData(form);
   let valido = true;
   const checar = (campo, ok, mensagem) => {
-    form.querySelector(`[data-erro="${campo}"]`).textContent = ok ? "" : mensagem;
+    form.querySelector(`[data-erro="${campo}"]`).textContent = ok
+      ? ""
+      : mensagem;
     if (!ok) valido = false;
   };
-  checar("nome", String(dados.get("nome") || "").trim().length >= 2, en() ? "Enter your name." : "Informe seu nome.");
-  checar("email", /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(dados.get("email") || "")), en() ? "Invalid email." : "E-mail inválido.");
+  checar(
+    "nome",
+    String(dados.get("nome") || "").trim().length >= 2,
+    en() ? "Enter your name." : "Informe seu nome.",
+  );
+  checar(
+    "email",
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(dados.get("email") || "")),
+    en() ? "Invalid email." : "E-mail inválido.",
+  );
   const digitosWhats = String(dados.get("whatsapp") || "").replace(/\D/g, "");
-  checar("whatsapp", digitosWhats.length >= 10 && digitosWhats.length <= 13, en() ? "Enter a valid WhatsApp number with area code." : "Informe um WhatsApp válido com DDD.");
-  checar("mensagem", String(dados.get("mensagem") || "").trim().length >= 10, en() ? "Message is too short." : "Mensagem muito curta.");
+  checar(
+    "whatsapp",
+    digitosWhats.length >= 10 && digitosWhats.length <= 13,
+    en()
+      ? "Enter a valid WhatsApp number with area code."
+      : "Informe um WhatsApp válido com DDD.",
+  );
+  checar(
+    "mensagem",
+    String(dados.get("mensagem") || "").trim().length >= 10,
+    en() ? "Message is too short." : "Mensagem muito curta.",
+  );
   document.getElementById("form-ok").hidden = !valido;
 });
-
 
 // ---------- dialog ----------
 const dialog = document.getElementById("dialog-contato");
 for (const botao of document.querySelectorAll("[data-abre-dialog]")) {
   botao.addEventListener("click", () => dialog.showModal());
 }
-document.getElementById("fecha-dialog").addEventListener("click", () => dialog.close());
+document
+  .getElementById("fecha-dialog")
+  .addEventListener("click", () => dialog.close());
 
 // ---------- playground: Monaco ----------
 const arquivos = {
@@ -2254,16 +2320,54 @@ function registrarGdscript() {
   });
   monaco.languages.setMonarchTokensProvider("gdscript", {
     keywords: [
-      "extends", "class_name", "signal", "enum", "const", "var",
-      "func", "return", "if", "elif", "else", "for", "while",
-      "match", "when", "pass", "break", "continue", "and", "or",
-      "not", "in", "is", "as", "await", "static", "self", "super",
-      "true", "false", "null", "void",
+      "extends",
+      "class_name",
+      "signal",
+      "enum",
+      "const",
+      "var",
+      "func",
+      "return",
+      "if",
+      "elif",
+      "else",
+      "for",
+      "while",
+      "match",
+      "when",
+      "pass",
+      "break",
+      "continue",
+      "and",
+      "or",
+      "not",
+      "in",
+      "is",
+      "as",
+      "await",
+      "static",
+      "self",
+      "super",
+      "true",
+      "false",
+      "null",
+      "void",
     ],
     types: [
-      "int", "float", "bool", "String", "StringName", "Array",
-      "Dictionary", "Vector2", "Vector3", "Node", "Node2D",
-      "Node3D", "Resource", "PackedScene",
+      "int",
+      "float",
+      "bool",
+      "String",
+      "StringName",
+      "Array",
+      "Dictionary",
+      "Vector2",
+      "Vector3",
+      "Node",
+      "Node2D",
+      "Node3D",
+      "Resource",
+      "PackedScene",
     ],
     tokenizer: {
       root: [
@@ -2656,9 +2760,7 @@ function mascararCodigo(codigo, linguagem) {
     }
     // Char literal de Rust/Go ('x', '\n'); lifetime ('static) não casa.
     if (["rust", "go"].includes(linguagem) && codigo[indice] === "'") {
-      const charLiteral = codigo
-        .slice(indice)
-        .match(/^'(?:\\.|[^'\\\n])'/);
+      const charLiteral = codigo.slice(indice).match(/^'(?:\\.|[^'\\\n])'/);
       if (charLiteral) {
         apagar(indice, indice + charLiteral[0].length);
         indice += charLiteral[0].length;
@@ -2699,9 +2801,8 @@ function primeiroTrechoSignificativo(codigo, mascarado) {
   if (!achado) return null;
   const indice = achado.index;
   const token =
-    codigo
-      .slice(indice)
-      .match(/^[A-Za-z_À-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ]*|^\S/)?.[0] ?? "EOF";
+    codigo.slice(indice).match(/^[A-Za-z_À-ÖØ-öø-ÿ][\wÀ-ÖØ-öø-ÿ]*|^\S/)?.[0] ??
+    "EOF";
   return { indice, token, ...posicaoNoCodigo(codigo, indice) };
 }
 function verificarDelimitadores(codigo, mascarado) {
@@ -2791,11 +2892,7 @@ function linhaDeTextoSolto(mascarado, linguagem) {
       variasPalavras.test(conteudo) ||
       (["python", "gdscript"].includes(linguagem) &&
         palavraSozinha.test(conteudo));
-    if (
-      solta &&
-      profundidadeParenteses === 0 &&
-      profundidadeTipo === null
-    ) {
+    if (solta && profundidadeParenteses === 0 && profundidadeTipo === null) {
       const palavras = conteudo.split(/\s+/);
       const temOperador = palavras.some((p) => operadores.has(p));
       if (!permitidas.has(palavras[0]) && !temOperador) {
@@ -2826,10 +2923,7 @@ function linhaDeTextoSolto(mascarado, linguagem) {
         profundidadeTipo = profundidadeChaves + deltaChaves;
       }
       profundidadeChaves += deltaChaves;
-      if (
-        profundidadeTipo !== null &&
-        profundidadeChaves < profundidadeTipo
-      ) {
+      if (profundidadeTipo !== null && profundidadeChaves < profundidadeTipo) {
         profundidadeTipo = null;
       }
     }
@@ -3391,8 +3485,8 @@ botaoRodar.addEventListener("click", async () => {
     escreverSaida(
       avisoReserva +
         (linhas.join("\n") ||
-        (en()
-          ? "(no output — add a console.log)"
+          (en()
+            ? "(no output — add a console.log)"
             : "(sem saída — defina um console.log)")),
     );
   } catch (erro) {
@@ -3544,9 +3638,7 @@ async function iniciarTerminal(focar = false) {
       term.writeln(`${promptTexto()}${entrada.v}`);
     } else {
       term.writeln(
-        boasVindasConhecidas.has(entrada.v)
-          ? cor.cinza(entrada.v)
-          : entrada.v,
+        boasVindasConhecidas.has(entrada.v) ? cor.cinza(entrada.v) : entrada.v,
       );
     }
   }
@@ -3591,9 +3683,7 @@ async function iniciarTerminal(focar = false) {
     return String(v);
   };
   const formatarLog = (args) =>
-    args
-      .map((a) => (typeof a === "string" ? a : formatarValor(a)))
-      .join(" ");
+    args.map((a) => (typeof a === "string" ? a : formatarValor(a))).join(" ");
   function rodarJs(codigo) {
     const linhas = [];
     const consoleFalso = {
@@ -3791,9 +3881,7 @@ async function iniciarTerminal(focar = false) {
       .replace(/√\s*\(/g, "sqrt(")
       .replace(/√\s*(\d+(?:[.,]\d+)?)/g, "sqrt($1)")
       .replace(/(\d)\s+(?=\()/g, "$1*");
-    return aliasX
-      ? base.replace(/([\d)%!])\s*x\s*(?=[\d(.])/g, "$1*")
-      : base;
+    return aliasX ? base.replace(/([\d)%!])\s*x\s*(?=[\d(.])/g, "$1*") : base;
   };
   // Parser próprio (reserva sem math.js): + - * / % ^, parênteses,
   // multiplicação implícita (2pi, 2(3+4)), fatorial, porcentagem
@@ -3866,7 +3954,9 @@ async function iniciarTerminal(focar = false) {
         if (id === "ans" || id === "resultado") {
           if (ultimoResultado === null) {
             throw new Error(
-              en() ? "no previous result yet" : "ainda não há resultado anterior",
+              en()
+                ? "no previous result yet"
+                : "ainda não há resultado anterior",
             );
           }
           return ultimoResultado;
@@ -3998,8 +4088,12 @@ async function iniciarTerminal(focar = false) {
       .trim();
     const num = "(-?[\\d]+(?:[.,][\\d]+)?)";
     const padroes = [
-      new RegExp(`^(?:regra(?: de tres)?|rule of three)\\s+${num}\\s+${num}\\s+${num}$`),
-      new RegExp(`^${num}\\s+esta para\\s+${num}\\s+assim como\\s+${num}\\s+esta para\\s+x$`),
+      new RegExp(
+        `^(?:regra(?: de tres)?|rule of three)\\s+${num}\\s+${num}\\s+${num}$`,
+      ),
+      new RegExp(
+        `^${num}\\s+esta para\\s+${num}\\s+assim como\\s+${num}\\s+esta para\\s+x$`,
+      ),
       new RegExp(`^${num}\\s+is to\\s+${num}\\s+as\\s+${num}\\s+is to\\s+x$`),
     ];
     for (const padrao of padroes) {
@@ -4008,7 +4102,9 @@ async function iniciarTerminal(focar = false) {
         const [a, b, c] = casa.slice(1).map(numeroSolto);
         if (a === 0) {
           throw new Error(
-            en() ? "rule of three with zero base" : "regra de três com base zero",
+            en()
+              ? "rule of three with zero base"
+              : "regra de três com base zero",
           );
         }
         const x = (b * c) / a;
@@ -4023,7 +4119,9 @@ async function iniciarTerminal(focar = false) {
     }
     // Proporção escrita como fração: 3/9 = 5/x (x em qualquer canto).
     const proporcao = limpo.match(
-      new RegExp(`^(${num}|x)\\s*/\\s*(${num}|x)\\s*=\\s*(${num}|x)\\s*/\\s*(${num}|x)$`),
+      new RegExp(
+        `^(${num}|x)\\s*/\\s*(${num}|x)\\s*=\\s*(${num}|x)\\s*/\\s*(${num}|x)$`,
+      ),
     );
     if (proporcao) {
       const lados = [proporcao[1], proporcao[3], proporcao[5], proporcao[7]];
@@ -4063,7 +4161,10 @@ async function iniciarTerminal(focar = false) {
     const partes = semPrefixo.split("=");
     if (partes.length !== 2) return null;
     // "a = x+1" é atribuição, não equação pra resolver.
-    if (/^[a-z_][a-z0-9_]*$/i.test(partes[0].trim()) && partes[0].trim().toLowerCase() !== "x") {
+    if (
+      /^[a-z_][a-z0-9_]*$/i.test(partes[0].trim()) &&
+      partes[0].trim().toLowerCase() !== "x"
+    ) {
       return null;
     }
     const expr = normalizarExpressao(semPrefixo, false);
@@ -4170,13 +4271,15 @@ async function iniciarTerminal(focar = false) {
       /^(raiz quadrada de|raiz cubica de|square root of|cube root of|logaritmo de|logarithm of|fatorial de|factorial of)\s+(.+)$/,
     );
     if (frase) {
-      const funcao = frase[1].startsWith("raiz quadrada") || frase[1].startsWith("square")
-        ? "sqrt"
-        : frase[1].startsWith("raiz cubica") || frase[1].startsWith("cube")
-          ? "cbrt"
-          : frase[1].startsWith("fatorial") || frase[1].startsWith("factorial")
-            ? "fatorial"
-            : "log";
+      const funcao =
+        frase[1].startsWith("raiz quadrada") || frase[1].startsWith("square")
+          ? "sqrt"
+          : frase[1].startsWith("raiz cubica") || frase[1].startsWith("cube")
+            ? "cbrt"
+            : frase[1].startsWith("fatorial") ||
+                frase[1].startsWith("factorial")
+              ? "fatorial"
+              : "log";
       const valor = calcularExpressao(`${funcao}(${frase[2]})`);
       ultimoResultado = valor;
       return `${cor.cinza("← ")}${formatarResultado(valor)}`;
@@ -4267,7 +4370,9 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul("3 is to 9 as 5 is to x · 3/9 = 5/x")}   same, spelled out`,
           `  ${cor.azul("2x^2+3x-5=0")}   quadratic equation, roots included`,
           `  ${cor.azul("a = 5 · a*2 · ans")}   variables and last result stick around`,
-          cor.cinza("Decimal comma works too: 2,5+1. bundled math.js, own parser as backup."),
+          cor.cinza(
+            "Decimal comma works too: 2,5+1. bundled math.js, own parser as backup.",
+          ),
         ].join("\n")
       : [
           "Matemática funciona direto no shell, sem prefixo:",
@@ -4280,7 +4385,9 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul("3 está para 9 assim como 5 está para x")}   idem, por extenso`,
           `  ${cor.azul("3/9 = 5/x · 2x^2+3x-5=0")}   proporção e equação de segundo grau`,
           `  ${cor.azul("a = 5 · a*2 · ans")}   variável e último resultado ficam guardados`,
-          cor.cinza("Vírgula decimal funciona: 2,5+1. math.js do pacote, parser próprio de reserva."),
+          cor.cinza(
+            "Vírgula decimal funciona: 2,5+1. math.js do pacote, parser próprio de reserva.",
+          ),
         ].join("\n");
 
   // ---------- programação básica no shell ----------
@@ -4304,8 +4411,18 @@ async function iniciarTerminal(focar = false) {
     if (ehFuncaoProg(v) || typeof v === "function")
       return en() ? "function" : "função";
     const mapa = en()
-      ? { number: "number", string: "string", boolean: "boolean", object: "object" }
-      : { number: "número", string: "texto", boolean: "booleano", object: "objeto" };
+      ? {
+          number: "number",
+          string: "string",
+          boolean: "boolean",
+          object: "object",
+        }
+      : {
+          number: "número",
+          string: "texto",
+          boolean: "booleano",
+          object: "objeto",
+        };
     return mapa[typeof v] ?? typeof v;
   };
   const formatarProg = (v, detalhado = false) => {
@@ -4332,8 +4449,14 @@ async function iniciarTerminal(focar = false) {
     return String(v);
   };
   const verdadeiroProg = (v) =>
-    !(v === false || v === null || v === undefined || v === 0 || v === "" ||
-      (Array.isArray(v) && v.length === 0));
+    !(
+      v === false ||
+      v === null ||
+      v === undefined ||
+      v === 0 ||
+      v === "" ||
+      (Array.isArray(v) && v.length === 0)
+    );
 
   function tokenizarProg(codigo) {
     const tokens = [];
@@ -4389,7 +4512,13 @@ async function iniciarTerminal(focar = false) {
           if (atual === "\\" && i + 1 < codigo.length) {
             const esc = codigo[i + 1];
             texto +=
-              esc === "n" ? "\n" : esc === "t" ? "\t" : esc === "r" ? "\r" : esc;
+              esc === "n"
+                ? "\n"
+                : esc === "t"
+                  ? "\t"
+                  : esc === "r"
+                    ? "\r"
+                    : esc;
             i += 2;
             continue;
           }
@@ -4418,7 +4547,22 @@ async function iniciarTerminal(focar = false) {
       }
       const duplo = codigo.slice(i, i + 2);
       if (
-        ["**", "//", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "++", "--", "=>"].includes(duplo)
+        [
+          "**",
+          "//",
+          "==",
+          "!=",
+          "<=",
+          ">=",
+          "+=",
+          "-=",
+          "*=",
+          "/=",
+          "%=",
+          "++",
+          "--",
+          "=>",
+        ].includes(duplo)
       ) {
         empurrar("simbolo", duplo, inicio, i + 2);
         i += 2;
@@ -4450,7 +4594,11 @@ async function iniciarTerminal(focar = false) {
       atual().tipo === "nome" && palavras.includes(semAcento(atual().valor));
     const consumir = () => tokens[pos++];
     const descrever = (t) =>
-      t.tipo === "fim" ? (en() ? "end of line" : "fim da linha") : `"${t.valor}"`;
+      t.tipo === "fim"
+        ? en()
+          ? "end of line"
+          : "fim da linha"
+        : `"${t.valor}"`;
     const esperarSimbolo = (s) => {
       if (!ehSimbolo(s)) {
         throw erroProg(
@@ -4517,7 +4665,11 @@ async function iniciarTerminal(focar = false) {
             );
           }
           const nome = consumir().valor;
-          const padrao = ehSimbolo("=") ? (pos++, expressao()) : null;
+          let padrao = null;
+          if (ehSimbolo("=")) {
+            pos += 1;
+            padrao = expressao();
+          }
           params.push({ nome, padrao });
           if (!ehSimbolo(",")) break;
           pos += 1;
@@ -4557,8 +4709,7 @@ async function iniciarTerminal(focar = false) {
         }
         if (temPontoVirgula) {
           pos += 1;
-          const inicio =
-            ehSimbolo(";") ? null : declaracao();
+          const inicio = ehSimbolo(";") ? null : declaracao();
           esperarSimbolo(";");
           const condicao = ehSimbolo(";")
             ? { tipo: "bool", valor: true }
@@ -4571,7 +4722,7 @@ async function iniciarTerminal(focar = false) {
       }
       if (atual().tipo !== "nome") {
         throw erroProg(
-          'uso: for i in range(5): print(i)',
+          "uso: for i in range(5): print(i)",
           "usage: for i in range(5): print(i)",
         );
       }
@@ -4597,10 +4748,17 @@ async function iniciarTerminal(focar = false) {
           consumir();
           passo = expressao();
         }
-        return { tipo: "paraContagem", variavel, de, ate, passo, corpo: bloco() };
+        return {
+          tipo: "paraContagem",
+          variavel,
+          de,
+          ate,
+          passo,
+          corpo: bloco(),
+        };
       }
       throw erroProg(
-        'uso: for i in range(5): print(i) — ou for i = 1 to 5: print(i)',
+        "uso: for i in range(5): print(i) — ou for i = 1 to 5: print(i)",
         "usage: for i in range(5): print(i) — or for i = 1 to 5: print(i)",
       );
     }
@@ -4617,9 +4775,11 @@ async function iniciarTerminal(focar = false) {
             );
           }
           const nome = consumir().valor;
-          const valor = ehSimbolo("=")
-            ? (pos++, expressao())
-            : { tipo: "nulo" };
+          let valor = { tipo: "nulo" };
+          if (ehSimbolo("=")) {
+            pos += 1;
+            valor = expressao();
+          }
           itens.push({ nome, valor });
           if (!ehSimbolo(",")) break;
           pos += 1;
@@ -4654,7 +4814,9 @@ async function iniciarTerminal(focar = false) {
       if (ehPalavra("return", "retorne", "retorna")) {
         consumir();
         const valor =
-          atual().tipo === "fim" || ehSimbolo(";") || ehSimbolo("}") ||
+          atual().tipo === "fim" ||
+          ehSimbolo(";") ||
+          ehSimbolo("}") ||
           ehPalavra("else", "senao", "elif")
             ? { tipo: "nulo" }
             : expressao();
@@ -4733,7 +4895,8 @@ async function iniciarTerminal(focar = false) {
           esq = { tipo: "binario", op, esq, dir: unario() };
         } else if (
           // Multiplicação implícita contida: 2(3+4), 2pi, (2)(3).
-          (ehSimbolo("(") && ["numero", "texto", "grupo", "lista"].includes(esq.tipo)) ||
+          (ehSimbolo("(") &&
+            ["numero", "texto", "grupo", "lista"].includes(esq.tipo)) ||
           (esq.tipo === "numero" &&
             atual().tipo === "nome" &&
             (["pi", "e", "tau"].includes(semAcento(atual().valor)) ||
@@ -4753,12 +4916,13 @@ async function iniciarTerminal(focar = false) {
         consumir();
         return { tipo: "unario", op: "not", valor: unario() };
       }
-      if (
-        (ehSimbolo("++") || ehSimbolo("--")) &&
-        olhar().tipo === "nome"
-      ) {
+      if ((ehSimbolo("++") || ehSimbolo("--")) && olhar().tipo === "nome") {
         const op = consumir().valor;
-        return { tipo: "incremento", nome: consumir().valor, delta: op === "++" ? 1 : -1 };
+        return {
+          tipo: "incremento",
+          nome: consumir().valor,
+          delta: op === "++" ? 1 : -1,
+        };
       }
       return potencia();
     }
@@ -4791,8 +4955,7 @@ async function iniciarTerminal(focar = false) {
           const de = ehSimbolo(":") ? null : expressao();
           if (ehSimbolo(":")) {
             pos += 1;
-            const ate =
-              ehSimbolo("]") ? null : expressao();
+            const ate = ehSimbolo("]") ? null : expressao();
             esperarSimbolo("]");
             no = { tipo: "fatia", objeto: no, de, ate };
           } else {
@@ -4808,12 +4971,13 @@ async function iniciarTerminal(focar = false) {
             );
           }
           no = { tipo: "propriedade", objeto: no, nome: consumir().valor };
-        } else if (
-          (ehSimbolo("++") || ehSimbolo("--")) &&
-          no.tipo === "nome"
-        ) {
+        } else if ((ehSimbolo("++") || ehSimbolo("--")) && no.tipo === "nome") {
           const op = consumir().valor;
-          no = { tipo: "incremento", nome: no.nome, delta: op === "++" ? 1 : -1 };
+          no = {
+            tipo: "incremento",
+            nome: no.nome,
+            delta: op === "++" ? 1 : -1,
+          };
         } else break;
       }
       return no;
@@ -4846,7 +5010,10 @@ async function iniciarTerminal(focar = false) {
             }
           }
         }
-        if (fecha !== -1 && ehSimbolo("=>", tokens[fecha + 1] ?? { tipo: "fim" })) {
+        if (
+          fecha !== -1 &&
+          ehSimbolo("=>", tokens[fecha + 1] ?? { tipo: "fim" })
+        ) {
           const params = parametros();
           esperarSimbolo("=>");
           const corpo = ehSimbolo("{")
@@ -4971,7 +5138,8 @@ async function iniciarTerminal(focar = false) {
   };
   function salvarPrograma() {
     const persistivel = (v, nivel = 0) => {
-      if (v === null || typeof v === "boolean" || typeof v === "string") return v;
+      if (v === null || typeof v === "boolean" || typeof v === "string")
+        return v;
       if (typeof v === "number") return Number.isFinite(v) ? v : null;
       if (Array.isArray(v) && nivel < 5) {
         return v.slice(0, 200).map((item) => persistivel(item, nivel + 1));
@@ -5031,7 +5199,10 @@ async function iniciarTerminal(focar = false) {
     if (nome === "e") return Math.E;
     if (nome === "ans" || nome === "resultado") {
       if (ultimoResultado === null) {
-        throw erroProg("ainda não há resultado anterior", "no previous result yet");
+        throw erroProg(
+          "ainda não há resultado anterior",
+          "no previous result yet",
+        );
       }
       return ultimoResultado;
     }
@@ -5051,14 +5222,14 @@ async function iniciarTerminal(focar = false) {
   };
   function aplicarOperador(op, esq, dir) {
     if (op === "==" || op === "!=") {
-      const igual =
-        JSON.stringify(esq ?? null) === JSON.stringify(dir ?? null);
+      const igual = JSON.stringify(esq ?? null) === JSON.stringify(dir ?? null);
       return op === "==" ? igual : !igual;
     }
     if (op === "in") {
       if (Array.isArray(dir)) {
         return dir.some(
-          (item) => JSON.stringify(item ?? null) === JSON.stringify(esq ?? null),
+          (item) =>
+            JSON.stringify(item ?? null) === JSON.stringify(esq ?? null),
         );
       }
       if (typeof dir === "string" && typeof esq === "string") {
@@ -5079,7 +5250,13 @@ async function iniciarTerminal(focar = false) {
           `cannot compare ${tipoProg(esq)} with ${tipoProg(dir)}`,
         );
       }
-      return op === "<" ? esq < dir : op === "<=" ? esq <= dir : op === ">" ? esq > dir : esq >= dir;
+      return op === "<"
+        ? esq < dir
+        : op === "<="
+          ? esq <= dir
+          : op === ">"
+            ? esq > dir
+            : esq >= dir;
     }
     if (op === "+") {
       if (typeof esq === "string" || typeof dir === "string") {
@@ -5091,7 +5268,10 @@ async function iniciarTerminal(focar = false) {
     if (op === "*") {
       if (typeof esq === "string" && typeof dir === "number") {
         if (!Number.isInteger(dir) || dir < 0 || esq.length * dir > 10000) {
-          throw erroProg("repetição de texto grande demais", "string repeat too large");
+          throw erroProg(
+            "repetição de texto grande demais",
+            "string repeat too large",
+          );
         }
         return esq.repeat(dir);
       }
@@ -5100,7 +5280,10 @@ async function iniciarTerminal(focar = false) {
       }
       if (Array.isArray(esq) && typeof dir === "number") {
         if (!Number.isInteger(dir) || dir < 0 || esq.length * dir > 1000) {
-          throw erroProg("repetição de lista grande demais", "list repeat too large");
+          throw erroProg(
+            "repetição de lista grande demais",
+            "list repeat too large",
+          );
         }
         return Array.from({ length: dir }, () => [...esq]).flat();
       }
@@ -5135,9 +5318,7 @@ async function iniciarTerminal(focar = false) {
     const env = { vars: {}, constantes: new Set(), pai: funcao.env };
     funcao.params.forEach((param, i) => {
       env.vars[param.nome] =
-        i < args.length
-          ? args[i]
-          : avaliarProg(param.padrao, env, ctx);
+        i < args.length ? args[i] : avaliarProg(param.padrao, env, ctx);
     });
     ctx.profundidade += 1;
     try {
@@ -5173,7 +5354,8 @@ async function iniciarTerminal(focar = false) {
       if (["join", "juntar"].includes(metodo)) {
         return objeto.map((item) => formatarProg(item)).join(args[0] ?? ", ");
       }
-      if (["includes", "contem"].includes(metodo)) return objeto.includes(args[0]);
+      if (["includes", "contem"].includes(metodo))
+        return objeto.includes(args[0]);
       if (["sort", "ordenar"].includes(metodo)) {
         objeto.sort((a, b) =>
           typeof a === "number" && typeof b === "number"
@@ -5194,7 +5376,10 @@ async function iniciarTerminal(focar = false) {
   const funcoesEmbutidasProg = {
     print: (args, ctx) => {
       if (ctx.saida.length >= 200) {
-        throw erroProg("saída longa demais (200 linhas)", "output too long (200 lines)");
+        throw erroProg(
+          "saída longa demais (200 linhas)",
+          "output too long (200 lines)",
+        );
       }
       ctx.saida.push(args.map((a) => formatarProg(a)).join(" "));
       return null;
@@ -5255,13 +5440,10 @@ async function iniciarTerminal(focar = false) {
       const inicio = numeroProg(de, "range");
       const fim = numeroProg(ate, "range");
       const salto = numeroProg(passo, "range");
-      if (salto === 0) throw erroProg("range com passo zero", "range with zero step");
+      if (salto === 0)
+        throw erroProg("range com passo zero", "range with zero step");
       const lista = [];
-      for (
-        let v = inicio;
-        salto > 0 ? v < fim : v > fim;
-        v += salto
-      ) {
+      for (let v = inicio; salto > 0 ? v < fim : v > fim; v += salto) {
         lista.push(v);
         if (lista.length > 10000) {
           throw erroProg("range grande demais", "range too large");
@@ -5324,7 +5506,10 @@ async function iniciarTerminal(focar = false) {
         return no.itens.map((item) => avaliarProg(item, env, ctx));
       case "objeto":
         return Object.fromEntries(
-          no.itens.map((item) => [item.chave, avaliarProg(item.valor, env, ctx)]),
+          no.itens.map((item) => [
+            item.chave,
+            avaliarProg(item.valor, env, ctx),
+          ]),
         );
       case "grupo":
         return avaliarProg(no.valor, env, ctx);
@@ -5340,7 +5525,8 @@ async function iniciarTerminal(focar = false) {
           fonte: null,
         };
       case "unario": {
-        if (no.op === "not") return !verdadeiroProg(avaliarProg(no.valor, env, ctx));
+        if (no.op === "not")
+          return !verdadeiroProg(avaliarProg(no.valor, env, ctx));
         const v = numeroProg(avaliarProg(no.valor, env, ctx), no.op);
         return no.op === "-" ? -v : v;
       }
@@ -5423,7 +5609,10 @@ async function iniciarTerminal(focar = false) {
       case "fatia": {
         const objeto = avaliarProg(no.objeto, env, ctx);
         if (typeof objeto !== "string" && !Array.isArray(objeto)) {
-          throw erroProg("fatia precisa de texto ou lista", "slice needs a string or list");
+          throw erroProg(
+            "fatia precisa de texto ou lista",
+            "slice needs a string or list",
+          );
         }
         const de = no.de ? avaliarProg(no.de, env, ctx) : undefined;
         const ate = no.ate ? avaliarProg(no.ate, env, ctx) : undefined;
@@ -5465,18 +5654,23 @@ async function iniciarTerminal(focar = false) {
         }
         const callee = avaliarProg(no.funcao, env, ctx);
         if (ehFuncaoProg(callee)) return chamarFuncaoProg(callee, args, ctx);
-        if (callee && callee.__embutida) {
+        if (callee?.__embutida) {
           return funcoesEmbutidasProg[callee.__embutida](args, ctx);
         }
         const nome =
-          no.funcao.tipo === "nome" ? no.funcao.nome : formatarProg(callee, true);
+          no.funcao.tipo === "nome"
+            ? no.funcao.nome
+            : formatarProg(callee, true);
         throw erroProg(
           `função desconhecida: ${nome} — cria com function ${nome}(x) { return x } ou tenta help programacao`,
           `unknown function: ${nome} — create it with function ${nome}(x) { return x } or try help programming`,
         );
       }
       default:
-        throw erroProg(`nó desconhecido: ${no.tipo}`, `unknown node: ${no.tipo}`);
+        throw erroProg(
+          `nó desconhecido: ${no.tipo}`,
+          `unknown node: ${no.tipo}`,
+        );
     }
   }
   function avaliarExpressaoProg(codigo, env, ctx) {
@@ -5500,7 +5694,11 @@ async function iniciarTerminal(focar = false) {
       case "declaracao": {
         let ultimo = null;
         for (const item of no.itens) {
-          if (item.nome in env.vars && env === ambienteGlobalProg && no.constante) {
+          if (
+            item.nome in env.vars &&
+            env === ambienteGlobalProg &&
+            no.constante
+          ) {
             throw erroProg(
               `${item.nome} já existe — const não redefine`,
               `${item.nome} already exists — const cannot redefine`,
@@ -5526,8 +5724,7 @@ async function iniciarTerminal(focar = false) {
         );
       case "paraCada": {
         const iteravel = avaliarProg(no.iteravel, env, ctx);
-        const itens =
-          typeof iteravel === "string" ? [...iteravel] : iteravel;
+        const itens = typeof iteravel === "string" ? [...iteravel] : iteravel;
         if (!Array.isArray(itens)) {
           throw erroProg(
             `for precisa de lista ou texto, veio ${tipoProg(iteravel)}`,
@@ -5554,12 +5751,9 @@ async function iniciarTerminal(focar = false) {
           : de <= ate
             ? 1
             : -1;
-        if (passo === 0) throw erroProg("for com passo zero", "for with zero step");
-        for (
-          let v = de;
-          passo > 0 ? v <= ate : v >= ate;
-          v += passo
-        ) {
+        if (passo === 0)
+          throw erroProg("for com passo zero", "for with zero step");
+        for (let v = de; passo > 0 ? v <= ate : v >= ate; v += passo) {
           atribuirProg(env, no.variavel, v);
           try {
             executarListaProg(no.corpo, env, ctx);
@@ -5613,7 +5807,10 @@ async function iniciarTerminal(focar = false) {
       case "continue":
         throw { __sinal: "continue" };
       default:
-        throw erroProg(`declaração desconhecida: ${no.tipo}`, `unknown statement: ${no.tipo}`);
+        throw erroProg(
+          `declaração desconhecida: ${no.tipo}`,
+          `unknown statement: ${no.tipo}`,
+        );
     }
   }
   function executarListaProg(stmts, env, ctx, topo = false) {
@@ -5629,7 +5826,8 @@ async function iniciarTerminal(focar = false) {
           ctx.saida.push(`${cor.cinza("← ")}${formatarProg(ultimo, true)}`);
         }
       } else if (
-        (no.tipo === "expressao" && no.expr.tipo === "atribuicao" &&
+        (no.tipo === "expressao" &&
+          no.expr.tipo === "atribuicao" &&
           no.expr.alvo.tipo === "nome") ||
         no.tipo === "declaracao"
       ) {
@@ -5690,9 +5888,7 @@ async function iniciarTerminal(focar = false) {
         aspas = c;
         continue;
       }
-      const casa = codigo
-        .slice(i)
-        .match(/^(input|ler|perguntar)\s*\(/i);
+      const casa = codigo.slice(i).match(/^(input|ler|perguntar)\s*\(/i);
       if (!casa) continue;
       if (i > 0 && /[\p{L}\p{N}_$.]/u.test(codigo[i - 1])) continue;
       const abre = i + casa[0].length - 1;
@@ -5733,7 +5929,9 @@ async function iniciarTerminal(focar = false) {
       const separador = antes.lastIndexOf(";");
       if (
         separador !== -1 &&
-        !/^\s*(if|se|for|para|while|enquanto|function|def|funcao|função)\b/i.test(antes) &&
+        !/^\s*(if|se|for|para|while|enquanto|function|def|funcao|função)\b/i.test(
+          antes,
+        ) &&
         !antes.includes(":")
       ) {
         processarProgramacao(antes.slice(0, separador));
@@ -5779,12 +5977,16 @@ async function iniciarTerminal(focar = false) {
   function ehProgramacaoForte(texto) {
     const limpo = texto.trim();
     if (
-      /^(let|const|var|if|se|for|para|while|enquanto|function|def|funcao|função|return|retorne|retorna|break|pare|continue|continuar)\b/i.test(limpo)
+      /^(let|const|var|if|se|for|para|while|enquanto|function|def|funcao|função|return|retorne|retorna|break|pare|continue|continuar)\b/i.test(
+        limpo,
+      )
     ) {
       return true;
     }
     if (
-      /^(print|imprima|input|ler|perguntar|len|tamanho|upper|maiusculas|lower|minusculas|type|tipo|str|texto|int|inteiro|float|decimal|range|intervalo|sum|soma|sorted|ordenar|reversed|inverter)\s*\(/i.test(limpo)
+      /^(print|imprima|input|ler|perguntar|len|tamanho|upper|maiusculas|lower|minusculas|type|tipo|str|texto|int|inteiro|float|decimal|range|intervalo|sum|soma|sorted|ordenar|reversed|inverter)\s*\(/i.test(
+        limpo,
+      )
     ) {
       return true;
     }
@@ -5836,7 +6038,9 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul('name = input("Your name? ")')}   asks, next line is the answer`,
           `  ${cor.azul("list = [3, 1, 2] · list[0] · sum(list) · sorted(list)")}   lists`,
           `  ${cor.azul('print(f"hi {name}, age {age}")')}   f-string`,
-          cor.cinza("Variables and functions survive reloads. vars lists them. Errors print, terminal lives."),
+          cor.cinza(
+            "Variables and functions survive reloads. vars lists them. Errors print, terminal lives.",
+          ),
         ].join("\n")
       : [
           "Programação básica, direto no shell (Python/JS misturado):",
@@ -5851,7 +6055,9 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul('nome = input("Seu nome? ")')}   pergunta, a próxima linha é a resposta`,
           `  ${cor.azul("lista = [3, 1, 2] · lista[0] · sum(lista) · sorted(lista)")}   listas`,
           `  ${cor.azul('print(f"oi {nome}, idade {idade}")')}   f-string`,
-          cor.cinza("Variável e função sobrevivem ao reload. vars lista tudo. Erro imprime, terminal vive."),
+          cor.cinza(
+            "Variável e função sobrevivem ao reload. vars lista tudo. Erro imprime, terminal vive.",
+          ),
         ].join("\n");
   // Funções salvas voltam definidas; input pendente volta esperando.
   for (const fonte of Object.values(estado.terminal.programa.funcoes)) {
@@ -5898,7 +6104,10 @@ async function iniciarTerminal(focar = false) {
           [null, "About"],
           ["about", "who Bruno is, in two lines"],
           ["whoami", "the short version"],
-          ["projects [name]", "list projects, or detail one (projects briefing)"],
+          [
+            "projects [name]",
+            "list projects, or detail one (projects briefing)",
+          ],
           ["stack", "the full stack, by layer"],
           ["contact", "where to find me"],
           [null, "Math (no prefix needed)"],
@@ -5929,7 +6138,10 @@ async function iniciarTerminal(focar = false) {
           [null, "Sobre"],
           ["sobre", "quem é o Bruno, em duas linhas"],
           ["whoami", "a versão curta"],
-          ["projetos [nome]", "lista os projetos, ou detalha um (projetos briefing)"],
+          [
+            "projetos [nome]",
+            "lista os projetos, ou detalha um (projetos briefing)",
+          ],
           ["stack", "a stack completa, por camada"],
           ["contato", "onde me encontrar"],
           [null, "Matemática (sem prefixo)"],
@@ -5943,7 +6155,10 @@ async function iniciarTerminal(focar = false) {
           ["if / for / while / function", "programação básica, aqui mesmo"],
           ["help programacao", "sintaxe completa da programação"],
           [null, "Brincar"],
-          ["js <código>", "roda JavaScript como o console do navegador (js 2+2)"],
+          [
+            "js <código>",
+            "roda JavaScript como o console do navegador (js 2+2)",
+          ],
           ["js", "entra no modo JS — variáveis persistem, .exit sai"],
           ["briefing build", "simula um build do briefing neste lab"],
           ["abrir <alvo>", "abre github, youtube, site ou um projeto"],
@@ -6003,7 +6218,9 @@ async function iniciarTerminal(focar = false) {
           return textoAjudaMatematica();
         }
         if (
-          ["programacao", "programming", "codigo", "code", "print"].includes(alvo)
+          ["programacao", "programming", "codigo", "code", "print"].includes(
+            alvo,
+          )
         ) {
           return textoAjudaProgramacao();
         }
@@ -6060,20 +6277,41 @@ async function iniciarTerminal(focar = false) {
       run: () => {
         const camadas = en()
           ? [
-              ["Languages", "TypeScript, Rust, Python, C++, GDScript, HTML/CSS"],
-              ["Frontend", "React 19, TanStack Router/Query/Virtual, Vite, Tailwind v4"],
-              ["UI", "Radix, shadcn/ui (cva + clsx + tailwind-merge), Lucide, Motion"],
+              [
+                "Languages",
+                "TypeScript, Rust, Python, C++, GDScript, HTML/CSS",
+              ],
+              [
+                "Frontend",
+                "React 19, TanStack Router/Query/Virtual, Vite, Tailwind v4",
+              ],
+              [
+                "UI",
+                "Radix, shadcn/ui (cva + clsx + tailwind-merge), Lucide, Motion",
+              ],
               ["State/data", "Zustand + Immer, Zod, date-fns"],
               ["Backend", "Nitro, Cloudflare Workers, Rust (Vectora domain)"],
               ["Tools", "Bun, Monaco, xterm, pdfjs, dnd-kit, Paraglide"],
               ["Tests", "Vitest, Testing Library, Playwright, pre-commit"],
             ]
           : [
-              ["Linguagens", "TypeScript, Rust, Python, C++, GDScript, HTML/CSS"],
-              ["Frontend", "React 19, TanStack Router/Query/Virtual, Vite, Tailwind v4"],
-              ["UI", "Radix, shadcn/ui (cva + clsx + tailwind-merge), Lucide, Motion"],
+              [
+                "Linguagens",
+                "TypeScript, Rust, Python, C++, GDScript, HTML/CSS",
+              ],
+              [
+                "Frontend",
+                "React 19, TanStack Router/Query/Virtual, Vite, Tailwind v4",
+              ],
+              [
+                "UI",
+                "Radix, shadcn/ui (cva + clsx + tailwind-merge), Lucide, Motion",
+              ],
               ["Estado/dados", "Zustand + Immer, Zod, date-fns"],
-              ["Backend", "Nitro, Cloudflare Workers, Rust (domínio do Vectora)"],
+              [
+                "Backend",
+                "Nitro, Cloudflare Workers, Rust (domínio do Vectora)",
+              ],
               ["Ferramentas", "Bun, Monaco, xterm, pdfjs, dnd-kit, Paraglide"],
               ["Testes", "Vitest, Testing Library, Playwright, pre-commit"],
             ];
@@ -6152,7 +6390,8 @@ async function iniciarTerminal(focar = false) {
       alias: ["ler", "perguntar"],
       comArgumento: true,
       run: (args) => {
-        const pergunta = argumentoProg(args) ?? JSON.stringify(en() ? "Type: " : "Digite: ");
+        const pergunta =
+          argumentoProg(args) ?? JSON.stringify(en() ? "Type: " : "Digite: ");
         processarProgramacao(`resposta = input(${pergunta})`);
         return null;
       },
@@ -6309,7 +6548,9 @@ async function iniciarTerminal(focar = false) {
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
-        }).format(new Date())} ${cor.cinza(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
+        }).format(
+          new Date(),
+        )} ${cor.cinza(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
     },
     historico: {
       alias: ["history"],
@@ -6531,9 +6772,7 @@ async function iniciarTerminal(focar = false) {
       if (!opcoes) return;
       base = `${nome} `;
       prefixo = parcial.slice(espaco + 1).toLowerCase();
-      candidatos = opcoes.filter((c) =>
-        c.toLowerCase().startsWith(prefixo),
-      );
+      candidatos = opcoes.filter((c) => c.toLowerCase().startsWith(prefixo));
     }
     if (!candidatos.length) return;
     const aplicar = (valor) => definirLinha(valor);
@@ -6581,10 +6820,26 @@ async function iniciarTerminal(focar = false) {
   };
   function tratarEscape(sequencia) {
     // CSI: ESC [ parâmetros final · SS3: ESC O final · Alt+tecla.
-    const csi = sequencia.match(/^\x1b\[([0-9;]*)([~A-Za-z])$/);
-    const ss3 = sequencia.match(/^\x1bO([A-Za-z])$/);
-    const final = csi?.[2] ?? ss3?.[1];
-    const parametros = csi?.[1] ?? "";
+    // Parse manual: regex com ESC literal cai em
+    // noControlCharactersInRegex (\x1b e \u001b idem).
+    let final;
+    let parametros = "";
+    const lastChar = sequencia.at(-1) ?? "";
+    if (
+      sequencia.startsWith("\x1b[") &&
+      sequencia.length >= 3 &&
+      /^[0-9;]*$/.test(sequencia.slice(2, -1)) &&
+      /^[~A-Za-z]$/.test(lastChar)
+    ) {
+      parametros = sequencia.slice(2, -1);
+      final = lastChar;
+    } else if (
+      sequencia.startsWith("\x1bO") &&
+      sequencia.length === 3 &&
+      /^[A-Za-z]$/.test(lastChar)
+    ) {
+      final = lastChar;
+    }
     if (final === "A") {
       if (historico.length && indiceHistorico < historico.length - 1) {
         if (indiceHistorico === -1) rascunho = linha;
@@ -6601,16 +6856,22 @@ async function iniciarTerminal(focar = false) {
         );
       }
     } else if (final === "C") {
-      moverCursor(
-        parametros.includes(";5") ? fimPalavra(cursor) : cursor + 1,
-      );
+      moverCursor(parametros.includes(";5") ? fimPalavra(cursor) : cursor + 1);
     } else if (final === "D") {
       moverCursor(
         parametros.includes(";5") ? inicioPalavra(cursor) : cursor - 1,
       );
-    } else if (final === "H" || sequencia === "\x1b[1~" || sequencia === "\x1b[7~") {
+    } else if (
+      final === "H" ||
+      sequencia === "\x1b[1~" ||
+      sequencia === "\x1b[7~"
+    ) {
       moverCursor(0);
-    } else if (final === "F" || sequencia === "\x1b[4~" || sequencia === "\x1b[8~") {
+    } else if (
+      final === "F" ||
+      sequencia === "\x1b[4~" ||
+      sequencia === "\x1b[8~"
+    ) {
       moverCursor([...linha].length);
     } else if (sequencia === "\x1b[3~") {
       // Delete: apaga o caractere sob o cursor.
@@ -6636,13 +6897,26 @@ async function iniciarTerminal(focar = false) {
     while (i < dados.length) {
       if (dados[i] === "\x1b") {
         const resto = dados.slice(i);
-        const casa =
-          resto.match(/^\x1b\[[0-9;]*[~A-Za-z]/) ||
-          resto.match(/^\x1bO[A-Za-z]/) ||
-          resto.match(/^\x1b[\s\S]/);
+        let casa = null;
+        if (resto.startsWith("\x1b[")) {
+          let end = 2;
+          while (end < resto.length && /[0-9;]/.test(resto[end])) end += 1;
+          if (end < resto.length && /[~A-Za-z]/.test(resto[end])) {
+            casa = resto.slice(0, end + 1);
+          }
+        }
+        if (
+          !casa &&
+          resto.startsWith("\x1bO") &&
+          resto.length > 2 &&
+          /[A-Za-z]/.test(resto[2])
+        ) {
+          casa = resto.slice(0, 3);
+        }
+        if (!casa && resto.length > 1) casa = resto.slice(0, 2);
         if (!casa) break;
-        tratarEscape(casa[0]);
-        i += casa[0].length;
+        tratarEscape(casa);
+        i += casa.length;
         continue;
       }
       const tecla = String.fromCodePoint(dados.codePointAt(i));
@@ -6760,8 +7034,7 @@ function criarLayoutGrafo(dados) {
   for (const no of nos) {
     const pai = no.pai ? porId.get(no.pai) : null;
     no.profundidade = pai ? pai.profundidade + 1 : 0;
-    no.repo =
-      no.profundidade === 1 ? no.id : pai ? pai.repo : no.id;
+    no.repo = no.profundidade === 1 ? no.id : pai ? pai.repo : no.id;
     const base = [26, 17, 11, 8.5, 7, 5.5][Math.min(no.profundidade, 5)];
     no.raio = base + Math.min(4, Math.log10(no.arquivos + 1) * 1.3);
     no.carga = -(3 + no.raio * no.raio * 0.032);
@@ -6839,7 +7112,13 @@ function criarLayoutGrafo(dados) {
     ligar(pai, no, "hierarquia", distancia, forca);
   }
   for (const aresta of dados.arestas ?? []) {
-    ligar(porId.get(aresta.de), porId.get(aresta.para), aresta.tipo, 215, 0.018);
+    ligar(
+      porId.get(aresta.de),
+      porId.get(aresta.para),
+      aresta.tipo,
+      215,
+      0.018,
+    );
   }
   // Estado da física em arrays tipados: objeto por nó no loop
   // de pares custava ~9ms/passo; tipado cai pra ~1ms.
@@ -7012,7 +7291,10 @@ function enquadrarNosGrafo(nos, margem = 76, kMaximo = 5.5) {
   const altura = Math.max(60, maxY - minY);
   const k = Math.min(
     kMaximo,
-    Math.max(0.16, Math.min(900 / (largura + margem * 2), 560 / (altura + margem * 2))),
+    Math.max(
+      0.16,
+      Math.min(900 / (largura + margem * 2), 560 / (altura + margem * 2)),
+    ),
   );
   return {
     k,
@@ -7045,7 +7327,6 @@ let grafoHoverId = null;
 let grafoAlfa = 0;
 let grafoQuadroFisica = null;
 let grafoAnimacaoCamera = null;
-let grafoArrastouEm = 0;
 const grafoElementosNo = new Map();
 let grafoElementosAresta = [];
 const grafoCoresRepo = [
@@ -7133,8 +7414,14 @@ function aplicarVistaGrafo() {
             ? 4
             : 5;
   grafoSvg.dataset.rotulos = String(nivel);
-  grafoSvg.style.setProperty("--grafo-fonte", `${10.5 / Math.pow(grafoVista.k, 0.72)}px`);
-  grafoSvg.style.setProperty("--grafo-linha", `${1.1 / Math.sqrt(grafoVista.k)}px`);
+  grafoSvg.style.setProperty(
+    "--grafo-fonte",
+    `${10.5 / grafoVista.k ** 0.72}px`,
+  );
+  grafoSvg.style.setProperty(
+    "--grafo-linha",
+    `${1.1 / Math.sqrt(grafoVista.k)}px`,
+  );
 }
 
 function cancelarCameraGrafo() {
@@ -7145,10 +7432,7 @@ function cancelarCameraGrafo() {
 function animarCameraGrafo(destino, duracao = 780) {
   cancelarCameraGrafo();
   const inicio = { ...grafoVista };
-  if (
-    duracao <= 0 ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  ) {
+  if (duracao <= 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) {
     grafoVista = { ...destino };
     aplicarVistaGrafo();
     salvarGrafo();
@@ -7157,7 +7441,7 @@ function animarCameraGrafo(destino, duracao = 780) {
   const comeco = performance.now();
   const quadro = (agora) => {
     const t = Math.min(1, (agora - comeco) / duracao);
-    const suave = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const suave = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
     grafoVista = {
       k: inicio.k + (destino.k - inicio.k) * suave,
       x: inicio.x + (destino.x - inicio.x) * suave,
@@ -7198,11 +7482,16 @@ function enquadrarNoGrafo(id, animar = true) {
   if (!no) return;
   grafoFocoId = id;
   if (no.profundidade === 0) {
-    animarCameraGrafo(enquadrarNosGrafo(grafoLayout.nos, 34, 1.1), animar ? 780 : 0);
+    animarCameraGrafo(
+      enquadrarNosGrafo(grafoLayout.nos, 34, 1.1),
+      animar ? 780 : 0,
+    );
     return;
   }
   const ids = new Set([id, ...(grafoLayout.vizinhos.get(id) ?? [])]);
-  const alvos = [...ids].map((alvo) => grafoLayout.porId.get(alvo)).filter(Boolean);
+  const alvos = [...ids]
+    .map((alvo) => grafoLayout.porId.get(alvo))
+    .filter(Boolean);
   const kMaximo = [1.1, 1.2, 1.9, 2.7, 3.8, 4.8][Math.min(no.profundidade, 5)];
   animarCameraGrafo(enquadrarNosGrafo(alvos, 92, kMaximo), animar ? 780 : 0);
 }
@@ -7262,7 +7551,10 @@ function atualizarDestaqueGrafo() {
   }
 }
 
-function selecionarNoGrafo(id, { zoom = true, historico = true, animar = true } = {}) {
+function selecionarNoGrafo(
+  id,
+  { zoom = true, historico = true, animar = true } = {},
+) {
   if (!grafoLayout?.porId.has(id)) return;
   if (historico && id !== noSelecionado) {
     grafoHistorico.push({
@@ -7308,7 +7600,9 @@ function desenharTrilhaGrafo() {
     )
     .join("");
   for (const botao of trilha.querySelectorAll("[data-trilha]")) {
-    botao.addEventListener("click", () => selecionarNoGrafo(botao.dataset.trilha));
+    botao.addEventListener("click", () =>
+      selecionarNoGrafo(botao.dataset.trilha),
+    );
   }
   const voltar = document.getElementById("grafo-voltar");
   voltar.disabled = !grafoHistorico.length && !grafoPorId[noSelecionado]?.pai;
@@ -7342,7 +7636,9 @@ function detalheGrafo() {
     no.caminho
       ? [en() ? "path" : "caminho", `<code>${escGrafo(no.caminho)}</code>`]
       : null,
-    no.pacote ? [en() ? "package" : "pacote", `<code>${escGrafo(no.pacote)}</code>`] : null,
+    no.pacote
+      ? [en() ? "package" : "pacote", `<code>${escGrafo(no.pacote)}</code>`]
+      : null,
     [en() ? "code files" : "arquivos de código", String(no.arquivos)],
     no.linguagens.length
       ? [
@@ -7353,7 +7649,10 @@ function detalheGrafo() {
         ]
       : null,
     no.filhos.length
-      ? [en() ? "inside" : "dentro", `${no.filhos.length} ${en() ? "items" : "itens"}`]
+      ? [
+          en() ? "inside" : "dentro",
+          `${no.filhos.length} ${en() ? "items" : "itens"}`,
+        ]
       : null,
   ].filter(Boolean);
   detalhe.innerHTML = `
@@ -7416,7 +7715,10 @@ function posicionarGrafo() {
   for (const no of grafoLayout.nos) {
     grafoElementosNo
       .get(no.id)
-      ?.setAttribute("transform", `translate(${no.x.toFixed(1)} ${no.y.toFixed(1)})`);
+      ?.setAttribute(
+        "transform",
+        `translate(${no.x.toFixed(1)} ${no.y.toFixed(1)})`,
+      );
   }
 }
 
@@ -7464,8 +7766,7 @@ function montarGrafo() {
     .join("");
   const nos = grafoLayout.nos
     .map((no) => {
-      const rotulo =
-        no.nome.length > 24 ? `${no.nome.slice(0, 23)}…` : no.nome;
+      const rotulo = no.nome.length > 24 ? `${no.nome.slice(0, 23)}…` : no.nome;
       return `
       <g class="no profundidade-${Math.min(no.profundidade, 5)}${no.tipo === "repo" ? " repo" : ""}${no.profundidade === 0 ? " centro" : ""}"
          data-no="${escGrafo(no.id)}" tabindex="-1" role="button"
@@ -7559,7 +7860,7 @@ function iniciarGrafo() {
       // ele já nasce montadinho, e continua respirando um pouco
       // na tela até parar, como o Obsidian.
       for (let i = 0; i < 150; i++) {
-        passoFisicaGrafo(grafoLayout, 0.55 * Math.pow(0.002, i / 150));
+        passoFisicaGrafo(grafoLayout, 0.55 * 0.002 ** (i / 150));
       }
       if (!grafoLayout.porId.has(noSelecionado)) {
         noSelecionado =
@@ -7718,7 +8019,10 @@ grafoSvg.addEventListener("pointermove", (e) => {
     const py = ((grafoPinch.centro.y - caixa.top) / caixa.height) * 560;
     const kNovo = Math.min(
       8,
-      Math.max(0.16, grafoPinch.vista.k * (distancia / Math.max(1, grafoPinch.distancia))),
+      Math.max(
+        0.16,
+        grafoPinch.vista.k * (distancia / Math.max(1, grafoPinch.distancia)),
+      ),
     );
     const razao = kNovo / grafoPinch.vista.k;
     cancelarCameraGrafo();
@@ -7765,7 +8069,6 @@ for (const evento of ["pointerup", "pointercancel"]) {
     grafoPonteiros.delete(e.pointerId);
     if (grafoPonteiros.size < 2) grafoPinch = null;
     if (eraPinch) {
-      grafoArrastouEm = Date.now();
       salvarGrafo();
       grafoArrasto = null;
       return;
@@ -7774,7 +8077,6 @@ for (const evento of ["pointerup", "pointercancel"]) {
     const arrasto = grafoArrasto;
     grafoArrasto = null;
     if (arrasto.moveu) {
-      grafoArrastouEm = Date.now();
       const no = arrasto.noId ? grafoLayout?.porId.get(arrasto.noId) : null;
       if (no && no.profundidade > 0) {
         no.fixoX = null;
@@ -7788,7 +8090,6 @@ for (const evento of ["pointerup", "pointercancel"]) {
   });
 }
 
-
 // ---------- playground: markdown simples ----------
 // Parser por blocos (título, citação, lista, tabela, código, parágrafo)
 // com inline seguro: tudo escapado antes de virar HTML.
@@ -7796,17 +8097,20 @@ function renderMarkdown(texto) {
   const escapar = (s) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const urlSegura = (url) =>
-    /^(https?:\/\/|mailto:|#|\/|\.)/i.test(url) ? url.replace(/"/g, "%22") : "#";
+    /^(https?:\/\/|mailto:|#|\/|\.)/i.test(url)
+      ? url.replace(/"/g, "%22")
+      : "#";
   const inline = (s) => {
     const codigos = [];
-    return escapar(s)
+    const withMarkers = escapar(s)
       .replace(/`([^`]+)`/g, (_m, codigo) => {
         codigos.push(codigo);
         return `\u0000${codigos.length - 1}\u0000`;
       })
       .replace(
         /!\[([^\]]*)\]\(([^)\s]+)\)/g,
-        (_m, alt, url) => `<img src="${urlSegura(url)}" alt="${alt.replace(/"/g, "&quot;")}">`,
+        (_m, alt, url) =>
+          `<img src="${urlSegura(url)}" alt="${alt.replace(/"/g, "&quot;")}">`,
       )
       .replace(
         /\[([^\]]+)\]\(([^)\s]+)\)/g,
@@ -7817,8 +8121,32 @@ function renderMarkdown(texto) {
       .replace(/__([^_]+)__/g, "<strong>$1</strong>")
       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
-      .replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>")
-      .replace(/\u0000(\d+)\u0000/g, (_m, i) => `<code>${codigos[Number(i)]}</code>`);
+      .replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>");
+    // Restaura os marcadores \u0000indice\u0000 sem regex com
+    // caractere de controle (noControlCharactersInRegex).
+    let result = "";
+    let rest = withMarkers;
+    for (;;) {
+      const start = rest.indexOf("\u0000");
+      if (start < 0) {
+        result += rest;
+        break;
+      }
+      const end = rest.indexOf("\u0000", start + 1);
+      if (end < 0) {
+        result += rest;
+        break;
+      }
+      const indexText = rest.slice(start + 1, end);
+      if (!/^\d+$/.test(indexText)) {
+        result += rest.slice(0, start + 1);
+        rest = rest.slice(start + 1);
+        continue;
+      }
+      result += `${rest.slice(0, start)}<code>${codigos[Number(indexText)]}</code>`;
+      rest = rest.slice(end + 1);
+    }
+    return result;
   };
   const celulas = (linha) =>
     linha
@@ -7848,7 +8176,9 @@ function renderMarkdown(texto) {
       }
       i += 1; // cerca de fechamento (ou fim do texto)
       const classe = cerca[1] ? ` class="language-${escapar(cerca[1])}"` : "";
-      html.push(`<pre><code${classe}>${escapar(codigo.join("\n"))}</code></pre>`);
+      html.push(
+        `<pre><code${classe}>${escapar(codigo.join("\n"))}</code></pre>`,
+      );
       continue;
     }
     const titulo = linha.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
@@ -7869,10 +8199,16 @@ function renderMarkdown(texto) {
         citacao.push(linhas[i].replace(/^\s*>\s?/, ""));
         i += 1;
       }
-      html.push(`<blockquote>${renderMarkdown(citacao.join("\n"))}</blockquote>`);
+      html.push(
+        `<blockquote>${renderMarkdown(citacao.join("\n"))}</blockquote>`,
+      );
       continue;
     }
-    if (linha.includes("|") && i + 1 < linhas.length && ehSeparadorTabela(linhas[i + 1])) {
+    if (
+      linha.includes("|") &&
+      i + 1 < linhas.length &&
+      ehSeparadorTabela(linhas[i + 1])
+    ) {
       const cabecalho = celulas(linha);
       const alinhamentos = celulas(linhas[i + 1]).map((c) =>
         c.startsWith(":") && c.endsWith(":")
@@ -7910,7 +8246,9 @@ function renderMarkdown(texto) {
         itens.push(`<li>${inline(linhas[i].match(padrao)[1])}</li>`);
         i += 1;
       }
-      html.push(ordenada ? `<ol>${itens.join("")}</ol>` : `<ul>${itens.join("")}</ul>`);
+      html.push(
+        ordenada ? `<ol>${itens.join("")}</ol>` : `<ul>${itens.join("")}</ul>`,
+      );
       continue;
     }
     const paragrafo = [linha.trim()];
@@ -7920,7 +8258,11 @@ function renderMarkdown(texto) {
       linhas[i].trim() &&
       !/^(#{1,6}\s|```|\s*>|\s*[-*+]\s|\s*\d+[.)]\s)/.test(linhas[i]) &&
       !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(linhas[i]) &&
-      !(linhas[i].includes("|") && i + 1 < linhas.length && ehSeparadorTabela(linhas[i + 1]))
+      !(
+        linhas[i].includes("|") &&
+        i + 1 < linhas.length &&
+        ehSeparadorTabela(linhas[i + 1])
+      )
     ) {
       paragrafo.push(linhas[i].trim());
       i += 1;
@@ -7980,62 +8322,158 @@ const relatorioPdf = {
     rodape: "briefing — relatório técnico",
     paginas: [
       [
-        ["capa", "RELATÓRIO TÉCNICO", "briefing: código ⇄ Figma, sem redesenhar", "Um motor de conversão, quatro peças e uma regra simples: o código continua sendo a fonte da verdade; o Figma vira um espelho fiel dele."],
-        ["metricas", [["4", "peças, um motor"], ["2", "sentidos de conversão"], ["4", "tamanhos de tela"], ["1", "prova em texto"]]],
+        [
+          "capa",
+          "RELATÓRIO TÉCNICO",
+          "briefing: código ⇄ Figma, sem redesenhar",
+          "Um motor de conversão, quatro peças e uma regra simples: o código continua sendo a fonte da verdade; o Figma vira um espelho fiel dele.",
+        ],
+        [
+          "metricas",
+          [
+            ["4", "peças, um motor"],
+            ["2", "sentidos de conversão"],
+            ["4", "tamanhos de tela"],
+            ["1", "prova em texto"],
+          ],
+        ],
         ["h2", "O problema"],
-        ["p", "Prototipar na mão cria uma segunda fonte da verdade que apodrece: o botão desenhado na tela não é o botão do sistema, a cor copiada não é o token e o espaçamento no olho não é o gap do código."],
-        ["lista", [
-          "Componente criado uma vez e reusado como instância, igual no React.",
-          "Theme claro e escuro como variáveis, não como cor solta em cada tela.",
-          "Layout automático a partir do flex e do grid reais do app.",
-          "Telas capturadas em mobile, tablet, laptop e widescreen.",
-        ]],
+        [
+          "p",
+          "Prototipar na mão cria uma segunda fonte da verdade que apodrece: o botão desenhado na tela não é o botão do sistema, a cor copiada não é o token e o espaçamento no olho não é o gap do código.",
+        ],
+        [
+          "lista",
+          [
+            "Componente criado uma vez e reusado como instância, igual no React.",
+            "Theme claro e escuro como variáveis, não como cor solta em cada tela.",
+            "Layout automático a partir do flex e do grid reais do app.",
+            "Telas capturadas em mobile, tablet, laptop e widescreen.",
+          ],
+        ],
       ],
       [
         ["h2", "Arquitetura: quatro peças, um motor"],
-        ["p", "Cada peça entra por uma porta diferente, mas todas chamam o mesmo motor de conversão. O servidor só entra quando alguma peça precisar de processamento que o cliente não aguenta — por hora, o foco é o builder rodando local."],
-        ["tabela", ["Peça", "Papel", "Sentido"], [
-          ["Plugin Figma", "Exporta design pra código, importa URL e o bundle do builder", "os dois"],
-          ["Builder", "Builda o app inteiro: todos os componentes e telas do projeto", "código → Figma"],
-          ["Extensão de navegador", "Captura a página aberta, inclusive atrás de login", "página → Figma"],
-          ["Extensão VS Code", "O mesmo builder pelo editor, sem decorar comando", "código → Figma"],
-          ["Server (futuro)", "Backend único no Cloudflare, quando for necessário", "—"],
-        ], [118, 252, 106]],
-        ["nota", "O builder é onde está o trabalho de verdade — e onde ninguém está olhando: os concorrentes capturam uma tela ou convertem um frame; ninguém analisa o projeto inteiro."],
+        [
+          "p",
+          "Cada peça entra por uma porta diferente, mas todas chamam o mesmo motor de conversão. O servidor só entra quando alguma peça precisar de processamento que o cliente não aguenta — por hora, o foco é o builder rodando local.",
+        ],
+        [
+          "tabela",
+          ["Peça", "Papel", "Sentido"],
+          [
+            [
+              "Plugin Figma",
+              "Exporta design pra código, importa URL e o bundle do builder",
+              "os dois",
+            ],
+            [
+              "Builder",
+              "Builda o app inteiro: todos os componentes e telas do projeto",
+              "código → Figma",
+            ],
+            [
+              "Extensão de navegador",
+              "Captura a página aberta, inclusive atrás de login",
+              "página → Figma",
+            ],
+            [
+              "Extensão VS Code",
+              "O mesmo builder pelo editor, sem decorar comando",
+              "código → Figma",
+            ],
+            [
+              "Server (futuro)",
+              "Backend único no Cloudflare, quando for necessário",
+              "—",
+            ],
+          ],
+          [118, 252, 106],
+        ],
+        [
+          "nota",
+          "O builder é onde está o trabalho de verdade — e onde ninguém está olhando: os concorrentes capturam uma tela ou convertem um frame; ninguém analisa o projeto inteiro.",
+        ],
       ],
       [
         ["h2", "Como o builder trabalha"],
-        ["lista", [
-          "1. Detecta o projeto (Vite, Next, Astro, HTML puro) e sobe o app do jeito que ele já sobe.",
-          "2. Descobre as rotas e captura cada uma nos quatro tamanhos.",
-          "3. Lê o theme claro e escuro e transforma em variáveis do Figma.",
-          "4. Reconhece componentes pela repetição e pela biblioteca (shadcn/ui, Radix, Lucide).",
-          "5. Monta as telas com instâncias e Layout automático de flex e grid.",
-        ]],
+        [
+          "lista",
+          [
+            "1. Detecta o projeto (Vite, Next, Astro, HTML puro) e sobe o app do jeito que ele já sobe.",
+            "2. Descobre as rotas e captura cada uma nos quatro tamanhos.",
+            "3. Lê o theme claro e escuro e transforma em variáveis do Figma.",
+            "4. Reconhece componentes pela repetição e pela biblioteca (shadcn/ui, Radix, Lucide).",
+            "5. Monta as telas com instâncias e Layout automático de flex e grid.",
+          ],
+        ],
         ["h2", "O que sai do build"],
-        ["tabela", ["Saída", "Pra quê"], [
-          ["bundle .json", "Theme, componentes, instâncias e telas — o plugin importa direto"],
-          ["prova .txt", "A árvore inteira em texto, pra conferir sem abrir o Figma"],
-          ["arquivo .fig", "O design gerado direto, sem plugin e sem localhost manual"],
-        ], [118, 358]],
-        ["nota", "A prova em texto é o critério rápido: se ela sair vazia, bugada ou com menos seções e componentes do que deveria, o erro já está provado — nem precisa abrir o .fig."],
+        [
+          "tabela",
+          ["Saída", "Pra quê"],
+          [
+            [
+              "bundle .json",
+              "Theme, componentes, instâncias e telas — o plugin importa direto",
+            ],
+            [
+              "prova .txt",
+              "A árvore inteira em texto, pra conferir sem abrir o Figma",
+            ],
+            [
+              "arquivo .fig",
+              "O design gerado direto, sem plugin e sem localhost manual",
+            ],
+          ],
+          [118, 358],
+        ],
+        [
+          "nota",
+          "A prova em texto é o critério rápido: se ela sair vazia, bugada ou com menos seções e componentes do que deveria, o erro já está provado — nem precisa abrir o .fig.",
+        ],
       ],
       [
         ["h2", "Validação: promessa não é entrega"],
-        ["p", "Cada entrega é medida antes de ser anunciada. O lab HTML deste site é a régua: o builder roda nele, a prova é conferida seção por seção e o .fig gerado passa por round-trip."],
-        ["tabela", ["Item", "Estado"], [
-          ["Builder no lab HTML", "prova válida: seções, componentes, theme e .fig conferidos"],
-          ["Plugin importando o bundle", "provado em mock; Figma real ainda não exercitado"],
-          ["Captura via navegador (CDP)", "implementada; ainda não exercitada com navegador real"],
-          [".fig aberto no Figma", "round-trip provado; abertura no Figma ainda pendente"],
-          ["Extensões de navegador e VS Code", "estrutura pronta; implementação é a próxima frente"],
-        ], [190, 286]],
+        [
+          "p",
+          "Cada entrega é medida antes de ser anunciada. O lab HTML deste site é a régua: o builder roda nele, a prova é conferida seção por seção e o .fig gerado passa por round-trip.",
+        ],
+        [
+          "tabela",
+          ["Item", "Estado"],
+          [
+            [
+              "Builder no lab HTML",
+              "prova válida: seções, componentes, theme e .fig conferidos",
+            ],
+            [
+              "Plugin importando o bundle",
+              "provado em mock; Figma real ainda não exercitado",
+            ],
+            [
+              "Captura via navegador (CDP)",
+              "implementada; ainda não exercitada com navegador real",
+            ],
+            [
+              ".fig aberto no Figma",
+              "round-trip provado; abertura no Figma ainda pendente",
+            ],
+            [
+              "Extensões de navegador e VS Code",
+              "estrutura pronta; implementação é a próxima frente",
+            ],
+          ],
+          [190, 286],
+        ],
         ["h2", "Próximos passos"],
-        ["lista", [
-          "Abrir o .fig gerado no Figma desktop e importar o bundle no plugin real.",
-          "Exercitar a captura com navegador de verdade, Monaco e xterm incluídos.",
-          "Repetir a régua nas outras stacks do lab: mesmo site, mesmo bundle esperado.",
-        ]],
+        [
+          "lista",
+          [
+            "Abrir o .fig gerado no Figma desktop e importar o bundle no plugin real.",
+            "Exercitar a captura com navegador de verdade, Monaco e xterm incluídos.",
+            "Repetir a régua nas outras stacks do lab: mesmo site, mesmo bundle esperado.",
+          ],
+        ],
       ],
     ],
   },
@@ -8043,69 +8481,175 @@ const relatorioPdf = {
     rodape: "briefing — technical report",
     paginas: [
       [
-        ["capa", "TECHNICAL REPORT", "briefing: code ⇄ Figma, without redrawing", "One conversion engine, four pieces and a simple rule: code stays the source of truth; Figma becomes a faithful mirror of it."],
-        ["metricas", [["4", "pieces, one engine"], ["2", "conversion directions"], ["4", "screen sizes"], ["1", "text proof"]]],
+        [
+          "capa",
+          "TECHNICAL REPORT",
+          "briefing: code ⇄ Figma, without redrawing",
+          "One conversion engine, four pieces and a simple rule: code stays the source of truth; Figma becomes a faithful mirror of it.",
+        ],
+        [
+          "metricas",
+          [
+            ["4", "pieces, one engine"],
+            ["2", "conversion directions"],
+            ["4", "screen sizes"],
+            ["1", "text proof"],
+          ],
+        ],
         ["h2", "The problem"],
-        ["p", "Prototyping by hand creates a second source of truth that rots: the button drawn on screen is not the system button, the copied color is not the token, and eyeballed spacing is not the code's gap."],
-        ["lista", [
-          "Each component created once and reused as instances, just like in React.",
-          "Light and dark themes as variables, not loose colors on every screen.",
-          "Auto Layout from the app's real flex and grid.",
-          "Screens captured on mobile, tablet, laptop and widescreen.",
-        ]],
+        [
+          "p",
+          "Prototyping by hand creates a second source of truth that rots: the button drawn on screen is not the system button, the copied color is not the token, and eyeballed spacing is not the code's gap.",
+        ],
+        [
+          "lista",
+          [
+            "Each component created once and reused as instances, just like in React.",
+            "Light and dark themes as variables, not loose colors on every screen.",
+            "Auto Layout from the app's real flex and grid.",
+            "Screens captured on mobile, tablet, laptop and widescreen.",
+          ],
+        ],
       ],
       [
         ["h2", "Architecture: four pieces, one engine"],
-        ["p", "Each piece enters through a different door, but they all call the same conversion engine. The server only comes in when a piece needs processing the client cannot handle — for now, the focus is the builder running locally."],
-        ["tabela", ["Piece", "Role", "Direction"], [
-          ["Figma plugin", "Exports design to code, imports URLs and the builder bundle", "both"],
-          ["Builder", "Builds the whole app: every component and screen in the project", "code → Figma"],
-          ["Browser extension", "Captures the open page, including behind a login", "page → Figma"],
-          ["VS Code extension", "The same builder from the editor, no commands to memorize", "code → Figma"],
-          ["Server (future)", "Single Cloudflare backend, when it becomes necessary", "—"],
-        ], [118, 252, 106]],
-        ["nota", "The builder is where the real work is — and where nobody is looking: competitors capture one screen or convert one frame; nobody analyzes the whole project."],
+        [
+          "p",
+          "Each piece enters through a different door, but they all call the same conversion engine. The server only comes in when a piece needs processing the client cannot handle — for now, the focus is the builder running locally.",
+        ],
+        [
+          "tabela",
+          ["Piece", "Role", "Direction"],
+          [
+            [
+              "Figma plugin",
+              "Exports design to code, imports URLs and the builder bundle",
+              "both",
+            ],
+            [
+              "Builder",
+              "Builds the whole app: every component and screen in the project",
+              "code → Figma",
+            ],
+            [
+              "Browser extension",
+              "Captures the open page, including behind a login",
+              "page → Figma",
+            ],
+            [
+              "VS Code extension",
+              "The same builder from the editor, no commands to memorize",
+              "code → Figma",
+            ],
+            [
+              "Server (future)",
+              "Single Cloudflare backend, when it becomes necessary",
+              "—",
+            ],
+          ],
+          [118, 252, 106],
+        ],
+        [
+          "nota",
+          "The builder is where the real work is — and where nobody is looking: competitors capture one screen or convert one frame; nobody analyzes the whole project.",
+        ],
       ],
       [
         ["h2", "How the builder works"],
-        ["lista", [
-          "1. Detects the project (Vite, Next, Astro, plain HTML) and starts the app the way it already starts.",
-          "2. Discovers the routes and captures each one at the four sizes.",
-          "3. Reads the light and dark themes and turns them into Figma variables.",
-          "4. Recognizes components by repetition and by library (shadcn/ui, Radix, Lucide).",
-          "5. Builds the screens with instances and Auto Layout from flex and grid.",
-        ]],
+        [
+          "lista",
+          [
+            "1. Detects the project (Vite, Next, Astro, plain HTML) and starts the app the way it already starts.",
+            "2. Discovers the routes and captures each one at the four sizes.",
+            "3. Reads the light and dark themes and turns them into Figma variables.",
+            "4. Recognizes components by repetition and by library (shadcn/ui, Radix, Lucide).",
+            "5. Builds the screens with instances and Auto Layout from flex and grid.",
+          ],
+        ],
         ["h2", "What the build produces"],
-        ["tabela", ["Output", "What for"], [
-          [".json bundle", "Theme, components, instances and screens — the plugin imports it directly"],
-          [".txt proof", "The whole tree as text, to check without opening Figma"],
-          [".fig file", "The design generated directly, no plugin and no manual localhost"],
-        ], [118, 358]],
-        ["nota", "The text proof is the fast criterion: if it comes out empty, buggy, or with fewer sections and components than it should, the error is already proven — no need to open the .fig."],
+        [
+          "tabela",
+          ["Output", "What for"],
+          [
+            [
+              ".json bundle",
+              "Theme, components, instances and screens — the plugin imports it directly",
+            ],
+            [
+              ".txt proof",
+              "The whole tree as text, to check without opening Figma",
+            ],
+            [
+              ".fig file",
+              "The design generated directly, no plugin and no manual localhost",
+            ],
+          ],
+          [118, 358],
+        ],
+        [
+          "nota",
+          "The text proof is the fast criterion: if it comes out empty, buggy, or with fewer sections and components than it should, the error is already proven — no need to open the .fig.",
+        ],
       ],
       [
         ["h2", "Validation: a promise is not delivery"],
-        ["p", "Every delivery is measured before it is announced. This site's HTML lab is the ruler: the builder runs on it, the proof is checked section by section, and the generated .fig goes through a round-trip."],
-        ["tabela", ["Item", "State"], [
-          ["Builder on the HTML lab", "valid proof: sections, components, theme and .fig checked"],
-          ["Plugin importing the bundle", "proven in a mock; real Figma not exercised yet"],
-          ["Browser capture (CDP)", "implemented; not exercised with a real browser yet"],
-          [".fig opened in Figma", "round-trip proven; opening it in Figma still pending"],
-          ["Browser and VS Code extensions", "structure ready; implementation is the next front"],
-        ], [190, 286]],
+        [
+          "p",
+          "Every delivery is measured before it is announced. This site's HTML lab is the ruler: the builder runs on it, the proof is checked section by section, and the generated .fig goes through a round-trip.",
+        ],
+        [
+          "tabela",
+          ["Item", "State"],
+          [
+            [
+              "Builder on the HTML lab",
+              "valid proof: sections, components, theme and .fig checked",
+            ],
+            [
+              "Plugin importing the bundle",
+              "proven in a mock; real Figma not exercised yet",
+            ],
+            [
+              "Browser capture (CDP)",
+              "implemented; not exercised with a real browser yet",
+            ],
+            [
+              ".fig opened in Figma",
+              "round-trip proven; opening it in Figma still pending",
+            ],
+            [
+              "Browser and VS Code extensions",
+              "structure ready; implementation is the next front",
+            ],
+          ],
+          [190, 286],
+        ],
         ["h2", "Next steps"],
-        ["lista", [
-          "Open the generated .fig in Figma desktop and import the bundle in the real plugin.",
-          "Exercise capture with a real browser, Monaco and xterm included.",
-          "Repeat the ruler on the other lab stacks: same site, same expected bundle.",
-        ]],
+        [
+          "lista",
+          [
+            "Open the generated .fig in Figma desktop and import the bundle in the real plugin.",
+            "Exercise capture with a real browser, Monaco and xterm included.",
+            "Repeat the ruler on the other lab stacks: same site, same expected bundle.",
+          ],
+        ],
       ],
     ],
   },
 };
 
 function escaparTextoPdf(texto) {
-  const trocas = { "—": "\\227", "–": "\\226", "⇄": "<->", "→": "->", "•": "\\225", "“": "\\223", "”": "\\224", "‘": "\\221", "’": "\\222" };
+  const trocas = {
+    "—": "\\227",
+    "–": "\\226",
+    "⇄": "<->",
+    "→": "->",
+    "•": "\\225",
+    "“": "\\223",
+    "”": "\\224",
+    "‘": "\\221",
+    "’": "\\222",
+  };
   return [...texto]
     .map((caractere) => {
       if (trocas[caractere]) return trocas[caractere];
@@ -8121,7 +8665,10 @@ function escaparTextoPdf(texto) {
 }
 
 function quebrarLinhasPdf(texto, largura, tamanho, negrito = false) {
-  const maximo = Math.max(8, Math.floor(largura / (tamanho * (negrito ? 0.54 : 0.5))));
+  const maximo = Math.max(
+    8,
+    Math.floor(largura / (tamanho * (negrito ? 0.54 : 0.5))),
+  );
   const linhas = [];
   let atual = "";
   for (const palavra of texto.split(/\s+/)) {
@@ -8159,24 +8706,30 @@ function gerarPdfRelatorio(relatorio) {
     }
     if (tipo === "metricas") return 66;
     if (tipo === "h2") return 30;
-    if (tipo === "p") return quebrarLinhasPdf(bloco[1], larguraUtil, 10.5).length * 15 + 10;
+    if (tipo === "p")
+      return quebrarLinhasPdf(bloco[1], larguraUtil, 10.5).length * 15 + 10;
     if (tipo === "lista") {
       return (
         bloco[1].reduce(
-          (soma, item) => soma + quebrarLinhasPdf(item, larguraUtil - 16, 10.5).length * 15 + 4,
+          (soma, item) =>
+            soma +
+            quebrarLinhasPdf(item, larguraUtil - 16, 10.5).length * 15 +
+            4,
           0,
         ) + 8
       );
     }
-    if (tipo === "nota") return quebrarLinhasPdf(bloco[1], larguraUtil - 24, 10).length * 14 + 26;
+    if (tipo === "nota")
+      return quebrarLinhasPdf(bloco[1], larguraUtil - 24, 10).length * 14 + 26;
     if (tipo === "tabela") {
       const [, , linhas, larguras] = bloco;
       return (
         24 +
         linhas.reduce((soma, linha) => {
           const maior = Math.max(
-            ...linha.map((celula, indice) =>
-              quebrarLinhasPdf(celula, larguras[indice] - 16, 9.5).length,
+            ...linha.map(
+              (celula, indice) =>
+                quebrarLinhasPdf(celula, larguras[indice] - 16, 9.5).length,
             ),
           );
           return soma + maior * 13 + 11;
@@ -8196,7 +8749,9 @@ function gerarPdfRelatorio(relatorio) {
         `BT /${fonte} ${tamanho} Tf ${cor} rg ${x.toFixed(1)} ${y.toFixed(1)} Td (${escaparTextoPdf(conteudo)}) Tj ET`,
       );
     const retangulo = (x, y, largura, altura, cor) =>
-      ops.push(`${cor} rg ${x.toFixed(1)} ${y.toFixed(1)} ${largura.toFixed(1)} ${altura.toFixed(1)} re f`);
+      ops.push(
+        `${cor} rg ${x.toFixed(1)} ${y.toFixed(1)} ${largura.toFixed(1)} ${altura.toFixed(1)} re f`,
+      );
     let y = alturaPagina - 40; // topo do conteúdo
 
     for (const bloco of blocos) {
@@ -8218,16 +8773,17 @@ function gerarPdfRelatorio(relatorio) {
         y -= 8;
       } else if (tipo === "metricas") {
         const itens = bloco[1];
-        const larguraCaixa = (larguraUtil - (itens.length - 1) * 10) / itens.length;
+        const larguraCaixa =
+          (larguraUtil - (itens.length - 1) * 10) / itens.length;
         itens.forEach(([valor, rotulo], indice) => {
           const x = margem + indice * (larguraCaixa + 10);
           retangulo(x, y - 52, larguraCaixa, 52, fundoLeve);
           texto(x + 12, y - 27, "F2", 19, azul, valor);
           quebrarLinhasPdf(rotulo, larguraCaixa - 20, 8.5)
             .slice(0, 2)
-            .forEach((linha, indiceLinha) =>
-              texto(x + 12, y - 41 - indiceLinha * 10, "F1", 8.5, suave, linha),
-            );
+            .forEach((linha, indiceLinha) => {
+              texto(x + 12, y - 41 - indiceLinha * 10, "F1", 8.5, suave, linha);
+            });
         });
         y -= 66;
       } else if (tipo === "h2") {
@@ -8245,7 +8801,8 @@ function gerarPdfRelatorio(relatorio) {
           const linhas = quebrarLinhasPdf(item, larguraUtil - 16, 10.5);
           linhas.forEach((linha, indiceLinha) => {
             y -= 15;
-            if (indiceLinha === 0) texto(margem + 2, y + 4, "F2", 10.5, azul, "•");
+            if (indiceLinha === 0)
+              texto(margem + 2, y + 4, "F2", 10.5, azul, "•");
             texto(margem + 16, y + 4, "F1", 10.5, tinta, linha);
           });
           y -= 4;
@@ -8256,9 +8813,9 @@ function gerarPdfRelatorio(relatorio) {
         const altura = linhas.length * 14 + 18;
         retangulo(margem, y - altura, larguraUtil, altura, "0.93 0.96 1");
         retangulo(margem, y - altura, 4, altura, azul);
-        linhas.forEach((linha, indiceLinha) =>
-          texto(margem + 14, y - 16 - indiceLinha * 14, "F3", 10, tinta, linha),
-        );
+        linhas.forEach((linha, indiceLinha) => {
+          texto(margem + 14, y - 16 - indiceLinha * 14, "F3", 10, tinta, linha);
+        });
         y -= altura + 8;
       } else if (tipo === "tabela") {
         const [, cabecalho, linhas, larguras] = bloco;
@@ -8273,11 +8830,19 @@ function gerarPdfRelatorio(relatorio) {
           const celulas = linha.map((celula, indice) =>
             quebrarLinhasPdf(celula, larguras[indice] - 16, 9.5),
           );
-          const alturaLinha = Math.max(...celulas.map((c) => c.length)) * 13 + 11;
-          if (indiceLinha % 2 === 1) retangulo(margem, y - alturaLinha, larguraUtil, alturaLinha, fundoLeve);
+          const alturaLinha =
+            Math.max(...celulas.map((c) => c.length)) * 13 + 11;
+          if (indiceLinha % 2 === 1)
+            retangulo(
+              margem,
+              y - alturaLinha,
+              larguraUtil,
+              alturaLinha,
+              fundoLeve,
+            );
           let xCelula = margem;
           celulas.forEach((linhasCelula, indice) => {
-            linhasCelula.forEach((linhaTexto, indiceTexto) =>
+            linhasCelula.forEach((linhaTexto, indiceTexto) => {
               texto(
                 xCelula + 8,
                 y - 16 - indiceTexto * 13,
@@ -8285,8 +8850,8 @@ function gerarPdfRelatorio(relatorio) {
                 9.5,
                 tinta,
                 linhaTexto,
-              ),
-            );
+              );
+            });
             xCelula += larguras[indice];
           });
           y -= alturaLinha;
@@ -8300,7 +8865,14 @@ function gerarPdfRelatorio(relatorio) {
     retangulo(margem, 30, larguraUtil, 0.7, linhaGrade);
     texto(margem, 18, "F1", 8.5, suave, relatorio.rodape);
     const paginacao = `${indicePagina + 1} / ${relatorio.paginas.length}`;
-    texto(larguraPagina - margem - paginacao.length * 4.6, 18, "F1", 8.5, suave, paginacao);
+    texto(
+      larguraPagina - margem - paginacao.length * 4.6,
+      18,
+      "F1",
+      8.5,
+      suave,
+      paginacao,
+    );
     return { altura: Math.ceil(alturaPagina), conteudo: ops.join("\n") };
   });
 
@@ -8329,7 +8901,8 @@ function gerarPdfRelatorio(relatorio) {
   });
   const xref = pdf.length;
   pdf += `xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  for (const offset of offsets)
+    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
   pdf += `trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return pdf;
 }
@@ -8392,8 +8965,7 @@ function limitarVistaPdf() {
   if (!medida) return null;
   const exibidaLargura =
     pdfPaginaTamanho.largura * medida.ajuste * pdfVista.zoom;
-  const exibidaAltura =
-    pdfPaginaTamanho.altura * medida.ajuste * pdfVista.zoom;
+  const exibidaAltura = pdfPaginaTamanho.altura * medida.ajuste * pdfVista.zoom;
   if (pdfVista.x === null) {
     pdfVista.x = (medida.largura - exibidaLargura) / 2;
   }
@@ -8494,9 +9066,7 @@ function mostrarControlesPdf({ agendar = true } = {}) {
 
 function esconderControlesPdf() {
   clearTimeout(pdfControlesTimer);
-  document
-    .querySelector(".pdf-corpo")
-    ?.classList.remove("controles-visiveis");
+  document.querySelector(".pdf-corpo")?.classList.remove("controles-visiveis");
 }
 
 function prepararControlesPdf() {
@@ -8520,8 +9090,7 @@ function prepararControlesPdf() {
         PDF_ZOOM_MAX,
         Math.max(
           PDF_ZOOM_MIN,
-          pdfPinch.vista.zoom *
-            (distancia / Math.max(1, pdfPinch.distancia)),
+          pdfPinch.vista.zoom * (distancia / Math.max(1, pdfPinch.distancia)),
         ),
       );
       const razao = novoZoom / pdfPinch.vista.zoom;
@@ -8625,8 +9194,7 @@ function prepararControlesPdf() {
       if (!pdfDocumento) return;
       evento.preventDefault();
       const caixa = corpo.getBoundingClientRect();
-      const delta =
-        evento.deltaMode === 1 ? evento.deltaY * 16 : evento.deltaY;
+      const delta = evento.deltaMode === 1 ? evento.deltaY * 16 : evento.deltaY;
       zoomPdf(
         Math.exp(-delta * 0.0015),
         evento.clientX - caixa.left,
@@ -8682,8 +9250,7 @@ async function desenharPdf(geracao) {
     const canvas = document.getElementById("pdf-canvas");
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
-    await pagina.render({ canvas, viewport })
-      .promise;
+    await pagina.render({ canvas, viewport }).promise;
     if (geracao !== pdfGeracao) return;
     document.getElementById("pdf-pagina").textContent = en()
       ? `Page ${pdfPagina} of ${pdfDocumento.numPages}`
@@ -8770,9 +9337,7 @@ async function iniciarPdf() {
     zoomPdf(1 / 1.25);
   });
   try {
-    pdfjsModulo = await import(
-      "../node_modules/pdfjs-dist/build/pdf.min.mjs"
-    );
+    pdfjsModulo = await import("../node_modules/pdfjs-dist/build/pdf.min.mjs");
     pdfjsModulo.GlobalWorkerOptions.workerSrc = new URL(
       "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
       import.meta.url,
@@ -8861,8 +9426,7 @@ const Cobrinha = (() => {
           },
           overlay: {
             pausado: "paused",
-            instrucao:
-              "press the arrow keys, WASD, or space to continue",
+            instrucao: "press the arrow keys, WASD, or space to continue",
             fim: "game over",
             fimInstrucao: "space or Play again for a new match",
             recorde: "new best!",
@@ -8878,14 +9442,12 @@ const Cobrinha = (() => {
             fim: "Jogar de novo",
           },
           status: {
-            pronto:
-              "Pausado — aperte as setas, WASD ou espaço para continuar.",
+            pronto: "Pausado — aperte as setas, WASD ou espaço para continuar.",
             jogando: "Vai! Cuidado com os obstáculos.",
             pausado:
               "Pausado — aperte as setas, WASD ou espaço para continuar.",
             fim: "Fim de jogo. Jogue de novo pra bater o recorde.",
-            fimRecorde:
-              "Novo recorde! Jogue de novo pra bater esse também.",
+            fimRecorde: "Novo recorde! Jogue de novo pra bater esse também.",
           },
           overlay: {
             pausado: "pausado",
@@ -8910,7 +9472,10 @@ const Cobrinha = (() => {
     const livres = [];
     for (let y = 0; y < GRADE; y++) {
       for (let x = 0; x < GRADE; x++) {
-        if (interior && (x === 0 || y === 0 || x === GRADE - 1 || y === GRADE - 1)) {
+        if (
+          interior &&
+          (x === 0 || y === 0 || x === GRADE - 1 || y === GRADE - 1)
+        ) {
           continue;
         }
         if (ocupadas.has(`${x},${y}`)) continue;
@@ -9221,9 +9786,7 @@ const Cobrinha = (() => {
   function definirQuantidade(tipo, valorBruto) {
     const { min, max } = LIMITES[tipo];
     const valor = Math.trunc(Number(valorBruto));
-    estado.jogo[tipo] = Number.isFinite(valor)
-      ? limitar(valor, min, max)
-      : min;
+    estado.jogo[tipo] = Number.isFinite(valor) ? limitar(valor, min, max) : min;
     garantirPartida();
     sincronizarEntidades();
     salvarPartida();
@@ -9286,10 +9849,9 @@ const Cobrinha = (() => {
     salvarPartida();
   }
   // Ritmo fixo do timer do original, acelerando de leve com o tamanho.
-  const intervaloPasso = () =>
-    Math.max(80, 160 - partida.cobra.length * 2);
+  const intervaloPasso = () => Math.max(80, 160 - partida.cobra.length * 2);
   function laco(agora) {
-    if (!partida || partida.fase !== "jogando") return;
+    if (partida?.fase !== "jogando") return;
     const dt = Math.min(agora - partida.ultimoQuadro, 250);
     partida.ultimoQuadro = agora;
     partida.tempo += dt / 1000;
@@ -9332,7 +9894,7 @@ const Cobrinha = (() => {
     partida.raf = requestAnimationFrame(laco);
   }
   function pausar() {
-    if (!partida || partida.fase !== "jogando") return;
+    if (partida?.fase !== "jogando") return;
     partida.fase = "pausado";
     cancelAnimationFrame(partida.raf);
     pausarMusica();
@@ -9518,9 +10080,7 @@ async function iniciarLit() {
         super.connectedCallback();
         this.atualizar();
         this.relogio = setInterval(() => this.atualizar(), 30_000);
-        this.observadorIdioma = new MutationObserver(() =>
-          this.atualizar(),
-        );
+        this.observadorIdioma = new MutationObserver(() => this.atualizar());
         this.observadorIdioma.observe(document.documentElement, {
           attributes: true,
           attributeFilter: ["lang"],
@@ -9535,15 +10095,12 @@ async function iniciarLit() {
 
       atualizar() {
         this.emIngles = document.documentElement.lang.startsWith("en");
-        this.hora = new Intl.DateTimeFormat(
-          this.emIngles ? "en-US" : "pt-BR",
-          {
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-            timeZone: "America/Sao_Paulo",
-          },
-        ).format(new Date());
+        this.hora = new Intl.DateTimeFormat(this.emIngles ? "en-US" : "pt-BR", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+          timeZone: "America/Sao_Paulo",
+        }).format(new Date());
       }
 
       render() {
@@ -9551,9 +10108,11 @@ async function iniciarLit() {
           <span class="status">
             <span class="ponto" aria-hidden="true"></span>
             <span>
-              ${this.emIngles
-                ? "Open to new challenges"
-                : "Aberto a novos desafios"}
+              ${
+                this.emIngles
+                  ? "Open to new challenges"
+                  : "Aberto a novos desafios"
+              }
             </span>
             <span aria-hidden="true">·</span>
             <time>${this.hora} (GMT-3)</time>
@@ -9574,12 +10133,8 @@ iniciarLit();
 function aplicarIdioma() {
   raiz.lang = en() ? "en" : "pt-BR";
   // Texto fixo "PT / EN": o azul marca o idioma ativo.
-  document
-    .getElementById("idioma-pt")
-    .classList.toggle("seletor-ativo", !en());
-  document
-    .getElementById("idioma-en")
-    .classList.toggle("seletor-ativo", en());
+  document.getElementById("idioma-pt").classList.toggle("seletor-ativo", !en());
+  document.getElementById("idioma-en").classList.toggle("seletor-ativo", en());
   document
     .getElementById("seletor-idioma")
     .setAttribute(

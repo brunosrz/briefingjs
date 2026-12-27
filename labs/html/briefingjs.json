@@ -12,16 +12,9 @@
     "states": [
       {
         "name": "playground-editor",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -35,16 +28,9 @@
       },
       {
         "name": "playground-terminal",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -58,16 +44,9 @@
       },
       {
         "name": "playground-grafo",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -85,16 +64,9 @@
       },
       {
         "name": "playground-markdown",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -108,16 +80,9 @@
       },
       {
         "name": "playground-pdf",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -131,16 +96,9 @@
       },
       {
         "name": "playground-jogo",
-        "breakpoints": [
-          "mobile",
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile", "wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -154,15 +112,9 @@
       },
       {
         "name": "menu-labs",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -176,15 +128,9 @@
       },
       {
         "name": "menu-mobile",
-        "breakpoints": [
-          "mobile"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["mobile"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -198,15 +144,9 @@
       },
       {
         "name": "dialog-contato",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -220,15 +160,9 @@
       },
       {
         "name": "contato-invalido",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -242,15 +176,9 @@
       },
       {
         "name": "contato-valido",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "fill",
@@ -284,15 +212,9 @@
       },
       {
         "name": "trajetoria-sistemas",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -306,15 +228,9 @@
       },
       {
         "name": "trajetoria-jogos",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -328,15 +244,9 @@
       },
       {
         "name": "trajetoria-web",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -350,15 +260,9 @@
       },
       {
         "name": "trajetoria-briefing",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -372,15 +276,9 @@
       },
       {
         "name": "tabela-ordenada",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
@@ -394,15 +292,9 @@
       },
       {
         "name": "arquivo-vectora",
-        "breakpoints": [
-          "wide"
-        ],
-        "themes": [
-          "light"
-        ],
-        "locales": [
-          "pt-BR"
-        ],
+        "breakpoints": ["wide"],
+        "themes": ["light"],
+        "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",

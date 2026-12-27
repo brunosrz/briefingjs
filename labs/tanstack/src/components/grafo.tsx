@@ -1,7 +1,14 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import { useQuery } from "@tanstack/react-query";
+import {
+  Fragment,
+  type HTMLAttributes,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { t } from "../data";
-import { useLab, type Idioma, type VistaGrafo } from "../store";
+import { type Idioma, useLab, type VistaGrafo } from "../store";
 
 // ---------- playground: grafo real estilo Obsidian ----------
 // Porte fiel do labs/html: os dados vêm de grafo.json, gerado fora
@@ -69,6 +76,7 @@ interface NoLayout extends NoBruto {
 }
 
 interface Ligacao {
+  edgeKey: string;
   de: NoLayout;
   para: NoLayout;
   tipo: string;
@@ -239,7 +247,14 @@ function criarLayoutGrafo(dados: DadosGrafo): LayoutGrafo {
     forca: number,
   ): void => {
     if (!de || !para || de === para) return;
-    ligacoes.push({ de, para, tipo, distancia, forca });
+    ligacoes.push({
+      edgeKey: `${de.id}->${para.id}:${tipo}:${ligacoes.length}`,
+      de,
+      para,
+      tipo,
+      distancia,
+      forca,
+    });
     de.grau++;
     para.grau++;
     vizinhos.get(de.id)?.add(para.id);
@@ -257,7 +272,13 @@ function criarLayoutGrafo(dados: DadosGrafo): LayoutGrafo {
     ligar(pai, no, "hierarquia", distancia, forca);
   }
   for (const aresta of dados.arestas ?? []) {
-    ligar(porId.get(aresta.de), porId.get(aresta.para), aresta.tipo, 215, 0.018);
+    ligar(
+      porId.get(aresta.de),
+      porId.get(aresta.para),
+      aresta.tipo,
+      215,
+      0.018,
+    );
   }
   // Estado da física em arrays tipados: objeto por nó no loop
   // de pares custava ~9ms/passo; tipado cai pra ~1ms.
@@ -399,11 +420,15 @@ function passoFisicaGrafo(layout: LayoutGrafo, alfa: number): void {
     if (f.fixo[i]) continue;
     f.vx[i] =
       ((f.vx[i] ?? 0) +
-        ((f.ancoraX[i] ?? 0) - (f.x[i] ?? 0)) * (f.ancoraForca[i] ?? 0) * alfa) *
+        ((f.ancoraX[i] ?? 0) - (f.x[i] ?? 0)) *
+          (f.ancoraForca[i] ?? 0) *
+          alfa) *
       0.62;
     f.vy[i] =
       ((f.vy[i] ?? 0) +
-        ((f.ancoraY[i] ?? 0) - (f.y[i] ?? 0)) * (f.ancoraForca[i] ?? 0) * alfa) *
+        ((f.ancoraY[i] ?? 0) - (f.y[i] ?? 0)) *
+          (f.ancoraForca[i] ?? 0) *
+          alfa) *
       0.62;
     const velocidade = Math.hypot(f.vx[i] ?? 0, f.vy[i] ?? 0);
     if (velocidade > 22) {
@@ -520,7 +545,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
     // nasce montadinho, e continua respirando um pouco na tela
     // até parar, como o Obsidian.
     for (let i = 0; i < 150; i++) {
-      passoFisicaGrafo(novo, 0.55 * Math.pow(0.002, i / 150));
+      passoFisicaGrafo(novo, 0.55 * 0.002 ** (i / 150));
     }
     layoutCache = { dados: data, layout: novo };
     return novo;
@@ -536,10 +561,14 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
   const mundoRef = useRef<SVGGElement>(null);
   const zoomNivelRef = useRef<HTMLSpanElement>(null);
   const elementosNo = useRef(new Map<string, SVGGElement>());
-  const elementosAresta = useRef<
-    { ligacao: Ligacao; el: SVGLineElement }[]
-  >([]);
+  const elementosAresta = useRef<{ ligacao: Ligacao; el: SVGLineElement }[]>(
+    [],
+  );
   const vistaRef = useRef<VistaGrafo>({ ...grafoVista });
+  const initialViewRef = useRef({
+    vista: grafoVista,
+    cameraVersion: grafoCameraVersao,
+  });
   const focoRef = useRef<string | null>(grafoFoco);
   const selecionadoRef = useRef<string | null>(inicial);
   const hoverRef = useRef<string | null>(null);
@@ -606,10 +635,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
                 ? 4
                 : 5;
       svg.dataset.rotulos = String(nivel);
-      svg.style.setProperty(
-        "--grafo-fonte",
-        `${10.5 / Math.pow(vista.k, 0.72)}px`,
-      );
+      svg.style.setProperty("--grafo-fonte", `${10.5 / vista.k ** 0.72}px`);
       svg.style.setProperty("--grafo-linha", `${1.1 / Math.sqrt(vista.k)}px`);
     }
   }
@@ -626,7 +652,10 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
     for (const no of atual.nos) {
       elementosNo.current
         .get(no.id)
-        ?.setAttribute("transform", `translate(${no.x.toFixed(1)} ${no.y.toFixed(1)})`);
+        ?.setAttribute(
+          "transform",
+          `translate(${no.x.toFixed(1)} ${no.y.toFixed(1)})`,
+        );
     }
   }
 
@@ -714,7 +743,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
     const comeco = performance.now();
     const quadro = (agora: number) => {
       const t = Math.min(1, (agora - comeco) / duracao);
-      const suave = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const suave = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
       vistaRef.current = {
         k: inicio.k + (destino.k - inicio.k) * suave,
         x: inicio.x + (destino.x - inicio.x) * suave,
@@ -847,6 +876,30 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
     quadroFisicaRef.current = requestAnimationFrame(quadro);
   }
 
+  // Ações imperativas via ref: os efeitos abaixo rodam no
+  // nascimento do layout/listener e chamam sempre a versão
+  // atual, sem depender das funções recriadas a cada render.
+  const actionsRef = useRef({
+    posicionar,
+    atualizarDestaque,
+    aplicarVista,
+    salvar,
+    enquadrarNo,
+    aquecerFisica,
+    cancelarCamera,
+    zoom,
+  });
+  actionsRef.current = {
+    posicionar,
+    atualizarDestaque,
+    aplicarVista,
+    salvar,
+    enquadrarNo,
+    aquecerFisica,
+    cancelarCamera,
+    zoom,
+  };
+
   // Nascimento do grafo montado: posição, destaque e câmera na
   // vista salva (ou enquadrando o nó salvo), igual ao html.
   useEffect(() => {
@@ -858,22 +911,26 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
     if (!layout.porId.has(focoRef.current ?? "")) {
       focoRef.current = selecionadoRef.current;
     }
-    posicionar();
-    atualizarDestaque();
+    const actions = actionsRef.current;
+    const initialView = initialViewRef.current;
+    actions.posicionar();
+    actions.atualizarDestaque();
     if (
-      grafoCameraVersao === 2 &&
-      (grafoVista.k !== 1 || grafoVista.x !== 0 || grafoVista.y !== 0)
+      initialView.cameraVersion === 2 &&
+      (initialView.vista.k !== 1 ||
+        initialView.vista.x !== 0 ||
+        initialView.vista.y !== 0)
     ) {
-      vistaRef.current = { ...grafoVista };
-      aplicarVista();
-      salvar();
+      vistaRef.current = { ...initialView.vista };
+      actions.aplicarVista();
+      actions.salvar();
     } else {
-      enquadrarNo(selecionadoRef.current ?? layout.raiz.id, false);
-      salvar();
+      actions.enquadrarNo(selecionadoRef.current ?? layout.raiz.id, false);
+      actions.salvar();
     }
-    aquecerFisica(0.16);
+    actions.aquecerFisica(0.16);
     return () => {
-      cancelarCamera();
+      actionsRef.current.cancelarCamera();
       if (quadroFisicaRef.current) {
         cancelAnimationFrame(quadroFisicaRef.current);
         quadroFisicaRef.current = null;
@@ -881,7 +938,6 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
       alfaRef.current = 0;
     };
     // Só no nascimento do layout; o resto é imperativo via refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout]);
 
   // Roda do mouse dá zoom ancorado no cursor (listener não
@@ -894,11 +950,10 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
       const caixa = svg.getBoundingClientRect();
       const px = ((e.clientX - caixa.left) / caixa.width) * 900;
       const py = ((e.clientY - caixa.top) / caixa.height) * 560;
-      zoom(Math.exp(-e.deltaY * 0.0015), px, py);
+      actionsRef.current.zoom(Math.exp(-e.deltaY * 0.0015), px, py);
     };
     svg.addEventListener("wheel", aoRodar, { passive: false });
     return () => svg.removeEventListener("wheel", aoRodar);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout]);
 
   const ancestrais: NoLayout[] = [];
@@ -953,10 +1008,20 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
   const meta: [string, React.ReactNode][] = noAtual
     ? [
         ...(noAtual.caminho
-          ? [[en ? "path" : "caminho", <code key="c">{noAtual.caminho}</code>] as [string, React.ReactNode]]
+          ? [
+              [
+                en ? "path" : "caminho",
+                <code key="c">{noAtual.caminho}</code>,
+              ] as [string, React.ReactNode],
+            ]
           : []),
         ...(noAtual.pacote
-          ? [[en ? "package" : "pacote", <code key="p">{noAtual.pacote}</code>] as [string, React.ReactNode]]
+          ? [
+              [
+                en ? "package" : "pacote",
+                <code key="p">{noAtual.pacote}</code>,
+              ] as [string, React.ReactNode],
+            ]
           : []),
         [en ? "code files" : "arquivos de código", String(noAtual.arquivos)],
         ...(noAtual.linguagens.length
@@ -983,7 +1048,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
   const chips = (lista: NoLayout[]) => (
     <div className="grafo-filhos">
       {lista.map((item) => (
-        <button key={item.id} onClick={() => selecionar(item.id)}>
+        <button type="button" key={item.id} onClick={() => selecionar(item.id)}>
           {item.nome}
         </button>
       ))}
@@ -1006,6 +1071,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
       </div>
       <div className="grafo-barra">
         <button
+          type="button"
           className="pg-acao secundaria"
           id="grafo-voltar"
           disabled={!historicoTam && !noAtual?.pai}
@@ -1013,12 +1079,17 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
         >
           {en ? "← Back" : "← Voltar"}
         </button>
-        <nav className="grafo-trilha" id="grafo-trilha" aria-label={en ? "Graph" : "Grafo"}>
+        <nav
+          className="grafo-trilha"
+          id="grafo-trilha"
+          aria-label={en ? "Graph" : "Grafo"}
+        >
           {layout && noAtual ? (
             ancestrais.map((no, i) => (
               <Fragment key={no.id}>
                 {i ? <span className="separador">›</span> : null}
                 <button
+                  type="button"
                   data-trilha={no.id}
                   className={no.id === noAtual.id ? "atual" : undefined}
                   onClick={() => selecionar(no.id)}
@@ -1028,7 +1099,9 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
               </Fragment>
             ))
           ) : (
-            <button className="atual">brunosrz</button>
+            <button type="button" className="atual">
+              brunosrz
+            </button>
           )}
         </nav>
         <span className="grafo-busca">
@@ -1056,14 +1129,18 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
         </span>
         <span className="grafo-zoom">
           <button
+            type="button"
             id="grafo-zoom-menos"
             aria-label={t(idioma, "Diminuir zoom do grafo")}
             onClick={() => zoom(1 / 1.3, 450, 280, true)}
           >
             −
           </button>
-          <span ref={zoomNivelRef} id="grafo-zoom-nivel">100%</span>
+          <span ref={zoomNivelRef} id="grafo-zoom-nivel">
+            100%
+          </span>
           <button
+            type="button"
             id="grafo-zoom-mais"
             aria-label={t(idioma, "Aumentar zoom do grafo")}
             onClick={() => zoom(1.3, 450, 280, true)}
@@ -1071,6 +1148,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
             +
           </button>
           <button
+            type="button"
             id="grafo-centralizar"
             onClick={() => {
               if (!layout) return;
@@ -1193,8 +1271,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
                 y:
                   py -
                   (py - pinchRef.current.vista.y) * razao +
-                  ((centro.y - pinchRef.current.centro.y) / caixa.height) *
-                    560,
+                  ((centro.y - pinchRef.current.centro.y) / caixa.height) * 560,
               };
               aplicarVista();
               return;
@@ -1209,7 +1286,12 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
             const no = arrasto.noId
               ? layout?.porId.get(arrasto.noId)
               : undefined;
-            if (no && no.profundidade > 0 && arrasto.noX !== null && arrasto.noY !== null) {
+            if (
+              no &&
+              no.profundidade > 0 &&
+              arrasto.noX !== null &&
+              arrasto.noY !== null
+            ) {
               no.fixoX = arrasto.noX + dx / vistaRef.current.k;
               no.fixoY = arrasto.noY + dy / vistaRef.current.k;
               posicionar();
@@ -1260,7 +1342,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
               <g id="grafo-arestas">
                 {layout.ligacoes.map((ligacao, i) => (
                   <line
-                    key={i}
+                    key={ligacao.edgeKey}
                     data-aresta={i}
                     className={ligacao.tipo}
                     ref={(el) => {
@@ -1278,7 +1360,6 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
                     className={`no profundidade-${Math.min(no.profundidade, 5)}${no.tipo === "repo" ? " repo" : ""}${no.profundidade === 0 ? " centro" : ""}`}
                     data-no={no.id}
                     tabIndex={-1}
-                    role="button"
                     style={{ "--cor-no": corDoNo(no) } as React.CSSProperties}
                     aria-label={no.nome}
                     ref={(el) => {
@@ -1343,7 +1424,9 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
               ) : null}
               {deps.length ? (
                 <>
-                  <p className="pg-rotulo">{en ? "Depends on" : "Depende de"}</p>
+                  <p className="pg-rotulo">
+                    {en ? "Depends on" : "Depende de"}
+                  </p>
                   {chips(deps)}
                 </>
               ) : null}
@@ -1355,6 +1438,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
               ) : null}
               <div className="grafo-acoes">
                 <button
+                  type="button"
                   className="pg-acao"
                   onClick={() => enquadrarNo(noAtual.id)}
                 >

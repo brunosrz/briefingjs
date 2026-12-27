@@ -245,7 +245,7 @@
   height: 100%;
 }
 .playground #saida-xterm .xterm-viewport {
-  background: transparent !important;
+  background: transparent;
   scrollbar-width: thin;
   scrollbar-color: #34343a transparent;
 }
@@ -283,7 +283,7 @@
   height: 100%;
 }
 .playground #xterm .xterm-viewport {
-  background: transparent !important;
+  background: transparent;
   scrollbar-width: thin;
   scrollbar-color: #34343a transparent;
 }
@@ -415,17 +415,17 @@
 .playground #grafo-svg.tem-hover line.ligada-hover {
   opacity: 0.95;
 }
+.playground #grafo-svg .no {
+  cursor: pointer;
+  outline: 0;
+  transition: opacity 0.18s ease;
+}
 .playground #grafo-svg.tem-hover .no {
   opacity: 0.2;
 }
 .playground #grafo-svg.tem-hover .no.hover,
 .playground #grafo-svg.tem-hover .no.vizinho-hover {
   opacity: 1;
-}
-.playground #grafo-svg .no {
-  cursor: pointer;
-  outline: 0;
-  transition: opacity 0.18s ease;
 }
 .playground #grafo-svg .no circle {
   fill: color-mix(in srgb, var(--cor-no, #3399ff) 68%, #111113);
