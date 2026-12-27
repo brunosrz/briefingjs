@@ -20,13 +20,15 @@ export const lucideHandler: LibHandler<LucideState> = {
       node,
       "lucide",
       [],
-      [
-        textNode(
-          "span",
-          "lib-lucide-icon",
-          state.label ? `${state.icon} (${state.label})` : state.icon,
-          { "font-size": "12px" },
-        ),
-      ],
+      node.children.length > 0
+        ? node.children
+        : [
+            textNode(
+              "span",
+              "lib-lucide-icon",
+              state.label ? `${state.icon} (${state.label})` : state.icon,
+              { "font-size": "12px" },
+            ),
+          ],
     ),
 };
