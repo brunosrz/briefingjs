@@ -268,13 +268,22 @@ export function designLibState(node: CaptureNode): DesignLibStateBase {
   };
 }
 
-/** Emit shared by category handlers: meta line + selectable text. */
+/**
+ * Emit shared by category handlers. Structured DOM (captured
+ * children) ships as captured — hierarchy and geometry faithful,
+ * only the lib frame marks it. Flattening it into synthetic
+ * meta/text paragraphs loses structure and rects, and the
+ * decoded-.fig comparator rightly fails it (markdown/radix, CI
+ * #13). Synthetic meta + selectable text is only for collapsed
+ * nodes, where capture kept no children.
+ */
 export function categoryFrame(
   node: CaptureNode,
   kind: string,
   meta: readonly (string | null)[],
   text: string,
 ): CaptureNode {
+  if (node.children.length) return libFrame(node, kind, [], node.children);
   const line = meta.filter((part): part is string => Boolean(part)).join(" · ");
   return libFrame(
     node,

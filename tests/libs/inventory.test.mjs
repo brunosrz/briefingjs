@@ -100,6 +100,33 @@ describe("lib inventory registry", () => {
     expect(paraglide.locale).toBe("pt-BR");
   });
 
+  test("category emit preserves structured children, synthetic only collapsed", () => {
+    // Regressão sistêmica (markdown/radix no CI do #13): handler de
+    // categoria achatando DOM estruturado em p sintético perde
+    // hierarquia/geometria e reprova o comparador do .fig.
+    const structured = node({
+      classes: ["ant-menu"],
+      children: [
+        node({ tag: "ul", children: [node({ tag: "li", text: "Item" })] }),
+        node({ tag: "blockquote", text: "Citação" }),
+      ],
+    });
+    const emitted = handlerFor(structured).emit(
+      structured,
+      handlerFor(structured).extract(structured),
+    );
+    expect(emitted.children.map((child) => child.tag)).toEqual([
+      "ul",
+      "blockquote",
+    ]);
+    const collapsed = node({ classes: ["ant-menu"], text: "Menu" });
+    const collapsedEmitted = handlerFor(collapsed).emit(
+      collapsed,
+      handlerFor(collapsed).extract(collapsed),
+    );
+    expect(JSON.stringify(collapsedEmitted)).toContain("Menu");
+  });
+
   test("specific handlers win over generic tailwind", () => {
     const mui = node({
       classes: ["MuiButton-root", "bg-blue-500", "p-4", "flex"],
