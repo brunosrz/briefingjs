@@ -2514,7 +2514,13 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
     montadoRef.current = true;
     void iniciarMonaco();
     void iniciarSaida();
+    // Troca de idioma pós-hidratação (rehydrate na raiz roda
+    // depois dos efeitos filhos): reflete no modelo já montado.
+    const unsubscribe = useLab.subscribe((state, previous) => {
+      if (state.idioma !== previous.idioma) mostrarArquivo();
+    });
     return () => {
+      unsubscribe();
       geracaoRef.current++;
       montadoRef.current = false;
       guardarCodigosPendentes();
@@ -2532,7 +2538,7 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
       saidaFitRef.current = null;
       saidaPromessaRef.current = null;
     };
-  }, [iniciarMonaco, iniciarSaida]);
+  }, [iniciarMonaco, iniciarSaida, mostrarArquivo]);
 
   // Troca de arquivo/idioma reflete no editor já montado; o
   // placeholder da saída acompanha o idioma, como no labs/html.

@@ -29,7 +29,7 @@ import {
 } from "recharts";
 import { z } from "zod";
 import { frentes, linguagens, projetos, t } from "../data";
-import { useLab } from "../store";
+import { type Idioma, useLab } from "../store";
 import { Playground } from "./playground";
 
 const Logo = () => (
@@ -45,7 +45,11 @@ const Logo = () => (
   </svg>
 );
 
-export function Pagina() {
+export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
+  // Loader da rota manda no primeiro render (SSR = cliente);
+  // persist/?lang= pós-mount não pode divergir do SSR.
+  if (idiomaInicial && useLab.getState().idioma !== idiomaInicial)
+    useLab.setState({ idioma: idiomaInicial });
   const s = useLab();
   const { idioma, tema, set } = s;
   const [menu, setMenu] = useState(false);
