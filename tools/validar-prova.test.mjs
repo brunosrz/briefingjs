@@ -128,5 +128,5 @@ test("validador aponta pro layout atual (CLI, codec, saída do lab)", () => {
     CODEC_FIG_BUNDLE.endsWith(join("dist/old/builder/src/fig-bundle.js")),
   );
   assert.ok(saidaDoLab("html").endsWith(join("export/html")));
-  assert.ok(saidaDoLab("tanstack").endsWith(join("labs/tanstack/briefing")));
+  assert.ok(saidaDoLab("tanstack").endsWith(join("export/tanstack")));
 });
