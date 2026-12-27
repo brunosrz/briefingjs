@@ -24,6 +24,7 @@
   },
   "files": {
     "includes": [
+      "labs/**",
       "tests/**",
       "src/**",
       "server/**",
@@ -32,7 +33,16 @@
       "!**/dist",
       "!**/dist-test",
       "!**/node_modules",
-      "!**/test/fixtures"
+      "!**/test/fixtures",
+      "!**/routeTree.gen.ts",
+      "!labs/**/briefing",
+      "!labs/**/dist",
+      "!**/grafo.json",
+      "!**/.nuxt",
+      "!**/.output",
+      "!**/.svelte-kit",
+      "!**/.astro",
+      "!**/paraglide"
     ]
   },
   "css": {
