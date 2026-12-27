@@ -53,6 +53,13 @@ da captura; não são renders do `.fig`.
 
 ![Captura Playwright em tema escuro do site TanStack em viewport mobile](assets/pitch/tanstack-capture-mobile-dark.png)
 
+## Paleta gerada
+
+Esta paleta agrega cores identificadas pelo briefingjs no lab TanStack.
+As entradas `NaN` visíveis são um defeito do resultado atual.
+
+![Paleta gerada pelo briefingjs no lab TanStack](assets/pitch/palette-tanstack.jpg)
+
 ## Critério e próximos passos
 
 O critério principal é comparar a emissão lado a lado com o site real.
