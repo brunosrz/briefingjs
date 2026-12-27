@@ -555,8 +555,7 @@ class Gerador:
                             if a.suffix.lower() in LINGUAGENS
                         )
                         no["linguagens"] = [
-                            {"nome": n, "arquivos": q}
-                            for n, q in count.most_common(3)
+                            {"nome": n, "arquivos": q} for n, q in count.most_common(3)
                         ]
                         no["arquivos_lista"] = [a.name for a in arquivos][:12]
                 for modulo in modulos:
