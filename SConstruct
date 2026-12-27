@@ -11,7 +11,11 @@
 #   build-check builda os labs com Playwright (captura renderizada,
 #              retângulos reais) e verifica o .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO,
-#              geometria); sem navegador, falha — nada de fetch;
+#              geometria); com html e tanstack juntos, roda também
+#              a equivalência cruzada html×tanstack (conteúdo
+#              visível/semântico por tela/estado, oculto declarado
+#              à parte — tools/equivalencia-labs.mjs);
+#              sem navegador, falha — nada de fetch;
 #              sem rota roda em todos, com rota só naquele:
 #              scons build-check --tanstack ou scons build-check -- tanstack
 #              (aliases temporários: prova, validate)
@@ -398,7 +402,18 @@ def fazer_test(target, source, env):
         ["node", "old/figma/test-mock.js"],
         ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
-        ["bun", "test", "tests/briefingjs.test.mjs"],
+        # Captura/theme/compare-area/detect rodam aqui (e no npm test):
+        # nenhum teste existente fica fora do alvo test.
+        [
+            "bun",
+            "test",
+            "tests/briefingjs.test.mjs",
+            "tests/captura.test.mjs",
+            "tests/theme.test.mjs",
+            "tests/compare-area.test.mjs",
+            "tests/detect.test.mjs",
+            "tests/seguranca-gates.test.mjs",
+        ],
         ["node", "--test", "tests/bin-compilado.test.mjs"],
     ]
     for comando in passos:
@@ -406,6 +421,10 @@ def fazer_test(target, source, env):
         if codigo:
             return codigo
     for peca in PECAS_NODE:
+        if peca == ".":
+            # Raiz já rodou acima (mesma lista do npm test); repetir
+            # via bun run test só duplicaria a rodada.
+            continue
         if "test" in scripts_da_peca(peca):
             codigo = rodar(["bun", "run", "test"], cwd=peca)
             if codigo:
@@ -528,6 +547,15 @@ def fazer_build_check(target, source, env):
         codigo = rodar(["node", "tools/validar-prova.mjs", lab])
         if codigo:
             print(f"build-check do lab {lab} FALHOU")
+            return codigo
+    # Equivalência cruzada: mesmo site em html e tanstack tem que
+    # gerar o mesmo front visível/semântico por tela/estado
+    # (capture.states idêntico nos dois labs). Só quando os dois
+    # estão entre os escolhidos — lab sozinho não força o outro.
+    if "html" in escolhidos and "tanstack" in escolhidos:
+        codigo = rodar(["node", "tools/equivalencia-labs.mjs"])
+        if codigo:
+            print("build-check: equivalência html×tanstack FALHOU")
             return codigo
     print(f"build-check válido em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
     return 0

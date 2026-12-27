@@ -1,3 +1,4 @@
+import type { HTMLAttributes } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -15,19 +16,19 @@ const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "pdf", rotulo: "PDF" }, { id: "jogo", rotulo: "Jogo" },
 ];
 
-function Markdown() {
+function Markdown(props: HTMLAttributes<HTMLDivElement>) {
   const { idioma, markdown, set } = useLab();
   const fonte = markdown || markdownPadrao;
   return (
-    <div className="tab-painel pg-janela" data-painel="markdown">
+    <div className="tab-painel pg-janela" data-painel="markdown" {...props}>
       <div className="pg-topo"><span className="pg-titulo">~/brunosrz/playground/markdown</span><span className="pg-meta">{t(idioma, "ao vivo")}</span>
-        <button className="pg-acao secundaria" onClick={() => set({ markdown: "" })}>{t(idioma, "Resetar")}</button></div>
+        <button className="pg-acao secundaria" id="resetar-markdown" onClick={() => set({ markdown: "" })}>{t(idioma, "Resetar")}</button></div>
       <div className="markdown-grade">
         <div className="pg-subpainel"><p className="pg-rotulo">{t(idioma, "Fonte")}</p>
           <textarea id="markdown-fonte" rows={12} aria-label={t(idioma, "Markdown editável")} value={fonte}
             onChange={(e) => set({ markdown: e.target.value })} style={{ width: "100%" }} /></div>
         <div className="pg-subpainel"><p className="pg-rotulo">{t(idioma, "Prévia")}</p>
-          <div className="markdown-saida"><ReactMarkdown remarkPlugins={[remarkGfm]}>{fonte}</ReactMarkdown></div></div>
+          <div className="markdown-saida" id="markdown-saida"><ReactMarkdown remarkPlugins={[remarkGfm]}>{fonte}</ReactMarkdown></div></div>
       </div>
     </div>
   );
@@ -42,12 +43,12 @@ export function Playground() {
           <Tabs.Trigger key={a.id} value={a.id} data-aba={a.id}>{t(idioma, a.rotulo)}</Tabs.Trigger>
         ))}
       </Tabs.List>
-      <Tabs.Content value="editor"><Editor /></Tabs.Content>
-      <Tabs.Content value="terminal"><Terminal /></Tabs.Content>
-      <Tabs.Content value="grafo"><Grafo /></Tabs.Content>
-      <Tabs.Content value="markdown"><Markdown /></Tabs.Content>
-      <Tabs.Content value="pdf"><Pdf /></Tabs.Content>
-      <Tabs.Content value="jogo"><Jogo /></Tabs.Content>
+      <Tabs.Content value="editor" asChild><Editor /></Tabs.Content>
+      <Tabs.Content value="terminal" asChild><Terminal /></Tabs.Content>
+      <Tabs.Content value="grafo" asChild><Grafo /></Tabs.Content>
+      <Tabs.Content value="markdown" asChild><Markdown /></Tabs.Content>
+      <Tabs.Content value="pdf" asChild><Pdf /></Tabs.Content>
+      <Tabs.Content value="jogo" asChild><Jogo /></Tabs.Content>
     </Tabs.Root>
   );
 }

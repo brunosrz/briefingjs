@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes } from "react";
 import { t } from "../data";
 import { useLab, type Celula, type Idioma } from "../store";
 
@@ -90,7 +90,7 @@ function textos(idioma: Idioma) {
       };
 }
 
-export function Jogo() {
+export function Jogo(props: HTMLAttributes<HTMLDivElement>) {
   const idioma = useLab((s) => s.idioma);
   const jogo = useLab((s) => s.jogo);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -654,7 +654,7 @@ export function Jogo() {
 
   const volume = Math.round(jogo.volume * 100);
   return (
-    <div className="tab-painel pg-janela" data-painel="jogo">
+    <div className="tab-painel pg-janela" data-painel="jogo" {...props}>
       <div className="pg-topo">
         <span className="pg-titulo">{t(idioma, "~/brunosrz/playground/jogo")}</span>
         <span className="pg-meta">canvas</span>
@@ -726,7 +726,7 @@ export function Jogo() {
                 value={volume}
                 onChange={(e) => definirVolume(e.target.value)}
               />
-              <output id="jogo-volume-valor" htmlFor="jogo-volume">{volume}%</output>
+              <output id="jogo-volume-valor" htmlFor="jogo-volume">{`${volume}%`}</output>
             </label>
           </div>
           <div className="jogo-acoes">

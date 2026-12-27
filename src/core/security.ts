@@ -29,23 +29,71 @@ export interface SecurityFinding {
   message: string;
   /** Descrição redigida: tipo + tamanho, nunca o valor. */
   redacted: string;
+  /**
+   * Onde o padrão foi enxergado: bytes crus, texto decodificado do
+   * formato (.fig via lerFig, .aco UTF-16BE, PDF Tj, metadado JPG)
+   * ou fonte anterior à rasterização (SVG da paleta -> JPG).
+   */
+  via?: "raw" | "decoded" | "source";
 }
 
 export interface ArtifactInput {
   path: string;
   content: string | Uint8Array;
+  /**
+   * Textos já decodificados por quem conhece o formato (ex.: strings
+   * do .fig relido com lerFig). A varredura soma os decodificados
+   * que ela mesma sabe extrair (.aco/.pdf/.jpg) — segredo que só
+   * aparece depois de decodificar não escapa.
+   */
+  decodedTexts?: string[];
+  /** Fonte textual anterior à rasterização (ex.: SVG que virou JPG). */
+  sourceText?: string;
 }
+
+/** Como a procedência do asset foi estabelecida — nunca inventada. */
+export type AssetClassification =
+  | "declared"
+  | "project-file"
+  | "generated"
+  | "embedded"
+  | "remote"
+  | "font-reference"
+  | "system"
+  | "unknown";
 
 export interface AssetInput {
   id?: string;
   path?: string;
   src?: string;
   name?: string;
+  /** imagem | fonte | background | icone | outro (rótulo livre). */
+  kind?: string;
   origin?: string;
   license?: string;
   source?: string;
   /** Licença conhecida mas que proíbe redistribuir (ex.: uso interno). */
   redistributable?: boolean;
+  /**
+   * Evidência observada na coleta (arquivo no projeto/output, canvas
+   * renderizado, declaração na config...). Sem evidência nem
+   * declaração, a classificação é unknown/remote e bloqueia.
+   */
+  evidence?: string;
+  classification?: AssetClassification;
+  /**
+   * false = só referência (nome de fonte no .fig, sem arquivo
+   * embutido): desconhecido vira aviso, não bloqueio de
+   * redistribuição — não há bytes pra redistribuir.
+   */
+  embedded?: boolean;
+}
+
+export interface ClassifiedAsset extends AssetInput {
+  classification: AssetClassification;
+  originKnown: boolean;
+  licenseKnown: boolean;
+  evidence: string;
 }
 
 export interface SecurityOptions {
@@ -60,6 +108,11 @@ export interface SecurityReport {
   findings: SecurityFinding[];
   scannedFiles: number;
   scannedBytes: number;
+  /** Conjunto exato varrido (ordenado): manifesto/bundle/gabarito/
+   * compare-report inclusos — quem emite confere com assertScannedPaths. */
+  scannedPaths: string[];
+  /** Assets classificados por evidência (origem nunca inventada). */
+  assets: ClassifiedAsset[];
   blocking: number;
   warnings: number;
   /** true quando algum achado bloqueia entregar/redistribuir o artefato. */
@@ -83,7 +136,8 @@ const PATTERNS: Pattern[] = [
   },
   {
     kind: "github-token",
-    regex: /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+    regex:
+      /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
     describe: (m) => `token GitHub (${m[0].length} chars, valor omitido)`,
   },
   {
@@ -94,18 +148,21 @@ const PATTERNS: Pattern[] = [
   {
     kind: "bearer-token",
     regex: /\bBearer\s+([A-Za-z0-9._~+/=-]{16,})/g,
-    describe: (m) => `Bearer token (${(m[1] ?? "").length} chars, valor omitido)`,
+    describe: (m) =>
+      `Bearer token (${(m[1] ?? "").length} chars, valor omitido)`,
   },
   {
     kind: "password-in-url",
     regex: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:([^\s/@]{3,})@/gi,
-    describe: (m) => `senha embutida em URL (${(m[1] ?? "").length} chars, valor omitido)`,
+    describe: (m) =>
+      `senha embutida em URL (${(m[1] ?? "").length} chars, valor omitido)`,
   },
   {
     kind: "generic-secret-assignment",
     regex:
       /\b(?:api[_-]?key|apikey|secret|token|password|passwd|senha|client[_-]?secret|access[_-]?key)\b\s*[:=]\s*["']([^"'\s]{8,})["']/gi,
-    describe: (m) => `atribuição de segredo (${(m[1] ?? "").length} chars, valor omitido)`,
+    describe: (m) =>
+      `atribuição de segredo (${(m[1] ?? "").length} chars, valor omitido)`,
   },
   {
     kind: "jwt",
@@ -125,7 +182,8 @@ const PATTERNS: Pattern[] = [
   {
     kind: "google-api-key",
     regex: /AIza[A-Za-z0-9_-]{35}\b/g,
-    describe: (m) => `chave de API Google (${m[0].length} chars, valor omitido)`,
+    describe: (m) =>
+      `chave de API Google (${m[0].length} chars, valor omitido)`,
   },
   {
     kind: "npm-token",
@@ -149,8 +207,307 @@ function isPlaceholder(value: string): boolean {
   return PLACEHOLDER.test(v) || v.includes("${") || v.startsWith("process.env");
 }
 
-/** Varre um artefato. Binário é decodificado como latin1 só pra
- * achar padrão ASCII — o valor nunca volta no achado. */
+// ---------------------------------------------------------------------------
+// Decodificação por formato: o segredo pode não existir nos bytes
+// crus e existir no texto que o formato carrega — nome de cor em
+// UTF-16BE no .aco, string escapada/quebrada em operadores Tj/TJ no
+// PDF, metadado APPn/COM no JPG, strings do .fig relido (quem emite
+// passa via decodedTexts, com lerFig). Varredura que só olha byte
+// cru chama isso de limpo; aqui não.
+// ---------------------------------------------------------------------------
+
+function utf16be(bytes: Uint8Array, inicio: number, chars: number): string {
+  let texto = "";
+  for (let i = 0; i < chars; i++) {
+    const hi = bytes[inicio + i * 2] ?? 0;
+    const lo = bytes[inicio + i * 2 + 1] ?? 0;
+    texto += String.fromCharCode((hi << 8) | lo);
+  }
+  return texto.replace(/\0+$/, "");
+}
+
+/** Nomes da seção v2 do .aco (UTF-16BE com \0), na ordem do arquivo. */
+export function decodeAcoNames(bytes: Uint8Array): string[] {
+  const nomes: string[] = [];
+  const u16 = (i: number) => ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
+  const u32 = (i: number) =>
+    ((bytes[i] ?? 0) << 24) |
+    ((bytes[i + 1] ?? 0) << 16) |
+    ((bytes[i + 2] ?? 0) << 8) |
+    (bytes[i + 3] ?? 0);
+  let pos = 0;
+  for (let secao = 0; secao < 2 && pos + 4 <= bytes.length; secao++) {
+    const versao = u16(pos);
+    const total = u16(pos + 2);
+    pos += 4;
+    for (let i = 0; i < total; i++) {
+      pos += 10; // espaço de cor + 4 canais de 16 bits
+      if (versao === 2) {
+        if (pos + 4 > bytes.length) return nomes;
+        const chars = u32(pos);
+        pos += 4;
+        if (chars > 0 && chars < 100_000 && pos + chars * 2 <= bytes.length)
+          nomes.push(utf16be(bytes, pos, chars));
+        pos += chars * 2;
+      }
+      if (pos > bytes.length) return nomes;
+    }
+  }
+  return nomes;
+}
+
+function unescapePdfString(bruto: string): string {
+  return bruto.replace(
+    /\\([nrtbf()\\]|[0-7]{1,3}|\r?\n|.)/g,
+    (_m, esc: string) => {
+      switch (esc) {
+        case "n":
+          return "\n";
+        case "r":
+          return "\r";
+        case "t":
+          return "\t";
+        case "b":
+          return "\b";
+        case "f":
+          return "\f";
+        case "(":
+          return "(";
+        case ")":
+          return ")";
+        case "\\":
+          return "\\";
+        default:
+          if (/^[0-7]+$/.test(esc))
+            return String.fromCharCode(parseInt(esc, 8));
+          if (/^\r?\n$/.test(esc)) return "";
+          return esc;
+      }
+    },
+  );
+}
+
+/**
+ * Texto dos operadores Tj/TJ/'/" do PDF: strings literais com
+ * unescape e hexadecimais, unidas na ordem — segredo quebrado em
+ * dois Tj ou escapado com \( \) \101 volta a ser um texto só.
+ * Também devolve as strings soltas (metadado /Title etc.).
+ */
+export function decodePdfText(bytes: Uint8Array): string[] {
+  const bruto = new TextDecoder("latin1").decode(bytes);
+  const textos: string[] = [];
+  const strings: string[] = [];
+  // String literal PDF: parênteses aninhados e escapes.
+  const literal = (inicio: number): { texto: string; fim: number } => {
+    let profundidade = 1;
+    let atual = "";
+    for (let i = inicio + 1; i < bruto.length; i++) {
+      const c = bruto[i] ?? "";
+      if (c === "\\") {
+        atual += bruto.slice(i, i + 2);
+        i++;
+      } else if (c === "(") {
+        profundidade++;
+        atual += c;
+      } else if (c === ")") {
+        profundidade--;
+        if (profundidade === 0)
+          return { texto: unescapePdfString(atual), fim: i };
+        atual += c;
+      } else atual += c;
+    }
+    return { texto: unescapePdfString(atual), fim: bruto.length };
+  };
+  let unido = "";
+  for (let i = 0; i < bruto.length; i++) {
+    const c = bruto[i];
+    if (c === "(") {
+      const { texto, fim } = literal(i);
+      strings.push(texto);
+      // Só entra na união se é operando de Tj/TJ/'/" (logo depois).
+      const depois = bruto.slice(fim + 1, fim + 24);
+      if (
+        /^\s*(?:Tj|'|")/.test(depois) ||
+        /^\s*-?\d+(?:\.\d+)?\s*(?:\(|<)/.test(depois) ||
+        (unido !== "" && /^\s*\]\s*TJ/.test(depois))
+      )
+        unido += texto;
+      i = fim;
+    } else if (c === "<" && bruto[i + 1] !== "<") {
+      const fim = bruto.indexOf(">", i);
+      if (fim > i) {
+        const hex = bruto.slice(i + 1, fim).replace(/\s+/g, "");
+        if (/^[0-9a-fA-F]+$/.test(hex) && hex.length % 2 === 0) {
+          let texto = "";
+          for (let j = 0; j < hex.length; j += 2)
+            texto += String.fromCharCode(parseInt(hex.slice(j, j + 2), 16));
+          // UTF-16BE com BOM é o metadado padrão do PDF.
+          if (texto.startsWith("\xfe\xff")) {
+            let decodificado = "";
+            for (let j = 2; j + 1 < texto.length; j += 2)
+              decodificado += String.fromCharCode(
+                (texto.charCodeAt(j) << 8) | texto.charCodeAt(j + 1),
+              );
+            texto = decodificado;
+          }
+          strings.push(texto);
+          const depois = bruto.slice(fim + 1, fim + 24);
+          if (/^\s*(?:Tj|'|")/.test(depois)) unido += texto;
+        }
+        i = fim;
+      }
+    }
+  }
+  if (unido) textos.push(unido);
+  textos.push(...strings);
+  return textos;
+}
+
+/** Metadados textuais do JPG: segmentos APPn e COM (EXIF/XMP/IPTC). */
+export function decodeJpegMetadata(bytes: Uint8Array): string[] {
+  const textos: string[] = [];
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return textos;
+  let pos = 2;
+  while (pos + 4 <= bytes.length) {
+    if (bytes[pos] !== 0xff) break;
+    const marcador = bytes[pos + 1] ?? 0;
+    if (marcador === 0xda || marcador === 0xd9) break; // SOS/EOI: resto é pixel
+    const tamanho = ((bytes[pos + 2] ?? 0) << 8) | (bytes[pos + 3] ?? 0);
+    if (tamanho < 2 || pos + 2 + tamanho > bytes.length) break;
+    const segmento = bytes.subarray(pos + 4, pos + 2 + tamanho);
+    if ((marcador >= 0xe0 && marcador <= 0xef) || marcador === 0xfe) {
+      textos.push(new TextDecoder("latin1").decode(segmento));
+      // EXIF/XP* e comentários podem vir em UTF-16LE/BE.
+      for (const rotulo of ["utf-16le", "utf-16be"] as const) {
+        try {
+          textos.push(new TextDecoder(rotulo).decode(segmento));
+        } catch {
+          // rótulo não suportado: o latin1 já cobre o ASCII.
+        }
+      }
+    }
+    pos += 2 + tamanho;
+  }
+  return textos;
+}
+
+/** Textos decodificados que a varredura sabe extrair sozinha. */
+export function decodedTextsOf(artifact: ArtifactInput): string[] {
+  const textos = [...(artifact.decodedTexts ?? [])];
+  if (typeof artifact.content === "string") return textos;
+  const nome = artifact.path.toLowerCase();
+  if (nome.endsWith(".aco")) textos.push(...decodeAcoNames(artifact.content));
+  else if (nome.endsWith(".pdf"))
+    textos.push(...decodePdfText(artifact.content));
+  else if (nome.endsWith(".jpg") || nome.endsWith(".jpeg"))
+    textos.push(...decodeJpegMetadata(artifact.content));
+  return textos;
+}
+
+/**
+ * Redige segredos de um texto qualquer (ex.: texto do nó em
+ * contrastFailures, aviso propagado): o relatório aponta o nó sem
+ * republicar o valor que a varredura acabou de bloquear.
+ */
+export function redactSecrets(texto: string): string {
+  let saida = texto;
+  for (const pattern of PATTERNS) {
+    pattern.regex.lastIndex = 0;
+    saida = saida.replace(pattern.regex, (m, ...grupos: unknown[]) => {
+      const capturado = typeof grupos[0] === "string" ? grupos[0] : m;
+      if (pattern.kind !== "private-key" && isPlaceholder(capturado)) return m;
+      if (pattern.kind === "password-in-url")
+        return m.replace(capturado, "[redigido]");
+      if (pattern.kind === "generic-secret-assignment")
+        return m.replace(capturado, "[redigido]");
+      if (pattern.kind === "bearer-token") return "Bearer [redigido]";
+      return "[redigido]";
+    });
+  }
+  saida = saida.replace(
+    /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH)[A-Z0-9_]*)\s*=\s*(\S+)/g,
+    (m, chave: string, valor: string) =>
+      isPlaceholder(valor) ? m : `${chave}=[redigido]`,
+  );
+  saida = saida
+    .split("\n")
+    .map((linha) => {
+      const m = linha.match(ENV_KEY);
+      return m?.[1] && m[2] && !isPlaceholder(m[2])
+        ? `${m[1]}=[redigido]`
+        : linha;
+    })
+    .join("\n");
+  return saida;
+}
+
+function scanText(
+  artifact: ArtifactInput,
+  text: string,
+  via: NonNullable<SecurityFinding["via"]>,
+  findings: SecurityFinding[],
+): void {
+  const vistos = new Set(
+    findings.map((f) => `${f.kind}|${f.redacted}|${f.path}`),
+  );
+  const adicionar = (achado: SecurityFinding) => {
+    const chave = `${achado.kind}|${achado.redacted}|${achado.path}`;
+    if (vistos.has(chave)) return;
+    vistos.add(chave);
+    findings.push(achado);
+  };
+  for (const pattern of PATTERNS) {
+    pattern.regex.lastIndex = 0;
+    for (const m of text.matchAll(pattern.regex)) {
+      const captured = m[1] ?? m[0];
+      if (pattern.kind !== "private-key" && isPlaceholder(captured)) continue;
+      const linha = lineOf(text, m.index ?? 0);
+      adicionar({
+        kind: pattern.kind,
+        severity: "blocking",
+        path: artifact.path,
+        line: linha,
+        message:
+          `${pattern.describe(m)} em ${artifact.path}:${linha}` +
+          (via === "decoded"
+            ? " (texto decodificado do formato)"
+            : via === "source"
+              ? " (fonte anterior à rasterização)"
+              : "") +
+          " — remover da fonte e rotacionar o segredo",
+        redacted: pattern.describe(m),
+        via,
+      });
+    }
+  }
+  // Linhas estilo .env (CHAVE_SECRETA=valor) mesmo fora de .env:
+  // é assim que env de build vaza pra dentro de bundle/prova.
+  text.split("\n").forEach((linha, idx) => {
+    const m = linha.match(ENV_KEY);
+    if (!m?.[1] || !m[2] || isPlaceholder(m[2])) return;
+    if (
+      findings.some(
+        (f) => f.line === idx + 1 && f.path === artifact.path && f.via === via,
+      )
+    )
+      return;
+    adicionar({
+      kind: "env-leak",
+      severity: "blocking",
+      path: artifact.path,
+      line: idx + 1,
+      message: `variável de ambiente secreta ${m[1]} com valor em ${artifact.path}:${idx + 1} (valor omitido)`,
+      redacted: `${m[1]}=<omitido, ${m[2].trim().length} chars>`,
+      via,
+    });
+  });
+}
+
+/**
+ * Varre um artefato nas três vias: bytes crus (latin1, padrão
+ * ASCII), texto decodificado do formato e fonte pré-rasterização.
+ * O valor nunca volta no achado.
+ */
 export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
   const text =
@@ -158,8 +515,9 @@ export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
       ? artifact.content
       : new TextDecoder("latin1").decode(artifact.content);
   const base = artifact.path.replace(/\\/g, "/").split("/").pop() ?? "";
-  const isEnvFile = /^\.env(\..+)?$/.test(base) && !/\.example$|\.sample$|\.template$/.test(base);
-
+  const isEnvFile =
+    /^\.env(\..+)?$/.test(base) &&
+    !/\.example$|\.sample$|\.template$/.test(base);
   if (isEnvFile) {
     findings.push({
       kind: "env-leak",
@@ -168,42 +526,14 @@ export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
       line: 1,
       message: `arquivo ${base} dentro dos artefatos emitidos: .env não vai junto do Figma`,
       redacted: ".env vazado (conteúdo omitido)",
+      via: "raw",
     });
   }
-
-  for (const pattern of PATTERNS) {
-    pattern.regex.lastIndex = 0;
-    for (const m of text.matchAll(pattern.regex)) {
-      const captured = m[1] ?? m[0];
-      if (pattern.kind !== "private-key" && isPlaceholder(captured)) continue;
-      findings.push({
-        kind: pattern.kind,
-        severity: "blocking",
-        path: artifact.path,
-        line: lineOf(text, m.index ?? 0),
-        message: `${pattern.describe(m)} em ${artifact.path}:${lineOf(text, m.index ?? 0)} — remover da fonte e rotacionar o segredo`,
-        redacted: pattern.describe(m),
-      });
-    }
-  }
-
-  // Linhas estilo .env (CHAVE_SECRETA=valor) mesmo fora de .env:
-  // é assim que env de build vaza pra dentro de bundle/prova.
-  const lines = text.split("\n");
-  lines.forEach((linha, idx) => {
-    const m = linha.match(ENV_KEY);
-    if (!m?.[1] || !m[2] || isPlaceholder(m[2])) return;
-    if (findings.some((f) => f.line === idx + 1 && f.path === artifact.path)) return;
-    findings.push({
-      kind: "env-leak",
-      severity: "blocking",
-      path: artifact.path,
-      line: idx + 1,
-      message: `variável de ambiente secreta ${m[1]} com valor em ${artifact.path}:${idx + 1} (valor omitido)`,
-      redacted: `${m[1]}=<omitido, ${m[2].trim().length} chars>`,
-    });
-  });
-
+  scanText(artifact, text, "raw", findings);
+  for (const decodificado of decodedTextsOf(artifact))
+    scanText(artifact, decodificado, "decoded", findings);
+  if (artifact.sourceText)
+    scanText(artifact, artifact.sourceText, "source", findings);
   return findings;
 }
 
@@ -211,15 +541,89 @@ const UNKNOWN_ORIGIN =
   /^(unknown|desconhecid[ao]|none|n\/a|sem origem|sem licen[çc]a|-|\?+)$/i;
 
 function knownValue(v: string | undefined): boolean {
-  return typeof v === "string" && v.trim() !== "" && !UNKNOWN_ORIGIN.test(v.trim());
+  return (
+    typeof v === "string" && v.trim() !== "" && !UNKNOWN_ORIGIN.test(v.trim())
+  );
+}
+
+const GENERIC_FONTS =
+  /^(sans-serif|serif|monospace|cursive|fantasy|system-ui|ui-sans-serif|ui-serif|ui-monospace|ui-rounded|-apple-system|blinkmacsystemfont|segoe ui|helvetica( neue)?|arial|times( new roman)?|courier( new)?|georgia|verdana|tahoma|trebuchet ms|apple color emoji|segoe ui emoji|noto color emoji)$/i;
+
+/**
+ * Classifica o asset pela evidência disponível — nunca inventa
+ * origem a partir do formato da URL:
+ * - declared: origem/licença/fonte declaradas (config sites[].assets[]
+ *   ou quem chama); é a palavra do dono do projeto, registrada.
+ * - project-file/generated/embedded/system: evidência observada na
+ *   coleta (arquivo dentro do projeto/output servido, canvas/screenshot
+ *   renderizado, data: embutido no fonte do projeto, fonte genérica
+ *   de sistema só referenciada pelo nome).
+ * - remote: URL http(s) sem declaração — o host é evidência de onde
+ *   baixou, não de licença; bloqueia.
+ * - unknown: sem evidência nem declaração; bloqueia (embutido) ou
+ *   avisa (só referência, embedded: false).
+ */
+export function classifyAsset(asset: AssetInput): ClassifiedAsset {
+  const src = asset.src ?? asset.path ?? "";
+  const declared = [asset.origin, asset.license, asset.source].some(knownValue);
+  const licenseKnown = knownValue(asset.license);
+  let classification = asset.classification;
+  let evidence = asset.evidence ?? "";
+  if (!classification) {
+    if (declared) {
+      classification = "declared";
+      evidence ||= `declarado: ${[asset.origin, asset.license, asset.source].filter(knownValue).join(" · ")}`;
+    } else if (/^canvas:/i.test(src)) {
+      classification = "generated";
+      evidence ||= "canvas renderizado pela própria página capturada";
+    } else if (/^data:/i.test(src)) {
+      classification = "embedded";
+      evidence ||= "data: embutido no código/artefato do projeto";
+    } else if (/^https?:\/\//i.test(src)) {
+      classification = "remote";
+      evidence ||= `baixado de ${src.split("/").slice(0, 3).join("/")} sem declaração de licença`;
+    } else if (
+      asset.kind === "fonte" &&
+      GENERIC_FONTS.test((asset.name ?? src).trim())
+    ) {
+      classification = "system";
+      evidence ||= "fonte genérica/de sistema, só referenciada pelo nome";
+    } else if (asset.kind === "fonte") {
+      classification = "font-reference";
+      evidence ||=
+        "família referenciada pelo nome; arquivo da fonte não é embutido na emissão";
+    } else {
+      classification = "unknown";
+      evidence ||= "sem evidência de procedência na coleta e sem declaração";
+    }
+  }
+  const originKnown =
+    declared ||
+    classification === "project-file" ||
+    classification === "generated" ||
+    classification === "embedded" ||
+    classification === "system";
+  return {
+    ...asset,
+    classification,
+    originKnown,
+    licenseKnown,
+    evidence: evidence || "sem evidência registrada",
+  };
+}
+
+export function classifyAssets(assets: AssetInput[]): ClassifiedAsset[] {
+  return assets.map(classifyAsset);
 }
 
 /**
  * Licença/procedência de asset (issue #4 §8): asset sem origem
- * conhecida bloqueia redistribuição — imagem/SVG/fonte que entrou no
- * build sem procedência não vai pro Figma/cliente como se fosse do
- * projeto. Origem conhecida mas `redistributable: false` também
- * bloqueia. Configurável só pra rebaixar a aviso/ignorar de forma
+ * conhecida por evidência ou declaração bloqueia redistribuição —
+ * imagem/SVG/fonte/background que entrou no build sem procedência
+ * não vai pro Figma/cliente como se fosse do projeto. Remoto sem
+ * declaração bloqueia (baixar não é ter licença); referência de
+ * fonte sem arquivo embutido avisa. `redistributable: false`
+ * bloqueia mesmo com origem conhecida. Rebaixar só de forma
  * declarada (`unknownAsset`), nunca em silêncio.
  */
 export function checkAssetLicenses(
@@ -228,8 +632,10 @@ export function checkAssetLicenses(
 ): SecurityFinding[] {
   const mode = opts.unknownAsset ?? "blocking";
   const findings: SecurityFinding[] = [];
-  for (const asset of assets) {
-    const label = asset.path ?? asset.src ?? asset.name ?? asset.id ?? "(sem nome)";
+  for (const bruto of assets) {
+    const asset = classifyAsset(bruto);
+    const label =
+      asset.path ?? asset.src ?? asset.name ?? asset.id ?? "(sem nome)";
     if (asset.redistributable === false) {
       findings.push({
         kind: "asset-license",
@@ -241,20 +647,22 @@ export function checkAssetLicenses(
       });
       continue;
     }
+    if (asset.originKnown || asset.licenseKnown) continue;
     if (mode === "ignore") continue;
-    const known = [asset.origin, asset.license, asset.source].some(knownValue);
-    if (known) continue;
-    const remote = typeof asset.src === "string" && /^https?:\/\//i.test(asset.src);
+    const soReferencia =
+      asset.embedded === false || asset.classification === "font-reference";
     findings.push({
       kind: "asset-license",
-      severity: mode,
+      severity: soReferencia && mode === "blocking" ? "warning" : mode,
       path: label,
       line: null,
       message:
-        `asset sem origem/licença conhecida: ${label}` +
-        (remote ? " (remoto: baixar não é ter licença)" : "") +
-        " — declarar procedência antes de emitir/redistribuir pro Figma",
-      redacted: "origem desconhecida",
+        `asset sem origem/licença conhecida (${asset.classification}: ${asset.evidence}): ${label}` +
+        (asset.classification === "remote"
+          ? " (remoto: baixar não é ter licença)"
+          : "") +
+        " — declarar em sites[].assets[] no briefingjs.json antes de emitir/redistribuir pro Figma",
+      redacted: `origem desconhecida (${asset.classification})`,
     });
   }
   return findings;
@@ -281,8 +689,9 @@ export function redistributionGate(
 
 /**
  * Varredura completa: artefatos + assets. ok = nenhum bloqueante.
- * Binário (.fig/.pdf) também é varrido (latin1, padrão ASCII): quem
- * chama não pode filtrar binário pra fora e chamar isso de varredura.
+ * Binário também é varrido (cru + decodificado): quem chama não
+ * pode filtrar .fig/.pdf/.aco/.jpg pra fora e chamar isso de
+ * varredura. scannedPaths registra o conjunto exato.
  */
 export function scanArtifacts(
   artifacts: ArtifactInput[],
@@ -302,11 +711,38 @@ export function scanArtifacts(
     scannedFiles: scanned.length,
     scannedBytes: scanned.reduce(
       (total, a) =>
-        total + (typeof a.content === "string" ? a.content.length : a.content.length),
+        total +
+        (typeof a.content === "string"
+          ? new TextEncoder().encode(a.content).length
+          : a.content.length),
       0,
     ),
+    scannedPaths: [...new Set(scanned.map((a) => a.path))].sort(),
+    assets: classifyAssets(assets),
     blocking,
     warnings: findings.length - blocking,
     redistributionBlocked: blocking > 0,
   };
+}
+
+/**
+ * O conjunto varrido tem que ser o conjunto emitido — manifesto,
+ * bundle, gabarito e compare-report inclusos. Faltou arquivo na
+ * varredura, é erro de emissão, não detalhe: lança nomeando o que
+ * ficou fora (e o que foi varrido sem ser emitido).
+ */
+export function assertScannedPaths(
+  report: SecurityReport,
+  expectedPaths: string[],
+): void {
+  const esperado = [...new Set(expectedPaths)].sort();
+  const varrido = report.scannedPaths;
+  const faltando = esperado.filter((p) => !varrido.includes(p));
+  const sobrando = varrido.filter((p) => !esperado.includes(p));
+  if (faltando.length || sobrando.length)
+    throw new Error(
+      "varredura de segurança não cobriu o conjunto emitido" +
+        (faltando.length ? `; fora da varredura: ${faltando.join(", ")}` : "") +
+        (sobrando.length ? `; varrido sem emitir: ${sobrando.join(", ")}` : ""),
+    );
 }

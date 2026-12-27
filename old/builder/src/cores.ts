@@ -1,7 +1,8 @@
 // Exportação da paleta capturada nos formatos que o mercado usa
 // (o zip do Export to Figma que o Bruno mandou é a régua):
 // figma-colors.json, adobe-swatch.aco, sketch.sketchpalette,
-// palette.svg, palette.pdf, palette.jpg e README.md — mesmos
+// palette.svg, palette.pdf e README.md (palette.jpg é opt-in fora
+// do núcleo: rasterizar exige navegador e não prova o .fig) — mesmos
 // nomes e estrutura, gerados da captura real do builder.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -760,7 +761,11 @@ export function palettePdf(paleta: Paleta, fonte: string): Buffer {
   return gerarPdf([{ largura, altura, conteudo }]);
 }
 
-function readmePaleta(paleta: Paleta, fonte: string): string {
+function readmePaleta(
+  paleta: Paleta,
+  fonte: string,
+  jpgGerado: boolean,
+): string {
   return `# Color palette export
 
 Captured from \`${fonte}\` via the briefingjs builder.
@@ -776,10 +781,14 @@ Open in any browser or Illustrator/Figma. Resolution-independent.
 
 ### \`palette.pdf\`
 Vector PDF version of the palette grid. Print-ready.
-
+${
+  jpgGerado
+    ? `
 ### \`palette.jpg\`
-Raster JPG of the palette — handy for previews, Slack/Notion sharing.
-
+Raster JPG of the palette (opt-in) — handy for previews, Slack/Notion sharing.
+`
+    : ""
+}
 ### \`figma-colors.json\`
 JSON with all colors and gradients. Drop into Figma using a plugin like
 "Figma JSON to Variables" or read manually.
@@ -848,6 +857,7 @@ export async function exportarPaleta(
   bundle: Bundle,
   pasta: string,
   fonte: string,
+  opcoes: { jpg?: boolean } = {},
 ): Promise<{ arquivos: string[]; avisos: string[] }> {
   const paleta = coletarPaleta(bundle);
   mkdirSync(pasta, { recursive: true });
@@ -858,7 +868,6 @@ export async function exportarPaleta(
     ["sketch.sketchpalette", sketchPalette(paleta)],
     ["palette.svg", svg],
     ["palette.pdf", palettePdf(paleta, fonte)],
-    ["README.md", readmePaleta(paleta, fonte)],
   ];
   const gravados: string[] = [];
   for (const [nome, conteudo] of arquivos) {
@@ -866,11 +875,22 @@ export async function exportarPaleta(
     gravados.push(nome);
   }
   const avisos: string[] = [];
-  if (await paletteJpg(svg, join(pasta, "palette.jpg")))
-    gravados.push("palette.jpg");
-  else
-    avisos.push(
-      "palette.jpg não gerado: Playwright/Chromium indisponível pra rasterizar a grade",
-    );
+  // JPG fora do núcleo: só com opt-in explícito, e o README só
+  // anuncia o arquivo que realmente foi gerado.
+  let jpgGerado = false;
+  if (opcoes.jpg) {
+    if (await paletteJpg(svg, join(pasta, "palette.jpg"))) {
+      gravados.push("palette.jpg");
+      jpgGerado = true;
+    } else
+      avisos.push(
+        "palette.jpg não gerado (opt-in ligado): Playwright/Chromium indisponível pra rasterizar a grade",
+      );
+  }
+  writeFileSync(
+    join(pasta, "README.md"),
+    readmePaleta(paleta, fonte, jpgGerado),
+  );
+  gravados.push("README.md");
   return { arquivos: gravados, avisos };
 }

@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "assetDeclaration": {
+      "additionalProperties": false,
+      "description": "Declaração de procedência de asset pro gate de licença: origem nunca é inventada a partir da URL; sem declaração e sem evidência de coleta, asset embutido bloqueia a emissão.",
+      "properties": {
+        "kind": {
+          "description": "imagem | fonte | background | icone (rótulo livre).",
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "match": {
+          "description": "src/path/nome exato ou glob simples com * (ex.: https://fonts.gstatic.com/*).",
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "redistributable": {
+          "description": "false = licença proíbe redistribuir; bloqueia mesmo declarado.",
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "match"
+      ],
+      "type": "object"
+    },
     "breakpoints": {
       "items": {
         "additionalProperties": false,
@@ -16,7 +47,11 @@
             "type": "number"
           }
         },
-        "required": ["name", "width", "height"],
+        "required": [
+          "name",
+          "width",
+          "height"
+        ],
         "type": "object"
       },
       "minItems": 1,
@@ -32,6 +67,10 @@
         "astro",
         "sveltekit",
         "angular",
+        "remix",
+        "solid",
+        "qwik",
+        "vinext",
         "html",
         "unknown"
       ],
@@ -43,8 +82,13 @@
       "properties": {
         "animation": {
           "default": "freeze",
-          "description": "freeze pausa animações em 0; sample pausa em animationSampleMs; live captura como está.",
-          "enum": ["freeze", "sample", "live"],
+          "description": "freeze pausa em 0; sample pausa em animationSampleMs; end busca o fim (opt-in, infinita vira limitação); live como está. Metadados por nó sempre que há animação.",
+          "enum": [
+            "freeze",
+            "sample",
+            "end",
+            "live"
+          ],
           "type": "string"
         },
         "animationSampleMs": {
@@ -61,29 +105,61 @@
               "additionalProperties": false,
               "properties": {
                 "locale": {
-                  "type": ["string", "null"]
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "now": {
                   "description": "Instante ISO fixo. Padrão 2026-01-01T12:00:00.000Z.",
-                  "type": ["string", "null"]
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "reducedMotion": {
                   "default": true,
                   "type": "boolean"
                 },
+                "repeat": {
+                  "default": false,
+                  "description": "Opt-in: captura cada tela 2x e compara assinatura (texto/imagens/fontes/animações/canvas).",
+                  "type": "boolean"
+                },
                 "seed": {
                   "description": "Semente do Math.random. Padrão 42.",
-                  "type": ["number", "null"]
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 },
                 "timezone": {
                   "description": "Fuso IANA. Padrão America/Sao_Paulo.",
-                  "type": ["string", "null"]
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "type": "object"
             }
           ],
           "description": "Relógio/locale/fuso/semente fixos na captura. false desliga tudo; campo null desliga só ele."
+        },
+        "devReload": {
+          "default": false,
+          "description": "Captura de dev com reload, rotulada não-gabarito (opt-in).",
+          "type": "boolean"
+        },
+        "interactionGraph": {
+          "default": true,
+          "description": "Grafo de interação (links/estados) como dado no manifesto.",
+          "type": "boolean"
+        },
+        "inventory": {
+          "default": true,
+          "description": "Inventário de leitura do motor no manifesto (scannedHandlers/options/routeRules/prerender/sitemap/sourcemap/externals).",
+          "type": "boolean"
         },
         "locales": {
           "items": {
@@ -96,6 +172,22 @@
           "description": "Teto rota×breakpoint×tema×idioma×estado.",
           "exclusiveMinimum": 0,
           "type": "integer"
+        },
+        "outputFigma": {
+          "default": false,
+          "description": "Espelhar .fig/manifesto em .output/figma (opt-in; padrão não toca no artefato).",
+          "type": "boolean"
+        },
+        "resources": {
+          "additionalProperties": false,
+          "description": "Recurso crítico (CSS/JS mesma origem) falho: strict=true (padrão) derruba a captura; false registra limitação nomeada. Nunca gabarito degradado silencioso.",
+          "properties": {
+            "strict": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
         },
         "routes": {
           "additionalProperties": false,
@@ -122,6 +214,16 @@
               "description": "Teto de rotas descobertas; corte é declarado nas limitações.",
               "exclusiveMinimum": 0,
               "type": "integer"
+            },
+            "renderedCrawl": {
+              "default": false,
+              "description": "Crawl sobre DOM renderizado (SPA), opt-in.",
+              "type": "boolean"
+            },
+            "sitemap": {
+              "default": true,
+              "description": "sitemap.xml como fonte de rotas.",
+              "type": "boolean"
             }
           },
           "type": "object"
@@ -170,7 +272,7 @@
     },
     "captureState": {
       "additionalProperties": false,
-      "description": "Estado declarado a capturar além do padrão (menu aberto, modal, aba ativa).",
+      "description": "Estado declarado a capturar além do padrão (menu aberto, modal, aba ativa). Sem filtro de eixo multiplica por breakpoint×tema×idioma; com breakpoints/themes/locales só nas combinações declaradas — aba/painel oculto entra visível no estado sem explodir a combinatória.",
       "properties": {
         "actions": {
           "items": {
@@ -185,9 +287,36 @@
         "routes": {
           "$ref": "#/$defs/routes",
           "description": "Rotas onde o estado vale. Omitido = todas as rotas capturadas."
+        },
+        "breakpoints": {
+          "description": "Breakpoints onde o estado vale. Omitido = todos.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "themes": {
+          "description": "Temas onde o estado vale. Omitido = todos.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "locales": {
+          "description": "Idiomas onde o estado vale. Omitido = todos.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
         }
       },
-      "required": ["name", "actions"],
+      "required": [
+        "name",
+        "actions"
+      ],
       "type": "object"
     },
     "localeAxis": {
@@ -212,7 +341,9 @@
               "$ref": "#/$defs/mapaStrings"
             }
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "type": "object"
         }
       ],
@@ -232,9 +363,45 @@
       },
       "type": "array"
     },
+    "screenshotRender": {
+      "additionalProperties": false,
+      "description": "Par de renders externos opcionais (PNG, relativos à raiz do projeto) pro diff de screenshot site x export. Sem isso roda o par de determinismo da captura, rotulado.",
+      "properties": {
+        "breakpoint": {
+          "type": "string"
+        },
+        "expected": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "obtained": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected",
+        "obtained"
+      ],
+      "type": "object"
+    },
     "site": {
       "additionalProperties": false,
       "properties": {
+        "assets": {
+          "description": "Declarações de procedência de assets (gate de licença).",
+          "items": {
+            "$ref": "#/$defs/assetDeclaration"
+          },
+          "type": "array"
+        },
         "breakpoints": {
           "$ref": "#/$defs/breakpoints"
         },
@@ -259,12 +426,24 @@
           "description": "Override da pasta do artefato de produção, relativa à raiz do site.",
           "type": "string"
         },
+        "paletteJpg": {
+          "default": false,
+          "description": "palette.jpg opt-in fora do núcleo (rasterizar exige navegador). Padrão: false.",
+          "type": "boolean"
+        },
         "root": {
           "description": "Raiz do site, relativa à raiz do projeto (\".\" pra raiz).",
           "type": "string"
         },
         "routes": {
           "$ref": "#/$defs/routes"
+        },
+        "screenshotRenders": {
+          "description": "Renders externos opcionais (PNG) pro diff de screenshot.",
+          "items": {
+            "$ref": "#/$defs/screenshotRender"
+          },
+          "type": "array"
         },
         "startCommand": {
           "description": "Override do comando que sobe o artefato de produção (PORT/HOST no ambiente).",
@@ -274,7 +453,9 @@
           "$ref": "#/$defs/strings"
         }
       },
-      "required": ["root"],
+      "required": [
+        "root"
+      ],
       "type": "object"
     },
     "stateAction": {
@@ -309,7 +490,9 @@
           "type": "string"
         }
       },
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "strings": {
@@ -344,7 +527,10 @@
             },
             "colorScheme": {
               "description": "prefers-color-scheme emulado. Inferido do nome.",
-              "enum": ["light", "dark"],
+              "enum": [
+                "light",
+                "dark"
+              ],
               "type": "string"
             },
             "name": {
@@ -358,7 +544,9 @@
               "description": "localStorage semeado antes do JS da página."
             }
           },
-          "required": ["name"],
+          "required": [
+            "name"
+          ],
           "type": "object"
         }
       ],
@@ -372,6 +560,13 @@
   "properties": {
     "$schema": {
       "type": "string"
+    },
+    "assets": {
+      "description": "Declarações de procedência de assets (gate de licença).",
+      "items": {
+        "$ref": "#/$defs/assetDeclaration"
+      },
+      "type": "array"
     },
     "breakpoints": {
       "$ref": "#/$defs/breakpoints"
@@ -390,8 +585,20 @@
       "description": "Pasta de saída dos artefatos Figma, relativa à raiz do projeto.",
       "type": "string"
     },
+    "paletteJpg": {
+      "default": false,
+      "description": "palette.jpg opt-in fora do núcleo (rasterizar exige navegador). Padrão: false.",
+      "type": "boolean"
+    },
     "routes": {
       "$ref": "#/$defs/routes"
+    },
+    "screenshotRenders": {
+      "description": "Renders externos opcionais (PNG) pro diff de screenshot.",
+      "items": {
+        "$ref": "#/$defs/screenshotRender"
+      },
+      "type": "array"
     },
     "sites": {
       "items": {
@@ -407,7 +614,9 @@
       "const": 1
     }
   },
-  "required": ["sites"],
+  "required": [
+    "sites"
+  ],
   "title": "briefingjs.json",
   "type": "object"
 }

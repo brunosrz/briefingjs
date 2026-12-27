@@ -57,6 +57,7 @@
     0 0 0 1px rgba(255, 255, 255, 0.015) inset;
   padding: 0;
   overflow: hidden;
+  color: #fafafa;
 }
 .playground .pg-topo {
   display: flex;
@@ -80,7 +81,7 @@
 .playground .pg-titulo {
   min-width: 0;
   overflow: hidden;
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.74rem;
   text-overflow: ellipsis;
@@ -88,7 +89,7 @@
 }
 .playground .pg-meta {
   margin-left: auto;
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.68rem;
   letter-spacing: 0.08em;
@@ -128,7 +129,7 @@
 .playground .pg-acao.secundaria {
   margin-left: 0;
   background: transparent;
-  color: var(--muted);
+  color: #a1a1aa;
   border-color: #2b2b31;
 }
 .playground .pg-acao.secundaria::before {
@@ -136,7 +137,7 @@
 }
 .playground .pg-acao.secundaria:hover {
   background: rgba(255, 255, 255, 0.05);
-  color: var(--text);
+  color: #fafafa;
 }
 .playground .pg-acoes {
   display: flex;
@@ -148,7 +149,7 @@
 }
 .playground .pg-rotulo {
   margin: 0;
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.66rem;
   font-weight: 500;
@@ -162,7 +163,7 @@
   background: rgba(255, 255, 255, 0.014);
 }
 .playground .dica {
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.74rem;
 }
@@ -177,7 +178,7 @@
 .playground .editor-abas button {
   padding: 7px 12px;
   background: transparent;
-  color: var(--muted);
+  color: #a1a1aa;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 7px 7px 0 0;
@@ -187,11 +188,11 @@
   cursor: pointer;
 }
 .playground .editor-abas button:hover {
-  color: var(--text);
+  color: #fafafa;
 }
 .playground .editor-abas button[aria-selected="true"] {
   background: #101013;
-  color: var(--text);
+  color: #fafafa;
   border-bottom-color: var(--blue);
 }
 .playground .editor-abas button:focus-visible {
@@ -214,7 +215,7 @@
   height: 100%;
   padding: 16px 18px;
   background: transparent;
-  color: var(--text);
+  color: #fafafa;
   border: 0;
   outline: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -317,13 +318,13 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--muted);
+  color: #a1a1aa;
   font: inherit;
   cursor: pointer;
 }
 .playground .grafo-trilha button:hover {
   background: rgba(51, 153, 255, 0.12);
-  color: var(--text);
+  color: #fafafa;
 }
 .playground .grafo-trilha button.atual {
   color: #8fc7ff;
@@ -338,7 +339,7 @@
   border: 1px solid #2b2b31;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
-  color: var(--text);
+  color: #fafafa;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
 }
@@ -352,14 +353,14 @@
   gap: 6px;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
-  color: var(--muted);
+  color: #a1a1aa;
 }
 .playground .grafo-zoom button {
   padding: 5px 9px;
   border: 1px solid #2b2b31;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
-  color: var(--text);
+  color: #fafafa;
   font: inherit;
   cursor: pointer;
 }
@@ -522,7 +523,7 @@
 }
 .playground #grafo-detalhe p {
   margin: 0;
-  color: var(--muted);
+  color: #a1a1aa;
   font-size: 0.92rem;
 }
 .playground #grafo-detalhe a {
@@ -556,7 +557,7 @@
   gap: 8px;
 }
 .playground #grafo-detalhe .grafo-meta dt {
-  color: var(--muted);
+  color: #a1a1aa;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.75rem;
   padding-top: 2px;
@@ -575,7 +576,7 @@
   border: 1px solid #2b2b31;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
-  color: var(--text);
+  color: #fafafa;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.74rem;
   cursor: pointer;
@@ -849,6 +850,7 @@
 }
 .playground .jogo-info .leitura {
   margin: 0;
+  color: #a1a1aa;
   font-size: 0.94rem;
 }
 .playground .jogo-info .dica {
@@ -862,7 +864,7 @@
 }
 .playground .jogo-rotulo {
   margin: 0;
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.66rem;
   font-weight: 500;
@@ -871,7 +873,7 @@
 }
 .playground .jogo-numero {
   margin: 4px 0 0;
-  color: var(--text);
+  color: #fafafa;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 1.7rem;
   font-weight: 700;
@@ -887,7 +889,7 @@
   grid-template-columns: 92px minmax(0, 1fr) 42px;
   align-items: center;
   gap: 12px;
-  color: var(--muted);
+  color: #a1a1aa;
   font-size: 0.86rem;
 }
 .playground .jogo-opcao input[type="range"] {
@@ -897,7 +899,7 @@
   cursor: pointer;
 }
 .playground .jogo-opcao output {
-  color: var(--text);
+  color: #fafafa;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.82rem;
   text-align: right;

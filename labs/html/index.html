@@ -108,12 +108,9 @@
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"
     />
-    <link
-      rel="stylesheet/less"
-      type="text/css"
-      href="css/playground.less?v=pdf-zoom-interno"
-    />
-    <script src="https://cdn.jsdelivr.net/npm/less@4"></script>
+    <!-- playground.css é compilado de playground.less (sem CDN:
+         captura/gabarito não pode depender de rede pra ter CSS) -->
+    <link rel="stylesheet" href="css/playground.css?v=pdf-zoom-interno" />
     <script>
       // Anti-flash do estado persistente: aplica a aba salva do
       // playground antes da primeira pintura, pra recarregar já
@@ -595,6 +592,7 @@
           <figure class="grafico">
             <svg
               id="grafico-svg"
+              data-briefing-reconhecido="grafico"
               viewBox="0 0 320 200"
               role="img"
               aria-label="Gráfico de repos públicos por linguagem principal"
@@ -1000,6 +998,7 @@
           <div class="grafo-grade">
             <svg
               id="grafo-svg"
+              data-briefing-reconhecido="grafo"
               viewBox="0 0 900 560"
               role="img"
               aria-label="Grafo do ecossistema de projetos"
@@ -1268,6 +1267,14 @@
               </div>
             </div>
           </div>
+          <button
+            class="btn btn-claro"
+            type="button"
+            data-abre-dialog
+            style="margin-top: 24px"
+          >
+            Vamos conversar
+          </button>
         </div>
         <div class="contato-card">
           <div class="contato-card-topo">

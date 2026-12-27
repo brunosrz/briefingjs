@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type HTMLAttributes } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { t } from "../data";
 import { useLab, type Idioma, type VistaGrafo } from "../store";
@@ -492,7 +492,7 @@ interface EntradaHistorico {
 }
 let historicoGrafo: EntradaHistorico[] = [];
 
-export function Grafo() {
+export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
   const { idioma, grafoNo, grafoFoco, grafoVista, grafoCameraVersao, set } =
     useLab();
   const en = idioma === "en";
@@ -816,6 +816,20 @@ export function Grafo() {
 
   function aquecerFisica(alfa = 0.24) {
     alfaRef.current = Math.max(alfaRef.current, alfa);
+    // Reduced-motion: assenta síncrono, mesma sequência do html —
+    // layout final determinístico, sem depender de frames.
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      layoutRef.current
+    ) {
+      while (alfaRef.current > 0.004) {
+        passoFisicaGrafo(layoutRef.current, alfaRef.current);
+        alfaRef.current *= 0.965;
+      }
+      alfaRef.current = 0;
+      posicionar();
+      return;
+    }
     if (quadroFisicaRef.current || !layoutRef.current) return;
     const quadro = () => {
       quadroFisicaRef.current = null;
@@ -977,12 +991,12 @@ export function Grafo() {
   );
 
   return (
-    <div className="tab-painel pg-janela" data-painel="grafo">
+    <div className="tab-painel pg-janela" data-painel="grafo" {...props}>
       <div className="pg-topo">
         <span className="pg-titulo">
           {t(idioma, "~/brunosrz/playground/grafo")}
         </span>
-        <span className="pg-meta">
+        <span className="pg-meta" id="grafo-meta">
           {layout && data
             ? en
               ? `${data.nos.length} nodes · ${layout.ligacoes.length} links · real data`
@@ -993,23 +1007,25 @@ export function Grafo() {
       <div className="grafo-barra">
         <button
           className="pg-acao secundaria"
+          id="grafo-voltar"
           disabled={!historicoTam && !noAtual?.pai}
           onClick={voltar}
         >
           {en ? "← Back" : "← Voltar"}
         </button>
-        <nav className="grafo-trilha" aria-label={en ? "Graph" : "Grafo"}>
+        <nav className="grafo-trilha" id="grafo-trilha" aria-label={en ? "Graph" : "Grafo"}>
           {layout && noAtual ? (
             ancestrais.map((no, i) => (
-              <span key={no.id}>
+              <Fragment key={no.id}>
                 {i ? <span className="separador">›</span> : null}
                 <button
+                  data-trilha={no.id}
                   className={no.id === noAtual.id ? "atual" : undefined}
                   onClick={() => selecionar(no.id)}
                 >
                   {no.nome}
                 </button>
-              </span>
+              </Fragment>
             ))
           ) : (
             <button className="atual">brunosrz</button>
@@ -1017,6 +1033,7 @@ export function Grafo() {
         </nav>
         <span className="grafo-busca">
           <input
+            id="grafo-busca"
             list="grafo-busca-lista"
             placeholder={t(idioma, "Buscar no grafo")}
             aria-label={t(idioma, "Buscar no grafo")}
@@ -1039,19 +1056,22 @@ export function Grafo() {
         </span>
         <span className="grafo-zoom">
           <button
+            id="grafo-zoom-menos"
             aria-label={t(idioma, "Diminuir zoom do grafo")}
             onClick={() => zoom(1 / 1.3, 450, 280, true)}
           >
             −
           </button>
-          <span ref={zoomNivelRef}>100%</span>
+          <span ref={zoomNivelRef} id="grafo-zoom-nivel">100%</span>
           <button
+            id="grafo-zoom-mais"
             aria-label={t(idioma, "Aumentar zoom do grafo")}
             onClick={() => zoom(1.3, 450, 280, true)}
           >
             +
           </button>
           <button
+            id="grafo-centralizar"
             onClick={() => {
               if (!layout) return;
               historicoGrafo = [
@@ -1075,6 +1095,7 @@ export function Grafo() {
         <svg
           ref={svgRef}
           id="grafo-svg"
+          data-briefing-reconhecido="grafo"
           viewBox="0 0 900 560"
           role="img"
           aria-label={t(idioma, "Grafo do ecossistema de projetos")}
@@ -1280,7 +1301,7 @@ export function Grafo() {
               </g>
             </g>
           ) : (
-            <text className="grafo-vazio" x="450" y="280">
+            <text className="grafo-vazio" id="grafo-vazio" x="450" y="280">
               {isError
                 ? en
                   ? "grafo.json did not load — no graph to show."
@@ -1365,7 +1386,7 @@ export function Grafo() {
           )}
         </aside>
       </div>
-      <p className="dica pg-status">
+      <p className="dica pg-status" id="grafo-status">
         {isError
           ? en
             ? "grafo.json did not load (serve the folder over HTTP); without it there is no graph to show."

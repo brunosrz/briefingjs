@@ -22,7 +22,11 @@ import { buildProduction as buildProductionCompartilhado } from "./nitro.js";
 
 export {
   briefingjs,
+  briefingjsDevReload,
+  type BriefingDevReloadPlugin,
   type BriefingPluginOptions,
+  captureDoctor,
+  captureHash,
   captureProduction,
   type CaptureResult,
   type CaptureSummary,
@@ -32,7 +36,9 @@ export {
   normalizeRoute,
   planScreens,
   type PlannedScreen,
+  inventoryEngine,
   routesFromEngineOutput,
+  screenSignature,
   variantUrl,
 } from "./nitro.js";
 
@@ -48,6 +54,14 @@ export async function buildProduction(
   if (site.builder === "vite") {
     servidor.limitations.push(
       "Vite puro: gabarito capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
+    );
+  }
+  if (
+    site.builder === "remix" || site.builder === "solid" ||
+    site.builder === "qwik" || site.builder === "vinext"
+  ) {
+    servidor.limitations.push(
+      `${site.builder}: detectado sem encaixe provado (ver limitação nomeada do runner)`,
     );
   }
   if (site.builder === "html") {

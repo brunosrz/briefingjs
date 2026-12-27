@@ -610,9 +610,9 @@ const repos = [
   { nome: "vectora", stack: "TanStack + Rust", tipo: "ai-assistant, developer-tools", tipoEn: "ai-assistant, developer-tools" },
   { nome: "briefing", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
   { nome: "bau-de-berries", stack: "TanStack + Workers", tipo: "social-network, game-store", tipoEn: "social-network, game-store" },
-  { nome: "vectora-bot", stack: "TypeScript + Bun", tipo: "ai-agent, self-hosted", tipoEn: "ai-agent, self-hosted" },
-  { nome: "hotel", stack: "HTML + CSS", tipo: "hotel, landing-page", tipoEn: "hotel, landing-page" },
   { nome: "AbilitySystem", stack: "C++ + GDExtension", tipo: "game-development, multiplayer", tipoEn: "game-development, multiplayer" },
+  { nome: "hotel", stack: "HTML + CSS", tipo: "hotel, landing-page", tipoEn: "hotel, landing-page" },
+  { nome: "vectora-bot", stack: "TypeScript + Bun", tipo: "ai-agent, self-hosted", tipoEn: "ai-agent, self-hosted" },
 ];
 
 // Contagem real via gh api em 26/12/2026: repos públicos (sem fork)
@@ -744,6 +744,16 @@ function desenharProjetos() {
   // no meio e volta pro meio ao passar das pontas.
   const trilho = document.getElementById("carrossel-trilho");
   trilho.innerHTML = trilho.innerHTML + trilho.innerHTML + trilho.innerHTML;
+  // Cópias do loop são duplicação de implementação, não conteúdo:
+  // aria-hidden + clone declarado (a captura conta à parte).
+  const itensCarrossel = trilho.querySelectorAll(".carrossel-item");
+  itensCarrossel.forEach((item, indice) => {
+    const copia = Math.floor(indice / projetos.length);
+    if (copia !== 1) {
+      item.setAttribute("aria-hidden", "true");
+      item.setAttribute("data-briefing-clone", "carrossel");
+    }
+  });
   requestAnimationFrame(() => {
     trilho.scrollLeft = trilho.scrollWidth / 3;
   });
@@ -7411,6 +7421,17 @@ function posicionarGrafo() {
 
 function aquecerFisicaGrafo(alfa = 0.24) {
   grafoAlfa = Math.max(grafoAlfa, alfa);
+  // Reduced-motion: assenta a física síncrono, mesma sequência de
+  // passos — layout final determinístico, sem depender de frames.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches && grafoLayout) {
+    while (grafoAlfa > 0.004) {
+      passoFisicaGrafo(grafoLayout, grafoAlfa);
+      grafoAlfa *= 0.965;
+    }
+    grafoAlfa = 0;
+    posicionarGrafo();
+    return;
+  }
   if (grafoQuadroFisica || !grafoLayout) return;
   const quadro = () => {
     grafoQuadroFisica = null;

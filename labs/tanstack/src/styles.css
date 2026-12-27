@@ -1,1 +1,8 @@
-@import "tailwindcss";
+/* Sem preflight: o reset é um só nos dois labs (o do geral.css,
+   idêntico ao labs/html, que é a régua). As classes são semânticas
+   próprias (geral.css/playground.css), nenhuma utility do Tailwind
+   é usada no markup; importar só theme/utilities mantém o Tailwind
+   disponível sem um segundo reset mudando margem/fonte/botão só
+   nesta stack. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);

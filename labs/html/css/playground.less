@@ -19,7 +19,7 @@
 
 .rotulo() {
   margin: 0;
-  color: var(--subtle);
+  color: #9a9aa3;
   font-family: @mono;
   font-size: 0.66rem;
   font-weight: 500;
@@ -88,10 +88,17 @@
 
   // Cada aba é uma janela: header com bolinhas + título, corpo sem
   // padding sobrando e divisórias internas em vez de cards aninhados.
+  // A janela é escura constante nos dois temas: foreground aqui
+  // dentro é cor fixa clara (equivalentes escuros de --text
+  // #fafafa, --muted #a1a1aa, --subtle #9a9aa3), nunca var() do
+  // tema — no claro a variável vira texto escuro sobre fundo
+  // escuro e a aba do editor some. Exceção: .markdown-saida,
+  // cujo fundo é var(--surface) e acompanha o tema.
   .pg-janela {
     .janela();
     padding: 0;
     overflow: hidden;
+    color: #fafafa;
   }
 
   .pg-topo {
@@ -119,7 +126,7 @@
   .pg-titulo {
     min-width: 0;
     overflow: hidden;
-    color: var(--subtle);
+    color: #9a9aa3;
     font-family: @mono;
     font-size: 0.74rem;
     text-overflow: ellipsis;
@@ -128,7 +135,7 @@
 
   .pg-meta {
     margin-left: auto;
-    color: var(--subtle);
+    color: #9a9aa3;
     font-family: @mono;
     font-size: 0.68rem;
     letter-spacing: 0.08em;
@@ -173,7 +180,7 @@
     &.secundaria {
       margin-left: 0;
       background: transparent;
-      color: var(--muted);
+      color: #a1a1aa;
       border-color: @linha-janela;
 
       &::before {
@@ -182,7 +189,7 @@
 
       &:hover {
         background: rgba(255, 255, 255, 0.05);
-        color: var(--text);
+        color: #fafafa;
       }
     }
   }
@@ -209,7 +216,7 @@
   }
 
   .dica {
-    color: var(--subtle);
+    color: #9a9aa3;
     font-family: @mono;
     font-size: 0.74rem;
   }
@@ -226,7 +233,7 @@
     button {
       padding: 7px 12px;
       background: transparent;
-      color: var(--muted);
+      color: #a1a1aa;
       border: 0;
       border-bottom: 2px solid transparent;
       border-radius: 7px 7px 0 0;
@@ -236,12 +243,12 @@
       cursor: pointer;
 
       &:hover {
-        color: var(--text);
+        color: #fafafa;
       }
 
       &[aria-selected="true"] {
         background: @fundo-codigo;
-        color: var(--text);
+        color: #fafafa;
         border-bottom-color: var(--blue);
       }
 
@@ -271,7 +278,7 @@
       height: 100%;
       padding: 16px 18px;
       background: transparent;
-      color: var(--text);
+      color: #fafafa;
       border: 0;
       outline: 0;
       font-family: @mono;
@@ -399,13 +406,13 @@
       border: 0;
       border-radius: 6px;
       background: transparent;
-      color: var(--muted);
+      color: #a1a1aa;
       font: inherit;
       cursor: pointer;
 
       &:hover {
         background: rgba(51, 153, 255, 0.12);
-        color: var(--text);
+        color: #fafafa;
       }
 
       &.atual {
@@ -425,7 +432,7 @@
     border: 1px solid @linha-janela;
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.03);
-    color: var(--text);
+    color: #fafafa;
     font-family: @mono;
     font-size: 0.78rem;
 
@@ -441,14 +448,14 @@
     gap: 6px;
     font-family: @mono;
     font-size: 0.78rem;
-    color: var(--muted);
+    color: #a1a1aa;
 
     button {
       padding: 5px 9px;
       border: 1px solid @linha-janela;
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.03);
-      color: var(--text);
+      color: #fafafa;
       font: inherit;
       cursor: pointer;
 
@@ -646,7 +653,7 @@
 
     p {
       margin: 0;
-      color: var(--muted);
+      color: #a1a1aa;
       font-size: 0.92rem;
     }
 
@@ -685,7 +692,7 @@
       }
 
       dt {
-        color: var(--muted);
+        color: #a1a1aa;
         font-family: @mono;
         font-size: 0.75rem;
         padding-top: 2px;
@@ -707,7 +714,7 @@
         border: 1px solid @linha-janela;
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.03);
-        color: var(--text);
+        color: #fafafa;
         font-family: @mono;
         font-size: 0.74rem;
         cursor: pointer;
@@ -1054,6 +1061,8 @@
 
     .leitura {
       margin: 0;
+      // Vence o .tab-painel p do geral.css (var(--muted) do tema).
+      color: #a1a1aa;
       font-size: 0.94rem;
     }
 
@@ -1075,7 +1084,7 @@
 
   .jogo-numero {
     margin: 4px 0 0;
-    color: var(--text);
+    color: #fafafa;
     font-family: @mono;
     font-size: 1.7rem;
     font-weight: 700;
@@ -1093,7 +1102,7 @@
     grid-template-columns: 92px minmax(0, 1fr) 42px;
     align-items: center;
     gap: 12px;
-    color: var(--muted);
+    color: #a1a1aa;
     font-size: 0.86rem;
 
     input[type="range"] {
@@ -1104,7 +1113,7 @@
     }
 
     output {
-      color: var(--text);
+      color: #fafafa;
       font-family: @mono;
       font-size: 0.82rem;
       text-align: right;

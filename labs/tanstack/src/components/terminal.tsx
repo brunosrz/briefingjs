@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type HTMLAttributes } from "react";
 import "@xterm/xterm/css/xterm.css";
 import { projetos, t } from "../data";
 import { useLab, type EstadoTerminal, type Idioma } from "../store";
@@ -147,7 +147,7 @@ interface Comando {
   run: (args: string) => string | null;
 }
 
-export function Terminal() {
+export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
   const idioma = useLab((s) => s.idioma);
   const caixaRef = useRef<HTMLDivElement>(null);
 
@@ -3577,7 +3577,7 @@ export function Terminal() {
   }, []);
 
   return (
-    <div className="tab-painel pg-janela" data-painel="terminal">
+    <div className="tab-painel pg-janela" data-painel="terminal" {...props}>
       <div className="pg-topo">
         <span className="pg-titulo">~/brunosrz/playground/terminal</span>
         <span className="pg-meta">xterm.js</span>

@@ -1652,6 +1652,13 @@ function filhosDe(no: No): No[] {
       tag: "span",
       classes: [],
       estilos: { ...herdados, display: "inline" },
+      // A cor herdada carrega a evidência de constante entre
+      // temas: sem isso o span sintético de input/textarea com
+      // texto branco constante sobre painel escuro ligava no
+      // token --text (valor do escuro) e sumia no modo claro.
+      ...(no.coresConstantes?.includes("color")
+        ? { coresConstantes: ["color"] }
+        : {}),
       texto: no.texto,
       filhos: [],
     });
@@ -2651,12 +2658,15 @@ const PAPEL_COMPATIVEL: Record<PapelPaint, PapelToken[]> = {
 };
 
 // Qual variável liga este paint: var(--x) explícito (origem na
-// fonte) manda. Cor literal: candidatos com esse valor no tema da
-// tela/modelo primeiro; se nenhum compatível com o papel, o par
-// do outro modo (modelo capturado num tema, emitido no outro, ou
-// cor que só existe num modo — #ffffff de card claro). Dentro do
-// nível, só liga se o par claro/escuro for único; ambiguidade
-// real fica literal, nunca chute.
+// fonte) manda. Cor literal: só liga token cujo valor NO TEMA DA
+// TELA/MODELO é exatamente a cor do paint — ligar pelo valor do
+// outro modo recolore o paint no modo da tela (painel escuro do
+// playground em tela clara: texto #fafafa casava --text do escuro
+// e virava #18181b invisível no claro). Cor que só existe no
+// outro modo, ou sem candidato compatível com o papel, fica
+// literal: literal honesto, nunca vínculo que muda a cor. Só
+// liga se o par claro/escuro for único; ambiguidade real fica
+// literal, nunca chute.
 function variavelDoPaint(
   ctx: Contexto,
   valorBruto: string | undefined,
@@ -2671,18 +2681,14 @@ function variavelDoPaint(
   if (constante) return null;
   if (!corResolvida) return null;
   const chave = chaveCor(corResolvida);
-  const outro = ctx.temaAtual === "claro" ? "escuro" : "claro";
-  for (const modo of [ctx.temaAtual, outro] as const) {
-    const candidatos = ctx.tokensTema.filter(
-      (t) =>
-        t[modo] === chave &&
-        PAPEL_COMPATIVEL[papel].includes(papelDoToken(t.nome)),
-    );
-    if (!candidatos.length) continue;
-    const pares = new Set(candidatos.map((t) => `${t.claro}|${t.escuro}`));
-    return pares.size === 1 ? (candidatos[0]?.ref ?? null) : null;
-  }
-  return null;
+  const candidatos = ctx.tokensTema.filter(
+    (t) =>
+      t[ctx.temaAtual] === chave &&
+      PAPEL_COMPATIVEL[papel].includes(papelDoToken(t.nome)),
+  );
+  if (!candidatos.length) return null;
+  const pares = new Set(candidatos.map((t) => `${t.claro}|${t.escuro}`));
+  return pares.size === 1 ? (candidatos[0]?.ref ?? null) : null;
 }
 
 // Tema do modelo de componente quando o bundle não traz
@@ -3371,7 +3377,16 @@ function camposRaiz(nome: string, tipo: string): Obj {
 function desocultar(no: No): No {
   const clone: No = { ...no, filhos: no.filhos.map(desocultar) };
   delete clone.oculto;
-  if (clone.retangulo && clone.retangulo.largura === 0) delete clone.retangulo;
+  // Só o retângulo 0×0 do oculto sai (relayout no símbolo).
+  // Largura 0 com altura real é geometria legítima — path
+  // vertical do lucide (M12 19V5), divisor em pé: apagar o
+  // retângulo colapsava o nó pra 0×0 na origem.
+  if (
+    clone.retangulo &&
+    clone.retangulo.largura === 0 &&
+    clone.retangulo.altura === 0
+  )
+    delete clone.retangulo;
   return clone;
 }
 

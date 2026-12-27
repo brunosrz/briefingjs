@@ -1,6 +1,8 @@
 # Compatibilidade — matriz com evidência e alvo
 
-**Figma real: não provado nesta rodada.** Compatibilidade aqui não
+**Figma real provado no lab html em 2026-12-26** ([https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html](https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html));
+cada emissão nova não é reimportada automaticamente.
+Compatibilidade aqui não
 é lista de desejo: a matriz abaixo é gerada de fixtures declaradas
 por `generateCompatibilityMatrix` (`src/core/contracts.ts`), com
 evidência e data por célula. Célula sem prova recente desce de

@@ -27,10 +27,11 @@ const SECOES_BASE = [
   "section#contato",
   "footer",
 ];
-// O dialog de contato só existe no DOM do lab html; nas stacks
-// React ele nasce no clique (Radix) e a captura fetch não vê.
+// O dialog de contato existe no DOM dos dois labs (html e
+// tanstack renderizam o mesmo <dialog>, aberto pelo gatilho
+// [data-abre-dialog] — estado dialog-contato do capture.states).
 export const SECOES_ESPERADAS = [...SECOES_BASE, "dialog#dialog-contato"];
-const SECOES_POR_LAB = { html: SECOES_ESPERADAS };
+const SECOES_POR_LAB = { html: SECOES_ESPERADAS, tanstack: SECOES_ESPERADAS };
 
 // VAZIO legítimo na captura renderizada: span.erro é mensagem de
 // validação vazia até errar;

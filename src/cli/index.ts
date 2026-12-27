@@ -13,14 +13,32 @@
 // projeto opta por instalar o pacote.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { acharNavegador } from "../../old/builder/src/browser.js";
 import { buildProduction as buildNext } from "../builders/next.js";
-import { buildFigmaArtifacts, buildProduction as buildNitro } from "../builders/nitro.js";
+import {
+  buildFigmaArtifacts,
+  buildProduction as buildNitro,
+  captureDoctor,
+} from "../builders/nitro.js";
 import { buildProduction as buildVite } from "../builders/vite.js";
-import { compareAll } from "../compare/compare.js";
+import { compareAll, type FigNodeMap } from "../compare/compare.js";
+import { decodePng } from "../core/png.js";
+import {
+  assertScannedPaths,
+  scanArtifacts,
+  type ArtifactInput,
+} from "../core/security.js";
+import { collectAssets } from "../emit/assets.js";
+import { decodeFigStrings } from "../emit/emit.js";
 import {
   BriefingError,
   type BundleGraph,
@@ -28,6 +46,7 @@ import {
   type Gabarito,
   type ProductionServer,
   type ResolvedSite,
+  type ScreenshotPair,
 } from "../core/contracts.js";
 import {
   captureDoSite,
@@ -58,10 +77,17 @@ Opções de build:
   --estados menu,modal   só esses estados declarados no briefingjs.json
   --max-telas N      teto rota×breakpoint×tema×idioma×estado
   --output pasta     pasta de saída Figma (override da config)
+  --paleta-jpg       também rasteriza palette.jpg (opt-in fora do
+                     núcleo; padrão é não gerar)
+
+Segurança: segredo ou asset sem procedência (sites[].assets[])
+bloqueia a emissão em quarentena e o build sai 1; validate varre
+o conjunto completo de artefatos e sai 1 com achado bloqueante.
 
 O build normal do site nunca é substituído nem desviado: o artefato
 do motor (.output/dist/pasta) sai intacto e o Figma é saída adicional.
-Figma real: não provado nesta rodada (sem importação real registrada).`;
+Figma real: provado no lab html em 2026-12-26; esta emissão não
+é reimportada automaticamente (gate figma-real em limitação).`;
 
 interface Opcoes {
   pasta: string;
@@ -73,6 +99,7 @@ interface Opcoes {
   estados?: string[];
   maxTelas?: number;
   output?: string;
+  paletaJpg?: boolean;
 }
 
 function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
@@ -89,49 +116,72 @@ function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
     if (arg === "--site") opcoes.site = valor();
     else if (arg === "--sem-build") opcoes.semBuild = true;
     else if (arg === "--rotas")
-      opcoes.rotas = valor().split(",").map((r) => r.trim()).filter(Boolean);
+      opcoes.rotas = valor()
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
     else if (arg === "--temas")
-      opcoes.temas = valor().split(",").map((r) => r.trim()).filter(Boolean);
+      opcoes.temas = valor()
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
     else if (arg === "--idiomas")
-      opcoes.idiomas = valor().split(",").map((r) => r.trim()).filter(Boolean);
+      opcoes.idiomas = valor()
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
     else if (arg === "--estados")
-      opcoes.estados = valor().split(",").map((r) => r.trim()).filter(Boolean);
+      opcoes.estados = valor()
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
     else if (arg === "--max-telas") {
       const numero = Number(valor());
       if (!Number.isInteger(numero) || numero <= 0)
-        throw new BriefingError("USAGE", "--max-telas precisa ser inteiro positivo");
+        throw new BriefingError(
+          "USAGE",
+          "--max-telas precisa ser inteiro positivo",
+        );
       opcoes.maxTelas = numero;
     } else if (arg === "--output") opcoes.output = valor();
+    else if (arg === "--paleta-jpg") opcoes.paletaJpg = true;
     else if (!arg.startsWith("-")) opcoes.pasta = arg;
-    else throw new BriefingError("USAGE", `opção desconhecida: ${arg}`, { hint: AJUDA });
+    else
+      throw new BriefingError("USAGE", `opção desconhecida: ${arg}`, {
+        hint: AJUDA,
+      });
   }
   return { comando, opcoes };
 }
 
-function sitesDaPasta(pasta: string, opcoes: Opcoes, descobrir: boolean): ResolvedSite[] {
+function sitesDaPasta(
+  pasta: string,
+  opcoes: Opcoes,
+  descobrir: boolean,
+): ResolvedSite[] {
   const raiz = resolve(pasta);
   if (!existsSync(raiz)) {
     throw new BriefingError("IO_ERROR", `pasta não existe: ${raiz}`);
   }
-  const config = descobrir
-    ? loadOrDiscoverInfo(raiz).config
-    : loadConfig(raiz);
+  const config = descobrir ? loadOrDiscoverInfo(raiz).config : loadConfig(raiz);
   if (!config) {
-    throw new BriefingError(
-      "CONFIG_INVALID",
-      `sem ${CONFIG_FILE} em ${raiz}`,
-      { hint: "rode briefingjs init (ou build, que descobre e grava na primeira rodada)" },
-    );
+    throw new BriefingError("CONFIG_INVALID", `sem ${CONFIG_FILE} em ${raiz}`, {
+      hint: "rode briefingjs init (ou build, que descobre e grava na primeira rodada)",
+    });
   }
   let sites = resolveSites(raiz, config);
   if (opcoes.site) {
     sites = sites.filter((s) => s.name === opcoes.site);
     if (sites.length === 0)
-      throw new BriefingError("USAGE", `site "${opcoes.site}" não está no ${CONFIG_FILE}`);
+      throw new BriefingError(
+        "USAGE",
+        `site "${opcoes.site}" não está no ${CONFIG_FILE}`,
+      );
   }
   for (const site of sites) {
     if (opcoes.rotas) site.routes = opcoes.rotas;
     if (opcoes.output) site.outputDir = resolve(raiz, opcoes.output);
+    if (opcoes.paletaJpg) site.paletteJpg = true;
     if (opcoes.temas || opcoes.idiomas || opcoes.estados || opcoes.maxTelas) {
       const atual = captureDoSite(site);
       const capture = resolveCapture(site.root, {
@@ -147,10 +197,17 @@ function sitesDaPasta(pasta: string, opcoes: Opcoes, descobrir: boolean): Resolv
             maxRoutes: atual.maxRoutes,
             maxDepth: atual.maxDepth,
             exclude: atual.excludeRoutes,
+            sitemap: atual.sitemapRoutes,
+            renderedCrawl: atual.renderedCrawl,
           },
           stability: atual.stability,
           animation: atual.animation,
           animationSampleMs: atual.animationSampleMs,
+          resources: { strict: atual.resourcesStrict },
+          inventory: atual.inventory,
+          outputFigma: atual.outputFigma,
+          devReload: atual.devReload,
+          interactionGraph: atual.interactionGraph,
           determinism: atual.determinism,
         },
       });
@@ -200,7 +257,9 @@ async function buildDoSite(
       throw new BriefingError(
         "BUILDER_UNKNOWN",
         `builder desconhecido pro site "${site.name}" em ${site.root}`,
-        { hint: `declare sites[].builder no ${CONFIG_FILE} (nitro, vite, next, nuxt, astro, sveltekit, angular, html)` },
+        {
+          hint: `declare sites[].builder no ${CONFIG_FILE} (nitro, vite, next, nuxt, astro, sveltekit, angular, html)`,
+        },
       );
   }
 }
@@ -222,8 +281,12 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
       console.log(
         `[briefingjs] captura: ${captura.screens} telas — rotas ${captura.routes.join(", ")}` +
           (captura.themes.length ? `; temas ${captura.themes.join("/")}` : "") +
-          (captura.locales.length ? `; idiomas ${captura.locales.join("/")}` : "") +
-          (captura.states.length ? `; estados ${captura.states.join(", ")}` : ""),
+          (captura.locales.length
+            ? `; idiomas ${captura.locales.join("/")}`
+            : "") +
+          (captura.states.length
+            ? `; estados ${captura.states.join(", ")}`
+            : ""),
       );
       const contagens = resultado.graph.manifest.counts;
       console.log(
@@ -245,7 +308,11 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
       } else {
         console.log("[briefingjs] comparador: sem divergência de erro");
       }
-      console.log("[briefingjs] Figma real: não provado nesta rodada");
+      console.log(
+        "[briefingjs] Figma real: provado no lab html em 2026-12-26 " +
+          "(https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html); " +
+          "esta emissão não foi reimportada nesta rodada",
+      );
     } finally {
       await servidor.close();
     }
@@ -258,7 +325,9 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
   let falhou = false;
   for (const site of sites) {
     const gabaritoPath = join(site.outputDir, "gabarito.json");
-    const graphPath = join(site.outputDir, "bundle-graph.json");
+    const graphPath = existsSync(join(site.outputDir, "bundle-graph.json"))
+      ? join(site.outputDir, "bundle-graph.json")
+      : join(site.outputDir, "bundle-grafo.json");
     for (const caminho of [gabaritoPath, graphPath]) {
       if (!existsSync(caminho)) {
         throw new BriefingError(
@@ -270,6 +339,10 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
     }
     const gabarito = JSON.parse(readFileSync(gabaritoPath, "utf8")) as Gabarito;
     const graph = JSON.parse(readFileSync(graphPath, "utf8")) as BundleGraph;
+    const bundlePath = join(site.outputDir, "bundle.json");
+    const bundle = existsSync(bundlePath)
+      ? (JSON.parse(readFileSync(bundlePath, "utf8")) as unknown)
+      : graph;
     const figNome = readdirSync(site.outputDir).find((nome) =>
       nome.endsWith(".fig"),
     );
@@ -281,7 +354,69 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
         `[briefingjs] ${site.name}: sem .fig em ${site.outputDir} — camada .fig não comparada`,
       );
     }
-    const report = await compareAll(gabarito, graph, figBytes);
+    // Prova e mapa lidos do artefato emitido — nunca regenerados.
+    const provaPath = join(site.outputDir, "prova.txt");
+    const provaTxt = existsSync(provaPath)
+      ? readFileSync(provaPath, "utf8")
+      : null;
+    const mapaPath = join(site.outputDir, "fig-node-map.json");
+    const figNodeMap = existsSync(mapaPath)
+      ? (JSON.parse(readFileSync(mapaPath, "utf8")) as FigNodeMap)
+      : null;
+    // Renders externos declarados (screenshotRenders) pro diff.
+    const externos: ScreenshotPair[] = [];
+    for (const declaracao of site.screenshotRenders ?? []) {
+      const lerPng = (caminho: string) => {
+        const absoluto = resolve(site.projectRoot, caminho);
+        if (!existsSync(absoluto))
+          throw new BriefingError(
+            "ARTIFACT_MISSING",
+            `render externo de screenshot não encontrado: ${absoluto}`,
+          );
+        const png = new Uint8Array(readFileSync(absoluto));
+        const decodificado = decodePng(png);
+        return { png, width: decodificado.width, height: decodificado.height };
+      };
+      const esperado = lerPng(declaracao.expected);
+      const obtido = lerPng(declaracao.obtained);
+      const rota = declaracao.route ?? "/";
+      const breakpoint = declaracao.breakpoint ?? "laptop";
+      const nodes = graph.entities
+        .filter((e) => e.kind === "no" && e.route === rota && e.rect)
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          rect: e.rect as NonNullable<typeof e.rect>,
+        }));
+      externos.push({
+        label: declaracao.label ?? "render externo declarado (site × export)",
+        expected: {
+          route: rota,
+          breakpoint,
+          ...(declaracao.section ? { section: declaracao.section } : {}),
+          width: esperado.width,
+          height: esperado.height,
+          png: esperado.png,
+          origin: "external",
+          nodes,
+        },
+        obtained: {
+          route: rota,
+          breakpoint,
+          ...(declaracao.section ? { section: declaracao.section } : {}),
+          width: obtido.width,
+          height: obtido.height,
+          png: obtido.png,
+          origin: "external",
+          nodes,
+        },
+      });
+    }
+    const report = await compareAll(gabarito, graph, figBytes, {
+      provaTxt,
+      figNodeMap,
+      ...(externos.length ? { screenshots: externos } : {}),
+    });
     console.log(
       `[briefingjs] ${site.name}: comparador ${report.ok ? "ok" : "REPROVOU"} — ` +
         `${report.summary.failures} falhas, ${report.summary.limitations} limitações ` +
@@ -293,8 +428,55 @@ async function comandoValidate(opcoes: Opcoes): Promise<number> {
           (achado.nodeId ? ` (${achado.nodeId})` : ""),
       );
     }
-    console.log("[briefingjs] Figma real: não provado nesta rodada");
-    if (!report.ok) falhou = true;
+    // Varredura do conjunto completo já emitido (manifesto, bundle,
+    // gabarito, compare-report, paleta, screenshots, .fig
+    // decodificado): achado bloqueante sai 1 mesmo com comparador ok.
+    const artefatos: ArtifactInput[] = [];
+    const andar = (pasta: string): void => {
+      for (const entrada of readdirSync(pasta, { withFileTypes: true })) {
+        const caminho = join(pasta, entrada.name);
+        if (entrada.isDirectory()) andar(caminho);
+        else if (entrada.isFile() && statSync(caminho).isFile()) {
+          const rel = relative(site.outputDir, caminho).replace(/\\/g, "/");
+          artefatos.push({ path: rel, content: readFileSync(caminho) });
+        }
+      }
+    };
+    andar(site.outputDir);
+    if (figBytes && figNome) {
+      const entradaFig = artefatos.find((a) => a.path === figNome);
+      if (entradaFig)
+        entradaFig.decodedTexts = await decodeFigStrings(figBytes).catch(
+          () => [] as string[],
+        );
+    }
+    const svgPaleta = artefatos.find((a) => a.path === "paleta/palette.svg");
+    const jpgPaleta = artefatos.find((a) => a.path === "paleta/palette.jpg");
+    if (jpgPaleta && svgPaleta)
+      jpgPaleta.sourceText = new TextDecoder().decode(
+        svgPaleta.content as Uint8Array,
+      );
+    const assets = collectAssets(bundle, graph, {
+      declarations: site.assets ?? [],
+      siteRoot: site.root,
+    });
+    const security = scanArtifacts(artefatos, assets);
+    assertScannedPaths(
+      security,
+      artefatos.map((a) => a.path),
+    );
+    console.log(
+      `[briefingjs] ${site.name}: segurança ${security.ok ? "ok" : "BLOQUEANTE"} — ` +
+        `${security.scannedPaths.length} artefatos varridos, ` +
+        `${security.blocking} bloqueante(s), ${security.warnings} aviso(s)`,
+    );
+    for (const achado of security.findings.slice(0, 20))
+      console.log(`  [${achado.severity}] ${achado.kind}: ${achado.message}`);
+    console.log(
+      "[briefingjs] Figma real: provado no lab html em 2026-12-26; " +
+        "esta emissão não foi reimportada nesta rodada",
+    );
+    if (!report.ok || !security.ok) falhou = true;
   }
   return falhou ? 1 : 0;
 }
@@ -314,6 +496,8 @@ function comandoInit(opcoes: Opcoes): number {
         (deteccao.evidence.length ? ` (${deteccao.evidence.join("; ")})` : "") +
         `, raiz ${site.root}, saída ${site.outputDir}`,
     );
+    for (const limitacao of deteccao.limitations)
+      console.log(`    limitação: ${limitacao}`);
     for (const fonte of site.capture.axesSource)
       console.log(`    captura: ${fonte}`);
     console.log(
@@ -332,7 +516,10 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
   console.log(`[briefingjs] doctor em ${raiz}`);
 
   const nodeMaior = Number(process.versions.node.split(".")[0]);
-  linha(nodeMaior >= 18, `node ${process.versions.node}${nodeMaior >= 18 ? "" : " (precisa >= 18)"}`);
+  linha(
+    nodeMaior >= 18,
+    `node ${process.versions.node}${nodeMaior >= 18 ? "" : " (precisa >= 18)"}`,
+  );
   if (nodeMaior < 18) essencialFaltando = true;
 
   const bun = spawnSync("bun", ["--version"], { encoding: "utf8" });
@@ -357,7 +544,10 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
       linha(true, `playwright + chromium (${executavel})`);
       navegadorOk = true;
     } else {
-      linha(false, `playwright instalado, chromium ausente (${executavel}) — rode: playwright install chromium`);
+      linha(
+        false,
+        `playwright instalado, chromium ausente (${executavel}) — rode: playwright install chromium`,
+      );
     }
   } catch {
     linha(null, "playwright não resolvível a partir do briefingjs");
@@ -368,8 +558,32 @@ async function comandoDoctor(opcoes: Opcoes): Promise<number> {
     navegadorOk = true;
   }
   if (!navegadorOk) {
-    linha(false, "nenhum navegador pra captura renderizada — gabarito exige navegador");
+    linha(
+      false,
+      "nenhum navegador pra captura renderizada — gabarito exige navegador",
+    );
     essencialFaltando = true;
+  }
+
+  // Doctor lança os drivers: versão do navegador, revisão do
+  // Playwright e cache — caminho existir não prova que abre.
+  const drivers = await captureDoctor();
+  if (drivers.playwright.ok) {
+    linha(
+      true,
+      `playwright lançado: chromium ${drivers.playwright.browserVersion} ` +
+        `(revisão ${drivers.playwright.revision ?? "?"}, cache ${drivers.playwright.cacheDir}: ` +
+        `${drivers.playwright.cacheEntries.join(", ") || "vazio"})`,
+    );
+    navegadorOk = true;
+  } else if (drivers.playwright.limitation) {
+    linha(null, `playwright: ${drivers.playwright.limitation}`);
+  }
+  if (drivers.cdp.ok) {
+    linha(true, `CDP lançado: ${drivers.cdp.version} (${drivers.cdp.binary})`);
+    navegadorOk = true;
+  } else if (drivers.cdp.limitation) {
+    linha(null, `CDP: ${drivers.cdp.limitation}`);
   }
 
   const deteccao = detectSite(raiz);
@@ -439,7 +653,10 @@ const executadoDireto = (() => {
   const entrada = process.argv[1];
   if (entrada === undefined) return false;
   try {
-    return realpathSync(resolve(entrada)) === realpathSync(fileURLToPath(import.meta.url));
+    return (
+      realpathSync(resolve(entrada)) ===
+      realpathSync(fileURLToPath(import.meta.url))
+    );
   } catch {
     return import.meta.url === pathToFileURL(resolve(entrada)).href;
   }
