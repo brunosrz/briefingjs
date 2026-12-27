@@ -2352,6 +2352,13 @@ export function Editor(props: HTMLAttributes<HTMLDivElement>) {
         scrollBeyondLastLine: false,
       });
       editorRef.current = editor;
+      // Idioma/arquivo podem ter trocado durante o import
+      // assíncrono (rehydrate pós-SSR): sincroniza com o estado
+      // atual em vez de congelar o código do primeiro render.
+      const codigoVigente = codigoAtual();
+      if (editor.getValue() !== codigoVigente) {
+        editor.setValue(codigoVigente);
+      }
       editor.onDidChangeModelContent(() => {
         guardarCodigo(editor.getValue());
       });
