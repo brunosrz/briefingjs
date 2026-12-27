@@ -4300,6 +4300,103 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       },
       new Map([["abcd", "svg"]]),
     ),
+    make(
+      "scroll-clip-tabs-jogo",
+      "linha de abas mais larga que o wrap com clip: aba Jogo cortada no mobile",
+      "fig.scrollClip",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        const tab = (localID: number, x: number, width: number): Obj => ({
+          guid: guid(localID), type: "FRAME", name: "button",
+          parentIndex: { guid: guid(70), position: String(localID).padStart(4, "0") },
+          transform: { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: 5 },
+          size: { x: width, y: 34 }, visible: true,
+        });
+        nodes.push(
+          {
+            guid: guid(70), type: "FRAME", name: "div.tabs",
+            parentIndex: { guid: guid(3), position: "0070" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 386, y: 44 }, visible: true, frameMaskDisabled: false,
+          },
+          tab(71, 5, 70), tab(72, 77, 85), tab(73, 164, 63),
+          tab(74, 229, 85), tab(75, 316, 48), tab(76, 366, 56),
+        );
+        gabaritoFilhos(gabarito).push({
+          id: "no:div.tabs", tag: "div", classes: ["tabs"],
+          estilos: { "overflow-x": "auto", padding: "4px" },
+          retangulo: { x: 40, y: 540, largura: 386, altura: 44 },
+          filhos: [70, 85, 63, 85, 48, 56].map((largura, i) => ({
+            id: `no:button-aba-${i}`, tag: "button", classes: [],
+            retangulo: {
+              x: 45 + ([0, 72, 159, 224, 311, 361][i] ?? 0),
+              y: 545, largura, altura: 34,
+            },
+            filhos: [],
+          })),
+        });
+      },
+    ),
+    make(
+      "frame-leak-carousel-arrow",
+      "seta do carrossel 7px fora do frame: cortada na borda",
+      "fig.frameLeakX",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(77), type: "FRAME", name: "button.carrossel-seta.esq",
+          parentIndex: { guid: guid(3), position: "0077" },
+          transform: { m00: 1, m01: 0, m02: -7, m10: 0, m11: 1, m12: 540 },
+          size: { x: 48, y: 48 }, visible: true,
+        });
+        gabaritoFilhos(gabarito).push({
+          id: "no:button.carrossel-seta.esq", tag: "button",
+          classes: ["carrossel-seta", "esq"],
+          estilos: { position: "absolute" },
+          retangulo: { x: -7, y: 540, largura: 48, altura: 48 },
+          filhos: [],
+        });
+      },
+    ),
+    make(
+      "label-inset-contato-numero",
+      "01 com letter-spacing colado na margem do pai",
+      "fig.labelInset",
+      (nodes, gabarito) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push(
+          {
+            guid: guid(78), type: "FRAME", name: "div.contato-item",
+            parentIndex: { guid: guid(3), position: "0078" },
+            transform: { m00: 1, m01: 0, m02: 40, m10: 0, m11: 1, m12: 540 },
+            size: { x: 386, y: 60 }, visible: true,
+          },
+          {
+            guid: guid(79), type: "TEXT", name: "span.contato-marca",
+            parentIndex: { guid: guid(78), position: "0079" },
+            transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 20 },
+            size: { x: 24, y: 14 }, visible: true,
+            textData: { characters: "01" },
+            fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+            fontSize: 9,
+            lineHeight: { value: 14, units: "PIXELS" },
+            letterSpacing: { value: 0.9, units: "PIXELS" },
+            textAutoResize: "WIDTH_AND_HEIGHT",
+          },
+        );
+        gabaritoFilhos(gabarito).push({
+          id: "no:div.contato-item", tag: "div", classes: ["contato-item"],
+          retangulo: { x: 40, y: 540, largura: 386, altura: 60 },
+          filhos: [{
+            id: "no:span.contato-marca", tag: "span",
+            classes: ["contato-marca"], texto: "01",
+            estilos: { "letter-spacing": "0.9px" },
+            retangulo: { x: 40, y: 560, largura: 24, altura: 14 },
+            filhos: [],
+          }],
+        });
+      },
+    ),
   ];
 }
 

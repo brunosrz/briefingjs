@@ -190,6 +190,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "label-auto-width-contato-numero",
       "chart-geometry-compressed-labels",
       "image-paint-raw-svg",
+      "scroll-clip-tabs-jogo",
+      "frame-leak-carousel-arrow",
+      "label-inset-contato-numero",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);
