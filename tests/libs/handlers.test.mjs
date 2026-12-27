@@ -124,6 +124,23 @@ describe("graph handler", () => {
     expect(JSON.stringify(emitted)).toContain("934 nós");
     expect(JSON.stringify(emitted)).toContain("foco: briefingjs");
   });
+
+  test("grafo não é gráfico e gráfico não é grafo", () => {
+    expect(rechartsHandler.detect(graph())).toBe(false);
+    const chart = node({
+      tag: "svg",
+      classes: ["recharts-wrapper"],
+      attributes: { "data-briefing-reconhecido": "grafico" },
+      text: "8 TypeScript",
+    });
+    expect(graphHandler.detect(chart)).toBe(false);
+    expect(applyLibHandlers(graph()).attributes["data-briefing-lib"]).toBe(
+      "graph",
+    );
+    expect(applyLibHandlers(chart).attributes["data-briefing-lib"]).toBe(
+      "recharts",
+    );
+  });
 });
 
 describe("pdf handler", () => {

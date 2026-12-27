@@ -2688,12 +2688,23 @@ function pageRasterizer(page: CapturePage) {
 // ship it as the node bitmap; the extracted text stays as the
 // recognizer content for equivalence.
 const CHART_RASTER_SCRIPT = `(async () => {
-  const roots = [...document.querySelectorAll(
+  // Grafo não é gráfico: o wrapper do Recharts mora DENTRO do
+  // nó declarado "grafico" — sem dedupe, ele entrava como raiz
+  // extra, deslocava o índice e o grafo recebia o bitmap do
+  // gráfico. Raiz aninhada em outra raiz sai; papel vem do
+  // ancestral declarado mais próximo.
+  const matched = [...document.querySelectorAll(
     "[data-briefing-reconhecido='grafico'], [data-briefing-reconhecido='grafo'], .recharts-wrapper",
   )];
+  const roots = matched.filter(
+    (root) => !matched.some((other) => other !== root && other.contains(root)),
+  );
   const out = [];
   for (const root of roots) {
-    const role = root.getAttribute("data-briefing-reconhecido") || "grafico";
+    const role =
+      root.closest("[data-briefing-reconhecido]")?.getAttribute(
+        "data-briefing-reconhecido",
+      ) || "grafico";
     const svg = root.tagName.toLowerCase() === "svg" ? root : root.querySelector("svg");
     const rect = (svg || root).getBoundingClientRect();
     if (!svg || rect.width === 0 || rect.height === 0) {
