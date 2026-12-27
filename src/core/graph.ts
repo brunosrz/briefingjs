@@ -307,7 +307,9 @@ export function bundleToGraph(
       "captura via fetch+parse: geometria estimada, sem retângulos reais",
     );
   }
-  limitations.push("Figma real: não provado nesta rodada");
+  limitations.push(
+    "Figma real provado no lab html em 2026-12-26; esta emissão não foi reimportada nesta rodada",
+  );
 
   return {
     version: 1,
@@ -318,7 +320,12 @@ export function bundleToGraph(
       nodes: entities.length,
       components: counts.componente,
       instances: edgesUnicas.filter((e) => e.kind === "instancia-de").length,
-      images: entities.filter((e) => e.kind === "no" && e.imagem).length,
+      // images = <img>/asset de imagem; canvas capturado tem
+      // imagem (bitmap) mas conta em canvas, e svg em svgs — mesma
+      // definição do normalizeGraph do comparador. Contar canvas
+      // aqui inflava 96 -> 128 e reprovava contagens sem divergência.
+      images: entities.filter((e) => e.kind === "no" && e.tag === "img")
+        .length,
       svgs: entities.filter((e) => e.kind === "no" && e.tag === "svg").length,
       texts: entities.filter((e) => e.kind === "no" && e.text).length,
     },

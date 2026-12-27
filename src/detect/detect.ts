@@ -6,7 +6,13 @@
 // sobrescreve o que o usuário escreveu. Config inválida falha com
 // erro legível listando todos os problemas, não stack trace.
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   type Breakpoint,
@@ -101,6 +107,18 @@ export interface CaptureState {
   name: string;
   /** Rotas onde o estado vale. Omitido = todas as rotas capturadas. */
   routes?: string[];
+  /**
+   * Filtros de eixo do estado: sem filtro, o estado multiplica por
+   * todos os breakpoints/temas/idiomas (combinatória completa).
+   * Com filtro, só nas combinações declaradas — é como aba/painel
+   * oculto entra na captura sem explodir tela por tema×idioma: o
+   * conteúdo do painel é capturado visível no estado, nas telas
+   * declaradas, e a equivalência entre stacks compara por
+   * tela/estado o que está visível em cada uma.
+   */
+  breakpoints?: string[];
+  themes?: string[];
+  locales?: string[];
   actions: StateAction[];
 }
 
@@ -115,6 +133,10 @@ export interface CaptureConfigInput {
     maxDepth?: number;
     /** Padrões glob de rota fora da descoberta (ex.: "/api/*"). */
     exclude?: string[];
+    /** Ler sitemap.xml do artefato/public como fonte de rotas. Padrão: true. */
+    sitemap?: boolean;
+    /** Crawl sobre o DOM renderizado (navegador), opt-in. Padrão: false. */
+    renderedCrawl?: boolean;
   };
   themes?: (string | ThemeAxis)[];
   locales?: (string | LocaleAxis)[];
@@ -131,9 +153,31 @@ export interface CaptureConfigInput {
     /** true = não assentar falha a captura. Padrão: limitação declarada. */
     strict?: boolean;
   };
-  /** freeze = pausa em 0; sample = pausa em animationSampleMs; live = como está. */
-  animation?: "freeze" | "sample" | "live";
+  /**
+   * freeze = pausa em 0; sample = pausa em animationSampleMs;
+   * end = seek pro fim (opt-in; infinita vira limitação nomeada);
+   * live = como está. Metadados por nó vão sempre que há animação.
+   */
+  animation?: "freeze" | "sample" | "end" | "live";
   animationSampleMs?: number;
+  resources?: {
+    /**
+     * true (padrão) = CSS/JS crítico da mesma origem falho derruba
+     * a captura; false = limitação nomeada. Nunca silêncio.
+     */
+    strict?: boolean;
+  };
+  /** Inventário de leitura do motor no manifesto. Padrão: true. */
+  inventory?: boolean;
+  /** Espelhar .fig/manifesto em .output/figma (opt-in). Padrão: false. */
+  outputFigma?: boolean;
+  /**
+   * Captura de dev com reload (opt-in, rotulada não-gabarito).
+   * Padrão: false — gabarito é do artefato de produção.
+   */
+  devReload?: boolean;
+  /** Grafo de interação (links/estados) como dado no manifesto. Padrão: true. */
+  interactionGraph?: boolean;
   /**
    * Determinismo da captura. `false` desliga tudo; campo `null`
    * desliga só ele. Padrões fixos declarados no manifesto.
@@ -146,6 +190,8 @@ export interface CaptureConfigInput {
         timezone?: string | null;
         seed?: number | null;
         reducedMotion?: boolean;
+        /** Opt-in: captura cada tela 2x e compara a assinatura. */
+        repeat?: boolean;
       };
 }
 
@@ -155,6 +201,8 @@ export interface ResolvedCapture {
   maxRoutes: number;
   maxDepth: number;
   excludeRoutes: string[];
+  sitemapRoutes: boolean;
+  renderedCrawl: boolean;
   themes: ThemeAxis[];
   locales: LocaleAxis[];
   states: CaptureState[];
@@ -165,21 +213,29 @@ export interface ResolvedCapture {
     tolerancePx: number;
     strict: boolean;
   };
-  animation: "freeze" | "sample" | "live";
+  animation: "freeze" | "sample" | "end" | "live";
   animationSampleMs: number;
+  resourcesStrict: boolean;
+  inventory: boolean;
+  outputFigma: boolean;
+  devReload: boolean;
+  interactionGraph: boolean;
   determinism: {
     now: string | null;
     locale: string | null;
     timezone: string | null;
     seed: number | null;
     reducedMotion: boolean;
+    repeat: boolean;
   };
   /** De onde cada eixo veio (config/detecção), pro manifesto. */
   axesSource: string[];
 }
 
 /** ResolvedSite + captura resolvida (contrato aditivo, sem quebrar quem só lê ResolvedSite). */
-export type ResolvedSiteComCaptura = ResolvedSite & { capture: ResolvedCapture };
+export type ResolvedSiteComCaptura = ResolvedSite & {
+  capture: ResolvedCapture;
+};
 
 export const CAPTURE_DEFAULTS = {
   maxRoutes: 50,
@@ -204,7 +260,8 @@ export function normalizeThemeAxis(
   tema: string | ThemeAxis,
   marcador?: { atributo: string; claro: string; escuro: string },
 ): ThemeAxis {
-  const eixo: ThemeAxis = typeof tema === "string" ? { name: tema } : { ...tema };
+  const eixo: ThemeAxis =
+    typeof tema === "string" ? { name: tema } : { ...tema };
   if (!eixo.colorScheme) {
     if (ESCURO_RE.test(eixo.name)) eixo.colorScheme = "dark";
     else if (CLARO_RE.test(eixo.name)) eixo.colorScheme = "light";
@@ -266,7 +323,20 @@ export interface Detection {
   builder: BuilderId;
   /** Evidências encontradas, pra doctor/init explicarem a escolha. */
   evidence: string[];
+  /** Limitações nomeadas do encaixe (builder detectado sem prova etc.). */
+  limitations: string[];
 }
+
+/** Builders detectados sem encaixe provado: limitação, nunca promessa. */
+export const BUILDER_LIMITATIONS: Partial<Record<BuilderId, string>> = {
+  remix:
+    "Remix detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; plugin no build do Remix não existe nesta rodada",
+  solid:
+    "Solid/SolidStart detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; encaixe SolidStart não provado",
+  qwik: "Qwik detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; resumability/SSR do Qwik City não provados",
+  vinext:
+    "vinext detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; compatibilidade Next do vinext não provada aqui",
+};
 
 /**
  * Descobre o motor de um site pela evidência no disco: arquivo de
@@ -280,8 +350,40 @@ export function detectSite(root: string): Detection {
   const evidence: string[] = [];
   const achou = (builder: BuilderId, porque: string): Detection => {
     evidence.push(porque);
-    return { builder, evidence };
+    const limitacao = BUILDER_LIMITATIONS[builder];
+    return { builder, evidence, limitations: limitacao ? [limitacao] : [] };
   };
+  const viteConfigTexto = (): string => {
+    const vite = hasConfig(root, "vite.config");
+    return vite ? readFileSync(join(root, vite), "utf8") : "";
+  };
+
+  // vinext/remix/qwik/solid antes do Vite genérico e do Next:
+  // são stacks Vite/Next-compatíveis e cairiam no genérico.
+  if (deps.vinext) return achou("vinext", "dependência vinext no package.json");
+  if (/from\s+["']vinext["']/.test(viteConfigTexto()))
+    return achou("vinext", "vite.config com vinext()");
+  const remixConfig = hasConfig(root, "remix.config");
+  if (remixConfig) return achou("remix", remixConfig);
+  if (
+    deps["@remix-run/dev"] ||
+    deps["@remix-run/react"] ||
+    deps["@remix-run/node"]
+  )
+    return achou("remix", "dependência @remix-run/* no package.json");
+  if (/from\s+["']@remix-run\/dev["']/.test(viteConfigTexto()))
+    return achou("remix", "vite.config com plugin do @remix-run/dev");
+  if (deps["@builder.io/qwik-city"] || deps["@builder.io/qwik"])
+    return achou("qwik", "dependência @builder.io/qwik* no package.json");
+  if (/qwikVite|from\s+["']@builder\.io\/qwik/.test(viteConfigTexto()))
+    return achou("qwik", "vite.config com qwikVite()");
+  if (deps["@solidjs/start"] || deps["solid-start"])
+    return achou("solid", "dependência SolidStart no package.json");
+  if (
+    deps["solid-js"] &&
+    (deps["vite-plugin-solid"] || /vite-plugin-solid/.test(viteConfigTexto()))
+  )
+    return achou("solid", "solid-js + vite-plugin-solid (Solid+Vite)");
 
   if (existsSync(join(root, "angular.json")))
     return achou("angular", "angular.json");
@@ -302,7 +404,10 @@ export function detectSite(root: string): Detection {
   const vite = hasConfig(root, "vite.config");
   if (vite) {
     const conteudo = readFileSync(join(root, vite), "utf8");
-    if (/from\s+["']nitro(\/vite)?["']/.test(conteudo) || /\bnitro\s*\(/.test(conteudo))
+    if (
+      /from\s+["']nitro(\/vite)?["']/.test(conteudo) ||
+      /\bnitro\s*\(/.test(conteudo)
+    )
       return achou("nitro", `${vite} com nitro() (Vite+Nitro)`);
     return achou("vite", vite);
   }
@@ -312,7 +417,7 @@ export function detectSite(root: string): Detection {
   if (svelte) return achou("vite", `${svelte} sem @sveltejs/kit (Svelte+Vite)`);
   if (existsSync(join(root, "index.html")))
     return achou("html", "index.html sem builder (HTML/CSS/JS vanilla)");
-  return { builder: "unknown", evidence };
+  return { builder: "unknown", evidence, limitations: [] };
 }
 
 export function detectBuilder(root: string): BuilderId {
@@ -436,8 +541,16 @@ function lerTexto(caminho: string, limite = 2_000_000): string | null {
 /** Arquivos fonte limitados (css/html) pra detectar marcador de tema. */
 function fontesDoSite(root: string): { css: string; html: string } {
   const ignorar = new Set([
-    "node_modules", ".git", ".output", ".next", "dist", "build",
-    "briefing", "coverage", ".turbo", "public",
+    "node_modules",
+    ".git",
+    ".output",
+    ".next",
+    "dist",
+    "build",
+    "briefing",
+    "coverage",
+    ".turbo",
+    "public",
   ]);
   let css = "";
   let html = "";
@@ -484,15 +597,29 @@ export function detectCaptureAxes(root: string): DetectedAxes {
 
   // Tema: só vira eixo multi-tema se os DOIS lados estão declarados.
   let themeMarker: DetectedAxes["themeMarker"];
-  for (const atributo of ["data-tema", "data-theme", "data-mode", "data-color-scheme"]) {
+  for (const atributo of [
+    "data-tema",
+    "data-theme",
+    "data-mode",
+    "data-color-scheme",
+  ]) {
     const re = new RegExp(
       `\\[${atributo}\\s*=\\s*["']?(claro|escuro|light|dark)["']?\\]|${atributo}\\s*=\\s*["'](claro|escuro|light|dark)["']`,
       "gi",
     );
     const valores = new Set<string>();
-    for (const m of fonte.matchAll(re)) valores.add((m[1] ?? m[2] ?? "").toLowerCase());
-    const claro = valores.has("claro") ? "claro" : valores.has("light") ? "light" : null;
-    const escuro = valores.has("escuro") ? "escuro" : valores.has("dark") ? "dark" : null;
+    for (const m of fonte.matchAll(re))
+      valores.add((m[1] ?? m[2] ?? "").toLowerCase());
+    const claro = valores.has("claro")
+      ? "claro"
+      : valores.has("light")
+        ? "light"
+        : null;
+    const escuro = valores.has("escuro")
+      ? "escuro"
+      : valores.has("dark")
+        ? "dark"
+        : null;
     if (claro && escuro) {
       themeMarker = { atributo, claro, escuro };
       evidence.push(`tema ${claro}/${escuro} via [${atributo}] no CSS/HTML`);
@@ -537,24 +664,35 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   const inlang = lerTexto(join(root, "project.inlang", "settings.json"));
   if (inlang) {
     try {
-      const dados = JSON.parse(inlang) as { locales?: unknown; baseLocale?: unknown };
+      const dados = JSON.parse(inlang) as {
+        locales?: unknown;
+        baseLocale?: unknown;
+      };
       if (Array.isArray(dados.locales) && dados.locales.length > 1) {
         const lista = dados.locales.filter(
           (l): l is string => typeof l === "string",
         );
-        const base = typeof dados.baseLocale === "string" ? dados.baseLocale : lista[0];
+        const base =
+          typeof dados.baseLocale === "string" ? dados.baseLocale : lista[0];
         const ordenados = [...lista].sort((a, b) =>
           a === base ? -1 : b === base ? 1 : a.localeCompare(b),
         );
         locales = ordenados.map(normalizeLocaleAxis);
-        evidence.push(`idiomas ${ordenados.join("/")} via project.inlang/settings.json`);
+        evidence.push(
+          `idiomas ${ordenados.join("/")} via project.inlang/settings.json`,
+        );
       }
     } catch {
       // settings ilegível: segue pras outras fontes, sem inventar.
     }
   }
   if (locales.length === 0) {
-    for (const pasta of ["messages", "src/messages", "locales", "src/locales"]) {
+    for (const pasta of [
+      "messages",
+      "src/messages",
+      "locales",
+      "src/locales",
+    ]) {
       let entradas: string[] = [];
       try {
         entradas = readdirSync(join(root, pasta)).sort();
@@ -575,9 +713,11 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   if (locales.length === 0 && html) {
     const hreflangs = [
       ...new Set(
-        [...html.matchAll(/hreflang\s*=\s*["']([a-z]{2}(?:-[A-Za-z]{2,4})?)["']/gi)].map(
-          (m) => m[1] ?? "",
-        ),
+        [
+          ...html.matchAll(
+            /hreflang\s*=\s*["']([a-z]{2}(?:-[A-Za-z]{2,4})?)["']/gi,
+          ),
+        ].map((m) => m[1] ?? ""),
       ),
     ].filter(Boolean);
     if (hreflangs.length > 1) {
@@ -608,11 +748,19 @@ export function resolveCapture(
 
   let themes: ThemeAxis[];
   if (cfg.themes !== undefined) {
-    themes = cfg.themes.map((t) => normalizeThemeAxis(t, detectar().themeMarker));
-    axesSource.push(`temas da config: ${themes.map((t) => t.name).join(", ") || "(nenhum)"}`);
+    themes = cfg.themes.map((t) =>
+      normalizeThemeAxis(t, detectar().themeMarker),
+    );
+    axesSource.push(
+      `temas da config: ${themes.map((t) => t.name).join(", ") || "(nenhum)"}`,
+    );
   } else if (entrada.themes && entrada.themes.length > 0) {
-    themes = entrada.themes.map((t) => normalizeThemeAxis(t, detectar().themeMarker));
-    axesSource.push(`temas do atalho themes: ${themes.map((t) => t.name).join(", ")}`);
+    themes = entrada.themes.map((t) =>
+      normalizeThemeAxis(t, detectar().themeMarker),
+    );
+    axesSource.push(
+      `temas do atalho themes: ${themes.map((t) => t.name).join(", ")}`,
+    );
   } else {
     themes = detectar().themes;
     if (themes.length > 0)
@@ -624,10 +772,14 @@ export function resolveCapture(
   let locales: LocaleAxis[];
   if (cfg.locales !== undefined) {
     locales = cfg.locales.map(normalizeLocaleAxis);
-    axesSource.push(`idiomas da config: ${locales.map((l) => l.name).join(", ") || "(nenhum)"}`);
+    axesSource.push(
+      `idiomas da config: ${locales.map((l) => l.name).join(", ") || "(nenhum)"}`,
+    );
   } else if (entrada.locales && entrada.locales.length > 0) {
     locales = entrada.locales.map(normalizeLocaleAxis);
-    axesSource.push(`idiomas do atalho locales: ${locales.map((l) => l.name).join(", ")}`);
+    axesSource.push(
+      `idiomas do atalho locales: ${locales.map((l) => l.name).join(", ")}`,
+    );
   } else {
     locales = detectar().locales;
     if (locales.length > 0)
@@ -642,22 +794,37 @@ export function resolveCapture(
     maxRoutes: cfg.routes?.maxRoutes ?? CAPTURE_DEFAULTS.maxRoutes,
     maxDepth: cfg.routes?.maxDepth ?? CAPTURE_DEFAULTS.maxDepth,
     excludeRoutes: cfg.routes?.exclude ?? [],
+    sitemapRoutes: cfg.routes?.sitemap ?? true,
+    renderedCrawl: cfg.routes?.renderedCrawl ?? false,
     themes,
     locales,
     states: cfg.states ?? [],
     maxScreens: cfg.maxScreens ?? CAPTURE_DEFAULTS.maxScreens,
     stability: {
       windowMs: cfg.stability?.windowMs ?? CAPTURE_DEFAULTS.stabilityWindowMs,
-      timeoutMs: cfg.stability?.timeoutMs ?? CAPTURE_DEFAULTS.stabilityTimeoutMs,
+      timeoutMs:
+        cfg.stability?.timeoutMs ?? CAPTURE_DEFAULTS.stabilityTimeoutMs,
       tolerancePx:
         cfg.stability?.tolerancePx ?? CAPTURE_DEFAULTS.stabilityTolerancePx,
       strict: cfg.stability?.strict ?? false,
     },
     animation: cfg.animation ?? "freeze",
     animationSampleMs: cfg.animationSampleMs ?? 0,
+    resourcesStrict: cfg.resources?.strict ?? true,
+    inventory: cfg.inventory ?? true,
+    outputFigma: cfg.outputFigma ?? false,
+    devReload: cfg.devReload ?? false,
+    interactionGraph: cfg.interactionGraph ?? true,
     determinism:
       det === false
-        ? { now: null, locale: null, timezone: null, seed: null, reducedMotion: false }
+        ? {
+            now: null,
+            locale: null,
+            timezone: null,
+            seed: null,
+            reducedMotion: false,
+            repeat: false,
+          }
         : {
             now: det?.now === undefined ? CAPTURE_DEFAULTS.now : det.now,
             locale:
@@ -665,9 +832,12 @@ export function resolveCapture(
                 ? (locales[0]?.name ?? CAPTURE_DEFAULTS.locale)
                 : det.locale,
             timezone:
-              det?.timezone === undefined ? CAPTURE_DEFAULTS.timezone : det.timezone,
+              det?.timezone === undefined
+                ? CAPTURE_DEFAULTS.timezone
+                : det.timezone,
             seed: det?.seed === undefined ? CAPTURE_DEFAULTS.seed : det.seed,
             reducedMotion: det?.reducedMotion ?? true,
+            repeat: det?.repeat ?? false,
           },
     axesSource,
   };
@@ -677,7 +847,10 @@ export function resolveCapture(
 export function captureDoSite(site: ResolvedSite): ResolvedCapture {
   const comCaptura = site as Partial<ResolvedSiteComCaptura>;
   if (comCaptura.capture) return comCaptura.capture;
-  return resolveCapture(site.root, { themes: site.themes, locales: site.locales });
+  return resolveCapture(site.root, {
+    themes: site.themes,
+    locales: site.locales,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -695,6 +868,9 @@ const CHAVES_TOPO = new Set([
   "themes",
   "locales",
   "capture",
+  "assets",
+  "paletteJpg",
+  "screenshotRenders",
 ]);
 const CHAVES_SITE = new Set([
   "name",
@@ -708,11 +884,128 @@ const CHAVES_SITE = new Set([
   "startCommand",
   "outputDir",
   "capture",
+  "assets",
+  "paletteJpg",
+  "screenshotRenders",
 ]);
 
+/** Valida sites[].assets[] (declaração de procedência) e afins. */
+function validarAssetsEScreenshot(
+  valor: Record<string, unknown>,
+  onde: string,
+  problemas: string[],
+): void {
+  if (valor.paletteJpg !== undefined && typeof valor.paletteJpg !== "boolean")
+    problemas.push(
+      `${onde}: paletteJpg precisa ser boolean (opt-in, padrão false)`,
+    );
+  if (valor.assets !== undefined) {
+    if (!Array.isArray(valor.assets)) {
+      problemas.push(`${onde}: assets precisa ser lista de declarações`);
+    } else {
+      valor.assets.forEach((asset, i) => {
+        const ondeAsset = `${onde}: assets[${i}]`;
+        if (
+          !ehObjeto(asset) ||
+          typeof asset.match !== "string" ||
+          !asset.match
+        ) {
+          problemas.push(
+            `${ondeAsset}: precisa de match (src/path/nome ou glob com *)`,
+          );
+          return;
+        }
+        for (const chave of Object.keys(asset)) {
+          if (
+            ![
+              "match",
+              "kind",
+              "origin",
+              "license",
+              "source",
+              "redistributable",
+            ].includes(chave)
+          )
+            problemas.push(`${ondeAsset}: chave desconhecida "${chave}"`);
+        }
+        for (const campo of ["kind", "origin", "license", "source"] as const) {
+          if (asset[campo] !== undefined && typeof asset[campo] !== "string")
+            problemas.push(`${ondeAsset}: ${campo} precisa ser string`);
+        }
+        if (
+          asset.redistributable !== undefined &&
+          typeof asset.redistributable !== "boolean"
+        )
+          problemas.push(`${ondeAsset}: redistributable precisa ser boolean`);
+        if (
+          asset.origin === undefined &&
+          asset.license === undefined &&
+          asset.source === undefined &&
+          asset.redistributable === undefined
+        )
+          problemas.push(
+            `${ondeAsset}: declaração sem origin/license/source não declara nada — o gate continua bloqueando`,
+          );
+      });
+    }
+  }
+  if (valor.screenshotRenders !== undefined) {
+    if (!Array.isArray(valor.screenshotRenders)) {
+      problemas.push(
+        `${onde}: screenshotRenders precisa ser lista de pares PNG`,
+      );
+    } else {
+      valor.screenshotRenders.forEach((par, i) => {
+        const ondePar = `${onde}: screenshotRenders[${i}]`;
+        if (
+          !ehObjeto(par) ||
+          typeof par.expected !== "string" ||
+          !par.expected ||
+          typeof par.obtained !== "string" ||
+          !par.obtained
+        ) {
+          problemas.push(
+            `${ondePar}: precisa de expected e obtained (caminhos PNG)`,
+          );
+          return;
+        }
+        for (const chave of Object.keys(par)) {
+          if (
+            ![
+              "expected",
+              "obtained",
+              "route",
+              "breakpoint",
+              "section",
+              "label",
+            ].includes(chave)
+          )
+            problemas.push(`${ondePar}: chave desconhecida "${chave}"`);
+        }
+        for (const campo of [
+          "route",
+          "breakpoint",
+          "section",
+          "label",
+        ] as const) {
+          if (par[campo] !== undefined && typeof par[campo] !== "string")
+            problemas.push(`${ondePar}: ${campo} precisa ser string`);
+        }
+      });
+    }
+  }
+}
+
 const ACOES_ESTADO = new Set([
-  "click", "hover", "focus", "fill", "select", "press", "scroll",
-  "waitFor", "wait",
+  "click",
+  "hover",
+  "focus",
+  "fill",
+  "select",
+  "press",
+  "scroll",
+  "waitFor",
+  "wait",
 ]);
 
 function ehObjeto(valor: unknown): valor is Record<string, unknown> {
@@ -748,7 +1041,8 @@ function validarEixos(
     const ondeItem = `${onde}: capture.${campo}[${i}]`;
     if (typeof item === "string") {
       if (!item) problemas.push(`${ondeItem}: nome vazio`);
-      else if (nomes.has(item)) problemas.push(`${ondeItem}: "${item}" duplicado`);
+      else if (nomes.has(item))
+        problemas.push(`${ondeItem}: "${item}" duplicado`);
       else nomes.add(item);
       return;
     }
@@ -756,11 +1050,19 @@ function validarEixos(
       problemas.push(`${ondeItem}: precisa ser string ou objeto com name`);
       return;
     }
-    if (nomes.has(item.name)) problemas.push(`${ondeItem}: "${item.name}" duplicado`);
+    if (nomes.has(item.name))
+      problemas.push(`${ondeItem}: "${item.name}" duplicado`);
     nomes.add(item.name);
     const permitidas =
       campo === "themes"
-        ? new Set(["name", "colorScheme", "attributes", "classes", "storage", "query"])
+        ? new Set([
+            "name",
+            "colorScheme",
+            "attributes",
+            "classes",
+            "storage",
+            "query",
+          ])
         : new Set(["name", "query", "storage", "attributes"]);
     for (const chave of Object.keys(item)) {
       if (!permitidas.has(chave))
@@ -780,7 +1082,12 @@ function validarEixos(
         problemas.push(`${ondeItem}.classes: precisa ser objeto {add, remove}`);
       else {
         validarStrings(item.classes.add, ondeItem, "classes.add", problemas);
-        validarStrings(item.classes.remove, ondeItem, "classes.remove", problemas);
+        validarStrings(
+          item.classes.remove,
+          ondeItem,
+          "classes.remove",
+          problemas,
+        );
       }
     }
   });
@@ -799,7 +1106,9 @@ function validarNumeroPositivo(
     valor <= 0 ||
     (inteiro && !Number.isInteger(valor))
   )
-    problemas.push(`${onde}: precisa ser número ${inteiro ? "inteiro " : ""}positivo`);
+    problemas.push(
+      `${onde}: precisa ser número ${inteiro ? "inteiro " : ""}positivo`,
+    );
 }
 
 /** Valida o bloco capture (topo ou site), acumulando problemas. */
@@ -814,8 +1123,20 @@ function validarCapture(
     return;
   }
   const permitidas = new Set([
-    "routes", "themes", "locales", "states", "maxScreens",
-    "stability", "animation", "animationSampleMs", "determinism",
+    "routes",
+    "themes",
+    "locales",
+    "states",
+    "maxScreens",
+    "stability",
+    "animation",
+    "animationSampleMs",
+    "determinism",
+    "resources",
+    "inventory",
+    "outputFigma",
+    "devReload",
+    "interactionGraph",
   ]);
   for (const chave of Object.keys(valor)) {
     if (!permitidas.has(chave))
@@ -827,19 +1148,50 @@ function validarCapture(
     } else {
       const r = valor.routes;
       for (const chave of Object.keys(r)) {
-        if (!["discover", "maxRoutes", "maxDepth", "exclude"].includes(chave))
-          problemas.push(`${onde}: capture.routes chave desconhecida "${chave}"`);
+        if (
+          ![
+            "discover",
+            "maxRoutes",
+            "maxDepth",
+            "exclude",
+            "sitemap",
+            "renderedCrawl",
+          ].includes(chave)
+        )
+          problemas.push(
+            `${onde}: capture.routes chave desconhecida "${chave}"`,
+          );
       }
       if (r.discover !== undefined && typeof r.discover !== "boolean")
         problemas.push(`${onde}: capture.routes.discover precisa ser boolean`);
-      validarNumeroPositivo(r.maxRoutes, `${onde}: capture.routes.maxRoutes`, problemas, true);
-      validarNumeroPositivo(r.maxDepth, `${onde}: capture.routes.maxDepth`, problemas, true);
+      for (const campo of ["sitemap", "renderedCrawl"] as const)
+        if (r[campo] !== undefined && typeof r[campo] !== "boolean")
+          problemas.push(
+            `${onde}: capture.routes.${campo} precisa ser boolean`,
+          );
+      validarNumeroPositivo(
+        r.maxRoutes,
+        `${onde}: capture.routes.maxRoutes`,
+        problemas,
+        true,
+      );
+      validarNumeroPositivo(
+        r.maxDepth,
+        `${onde}: capture.routes.maxDepth`,
+        problemas,
+        true,
+      );
       validarStrings(r.exclude, onde, "capture.routes.exclude", problemas);
     }
   }
   validarEixos(valor.themes, onde, "themes", problemas);
   validarEixos(valor.locales, onde, "locales", problemas);
-  validarNumeroPositivo(valor.maxScreens, `${onde}: capture.maxScreens`, problemas, true);
+  validarNumeroPositivo(
+    valor.maxScreens,
+    `${onde}: capture.maxScreens`,
+    problemas,
+    true,
+  );
   if (valor.states !== undefined) {
     if (!Array.isArray(valor.states)) {
       problemas.push(`${onde}: capture.states precisa ser lista`);
@@ -847,7 +1199,11 @@ function validarCapture(
       const nomes = new Set<string>();
       valor.states.forEach((estado, i) => {
         const ondeEstado = `${onde}: capture.states[${i}]`;
-        if (!ehObjeto(estado) || typeof estado.name !== "string" || !estado.name) {
+        if (
+          !ehObjeto(estado) ||
+          typeof estado.name !== "string" ||
+          !estado.name
+        ) {
           problemas.push(`${ondeEstado}: precisa de name`);
           return;
         }
@@ -855,17 +1211,32 @@ function validarCapture(
           problemas.push(`${ondeEstado}: estado "${estado.name}" duplicado`);
         nomes.add(estado.name);
         for (const chave of Object.keys(estado)) {
-          if (!["name", "routes", "actions"].includes(chave))
+          if (
+            ![
+              "name",
+              "routes",
+              "breakpoints",
+              "themes",
+              "locales",
+              "actions",
+            ].includes(chave)
+          )
             problemas.push(`${ondeEstado}: chave desconhecida "${chave}"`);
         }
         validarRotas(estado.routes, ondeEstado, problemas);
+        for (const eixo of ["breakpoints", "themes", "locales"] as const)
+          validarStrings(estado[eixo], ondeEstado, eixo, problemas);
         if (!Array.isArray(estado.actions) || estado.actions.length === 0) {
           problemas.push(`${ondeEstado}: actions precisa ser lista não vazia`);
           return;
         }
         estado.actions.forEach((acao, j) => {
           const ondeAcao = `${ondeEstado}.actions[${j}]`;
-          if (!ehObjeto(acao) || typeof acao.type !== "string" || !ACOES_ESTADO.has(acao.type)) {
+          if (
+            !ehObjeto(acao) ||
+            typeof acao.type !== "string" ||
+            !ACOES_ESTADO.has(acao.type)
+          ) {
             problemas.push(
               `${ondeAcao}: type precisa ser um de ${[...ACOES_ESTADO].join(", ")}`,
             );
@@ -875,17 +1246,27 @@ function validarCapture(
             if (!["type", "selector", "value", "ms"].includes(chave))
               problemas.push(`${ondeAcao}: chave desconhecida "${chave}"`);
           }
-          const precisaSeletor = !["wait", "press", "scroll"].includes(acao.type);
-          if (precisaSeletor && (typeof acao.selector !== "string" || !acao.selector))
-            problemas.push(`${ondeAcao}: ação ${acao.type} exige selector estável`);
+          const precisaSeletor = !["wait", "press", "scroll"].includes(
+            acao.type,
+          );
+          if (
+            precisaSeletor &&
+            (typeof acao.selector !== "string" || !acao.selector)
+          )
+            problemas.push(
+              `${ondeAcao}: ação ${acao.type} exige selector estável`,
+            );
           if (acao.selector !== undefined && typeof acao.selector !== "string")
             problemas.push(`${ondeAcao}: selector precisa ser string`);
           if (
-            (acao.type === "fill" || acao.type === "select" || acao.type === "press") &&
+            (acao.type === "fill" ||
+              acao.type === "select" ||
+              acao.type === "press") &&
             typeof acao.value !== "string"
           )
             problemas.push(`${ondeAcao}: ação ${acao.type} exige value`);
-          if (acao.type === "wait") validarNumeroPositivo(acao.ms, `${ondeAcao}.ms`, problemas);
+          if (acao.type === "wait")
+            validarNumeroPositivo(acao.ms, `${ondeAcao}.ms`, problemas);
         });
       });
     }
@@ -897,20 +1278,61 @@ function validarCapture(
       const s = valor.stability;
       for (const chave of Object.keys(s)) {
         if (!["windowMs", "timeoutMs", "tolerancePx", "strict"].includes(chave))
-          problemas.push(`${onde}: capture.stability chave desconhecida "${chave}"`);
+          problemas.push(
+            `${onde}: capture.stability chave desconhecida "${chave}"`,
+          );
       }
-      validarNumeroPositivo(s.windowMs, `${onde}: capture.stability.windowMs`, problemas);
-      validarNumeroPositivo(s.timeoutMs, `${onde}: capture.stability.timeoutMs`, problemas);
-      validarNumeroPositivo(s.tolerancePx, `${onde}: capture.stability.tolerancePx`, problemas);
+      validarNumeroPositivo(
+        s.windowMs,
+        `${onde}: capture.stability.windowMs`,
+        problemas,
+      );
+      validarNumeroPositivo(
+        s.timeoutMs,
+        `${onde}: capture.stability.timeoutMs`,
+        problemas,
+      );
+      validarNumeroPositivo(
+        s.tolerancePx,
+        `${onde}: capture.stability.tolerancePx`,
+        problemas,
+      );
       if (s.strict !== undefined && typeof s.strict !== "boolean")
         problemas.push(`${onde}: capture.stability.strict precisa ser boolean`);
     }
   }
   if (
     valor.animation !== undefined &&
-    !["freeze", "sample", "live"].includes(valor.animation as string)
+    !["freeze", "sample", "end", "live"].includes(valor.animation as string)
   )
-    problemas.push(`${onde}: capture.animation precisa ser "freeze", "sample" ou "live"`);
+    problemas.push(
+      `${onde}: capture.animation precisa ser "freeze", "sample", "end" ou "live"`,
+    );
+  if (valor.resources !== undefined) {
+    if (!ehObjeto(valor.resources)) {
+      problemas.push(`${onde}: capture.resources precisa ser objeto`);
+    } else {
+      for (const chave of Object.keys(valor.resources)) {
+        if (chave !== "strict")
+          problemas.push(
+            `${onde}: capture.resources chave desconhecida "${chave}"`,
+          );
+      }
+      if (
+        valor.resources.strict !== undefined &&
+        typeof valor.resources.strict !== "boolean"
+      )
+        problemas.push(`${onde}: capture.resources.strict precisa ser boolean`);
+    }
+  }
+  for (const campo of [
+    "inventory",
+    "outputFigma",
+    "devReload",
+    "interactionGraph",
+  ] as const)
+    if (valor[campo] !== undefined && typeof valor[campo] !== "boolean")
+      problemas.push(`${onde}: capture.${campo} precisa ser boolean`);
   validarNumeroPositivo(
     valor.animationSampleMs,
     `${onde}: capture.animationSampleMs`,
@@ -918,23 +1340,52 @@ function validarCapture(
   );
   if (valor.determinism !== undefined && valor.determinism !== false) {
     if (!ehObjeto(valor.determinism)) {
-      problemas.push(`${onde}: capture.determinism precisa ser objeto ou false`);
+      problemas.push(
+        `${onde}: capture.determinism precisa ser objeto ou false`,
+      );
     } else {
       const d = valor.determinism;
       for (const chave of Object.keys(d)) {
-        if (!["now", "locale", "timezone", "seed", "reducedMotion"].includes(chave))
-          problemas.push(`${onde}: capture.determinism chave desconhecida "${chave}"`);
+        if (
+          ![
+            "now",
+            "locale",
+            "timezone",
+            "seed",
+            "reducedMotion",
+            "repeat",
+          ].includes(chave)
+        )
+          problemas.push(
+            `${onde}: capture.determinism chave desconhecida "${chave}"`,
+          );
       }
       for (const campo of ["now", "locale", "timezone"] as const) {
-        if (d[campo] !== undefined && d[campo] !== null && typeof d[campo] !== "string")
-          problemas.push(`${onde}: capture.determinism.${campo} precisa ser string ou null`);
+        if (
+          d[campo] !== undefined &&
+          d[campo] !== null &&
+          typeof d[campo] !== "string"
+        )
+          problemas.push(
+            `${onde}: capture.determinism.${campo} precisa ser string ou null`,
+          );
       }
       if (typeof d.now === "string" && Number.isNaN(Date.parse(d.now)))
-        problemas.push(`${onde}: capture.determinism.now não é data válida: "${d.now}"`);
+        problemas.push(
+          `${onde}: capture.determinism.now não é data válida: "${d.now}"`,
+        );
       if (d.seed !== undefined && d.seed !== null && typeof d.seed !== "number")
-        problemas.push(`${onde}: capture.determinism.seed precisa ser número ou null`);
+        problemas.push(
+          `${onde}: capture.determinism.seed precisa ser número ou null`,
+        );
       if (d.reducedMotion !== undefined && typeof d.reducedMotion !== "boolean")
-        problemas.push(`${onde}: capture.determinism.reducedMotion precisa ser boolean`);
+        problemas.push(
+          `${onde}: capture.determinism.reducedMotion precisa ser boolean`,
+        );
+      if (d.repeat !== undefined && typeof d.repeat !== "boolean")
+        problemas.push(
+          `${onde}: capture.determinism.repeat precisa ser boolean`,
+        );
     }
   }
 }
@@ -990,10 +1441,16 @@ function validarStrings(
 }
 
 /** Valida um objeto qualquer como BriefingConfig. Lança BriefingError. */
-export function validateConfig(dados: unknown, origem = "briefingjs.json"): BriefingConfig {
+export function validateConfig(
+  dados: unknown,
+  origem = "briefingjs.json",
+): BriefingConfig {
   const problemas: string[] = [];
   if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-    throw new BriefingError("CONFIG_INVALID", `${origem}: precisa ser um objeto JSON`);
+    throw new BriefingError(
+      "CONFIG_INVALID",
+      `${origem}: precisa ser um objeto JSON`,
+    );
   }
   const config = dados as Record<string, unknown>;
   for (const chave of Object.keys(config)) {
@@ -1001,19 +1458,22 @@ export function validateConfig(dados: unknown, origem = "briefingjs.json"): Brie
       problemas.push(`${origem}: chave desconhecida "${chave}"`);
   }
   if (config.version !== undefined && config.version !== 1)
-    problemas.push(`${origem}: version ${String(config.version)} não suportada (esperado 1)`);
+    problemas.push(
+      `${origem}: version ${String(config.version)} não suportada (esperado 1)`,
+    );
   if (config.output !== undefined && typeof config.output !== "string")
     problemas.push(`${origem}: output precisa ser string`);
   if (config.builder !== undefined && !isBuilderId(config.builder))
     problemas.push(
       `${origem}: builder "${String(config.builder)}" desconhecido ` +
-        "(nitro, vite, next, nuxt, astro, sveltekit, angular, html)",
+        "(nitro, vite, next, nuxt, astro, sveltekit, angular, remix, solid, qwik, vinext, html)",
     );
   validarRotas(config.routes, origem, problemas);
   validarBreakpoints(config.breakpoints, origem, problemas);
   validarStrings(config.themes, origem, "themes", problemas);
   validarStrings(config.locales, origem, "locales", problemas);
   validarCapture(config.capture, origem, problemas);
+  validarAssetsEScreenshot(config, origem, problemas);
 
   if (!Array.isArray(config.sites) || config.sites.length === 0) {
     problemas.push(`${origem}: sites precisa ser lista com pelo menos um site`);
@@ -1030,12 +1490,20 @@ export function validateConfig(dados: unknown, origem = "briefingjs.json"): Brie
           problemas.push(`${onde}: chave desconhecida "${chave}"`);
       }
       if (typeof site.root !== "string" || site.root === "")
-        problemas.push(`${onde}: root é obrigatório (pasta do site, "." pra raiz)`);
+        problemas.push(
+          `${onde}: root é obrigatório (pasta do site, "." pra raiz)`,
+        );
       if (site.name !== undefined && typeof site.name !== "string")
         problemas.push(`${onde}: name precisa ser string`);
       if (site.builder !== undefined && !isBuilderId(site.builder))
-        problemas.push(`${onde}: builder "${String(site.builder)}" desconhecido`);
-      for (const campo of ["buildCommand", "startCommand", "outputDir"] as const) {
+        problemas.push(
+          `${onde}: builder "${String(site.builder)}" desconhecido`,
+        );
+      for (const campo of [
+        "buildCommand",
+        "startCommand",
+        "outputDir",
+      ] as const) {
         if (site[campo] !== undefined && typeof site[campo] !== "string")
           problemas.push(`${onde}: ${campo} precisa ser string`);
       }
@@ -1044,6 +1512,7 @@ export function validateConfig(dados: unknown, origem = "briefingjs.json"): Brie
       validarStrings(site.themes, onde, "themes", problemas);
       validarStrings(site.locales, onde, "locales", problemas);
       validarCapture(site.capture, onde, problemas);
+      validarAssetsEScreenshot(site, onde, problemas);
     });
   }
   if (problemas.length > 0) {
@@ -1138,13 +1607,20 @@ export function resolveSites(
       root: siteRoot,
       builder,
       routes: site.routes ?? config.routes ?? [],
-      breakpoints: site.breakpoints ?? config.breakpoints ?? [...DEFAULT_BREAKPOINTS],
+      breakpoints: site.breakpoints ??
+        config.breakpoints ?? [...DEFAULT_BREAKPOINTS],
       // Espelho dos eixos resolvidos (config, atalho ou detecção):
       // quem lê themes/locales vê o que a captura vai fazer.
       themes: capture.themes.map((t) => t.name),
       locales: capture.locales.map((l) => l.name),
       outputDir: config.sites.length > 1 ? join(output, name) : output,
       capture,
+      // Declaração de assets: site ganha do topo; sem declaração,
+      // o gate classifica por evidência da coleta (nunca inventa).
+      assets: site.assets ?? config.assets ?? [],
+      paletteJpg: site.paletteJpg ?? config.paletteJpg ?? false,
+      screenshotRenders:
+        site.screenshotRenders ?? config.screenshotRenders ?? [],
       ...(site.buildCommand ? { buildCommand: site.buildCommand } : {}),
       ...(site.startCommand ? { startCommand: site.startCommand } : {}),
       ...(site.outputDir ? { artifactDir: site.outputDir } : {}),

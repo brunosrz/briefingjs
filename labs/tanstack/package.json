@@ -34,6 +34,7 @@
     "date-fns": "^4.4.0",
     "embla-carousel-react": "^8.0.0",
     "immer": "^11.2.26",
+    "lit": "^3.0.0",
     "lucide-react": "^0.460.0",
     "mathjs": "^14",
     "monaco-editor": "^0.58.0",

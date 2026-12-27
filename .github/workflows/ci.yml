@@ -41,6 +41,26 @@ jobs:
         run: scons test
       - name: Build de todas as peças
         run: scons build
+      # Build-check inteiro (labs html+tanstack + equivalência):
+      # caminho morto no validador quebra aqui, não na máquina
+      # de quem roda local.
+      - name: Build-check dos labs
+        run: scons build-check
+      # Relatório do comparador sobe mesmo com build-check
+      # vermelho: é ele que diz qual tela/nó falhou. Os dois
+      # layouts de saída entram (labs/<lab>/briefing e
+      # export/<lab>) pra valer na stack inteira.
+      - name: Compare reports (build-check)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compare-reports
+          path: |
+            export/*/compare-report.json
+            export/*/compare-report.md
+            labs/*/briefing/compare-report.json
+            labs/*/briefing/compare-report.md
+          if-no-files-found: ignore
       - name: Dist (artefatos)
         run: scons dist
       - uses: actions/upload-artifact@v4

@@ -33,9 +33,11 @@ limitação no relatório.
 4. **`.fig` decodificado** — arquivo relido pelo codec (`lerFig`),
    nó a nó e paint a paint. Round-trip é consistência interna.
 5. **Figma real** — importação de verdade (plugin/API/manual
-   declarado com artefato salvo). Sem ela, manifesto e relatório
-   dizem, literalmente: **Figma real: não provado nesta rodada**
-   (`figmaReal: "not-proved"`).
+   declarado com artefato salvo). Provado no lab html em
+   2026-12-26 ([https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html](https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html));
+   manifesto e comparador registram `figmaRealEvidence` e
+   `thisEmissionReimported: false` — a prova histórica não
+   reimporta a emissão atual, e o gate segue em limitação.
 
 ## Theme como entidade
 
@@ -141,11 +143,20 @@ Asset sem origem/licença conhecida bloqueia redistribuição
 diz o que pode sair da máquina; origem "unknown"/desconhecida não
 conta, e `redistributable: false` bloqueia mesmo com origem
 conhecida; `unknownAsset: "warning" | "ignore"` rebaixa só o
-desconhecido, de forma declarada). `emitAll` roda a varredura e
-registra o resultado no manifesto; `failOnSecret: true` bloqueia a
-emissão. Limitação conhecida: `emitAll` ainda filtra
-`.fig`/`.pdf`/`.aco`/`.jpg` antes de varrer — fechar isso é item
-aberto do emissor, registrado no checklist da issue #4.
+desconhecido, de forma declarada). A classificação é por evidência
+(declarado em `sites[].assets[]`, arquivo do projeto achado em
+disco, gerado, embutido, remoto, fonte só referenciada, sistema,
+desconhecido) — formato de URL não inventa origem, e
+`background-image`/`@font-face`/famílias usadas são coletados.
+`emitAll` emite em quarentena e varre o conjunto completo
+incluindo manifesto/bundles/gabarito/compare-report, enxergando o
+decodificado (`.fig` via `lerFig`, `.aco` UTF-16BE, PDF `Tj`
+desescapado e juntado, JPG pela fonte e pelo metadado), com
+`security.scannedPaths` conferido contra o emitido;
+`failOnSecret` é bloqueante por padrão e achado bloqueante não
+deixa artefato no destino (CLI sai 1; `validate` varre o conjunto
+existente e também sai 1). Texto de contraste é redigido antes de
+ir pro relatório.
 
 ## Equivalência entre stacks e screenshot
 
@@ -161,14 +172,21 @@ genéricos) e o comparador reprova apontando onde — equivalência
 provada dos labs continua aberta, ver
 `docs/issue-4-checklist.md`.
 
-`diffScreenshots(par)` compara renders reproduzíveis (RGBA) por
-seção/breakpoint: canal ±8/255, até 0,1% dos pixels divergentes,
-regiões divergentes agrupadas e ligadas aos nós que intersectam a
-região. Sem render fornecido, o gate `screenshot` fica
-`limitation` declarada em `compareAll`/`compareStacks` — nunca
-passe disfarçado. Ligar a captura automática dos renders
-site×export no pipeline é o passo que falta; screenshot continua
-referência visual, não gabarito sozinho.
+`diffScreenshots(par)` compara renders (RGBA ou PNG decodificado
+pelo decoder próprio `src/core/png.ts`) por seção/breakpoint:
+canal ±8/255, até 0,1% dos pixels divergentes, regiões agrupadas
+e ligadas aos nós que intersectam a região. O pipeline captura
+screenshot de viewport nos drivers Playwright/CDP e alimenta par
+de **determinismo rotulado** (mesma tela, duas capturas — prova
+repetibilidade, não fidelidade site × export; artefato em
+`screenshots/` e resumo no manifesto); renders externos
+declarados em `screenshotRenders` entram como site × export. Sem
+render nenhum, o gate `screenshot` fica `limitation` declarada —
+nunca passe disfarçado. O gate `prova-txt` parseia as declarações
+da prova emitida contra gabarito/grafo (validate lê o arquivo,
+não regenera; ausência é limitação) e o `.fig` decodificado é
+conferido nó a nó com `fig-node-map.json` guid→graphId:
+não-casado é limitação nomeada, divergência de nó casado reprova.
 
 ## Matriz de compatibilidade com evidência
 
@@ -182,15 +200,18 @@ evidência vira "unproved", com evidência velha/sem data vira
 
 ## Limitações declaradas desta rodada
 
-- **Figma real: não provado nesta rodada.** Nenhuma camada aqui
-  abre o `.fig` no Figma; round-trip é o piso, não a prova.
+- **Figma real**: provado no lab html em 2026-12-26; nenhuma
+  camada aqui reimporta automaticamente a emissão atual no Figma
+  — round-trip/estrutural é o piso, reimportação registrada é a
+  prova da emissão.
 - Paints ainda não ligados a variáveis (schema sem boundVariables
   no emissor atual) — contado e reportado, não escondido.
 - A base de emissão é `old/builder/src` via import dinâmico,
   compilada junto em `dist/old/`; o bin instalado emite nos
   labs vanilla e TanStack+Nitro (prova em `docs/arquitetura.md`).
-- Diff de screenshot existe como comparador, mas a captura
-  automática dos renders no pipeline ainda não o alimenta; CSS
+- Diff de screenshot é alimentado pelo determinismo da captura e
+  por renders externos declarados; sem render externo, fidelidade
+  site × export segue limitação. CSS
   exportado do Figma entra quando a camada Figma real rodar.
   Comparador de estilo cobre o subconjunto que a emissão promete,
   sem fingir o resto.

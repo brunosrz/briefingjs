@@ -610,9 +610,9 @@ const repos = [
   { nome: "vectora", stack: "TanStack + Rust", tipo: "ai-assistant, developer-tools", tipoEn: "ai-assistant, developer-tools" },
   { nome: "briefing", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
   { nome: "bau-de-berries", stack: "TanStack + Workers", tipo: "social-network, game-store", tipoEn: "social-network, game-store" },
-  { nome: "vectora-bot", stack: "TypeScript + Bun", tipo: "ai-agent, self-hosted", tipoEn: "ai-agent, self-hosted" },
-  { nome: "hotel", stack: "HTML + CSS", tipo: "hotel, landing-page", tipoEn: "hotel, landing-page" },
   { nome: "AbilitySystem", stack: "C++ + GDExtension", tipo: "game-development, multiplayer", tipoEn: "game-development, multiplayer" },
+  { nome: "hotel", stack: "HTML + CSS", tipo: "hotel, landing-page", tipoEn: "hotel, landing-page" },
+  { nome: "vectora-bot", stack: "TypeScript + Bun", tipo: "ai-agent, self-hosted", tipoEn: "ai-agent, self-hosted" },
 ];
 
 // Contagem real via gh api em 26/12/2026: repos públicos (sem fork)
@@ -744,6 +744,16 @@ function desenharProjetos() {
   // no meio e volta pro meio ao passar das pontas.
   const trilho = document.getElementById("carrossel-trilho");
   trilho.innerHTML = trilho.innerHTML + trilho.innerHTML + trilho.innerHTML;
+  // Cópias do loop são duplicação de implementação, não conteúdo:
+  // aria-hidden + clone declarado (a captura conta à parte).
+  const itensCarrossel = trilho.querySelectorAll(".carrossel-item");
+  itensCarrossel.forEach((item, indice) => {
+    const copia = Math.floor(indice / projetos.length);
+    if (copia !== 1) {
+      item.setAttribute("aria-hidden", "true");
+      item.setAttribute("data-briefing-clone", "carrossel");
+    }
+  });
   requestAnimationFrame(() => {
     trilho.scrollLeft = trilho.scrollWidth / 3;
   });
@@ -2203,7 +2213,7 @@ function guardarCodigo(valor) {
   salvarEstadoAgendado();
 }
 function monacoFallback() {
-  // Sem Monaco (CDN fora do ar), o editor vira textarea editável —
+  // Sem Monaco (pacote local não carregou), o editor vira textarea editável —
   // a feature continua funcionando em vez de mostrar área vazia.
   const caixa = document.getElementById("monaco");
   if (caixa.querySelector("textarea")) return;
@@ -2290,19 +2300,14 @@ function iniciarMonaco() {
     return;
   }
   monacoIniciado = true;
-  // Worker do Monaco é cross-origin (CDN): sem esse proxy via blob o
-  // navegador bloqueia e o editor não nasce.
-  window.MonacoEnvironment = {
-    getWorkerUrl() {
-      return `data:text/javascript;charset=utf-8,${encodeURIComponent(
-        "self.MonacoEnvironment={baseUrl:'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/'};" +
-          "importScripts('https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/base/worker/workerMain.js');",
-      )}`;
-    },
-  };
-  window.require.config({
-    paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" },
-  });
+  // Monaco local, da dependência do lab (mesma versão do
+  // tanstack): loader AMD + worker same-origin, sem CDN.
+  const baseMonaco = new URL(
+    "../node_modules/monaco-editor/min/",
+    import.meta.url,
+  ).href;
+  window.MonacoEnvironment = { baseUrl: baseMonaco };
+  window.require.config({ paths: { vs: `${baseMonaco}vs` } });
   window.require(
     ["vs/editor/editor.main"],
     () => {
@@ -2444,7 +2449,7 @@ function iniciarSaida() {
   if (saidaPromessa) return saidaPromessa;
   const caixa = document.getElementById("saida-xterm");
   if (!window.Terminal) {
-    // Sem CDN, cai num <pre> com scroll interno bem feito.
+    // Sem xterm local, cai num <pre> com scroll interno bem feito.
     if (!caixa.querySelector(".saida-fallback")) {
       const pre = document.createElement("pre");
       pre.className = "saida-fallback";
@@ -2575,7 +2580,7 @@ async function escreverSaida(texto, erro = false) {
 // simulada não pode fingir sucesso: apagar o código ou trocar por
 // texto aleatório tem que voltar erro no formato da linguagem,
 // em vermelho, como o compilador/interpretador devolveria. Quem
-// decide é parser de verdade via CDN, carregado preguiçoso no
+// decide é parser de verdade dos pacotes do lab, carregado preguiçoso no
 // primeiro clique em Rodar: tree-sitter WASM (web-tree-sitter +
 // gramáticas do tree-sitter-wasms) pra TypeScript, Rust, Go e
 // Python, e o analisador GDScript em WASM
@@ -2584,7 +2589,7 @@ async function escreverSaida(texto, erro = false) {
 // parse, a validação estrutural abaixo confere o ponto de
 // entrada de cada exemplo (fn main, package main, extends/func,
 // def/import) — "aa" sozinho parseia como expressão em Python e
-// GDScript, mas não é o programa do exemplo. Se o CDN falhar, a
+// GDScript, mas não é o programa do exemplo. Se o pacote local falhar, a
 // estrutural vira reserva e a saída avisa, sem fingir parse.
 function nomeArquivoEditor() {
   if (arquivoAtual === "imagens") {
@@ -3188,23 +3193,29 @@ function validarCodigoEditor(codigo) {
   }
   return null;
 }
-// ---------- playground: parsers reais via CDN ----------
+// ---------- playground: parsers reais dos pacotes do lab ----------
 // Carregamento preguiçoso por linguagem, no primeiro Rodar: nada
 // disso pesa na abertura da página. Gramática WASM fica em cache
 // na memória; trocar de arquivo só baixa a gramática nova.
-const CDN_TREE_SITTER =
-  "https://cdn.jsdelivr.net/npm/web-tree-sitter@0.25.10";
-const CDN_GRAMATICAS =
-  "https://cdn.jsdelivr.net/npm/tree-sitter-wasms@0.1.13/out";
-const CDN_GDSCRIPT =
-  "https://cdn.jsdelivr.net/npm/@gdscript-analyzer/wasm@0.6.1/gdscript_wasm.js";
+const PACOTE_TREE_SITTER = new URL(
+  "../node_modules/web-tree-sitter",
+  import.meta.url,
+).href;
+const PACOTE_GRAMATICAS = new URL(
+  "../node_modules/tree-sitter-wasms/out",
+  import.meta.url,
+).href;
+const PACOTE_GDSCRIPT = new URL(
+  "../node_modules/@gdscript-analyzer/wasm/gdscript_wasm.js",
+  import.meta.url,
+).href;
 let treeSitterPromessa = null;
 const gramaticasCarregadas = {};
 let analisadorGdscript = null;
 async function carregarParser(linguagem) {
   if (linguagem === "gdscript") {
     if (!analisadorGdscript) {
-      const modulo = await import(CDN_GDSCRIPT);
+      const modulo = await import(PACOTE_GDSCRIPT);
       await modulo.default();
       analisadorGdscript = new modulo.Analyzer();
     }
@@ -3212,13 +3223,13 @@ async function carregarParser(linguagem) {
   }
   if (!treeSitterPromessa) {
     treeSitterPromessa = (async () => {
-      const modulo = await import(`${CDN_TREE_SITTER}/tree-sitter.js`);
+      const modulo = await import(`${PACOTE_TREE_SITTER}/tree-sitter.js`);
       await modulo.Parser.init({
-        locateFile: () => `${CDN_TREE_SITTER}/tree-sitter.wasm`,
+        locateFile: () => `${PACOTE_TREE_SITTER}/tree-sitter.wasm`,
       });
       return modulo;
     })();
-    // Falha de CDN não fica cacheada: próximo clique tenta de novo.
+    // Falha de carga não fica cacheada: próximo clique tenta de novo.
     treeSitterPromessa.catch(() => {
       treeSitterPromessa = null;
     });
@@ -3226,7 +3237,7 @@ async function carregarParser(linguagem) {
   const modulo = await treeSitterPromessa;
   if (!gramaticasCarregadas[linguagem]) {
     gramaticasCarregadas[linguagem] = await modulo.Language.load(
-      `${CDN_GRAMATICAS}/tree-sitter-${linguagem}.wasm`,
+      `${PACOTE_GRAMATICAS}/tree-sitter-${linguagem}.wasm`,
     );
   }
   const parser = new modulo.Parser();
@@ -3250,7 +3261,7 @@ function primeiroErroTreeSitter(no) {
   return null;
 }
 // Parse de verdade: devolve o erro formatado na linguagem, ou
-// null se parseou. Lança se o CDN não entregar o parser — quem
+// null se parseou. Lança se o pacote não entregar o parser — quem
 // chama decide o fallback honesto.
 async function erroDeParse(codigo) {
   const linguagem = arquivos[arquivoAtual].linguagem;
@@ -3355,11 +3366,11 @@ botaoRodar.addEventListener("click", async () => {
       return;
     }
   } catch {
-    // CDN fora: não finge parse. A estrutural já passou; a saída
+    // Parser fora: não finge parse. A estrutural já passou; a saída
     // sai com o aviso de que foi reserva, não parser real.
     avisoReserva = en()
-      ? "(parser CDN unavailable — structural check only)\n"
-      : "(parser via CDN indisponível — só validação estrutural)\n";
+      ? "(parser unavailable — structural check only)\n"
+      : "(parser indisponível — só validação estrutural)\n";
   } finally {
     botaoRodar.disabled = false;
     botaoRodar.textContent = rotulo;
@@ -3404,8 +3415,8 @@ async function iniciarTerminal(focar = false) {
   const caixa = document.getElementById("xterm");
   if (!window.Terminal) {
     caixa.textContent = en()
-      ? "Terminal failed to load (CDN)."
-      : "Terminal não carregou (CDN).";
+      ? "Terminal failed to load (local package)."
+      : "Terminal não carregou (pacote local).";
     return;
   }
   terminalIniciado = true;
@@ -3678,7 +3689,7 @@ async function iniciarTerminal(focar = false) {
   // ---------- matemática direta ----------
   // Expressão digitada sem prefixo calcula: 2+10, sqrt(16),
   // log(100), 5!, regra de três e equação de segundo grau.
-  // math.js via CDN quando carrega; sem CDN (ou se ele recusar
+  // math.js do pacote quando carrega; sem ele (ou se recusar
   // a sintaxe daqui), parser próprio dá conta do mesmo conjunto.
   // Convenções de escola: log é base 10 (ln é o natural) e
   // sin/cos/tan trabalham em graus — sin(30) = 0,5.
@@ -3784,7 +3795,7 @@ async function iniciarTerminal(focar = false) {
       ? base.replace(/([\d)%!])\s*x\s*(?=[\d(.])/g, "$1*")
       : base;
   };
-  // Parser próprio (reserva sem CDN): + - * / % ^, parênteses,
+  // Parser próprio (reserva sem math.js): + - * / % ^, parênteses,
   // multiplicação implícita (2pi, 2(3+4)), fatorial, porcentagem
   // no fim (50% = 0,5) e as funções acima. Vírgula separa
   // argumento (log(8,2)); se isso não fechar, tenta vírgula
@@ -4256,7 +4267,7 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul("3 is to 9 as 5 is to x · 3/9 = 5/x")}   same, spelled out`,
           `  ${cor.azul("2x^2+3x-5=0")}   quadratic equation, roots included`,
           `  ${cor.azul("a = 5 · a*2 · ans")}   variables and last result stick around`,
-          cor.cinza("Decimal comma works too: 2,5+1. math.js via CDN, own parser as backup."),
+          cor.cinza("Decimal comma works too: 2,5+1. bundled math.js, own parser as backup."),
         ].join("\n")
       : [
           "Matemática funciona direto no shell, sem prefixo:",
@@ -4269,7 +4280,7 @@ async function iniciarTerminal(focar = false) {
           `  ${cor.azul("3 está para 9 assim como 5 está para x")}   idem, por extenso`,
           `  ${cor.azul("3/9 = 5/x · 2x^2+3x-5=0")}   proporção e equação de segundo grau`,
           `  ${cor.azul("a = 5 · a*2 · ans")}   variável e último resultado ficam guardados`,
-          cor.cinza("Vírgula decimal funciona: 2,5+1. math.js via CDN, parser próprio de reserva."),
+          cor.cinza("Vírgula decimal funciona: 2,5+1. math.js do pacote, parser próprio de reserva."),
         ].join("\n");
 
   // ---------- programação básica no shell ----------
@@ -7411,6 +7422,17 @@ function posicionarGrafo() {
 
 function aquecerFisicaGrafo(alfa = 0.24) {
   grafoAlfa = Math.max(grafoAlfa, alfa);
+  // Reduced-motion: assenta a física síncrono, mesma sequência de
+  // passos — layout final determinístico, sem depender de frames.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches && grafoLayout) {
+    while (grafoAlfa > 0.004) {
+      passoFisicaGrafo(grafoLayout, grafoAlfa);
+      grafoAlfa *= 0.965;
+    }
+    grafoAlfa = 0;
+    posicionarGrafo();
+    return;
+  }
   if (grafoQuadroFisica || !grafoLayout) return;
   const quadro = () => {
     grafoQuadroFisica = null;
@@ -8660,7 +8682,7 @@ async function desenharPdf(geracao) {
     const canvas = document.getElementById("pdf-canvas");
     canvas.width = Math.round(viewport.width);
     canvas.height = Math.round(viewport.height);
-    await pagina.render({ canvasContext: canvas.getContext("2d"), viewport })
+    await pagina.render({ canvas, viewport })
       .promise;
     if (geracao !== pdfGeracao) return;
     document.getElementById("pdf-pagina").textContent = en()
@@ -8706,8 +8728,8 @@ async function carregarPdf() {
   } catch (erro) {
     if (geracao !== pdfGeracao) return;
     aviso.textContent = en()
-      ? `PDF failed to load (network/CDN): ${erro.message}`
-      : `PDF não carregou (rede/CDN): ${erro.message}`;
+      ? `PDF failed to load (local package): ${erro.message}`
+      : `PDF não carregou (pacote local): ${erro.message}`;
   }
 }
 
@@ -8749,16 +8771,18 @@ async function iniciarPdf() {
   });
   try {
     pdfjsModulo = await import(
-      "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.9.155/build/pdf.min.mjs"
+      "../node_modules/pdfjs-dist/build/pdf.min.mjs"
     );
-    pdfjsModulo.GlobalWorkerOptions.workerSrc =
-      "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.9.155/build/pdf.worker.min.mjs";
+    pdfjsModulo.GlobalWorkerOptions.workerSrc = new URL(
+      "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
+      import.meta.url,
+    ).href;
     await carregarPdf();
   } catch (erro) {
-    pdfIniciado = false; // rede/CDN falhou: tentar de novo ao reabrir a aba
+    pdfIniciado = false; // pacote local falhou: tentar de novo ao reabrir a aba
     document.getElementById("pdf-aviso").textContent = en()
-      ? `PDF failed to load (network/CDN): ${erro.message}`
-      : `PDF não carregou (rede/CDN): ${erro.message}`;
+      ? `PDF failed to load (local package): ${erro.message}`
+      : `PDF não carregou (pacote local): ${erro.message}`;
   }
 }
 
@@ -9446,13 +9470,11 @@ const Cobrinha = (() => {
 
 // ---------- status no rodapé (Lit, import dinâmico) ----------
 // Componente web de verdade, sem card: disponibilidade + horário
-// local ao vivo. Se o CDN falhar ou demorar, o texto de reserva no
+// local ao vivo. Se o pacote local falhar ou demorar, o texto de reserva no
 // HTML continua visível e o resto da página não fica refém dele.
 async function iniciarLit() {
   try {
-    const { LitElement, html, css } = await import(
-      "https://cdn.jsdelivr.net/npm/lit@3/+esm"
-    );
+    const { LitElement, html, css } = await import("lit");
     class BrunoStatus extends LitElement {
       static properties = {
         hora: { state: true },

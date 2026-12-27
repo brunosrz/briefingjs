@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type HTMLAttributes } from "react";
 import type * as MonacoNs from "monaco-editor";
 import type { Node as TreeSitterNode } from "web-tree-sitter";
 import { t } from "../data";
@@ -2216,7 +2216,7 @@ async function workerMonaco(rotulo: string): Promise<Worker> {
   }
 }
 
-export function Editor() {
+export function Editor(props: HTMLAttributes<HTMLDivElement>) {
   const idioma = useLab((s) => s.idioma);
   const tema = useLab((s) => s.tema);
   const arquivo = useLab((s) => s.arquivo);
@@ -2595,7 +2595,7 @@ export function Editor() {
   };
 
   return (
-    <div className="tab-painel pg-janela" data-painel="editor">
+    <div className="tab-painel pg-janela" data-painel="editor" {...props}>
       <div className="pg-topo">
         <span className="pg-titulo">~/brunosrz/playground/editor</span>
         <span className="pg-acoes">
@@ -2642,6 +2642,7 @@ export function Editor() {
       <div className="editor-grade">
         <div
           id="monaco"
+          data-briefing-texto={codigoAtual()}
           ref={caixaMonacoRef}
           aria-label={t(idioma, "Editor de código Monaco")}
         />

@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "output": "briefing",
+  "sites": [
+    {
+      "name": "lab-html",
+      "root": ".",
+      "builder": "html"
+    }
+  ],
+  "capture": {
+    "states": [
+      {
+        "name": "playground-editor",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"editor\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "playground-terminal",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"terminal\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "playground-grafo",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"grafo\"]"
+          },
+          {
+            "type": "waitFor",
+            "selector": "#grafo-busca-lista option"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "playground-markdown",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"markdown\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "playground-pdf",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"pdf\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "playground-jogo",
+        "breakpoints": [
+          "mobile",
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-aba=\"jogo\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "menu-labs",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "#nav-labs-botao"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "menu-mobile",
+        "breakpoints": [
+          "mobile"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": ".menu-botao"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "dialog-contato",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-abre-dialog]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "contato-invalido",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": ".contato-enviar"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "contato-valido",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "fill",
+            "selector": "#form-contato [name=\"nome\"]",
+            "value": "Maria Silva"
+          },
+          {
+            "type": "fill",
+            "selector": "#form-contato [name=\"email\"]",
+            "value": "maria@exemplo.com"
+          },
+          {
+            "type": "fill",
+            "selector": "#form-contato [name=\"whatsapp\"]",
+            "value": "(11) 99999-9999"
+          },
+          {
+            "type": "fill",
+            "selector": "#form-contato [name=\"mensagem\"]",
+            "value": "Quero conversar sobre um projeto."
+          },
+          {
+            "type": "click",
+            "selector": ".contato-enviar"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "trajetoria-sistemas",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-parada=\"sistemas\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "trajetoria-jogos",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-parada=\"jogos\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "trajetoria-web",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-parada=\"web\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "trajetoria-briefing",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-parada=\"briefing\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "tabela-ordenada",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-ordena=\"nome\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      },
+      {
+        "name": "arquivo-vectora",
+        "breakpoints": [
+          "laptop"
+        ],
+        "themes": [
+          "claro"
+        ],
+        "locales": [
+          "pt-BR"
+        ],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-arquivo=\"vectora\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 300
+          }
+        ]
+      }
+    ]
+  }
+}

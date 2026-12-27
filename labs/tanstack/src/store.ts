@@ -3,6 +3,19 @@ import { persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 
 export type Idioma = "pt" | "en";
+
+// `?lang=en` na URL vence o estado salvo, igual ao labs/html;
+// `?lang=pt`/`pt-BR` força português. Sem query válida, vale o
+// salvo e o padrão continua pt-BR.
+export function idiomaDaUrl(
+  search: string = typeof window === "undefined" ? "" : window.location.search,
+): Idioma | null {
+  const lang = new URLSearchParams(search).get("lang")?.toLowerCase();
+  if (lang === "en" || lang?.startsWith("en-")) return "en";
+  if (lang === "pt" || lang?.startsWith("pt-")) return "pt";
+  return null;
+}
+
 export type Aba = "editor" | "terminal" | "grafo" | "markdown" | "pdf" | "jogo";
 
 export interface Celula {
@@ -88,7 +101,7 @@ export interface EstadoLab {
   markdown: string;
   trajetoria: string;
   formulario: { nome: string; email: string; whatsapp: string; mensagem: string };
-  ordenacao: "nome" | "stack" | "tipo";
+  ordenacao: "nome" | "stack" | "tipo" | null;
   grafoNo: string | null;
   grafoFoco: string | null;
   grafoVista: VistaGrafo;
@@ -327,7 +340,7 @@ function sanitizarTerminal(bruto: unknown): EstadoTerminal {
 export const useLab = create<EstadoLab>()(
   persist(
     immer((set) => ({
-      idioma: "pt",
+      idioma: idiomaDaUrl() ?? "pt",
       tema: "escuro",
       aba: "editor",
       arquivo: "briefing",
@@ -337,7 +350,7 @@ export const useLab = create<EstadoLab>()(
       markdown: "",
       trajetoria: "vectora",
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
-      ordenacao: "nome",
+      ordenacao: null,
       grafoNo: null,
       grafoFoco: null,
       grafoVista: { k: 1, x: 0, y: 0 },
@@ -360,6 +373,11 @@ export const useLab = create<EstadoLab>()(
         return {
           ...atual,
           ...resto,
+          idioma:
+            idiomaDaUrl() ??
+            (salvo.idioma === "en" || salvo.idioma === "pt"
+              ? salvo.idioma
+              : atual.idioma),
           formulario: {
             nome: formularioSalvo.nome ?? "",
             email: formularioSalvo.email ?? "",

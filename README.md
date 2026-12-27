@@ -167,11 +167,13 @@ auditoria/comparador em [`docs/auditoria.md`](docs/auditoria.md),
 matriz de compatibilidade com evidência em
 [`docs/COMPATIBILIDADE.md`](docs/COMPATIBILIDADE.md).
 
-- **Figma real: não provado nesta rodada.** Nenhuma importação no
-  Figma real foi registrada; o `.fig` é conferido por round-trip
-  com o nosso codec e pelo comparador com gabarito, o que prova
-  consistência, não importação fiel. Todo manifesto e relatório
-  diz isso explicitamente (`figmaReal: "not-proved"`).
+- **Figma real provado no lab html em 2026-12-26** (quinta rodada
+  de importação: [https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html](https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html)).
+  Isso prova aquele `.fig` naquele lab; **esta emissão não é
+  reimportada automaticamente** — manifesto e comparador registram
+  `figmaRealEvidence` com a prova histórica e
+  `thisEmissionReimported: false`, e o gate `figma-real` segue em
+  limitação até reimportação registrada da emissão em questão.
 - **Build junto provado** nos labs vanilla (`labs/html`) e
   Vite+TanStack+Nitro (`labs/tanstack`), via CLI e via bin
   compilado instalado: build normal intacto, artefato de produção
@@ -183,19 +185,35 @@ matriz de compatibilidade com evidência em
   no tanstack (1670 tokens) são achados apontando o nó, não
   carimbo. Mutações obrigatórias da issue e extras são pegas;
   equivalência semântica html×tanstack e diff de screenshot por
-  seção/breakpoint existem como comparadores, mas a equivalência
-  dos labs reais ainda não zerou e a captura automática dos
-  renders no pipeline ainda não alimenta o diff.
+  seção/breakpoint existem como comparadores; o pipeline captura
+  screenshot de viewport nos drivers Playwright/CDP e alimenta o
+  diff com par de **determinismo rotulado** (mesma tela, duas
+  capturas — não é site × export), e renders externos declarados
+  em `screenshotRenders` entram como par site × export. A
+  equivalência dos labs reais ainda não zerou.
 - **Paints ainda não ligados a variáveis** na base atual
   (contado no manifesto, limitação no relatório): paleta
   catalogada não é theme ligado.
-- **Segurança**: varredura de segredo nos artefatos gerados e
-  licença de asset bloqueando redistribuição sem origem
-  conhecida; matriz de compatibilidade gerada de fixture com
-  evidência, rebaixando célula sem prova recente.
+- **Segurança**: emissão em quarentena com varredura do conjunto
+  completo (manifesto, bundles, gabarito, compare-report, paleta,
+  screenshots e `.fig` decodificado via `lerFig`; `.aco` UTF-16BE,
+  PDF `Tj` desescapado/juntado, JPG por fonte+metadado), com
+  `security.scannedPaths` conferido contra o emitido. Achado
+  bloqueante não promove artefato pro destino e a CLI sai 1.
+  Licença de asset é por evidência — nada de origem inventada por
+  formato de URL: remoto sem declaração em `sites[].assets[]`
+  bloqueia, fonte só referenciada é aviso, `background-image` e
+  `@font-face` são coletados. Gate `prova-txt` parseia a prova
+  emitida contra gabarito/grafo (validate lê, não regenera;
+  ausência é limitação) e o `.fig` é conferido nó a nó com
+  `fig-node-map.json` (guid→graphId; não-casado é limitação,
+  divergência de casado reprova). `palette.jpg` é opt-in fora do
+  núcleo (`paletteJpg`/`--paleta-jpg`), README da paleta só o
+  anuncia quando gerado e avisos são propagados ao manifesto.
 - **Demais stacks** (Next/Nuxt/Astro/SvelteKit/Angular e o resto
   da lista): detectadas, runner genérico, sem encaixe provado;
   labs além de html/tanstack ainda não têm site.
-- **Abertos**: Figma real, identidade semântica de componente da
+- **Abertos**: reimportação de cada emissão no Figma real,
+  identidade semântica de componente da
   fonte, rotas/tema/idioma/estado completos, animações, Monaco/
   xterm/PDF renderizados, caminho Figma → código, extensões.

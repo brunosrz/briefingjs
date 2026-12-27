@@ -16,11 +16,12 @@ Foco do primeiro pacote: **HTML/CSS/JS vanilla** e
 pelo runner genérico (build + artefato servido), sem encaixe
 próprio provado ainda — limitação declarada, não promessa.
 
-**Figma real: não provado nesta rodada.** Nenhuma importação no
-Figma real foi registrada; o `.fig` é conferido por round-trip com
-o nosso codec e pelo comparador com gabarito, o que prova
-consistência, não importação fiel. Todo manifesto e relatório diz
-isso explicitamente (`figmaReal: "not-proved"`).
+**Figma real provado no lab html em 2026-12-26** (quinta rodada:
+[https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html](https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html)).
+A prova é histórica daquele lab; cada emissão nova registra
+`figmaRealEvidence` + `thisEmissionReimported: false` no manifesto
+e no comparador, e o gate `figma-real` segue em limitação até a
+emissão em questão ser reimportada e registrada.
 
 ## As peças
 
@@ -236,18 +237,30 @@ verdade antes da emissão; bundle não é gabarito de si mesmo. O
 comparador (metade B) confere gabarito × grafo × `.fig`
 decodificado: geometria, texto, estilo normalizado, cor/token/
 theme, imagem/SVG, componente/instância, contagens, diff de
-screenshot por seção/breakpoint quando há render reproduzível
-(regiões divergentes ligadas aos nós; sem render, limitação
-declarada) e o gate Figma real sempre em limitação enquanto não
-houver importação real. Cada gate declara tolerância e
-justificativa (`COMPARE_TOLERANCES`); o relatório é ordenado por
-gravidade e aponta nó, rota, breakpoint, seção, estado, esperado,
-obtido, diferença e onde corrigir. Mutação plantada é obrigatória
-pra provar o validador: as 8 da issue, as extras (texto
-transbordando, estilo, sobreposição, seção inflada...) e as de
-equivalência/screenshot. `briefingjs build` sai com código 1
-quando o comparador reprova — o site buildou, o Figma saiu, e o
-gate vermelho é o relatório honesto, não falha escondida.
+screenshot por seção/breakpoint (o pipeline captura viewport nos
+drivers Playwright/CDP e alimenta par de determinismo rotulado —
+mesma tela, duas capturas — mais renders externos declarados em
+`screenshotRenders`; regiões divergentes ligadas aos nós), gate
+`prova-txt` parseando as declarações da prova emitida contra
+gabarito/grafo sem regenerar (ausência = limitação), `.fig` nó a
+nó estrutural com `fig-node-map.json` guid→graphId (não-casado =
+limitação, divergência de casado = falha) e o gate Figma real em
+limitação enquanto esta emissão não for reimportada. A emissão
+roda em quarentena: varredura de segredo enxerga o decodificado
+(`.fig` via `lerFig`, `.aco` UTF-16BE, PDF `Tj`, JPG fonte+
+metadado) sobre o conjunto completo com `scannedPaths` conferido,
+e achado bloqueante (segredo ou asset sem procedência declarada
+em `sites[].assets[]`) não promove artefato pro destino; CLI sai
+
+1. `palette.jpg` é opt-in fora do núcleo. Cada gate declara tolerância e
+   justificativa (`COMPARE_TOLERANCES`); o relatório é ordenado por
+   gravidade e aponta nó, rota, breakpoint, seção, estado, esperado,
+   obtido, diferença e onde corrigir. Mutação plantada é obrigatória
+   pra provar o validador: as 8 da issue, as extras (texto
+   transbordando, estilo, sobreposição, seção inflada...) e as de
+   equivalência/screenshot. `briefingjs build` sai com código 1
+   quando o comparador reprova — o site buildou, o Figma saiu, e o
+   gate vermelho é o relatório honesto, não falha escondida.
 
 Equivalência entre stacks (`compareStacks`, labs html×tanstack):
 mesmo site tem que gerar bundle equivalente e divergência é bug.
@@ -291,7 +304,8 @@ fixture com evidência (célula sem prova recente desce de nível):
 
 ## Limitações honestas
 
-- **Figma real: não provado nesta rodada** (acima).
+- **Figma real**: provado no lab html em 2026-12-26 (acima);
+  reimportação de cada emissão segue manual/registrada.
 - **Bin compilado provado**: pacote empacotado (`npm pack`),
   instalado global em prefixo limpo e executado pelo symlink do
   bin nos dois labs — vanilla (4 telas, 2396 nós) e
@@ -318,8 +332,10 @@ fixture com evidência (célula sem prova recente desce de nível):
   declara as suas.
 - Next/Nuxt/Astro/SvelteKit/Angular: runner genérico, sem plugin
   no motor provado. Segundo encaixe provado é pergunta aberta.
-- Diff de screenshot não é alimentado automaticamente pelo
-  pipeline ainda (quem chama fornece os renders); animações,
+- Diff de screenshot é alimentado pelo par de determinismo da
+  captura (rotulado, não é site × export) e por renders externos
+  declarados; fidelidade site × export sem render declarado segue
+  limitação. Animações,
   traduções, Monaco/xterm/PDF renderizados e captura multi-tema/
   idioma/estado seguem sem prova — detalhe no checklist.
 - Playwright é dependência do pacote, mas o Chromium é

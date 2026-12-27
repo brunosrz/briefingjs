@@ -195,17 +195,20 @@ Comparadores (gate + tolerância declarada em `COMPARE_TOLERANCES`):
 - [x] Screenshot/diff por seção/breakpoint: `diffScreenshots()`
       com tolerância declarada (canal ±8/255, ≤0,1% dos pixels),
       regiões divergentes ligadas aos nós responsáveis; sem render
-      reproduzível, gate limitation declarada. [~] Captura automática
-      dos renders site×export no pipeline ainda não liga o diff —
-      quem chama fornece os renders RGBA.
+      reproduzível, gate limitation declarada. Captura no pipeline
+      (Playwright/CDP) alimenta par de determinismo rotulado +
+      renders externos declarados (`screenshotRenders`, PNG
+      decodificado por decoder próprio); site × export sem render
+      declarado segue limitação.
 - [x] Gates passa/falha/limitação com tolerância + justificativa
       escritas; relatório JSON + markdown ordenado por gravidade com
       nó, rota, breakpoint, seção, estado, esperado, obtido, diferença
       e onde corrigir (`renderCompareMarkdown`).
 - [~] Onde roda: CI/local rodam captura/bundle/prova/`.fig`/
-  comparadores/mutação nos testes; diff de screenshot no CI só
-  quando houver render reproduzível ligado; Figma real manual
-  declarado quando rodar — ainda não rodou.
+  comparadores/mutação nos testes; diff de screenshot alimentado
+  pelo determinismo da captura e por renders externos declarados;
+  Figma real provado no lab html em 2026-12-26, reimportação de
+  cada emissão manual/registrada.
 
 Critério de pronto do comparador (§10):
 
@@ -215,8 +218,10 @@ Critério de pronto do comparador (§10):
 - [x] Mutações pegas uma a uma apontando o nó certo.
 - [x] 1269/1269 explicado por origem/dedupe ou reprovado.
 - [x] Relatório aponta o nó culpado, não placar bonito.
-- [x] Frase "Figma real: não provado nesta rodada" sempre que a
-      camada não roda.
+- [x] Evidência Figma real separada da emissão: lab html provado
+      em 2026-12-26 com link no manifesto/comparador e
+      `thisEmissionReimported: false` enquanto a emissão atual não
+      for reimportada.
 
 ## §6 Captura com Playwright
 

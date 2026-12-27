@@ -25,3 +25,8 @@ export async function buildProduction(
 }
 
 export const nextBuilder = { id: "next" as const, buildProduction };
+/** vinext é Next-compatível, mas encaixe próprio não provado. */
+export const vinextBuilder = { id: "vinext" as const, buildProduction };
+export const remixBuilder = { id: "remix" as const, buildProduction };
+export const solidBuilder = { id: "solid" as const, buildProduction };
+export const qwikBuilder = { id: "qwik" as const, buildProduction };

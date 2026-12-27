@@ -5,8 +5,12 @@
 // sem precisar abrir o .fig pra provar o erro.
 //
 // Uso: node tools/validar-prova.mjs [lab] [--sem-build]
-//   lab padrão: html. --sem-build valida os arquivos já
-//   gerados em dist/ da raiz (dist/<lab>.txt e dist/<lab>.fig).
+//   lab padrão: html. Roda a CLI compilada do pacote único
+//   (dist/src/cli/index.js build labs/<lab>) e valida os
+//   artefatos onde o briefingjs emite: a pasta `output` do
+//   briefingjs.json do lab (briefing/ nos labs), com prova.txt,
+//   briefing.fig, relatorio.md/.pdf e paleta/. --sem-build
+//   valida os artefatos já gerados nessa pasta.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -14,7 +18,30 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
-const DIST = join(RAIZ, "dist");
+// Layout atual: pacote único na raiz, CLI compilada em
+// dist/src/cli/ e o codec .fig da base old compilado junto
+// (tsconfig da raiz inclui src + old/builder/src, rootDir ".").
+export const CLI_COMPILADA = join(RAIZ, "dist/src/cli/index.js");
+export const CODEC_FIG = join(RAIZ, "dist/old/builder/src/fig.js");
+export const CODEC_FIG_BUNDLE = join(
+  RAIZ,
+  "dist/old/builder/src/fig-bundle.js",
+);
+
+// Pasta de saída do lab, do mesmo jeito que resolveSites
+// (src/detect/detect.ts) monta: `output` do briefingjs.json
+// (padrão "briefing") direto com um site só, output/<nome>/
+// em monorepo.
+export function saidaDoLab(lab) {
+  const pastaLab = join(RAIZ, "labs", lab);
+  const configPath = join(pastaLab, "briefingjs.json");
+  const config = existsSync(configPath)
+    ? JSON.parse(readFileSync(configPath, "utf8"))
+    : {};
+  const saida = join(pastaLab, config.output ?? "briefing");
+  const sites = config.sites ?? [];
+  return sites.length > 1 ? join(saida, sites[0].name) : saida;
+}
 
 // Seções que a régua exige na página (docs/SITE-DE-REFERENCIA.md).
 const SECOES_BASE = [
@@ -27,10 +54,11 @@ const SECOES_BASE = [
   "section#contato",
   "footer",
 ];
-// O dialog de contato só existe no DOM do lab html; nas stacks
-// React ele nasce no clique (Radix) e a captura fetch não vê.
+// O dialog de contato existe no DOM dos dois labs (html e
+// tanstack renderizam o mesmo <dialog>, aberto pelo gatilho
+// [data-abre-dialog] — estado dialog-contato do capture.states).
 export const SECOES_ESPERADAS = [...SECOES_BASE, "dialog#dialog-contato"];
-const SECOES_POR_LAB = { html: SECOES_ESPERADAS };
+const SECOES_POR_LAB = { html: SECOES_ESPERADAS, tanstack: SECOES_ESPERADAS };
 
 // VAZIO legítimo na captura renderizada: span.erro é mensagem de
 // validação vazia até errar;
@@ -126,11 +154,9 @@ export function validarProva(txt, lab = "html") {
 }
 
 export async function validarFig(caminhoFig) {
-  const { lerFig } = await import(
-    pathToFileURL(join(RAIZ, "packages/builder/dist/fig.js")).href
-  );
+  const { lerFig } = await import(pathToFileURL(CODEC_FIG).href);
   const { resolverFamilia } = await import(
-    pathToFileURL(join(RAIZ, "packages/builder/dist/fig-bundle.js")).href
+    pathToFileURL(CODEC_FIG_BUNDLE).href
   );
   const lido = lerFig(readFileSync(caminhoFig), "Message");
   const mensagem = lido.mensagem;
@@ -163,8 +189,10 @@ export async function validarFig(caminhoFig) {
   // Geometria: frame de tela com largura do viewport e altura da
   // página inteira (não do viewport, com conteúdo transbordando),
   // e card de grid com largura de coluna, não esticado.
+  // Nome atual do frame de tela: "<rota> · <tamanho>·<tema>·
+  // <idioma>[·<estado>]" (ex.: "/ · laptop·claro·pt-BR").
   const telas = (mensagem.nodeChanges ?? []).filter((no) =>
-    /^\/ · (mobile|tablet|laptop|widescreen)$/.test(String(no.name)),
+    / · (mobile|tablet|laptop|widescreen)(·|$)/.test(String(no.name)),
   );
   if (telas.length === 0) falhas.push(".fig sem frames de tela");
   const alturasViewport = {
@@ -174,7 +202,7 @@ export async function validarFig(caminhoFig) {
     widescreen: 1080,
   };
   for (const tela of telas) {
-    const tamanho = String(tela.name).split("· ")[1];
+    const tamanho = String(tela.name).split(" · ")[1]?.split("·")[0];
     const alturaViewport = alturasViewport[tamanho] ?? 0;
     if ((tela.size?.y ?? 0) <= alturaViewport)
       falhas.push(
@@ -183,13 +211,14 @@ export async function validarFig(caminhoFig) {
   }
   for (const no of mensagem.nodeChanges ?? []) {
     if (
-      no.type === "INSTANCE" &&
-      (no.name === "Card" || no.name === "CarrosselItem") &&
-      (no.size?.x ?? 0) > 480
+      (no.type === "INSTANCE" &&
+        (no.name === "Card" || no.name === "CarrosselItem")) ||
+      (no.type === "FRAME" && no.name === "article.card")
     )
-      falhas.push(
-        `instância ${no.name} esticada: ${Math.round(no.size.x)}px de largura`,
-      );
+      if ((no.size?.x ?? 0) > 480)
+        falhas.push(
+          `instância ${no.name} esticada: ${Math.round(no.size.x)}px de largura`,
+        );
   }
   return { falhas, nos: tipos.length, fontes };
 }
@@ -197,23 +226,33 @@ export async function validarFig(caminhoFig) {
 async function main() {
   const lab = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "html";
   if (!process.argv.includes("--sem-build")) {
+    if (!existsSync(CLI_COMPILADA))
+      throw new Error(
+        `CLI compilada ausente em ${CLI_COMPILADA} — rode o build do briefingjs antes (scons build)`,
+      );
+    // --paleta-jpg: a paleta completa (com palette.jpg) faz
+    // parte da prova; no uso normal o JPG é opt-in.
     execFileSync(
       process.execPath,
-      [
-        join(RAIZ, "packages/builder/dist/cli.js"),
-        "build",
-        join(RAIZ, "labs", lab),
-        "--exigir-navegador",
-      ],
+      [CLI_COMPILADA, "build", join(RAIZ, "labs", lab), "--paleta-jpg"],
       { stdio: "inherit", cwd: RAIZ },
     );
   }
-  const txt = readFileSync(join(DIST, `${lab}.txt`), "utf8");
+  const saida = saidaDoLab(lab);
+  const artefato = (nome) => {
+    const caminho = join(saida, nome);
+    if (!existsSync(caminho))
+      throw new Error(
+        `artefato ausente: ${caminho} — rode sem --sem-build (build-check builda antes)`,
+      );
+    return caminho;
+  };
+  const txt = readFileSync(artefato("prova.txt"), "utf8");
   const falhas = validarProva(txt, lab);
-  const fig = await validarFig(join(DIST, `${lab}.fig`));
+  const fig = await validarFig(artefato("briefing.fig"));
   falhas.push(...fig.falhas);
   // Relatório de análise + paleta nos formatos do mercado.
-  const relatorio = readFileSync(join(DIST, `${lab}-relatorio.md`), "utf8");
+  const relatorio = readFileSync(artefato("relatorio.md"), "utf8");
   for (const secao of [
     "## Banner social",
     "## Tipografia",
@@ -223,10 +262,10 @@ async function main() {
   ])
     if (!relatorio.includes(secao))
       falhas.push(`relatório sem a seção ${secao}`);
-  if (!existsSync(join(DIST, `${lab}-relatorio.pdf`)))
+  if (!existsSync(join(saida, "relatorio.pdf")))
     falhas.push("relatório PDF não gerado");
   const cores = JSON.parse(
-    readFileSync(join(DIST, `${lab}-cores`, "figma-colors.json"), "utf8"),
+    readFileSync(artefato(join("paleta", "figma-colors.json")), "utf8"),
   );
   if (!cores.colors?.length) falhas.push("figma-colors.json sem cores");
   for (const arquivo of [
@@ -236,7 +275,7 @@ async function main() {
     "palette.pdf",
     "palette.jpg",
   ])
-    if (!existsSync(join(DIST, `${lab}-cores`, arquivo)))
+    if (!existsSync(join(saida, "paleta", arquivo)))
       falhas.push(`paleta sem ${arquivo}`);
 
   const vazios = txt.split("\n").filter((l) => l.includes("/* VAZIO */"));

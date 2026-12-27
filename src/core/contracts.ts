@@ -26,6 +26,10 @@ export type BuilderId =
   | "astro"
   | "sveltekit"
   | "angular"
+  | "remix"
+  | "solid"
+  | "qwik"
+  | "vinext"
   | "html"
   | "unknown";
 
@@ -37,6 +41,10 @@ export const BUILDER_IDS: readonly BuilderId[] = [
   "astro",
   "sveltekit",
   "angular",
+  "remix",
+  "solid",
+  "qwik",
+  "vinext",
   "html",
   "unknown",
 ];
@@ -59,6 +67,44 @@ export const DEFAULT_BREAKPOINTS: readonly Breakpoint[] = [
   { name: "laptop", width: 1440, height: 900 },
   { name: "widescreen", width: 1920, height: 1080 },
 ];
+
+/**
+ * Declaração de procedência de asset (sites[].assets[] no
+ * briefingjs.json): o dono do projeto declara origem/licença de
+ * imagem, fonte ou background que a coleta não consegue provar
+ * sozinha (ex.: fonte remota, foto de banco). Sem declaração e sem
+ * evidência de coleta, o gate de licença bloqueia — origem nunca é
+ * inventada a partir da URL. Casa por `src`/`path`/`name` exato ou
+ * por padrão glob simples (`*`) em `match`.
+ */
+export interface AssetDeclaration {
+  /** src/path/nome exato do asset, ou glob com `*` (ex.: "https://fonts.gstatic.com/*"). */
+  match: string;
+  /** imagem | fonte | background | icone... (rótulo livre). */
+  kind?: string;
+  origin?: string;
+  license?: string;
+  source?: string;
+  /** false = licença proíbe redistribuir: bloqueia mesmo declarado. */
+  redistributable?: boolean;
+}
+
+/**
+ * Par de renders externos opcionais pro diff de screenshot
+ * (site × export), PNGs no disco relativos à raiz do projeto.
+ * Sem isso, o pipeline roda o par de determinismo da captura
+ * (rotulado como determinismo, não como fidelidade ao export).
+ */
+export interface ScreenshotRenderDeclaration {
+  /** PNG esperado (site/render de referência). */
+  expected: string;
+  /** PNG obtido (export/render comparado). */
+  obtained: string;
+  route?: string;
+  breakpoint?: string;
+  section?: string;
+  label?: string;
+}
 
 /**
  * Um site dentro do projeto. Em monorepo, `sites[]` lista cada um
@@ -86,6 +132,15 @@ export interface SiteConfig {
   startCommand?: string;
   /** Override da pasta do artefato de produção (relativa à raiz do site). */
   outputDir?: string;
+  /** Declarações de procedência de assets (gate de licença). */
+  assets?: AssetDeclaration[];
+  /**
+   * palette.jpg é opt-in fora do núcleo: rasterizar a paleta exige
+   * navegador e não prova nada sobre o .fig. Padrão: false.
+   */
+  paletteJpg?: boolean;
+  /** Renders externos opcionais (PNG) pro diff de screenshot. */
+  screenshotRenders?: ScreenshotRenderDeclaration[];
 }
 
 /**
@@ -106,6 +161,10 @@ export interface BriefingConfig {
   breakpoints?: Breakpoint[];
   themes?: string[];
   locales?: string[];
+  /** Declarações de assets herdadas pelos sites que não declaram as suas. */
+  assets?: AssetDeclaration[];
+  paletteJpg?: boolean;
+  screenshotRenders?: ScreenshotRenderDeclaration[];
 }
 
 /** Site com tudo resolvido: caminhos absolutos e padrões aplicados. */
@@ -126,6 +185,11 @@ export interface ResolvedSite {
   startCommand?: string;
   /** Override da pasta do artefato de produção, como escrito na config. */
   artifactDir?: string;
+  /** Declarações de assets resolvidas (site > topo). */
+  assets?: AssetDeclaration[];
+  /** palette.jpg opt-in resolvido. Padrão: false. */
+  paletteJpg?: boolean;
+  screenshotRenders?: ScreenshotRenderDeclaration[];
 }
 
 /** De onde uma entidade veio. Sem proveniência, não entra no grafo. */
@@ -309,6 +373,10 @@ export interface Gabarito {
     rota: string;
     titulo: string;
     tamanho: { nome: string; largura: number; altura: number };
+    /** Variante capturada (tema/idioma/estado declarados). */
+    tema?: string;
+    idioma?: string;
+    estado?: string;
     raiz: GabaritoNode;
   }[];
   componentes: { id: string; nome: string; modelo: GabaritoNode }[];
@@ -349,11 +417,28 @@ export interface CompareGate {
   justification?: string;
 }
 
+/**
+ * Evidência histórica de importação no Figma real: o lab html foi
+ * importado e conferido em 2026-12-26 (quinta rodada, checklist da
+ * issue #4). Isso prova que o formato emitido importa — não prova
+ * que ESTA emissão foi reimportada. Manifesto/compare registram os
+ * dois fatos separados; histórico não vira carimbo da rodada.
+ */
+export const FIGMA_REAL_EVIDENCE = {
+  provedAt: "2026-12-26",
+  scope: "lab html (labs/html), quinta rodada de importação",
+  url: "https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html",
+  note: "Figma real provado em 2026-12-26 no lab html; esta emissão não foi reimportada nesta rodada",
+} as const;
+
 export interface CompareReport {
   ok: boolean;
   generatedAt: string;
   figmaReal: "not-proved";
   figmaRealNote: string;
+  /** Evidência histórica (lab html, 2026-12-26) ≠ reimportação desta emissão. */
+  figmaRealEvidence?: typeof FIGMA_REAL_EVIDENCE;
+  thisEmissionReimported?: false;
   gates: CompareGate[];
   findings: Divergence[];
   summary: {
@@ -375,6 +460,11 @@ export interface EmitResult {
   manifest: unknown;
   /** Arquivos emitidos, relativos a outDir. */
   files: string[];
+  /** Comparador rodado dentro da emissão (com gabarito). */
+  report?: CompareReport | null;
+  figNodeMap?: unknown;
+  limitations?: string[];
+  avisos?: string[];
 }
 
 /** Servidor do artefato de produção já respondendo. */
@@ -474,7 +564,11 @@ export interface ScreenshotRender {
   width: number;
   height: number;
   /** RGBA, width*height*4 bytes, na ordem das linhas. */
-  pixels: Uint8Array;
+  pixels?: Uint8Array;
+  /** PNG cru do render (decoder próprio decodifica no diff). */
+  png?: Uint8Array;
+  /** Origem do par: determinismo da captura ou render externo. */
+  origin?: "determinism" | "external" | "site-export";
   /** Nós conhecidos neste render, pra ligar região divergente a nó. */
   nodes?: { id: string; name: string; rect: Rect }[];
 }
@@ -566,13 +660,17 @@ export function generateCompatibilityMatrix(
       .filter((t) => Number.isFinite(t));
     const freshest = dated.length ? Math.max(...dated) : null;
     const ageDays =
-      freshest === null ? null : Math.floor((now.getTime() - freshest) / 86_400_000);
+      freshest === null
+        ? null
+        : Math.floor((now.getTime() - freshest) / 86_400_000);
     if (level === "proved" && evidence.length === 0) {
       level = "unproved";
-      downgradeReason = "reivindicado provado sem nenhuma evidência: compatibilidade sem prova é memória";
+      downgradeReason =
+        "reivindicado provado sem nenhuma evidência: compatibilidade sem prova é memória";
     } else if (level === "proved" && ageDays === null) {
       level = "declared";
-      downgradeReason = "evidência sem data não sustenta 'proved': datar a prova ou rebaixar a reivindicação";
+      downgradeReason =
+        "evidência sem data não sustenta 'proved': datar a prova ou rebaixar a reivindicação";
     } else if (level === "proved" && ageDays !== null && ageDays > maxAge) {
       level = "declared";
       downgradeReason = `evidência mais recente tem ${ageDays} dias (janela declarada: ${maxAge}): rodar a fixture de novo`;
@@ -580,7 +678,8 @@ export function generateCompatibilityMatrix(
       level = "unproved";
       downgradeReason = "declarado sem evidência nenhuma";
     }
-    if (LEVEL_RANK[level] > LEVEL_RANK[fixture.claimed]) level = fixture.claimed;
+    if (LEVEL_RANK[level] > LEVEL_RANK[fixture.claimed])
+      level = fixture.claimed;
     return {
       builder: String(fixture.builder),
       stack: fixture.stack,
@@ -600,7 +699,9 @@ export function generateCompatibilityMatrix(
   return { generatedAt: now.toISOString(), maxEvidenceAgeDays: maxAge, rows };
 }
 
-export function renderCompatibilityMarkdown(matrix: CompatibilityMatrix): string {
+export function renderCompatibilityMarkdown(
+  matrix: CompatibilityMatrix,
+): string {
   const label: Record<CompatibilityLevel, string> = {
     proved: "provado",
     declared: "declarado (sem prova recente)",
@@ -615,11 +716,16 @@ export function renderCompatibilityMarkdown(matrix: CompatibilityMatrix): string
   for (const row of matrix.rows) {
     const evidence = row.evidence.length
       ? row.evidence
-          .map((e) => `${e.kind}: ${e.ref}${e.date ? ` (${e.date})` : " (sem data)"}`)
+          .map(
+            (e) =>
+              `${e.kind}: ${e.ref}${e.date ? ` (${e.date})` : " (sem data)"}`,
+          )
           .join("; ")
       : "(nenhuma)";
     const limitations = [
-      ...(row.downgradeReason ? [`rebaixado de ${row.claimed}: ${row.downgradeReason}`] : []),
+      ...(row.downgradeReason
+        ? [`rebaixado de ${row.claimed}: ${row.downgradeReason}`]
+        : []),
       ...row.limitations,
     ].join("; ");
     lines.push(

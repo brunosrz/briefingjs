@@ -28,7 +28,9 @@ Opções:
   --exigir-navegador      falha se Playwright/Chromium não renderizar
                           (sem cair pra fetch em silêncio)
   --sem-cores             não exporta a paleta (figma-colors.json,
-                          .aco, .sketchpalette, palette.svg/pdf/jpg)
+                          .aco, .sketchpalette, palette.svg/pdf)
+  --paleta-jpg            também rasteriza palette.jpg (opt-in fora
+                          do núcleo; exige Playwright/Chromium)
   --sem-relatorio         não gera o relatório de análise (.md/.pdf)
   --ajuda                 esta ajuda`);
 }
@@ -55,6 +57,7 @@ async function main(): Promise<void> {
   let semNavegador = false;
   let exigirNavegador = false;
   let semCores = false;
+  let paletaJpg = false;
   let semRelatorio = false;
 
   const valor = (opcao: string, indice: number): string => {
@@ -84,6 +87,7 @@ async function main(): Promise<void> {
     else if (arg === "--sem-navegador") semNavegador = true;
     else if (arg === "--exigir-navegador") exigirNavegador = true;
     else if (arg === "--sem-cores") semCores = true;
+    else if (arg === "--paleta-jpg") paletaJpg = true;
     else if (arg === "--sem-relatorio") semRelatorio = true;
     else if (!arg.startsWith("-")) pasta = arg;
     else {
@@ -130,7 +134,9 @@ async function main(): Promise<void> {
   }
   if (!semCores) {
     const pastaCores = `${base}-cores`;
-    const resultado = await exportarPaleta(bundle, pastaCores, fonte);
+    const resultado = await exportarPaleta(bundle, pastaCores, fonte, {
+      jpg: paletaJpg,
+    });
     extras.push(`${pastaCores}/ (${resultado.arquivos.join(", ")})`);
     for (const aviso of resultado.avisos) console.warn(`aviso: ${aviso}`);
   }

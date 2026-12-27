@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type HTMLAttributes } from "react";
 import type {
   PDFDocumentLoadingTask,
   PDFDocumentProxy,
@@ -429,7 +429,7 @@ type AvisoPdf =
   | { tipo: "inicial" | "pronto" }
   | { tipo: "erro"; mensagem: string };
 
-export function Pdf() {
+export function Pdf(props: HTMLAttributes<HTMLDivElement>) {
   const idioma = useLab((s) => s.idioma);
   const corpoRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -939,8 +939,8 @@ export function Pdf() {
   const textoAviso =
     aviso.tipo === "erro"
       ? idioma === "en"
-        ? `PDF failed to load (network/CDN): ${aviso.mensagem}`
-        : `PDF não carregou (rede/CDN): ${aviso.mensagem}`
+        ? `PDF failed to load (local package): ${aviso.mensagem}`
+        : `PDF não carregou (pacote local): ${aviso.mensagem}`
       : t(
           idioma,
           aviso.tipo === "pronto"
@@ -949,7 +949,7 @@ export function Pdf() {
         );
 
   return (
-    <div className="tab-painel pg-janela" data-painel="pdf">
+    <div className="tab-painel pg-janela" data-painel="pdf" {...props}>
       <div className="pg-topo">
         <span className="pg-titulo">
           {t(idioma, "~/brunosrz/playground/relatorio-briefing.pdf")}

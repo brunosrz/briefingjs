@@ -24,7 +24,6 @@
   },
   "files": {
     "includes": [
-      "packages/**",
       "server/**",
       "tools/**",
       "*.json",

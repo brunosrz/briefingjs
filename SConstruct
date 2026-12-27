@@ -11,7 +11,11 @@
 #   build-check builda os labs com Playwright (captura renderizada,
 #              retângulos reais) e verifica o .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO,
-#              geometria); sem navegador, falha — nada de fetch;
+#              geometria); com html e tanstack juntos, roda também
+#              a equivalência cruzada html×tanstack (conteúdo
+#              visível/semântico por tela/estado, oculto declarado
+#              à parte — tools/equivalencia-labs.mjs);
+#              sem navegador, falha — nada de fetch;
 #              sem rota roda em todos, com rota só naquele:
 #              scons build-check --tanstack ou scons build-check -- tanstack
 #              (aliases temporários: prova, validate)
@@ -130,11 +134,7 @@ def _manifests():
     raiz instala tudo, dependência compartilhada uma vez só no
     node_modules da raiz — nada de node_modules repetido por lab.
     """
-    return (
-        ["package.json"]
-        + sorted(glob.glob("packages/*/package.json"))
-        + sorted(glob.glob("labs/*/package.json"))
-    )
+    return ["package.json"] + sorted(glob.glob("labs/*/package.json"))
 
 
 def _impressao_dependencias():
@@ -398,7 +398,18 @@ def fazer_test(target, source, env):
         ["node", "old/figma/test-mock.js"],
         ["node", "old/figma/test-bundle.js"],
         ["node", "--test", "tools/validar-prova.test.mjs"],
-        ["bun", "test", "tests/briefingjs.test.mjs"],
+        # Captura/theme/compare-area/detect rodam aqui (e no npm test):
+        # nenhum teste existente fica fora do alvo test.
+        [
+            "bun",
+            "test",
+            "tests/briefingjs.test.mjs",
+            "tests/captura.test.mjs",
+            "tests/theme.test.mjs",
+            "tests/compare-area.test.mjs",
+            "tests/detect.test.mjs",
+            "tests/seguranca-gates.test.mjs",
+        ],
         ["node", "--test", "tests/bin-compilado.test.mjs"],
     ]
     for comando in passos:
@@ -406,6 +417,10 @@ def fazer_test(target, source, env):
         if codigo:
             return codigo
     for peca in PECAS_NODE:
+        if peca == ".":
+            # Raiz já rodou acima (mesma lista do npm test); repetir
+            # via bun run test só duplicaria a rodada.
+            continue
         if "test" in scripts_da_peca(peca):
             codigo = rodar(["bun", "run", "test"], cwd=peca)
             if codigo:
@@ -454,6 +469,24 @@ def fazer_install(target, source, env):
     for extra in ("package.json", "briefingjs.schema.json"):
         if os.path.isfile(extra):
             shutil.copy2(extra, os.path.join(destino, extra))
+    # Dependência de runtime: sem o playwright junto, o binário
+    # instalado só funciona dentro do repo (doctor acusa
+    # "playwright não resolvível" em qualquer outro projeto).
+    # Copia desreferenciado (bun linka via symlink em .bun/);
+    # playwright-core é dependência do playwright, vai ao lado.
+    origem_playwright = os.path.realpath(os.path.join("node_modules", "playwright"))
+    origem_core = os.path.realpath(
+        os.path.join(os.path.dirname(origem_playwright), "playwright-core")
+    )
+    if not os.path.isdir(origem_playwright) or not os.path.isdir(origem_core):
+        print("playwright/playwright-core ausentes — bun install não trouxe")
+        return 1
+    shutil.copytree(
+        origem_playwright, os.path.join(destino, "node_modules", "playwright")
+    )
+    shutil.copytree(
+        origem_core, os.path.join(destino, "node_modules", "playwright-core")
+    )
     os.makedirs(os.path.dirname(binario), exist_ok=True)
     with open(binario, "w", encoding="utf-8") as arquivo:
         arquivo.write(
@@ -516,19 +549,46 @@ def fazer_build_check(target, source, env):
     codigo = garantir_playwright()
     if codigo:
         return codigo
+    # Todos os labs rodam mesmo se um falhar: parar no primeiro
+    # esconde o estado dos demais (achado de revisão). Falhas
+    # acumulam e o retorno é o primeiro código de erro.
+    failures = []
     for lab in escolhidos:
         # Builder sobe o dev server do lab: dependência instalada.
         if lab != "html":
             if not shutil.which("bun"):
                 print("bun não encontrado no PATH — instale o bun pra continuar")
-                return 1
+                failures.append((lab, 1))
+                continue
             codigo = garantir_dependencias_lab(lab, os.path.join("labs", lab))
             if codigo:
-                return codigo
+                print(f"build-check do lab {lab} FALHOU (dependências)")
+                failures.append((lab, codigo))
+                continue
         codigo = rodar(["node", "tools/validar-prova.mjs", lab])
         if codigo:
             print(f"build-check do lab {lab} FALHOU")
-            return codigo
+            failures.append((lab, codigo))
+    # Equivalência cruzada: mesmo site em html e tanstack tem que
+    # gerar o mesmo front visível/semântico por tela/estado
+    # (capture.states idêntico nos dois labs). Só quando os dois
+    # estão entre os escolhidos — lab sozinho não força o outro —
+    # e os dois passaram: com lab falhado a equivalência só
+    # repetiria o erro sem informação nova.
+    failed_labs = {lab for lab, _ in failures}
+    if (
+        "html" in escolhidos
+        and "tanstack" in escolhidos
+        and not {"html", "tanstack"} & failed_labs
+    ):
+        codigo = rodar(["node", "tools/equivalencia-labs.mjs"])
+        if codigo:
+            print("build-check: equivalência html×tanstack FALHOU")
+            failures.append(("equivalencia", codigo))
+    if failures:
+        summary = ", ".join(f"{lab} (código {code})" for lab, code in failures)
+        print(f"build-check FALHOU em: {summary}")
+        return failures[0][1]
     print(f"build-check válido em {len(escolhidos)} lab(s): {', '.join(escolhidos)}")
     return 0
 
