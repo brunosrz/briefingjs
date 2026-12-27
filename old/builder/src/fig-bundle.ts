@@ -3776,235 +3776,235 @@ export function gerarFig(bundle: Bundle): Uint8Array {
 // ela; quando diferem, cada página mantém a sua coleção,
 // renomeada "Theme (página)" pra não conflitar no painel.
 
-export interface PaginaFig {
+export interface FigPage {
   /** Nome da página no Figma (ex.: "lab-html"). */
-  nome: string;
+  name: string;
   bundle: Bundle;
 }
 
-export interface FigUnido {
+export interface MergedFig {
   bytes: Uint8Array;
-  paginas: string[];
+  pages: string[];
   /** Coleções de variáveis no arquivo final. */
-  colecoes: string[];
-  avisos: string[];
+  collections: string[];
+  warnings: string[];
 }
 
-const LIMITE_PAGINAS_GRATUITO = 3;
+const FREE_PAGE_LIMIT = 3;
 
 type GuidObj = { sessionID: number; localID: number };
-const ehGuid = (v: unknown): v is GuidObj =>
+const isGuid = (v: unknown): v is GuidObj =>
   typeof v === "object" &&
   v !== null &&
   typeof (v as Obj).sessionID === "number" &&
   typeof (v as Obj).localID === "number" &&
   Object.keys(v as Obj).length === 2;
-const chaveGuid = (g: GuidObj) => `${g.sessionID}:${g.localID}`;
+const guidKey = (g: GuidObj) => `${g.sessionID}:${g.localID}`;
 
 /** Assinatura dos tokens de um bundle (nome + par claro/escuro). */
-function assinaturaTheme(bundle: Bundle): string {
-  const nomes = [
+function themeSignature(bundle: Bundle): string {
+  const names = [
     ...new Set([
       ...Object.keys(bundle.theme.claro),
       ...Object.keys(bundle.theme.escuro),
     ]),
   ]
     .filter(
-      (nome) =>
-        !bundle.theme.bibliotecaVars?.includes(nome) &&
-        !/^--(tw|vscode|monaco|radix)-/.test(nome),
+      (name) =>
+        !bundle.theme.bibliotecaVars?.includes(name) &&
+        !/^--(tw|vscode|monaco|radix)-/.test(name),
     )
     .sort();
-  return nomes
+  return names
     .map(
-      (nome) =>
-        `${nome}=${bundle.theme.claro[nome] ?? ""}|${bundle.theme.escuro[nome] ?? ""}`,
+      (name) =>
+        `${name}=${bundle.theme.claro[name] ?? ""}|${bundle.theme.escuro[name] ?? ""}`,
     )
     .join(";");
 }
 
-export function gerarFigUnido(
-  paginas: PaginaFig[],
-  opcoes: { nomeArquivo?: string; limitePaginas?: number } = {},
-): FigUnido {
-  if (!paginas.length)
-    throw new Error("gerarFigUnido: nenhuma página pra unir");
-  const limite = opcoes.limitePaginas ?? LIMITE_PAGINAS_GRATUITO;
-  const avisos: string[] = [];
-  if (paginas.length > limite)
-    avisos.push(
-      `${paginas.length} páginas num arquivo só passa do limite de ${limite} páginas do plano gratuito do Figma: o arquivo é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limite} páginas`,
+export function mergeFigPages(
+  pages: FigPage[],
+  options: { fileName?: string; pageLimit?: number } = {},
+): MergedFig {
+  if (!pages.length)
+    throw new Error("mergeFigPages: nenhuma página pra unir");
+  const limit = options.pageLimit ?? FREE_PAGE_LIMIT;
+  const warnings: string[] = [];
+  if (pages.length > limit)
+    warnings.push(
+      `${pages.length} páginas num arquivo só passa do limite de ${limit} páginas do plano gratuito do Figma: o arquivo é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limit} páginas`,
     );
-  const nomesVistos = new Set<string>();
-  for (const pagina of paginas) {
-    if (nomesVistos.has(pagina.nome))
-      avisos.push(
-        `página duplicada "${pagina.nome}": nomes iguais confundem no painel de páginas do Figma`,
+  const seenNames = new Set<string>();
+  for (const page of pages) {
+    if (seenNames.has(page.name))
+      warnings.push(
+        `página duplicada "${page.name}": names iguais confundem no painel de páginas do Figma`,
       );
-    nomesVistos.add(pagina.nome);
+    seenNames.add(page.name);
   }
 
   // Gera a mensagem de cada página capturando as imagens dela
   // (ultimoContexto é sobrescrito a cada bundleParaMensagem).
-  const fontes = paginas.map((pagina) => {
-    const mensagem = bundleParaMensagem(pagina.bundle);
+  const sources = pages.map((page) => {
+    const message = bundleParaMensagem(page.bundle);
     return {
-      ...pagina,
-      mensagem,
-      imagens: new Map(ultimoContexto?.imagens ?? []),
-      assinatura: assinaturaTheme(pagina.bundle),
+      ...page,
+      message,
+      images: new Map(ultimoContexto?.imagens ?? []),
+      signature: themeSignature(page.bundle),
     };
   });
 
   const nodes: Obj[] = [];
   const blobs: { bytes: Uint8Array }[] = [];
-  const imagens = new Map<string, Uint8Array>();
-  const colecoes: string[] = [];
+  const images = new Map<string, Uint8Array>();
+  const collections: string[] = [];
   // Coleção compartilhada por assinatura: primeira página com
   // aqueles tokens é a dona; as seguintes reaproveitam.
-  const colecaoPorAssinatura = new Map<
+  const collectionBySignature = new Map<
     string,
-    { setGuid: GuidObj; vars: Map<string, GuidObj>; modos: Map<string, GuidObj> }
+    { setGuid: GuidObj; vars: Map<string, GuidObj>; modes: Map<string, GuidObj> }
   >();
-  let internaGuid: GuidObj | null = null;
-  let posicaoInterna = 0;
+  let internalGuid: GuidObj | null = null;
+  let internalPosition = 0;
 
-  fontes.forEach((fonte, indice) => {
+  sources.forEach((source, index) => {
     // Sessões próprias por página: nós 10+2i, modos 11+2i.
-    // Documento 0:0 é um só; página vira 0:(1+indice).
-    const sessaoNos = 10 + indice * 2;
-    const sessaoModos = 11 + indice * 2;
-    const mapa = new Map<string, GuidObj>();
-    const remapear = (g: GuidObj): GuidObj => {
-      const chave = chaveGuid(g);
-      const pronto = mapa.get(chave);
-      if (pronto) return pronto;
-      let novo: GuidObj;
-      if (g.sessionID === 0 && g.localID === 0) novo = guid(0, 0) as GuidObj;
-      else if (g.sessionID === 0) novo = guid(0, 1 + indice) as GuidObj;
-      else if (g.sessionID === 2) novo = guid(sessaoModos, g.localID) as GuidObj;
-      else novo = guid(sessaoNos, g.localID) as GuidObj;
-      mapa.set(chave, novo);
-      return novo;
+    // Documento 0:0 é um só; página vira 0:(1+índice).
+    const nodeSession = 10 + index * 2;
+    const modeSession = 11 + index * 2;
+    const map = new Map<string, GuidObj>();
+    const remap = (g: GuidObj): GuidObj => {
+      const key = guidKey(g);
+      const existing = map.get(key);
+      if (existing) return existing;
+      let next: GuidObj;
+      if (g.sessionID === 0 && g.localID === 0) next = guid(0, 0) as GuidObj;
+      else if (g.sessionID === 0) next = guid(0, 1 + index) as GuidObj;
+      else if (g.sessionID === 2) next = guid(modeSession, g.localID) as GuidObj;
+      else next = guid(nodeSession, g.localID) as GuidObj;
+      map.set(key, next);
+      return next;
     };
 
-    const mudancas = (fonte.mensagem.nodeChanges as Obj[]) ?? [];
-    const setNode = mudancas.find((n) => n.type === "VARIABLE_SET");
-    const varNodes = mudancas.filter((n) => n.type === "VARIABLE");
-    const compartilhada =
-      fonte.assinatura && setNode
-        ? colecaoPorAssinatura.get(fonte.assinatura)
+    const changes = (source.message.nodeChanges as Obj[]) ?? [];
+    const setNode = changes.find((n) => n.type === "VARIABLE_SET");
+    const varNodes = changes.filter((n) => n.type === "VARIABLE");
+    const shared =
+      source.signature && setNode
+        ? collectionBySignature.get(source.signature)
         : undefined;
-    const reaproveita = Boolean(compartilhada && setNode);
-    if (reaproveita && compartilhada && setNode) {
+    const reuses = Boolean(shared && setNode);
+    if (reuses && shared && setNode) {
       // Paints/modos desta página apontam pra coleção dona.
-      mapa.set(chaveGuid(setNode.guid as GuidObj), compartilhada.setGuid);
+      map.set(guidKey(setNode.guid as GuidObj), shared.setGuid);
       for (const varNode of varNodes) {
-        const dono = compartilhada.vars.get(String(varNode.name));
-        if (dono) mapa.set(chaveGuid(varNode.guid as GuidObj), dono);
+        const owner = shared.vars.get(String(varNode.name));
+        if (owner) map.set(guidKey(varNode.guid as GuidObj), owner);
       }
-      const modos = Array.isArray(setNode.variableSetModes)
+      const modes = Array.isArray(setNode.variableSetModes)
         ? (setNode.variableSetModes as Obj[])
         : [];
-      for (const modo of modos) {
-        const dono = compartilhada.modos.get(String(modo.name));
-        if (dono && ehGuid(modo.id)) mapa.set(chaveGuid(modo.id), dono);
+      for (const mode of modes) {
+        const owner = shared.modes.get(String(mode.name));
+        if (owner && isGuid(mode.id)) map.set(guidKey(mode.id), owner);
       }
     }
 
-    const deslocamentoBlob = blobs.length;
-    for (const blob of (fonte.mensagem.blobs as { bytes: Uint8Array }[]) ??
+    const blobOffset = blobs.length;
+    for (const blob of (source.message.blobs as { bytes: Uint8Array }[]) ??
       [])
       blobs.push(blob);
-    for (const [chave, bytes] of fonte.imagens) imagens.set(chave, bytes);
+    for (const [key, bytes] of source.images) images.set(key, bytes);
 
-    const clonar = (valor: unknown, chavePai = ""): ValorKiwi => {
-      if (Array.isArray(valor)) return valor.map((v) => clonar(v, chavePai));
-      if (ehGuid(valor)) return { ...remapear(valor) };
-      if (typeof valor === "object" && valor !== null) {
-        const saida: Obj = {};
-        for (const [chave, v] of Object.entries(valor as Obj))
-          saida[chave] =
-            chave === "commandsBlob" && typeof v === "number"
-              ? v + deslocamentoBlob
-              : clonar(v, chave);
-        return saida;
+    const clone = (value: unknown, parentKey = ""): ValorKiwi => {
+      if (Array.isArray(value)) return value.map((v) => clone(v, parentKey));
+      if (isGuid(value)) return { ...remap(value) };
+      if (typeof value === "object" && value !== null) {
+        const output: Obj = {};
+        for (const [key, v] of Object.entries(value as Obj))
+          output[key] =
+            key === "commandsBlob" && typeof v === "number"
+              ? v + blobOffset
+              : clone(v, key);
+        return output;
       }
-      return valor as ValorKiwi;
+      return value as ValorKiwi;
     };
 
-    for (const mudanca of mudancas) {
-      if (mudanca.type === "DOCUMENT") {
-        if (indice === 0) nodes.push(clonar(mudanca) as Obj);
+    for (const change of changes) {
+      if (change.type === "DOCUMENT") {
+        if (index === 0) nodes.push(clone(change) as Obj);
         continue;
       }
-      if (mudanca.type === "CANVAS" && mudanca.internalOnly) {
+      if (change.type === "CANVAS" && change.internalOnly) {
         // Uma página interna só: a primeira fica, as outras somem
         // e as variáveis delas são reparentadas pra ela.
-        if (!internaGuid) {
-          const interna = clonar(mudanca) as Obj;
-          internaGuid = interna.guid as GuidObj;
-          interna.parentIndex = {
+        if (!internalGuid) {
+          const internal = clone(change) as Obj;
+          internalGuid = internal.guid as GuidObj;
+          internal.parentIndex = {
             guid: guid(0, 0),
-            position: posicao(fontes.length),
+            position: posicao(sources.length),
           };
-          nodes.push(interna);
+          nodes.push(internal);
         } else {
-          mapa.set(chaveGuid(mudanca.guid as GuidObj), internaGuid);
+          map.set(guidKey(change.guid as GuidObj), internalGuid);
         }
         continue;
       }
-      if (reaproveita && (mudanca.type === "VARIABLE_SET" || mudanca.type === "VARIABLE"))
+      if (reuses && (change.type === "VARIABLE_SET" || change.type === "VARIABLE"))
         continue;
-      const no = clonar(mudanca) as Obj;
-      if (no.type === "CANVAS") {
-        no.name = fonte.nome;
-        no.parentIndex = { guid: guid(0, 0), position: posicao(indice) };
+      const node = clone(change) as Obj;
+      if (node.type === "CANVAS") {
+        node.name = source.name;
+        node.parentIndex = { guid: guid(0, 0), position: posicao(index) };
       }
-      if (no.type === "VARIABLE_SET") {
-        const nomeColecao =
-          fontes.filter((f) => f.assinatura).length > 1 &&
-          new Set(fontes.map((f) => f.assinatura)).size > 1
-            ? `Theme (${fonte.nome})`
+      if (node.type === "VARIABLE_SET") {
+        const collectionName =
+          sources.filter((f) => f.signature).length > 1 &&
+          new Set(sources.map((f) => f.signature)).size > 1
+            ? `Theme (${source.name})`
             : "Theme";
-        no.name = nomeColecao;
-        colecoes.push(nomeColecao);
-        if (internaGuid)
-          no.parentIndex = {
-            guid: { ...internaGuid },
-            position: posicao(posicaoInterna++),
+        node.name = collectionName;
+        collections.push(collectionName);
+        if (internalGuid)
+          node.parentIndex = {
+            guid: { ...internalGuid },
+            position: posicao(internalPosition++),
           };
-        if (fonte.assinatura && !colecaoPorAssinatura.has(fonte.assinatura)) {
+        if (source.signature && !collectionBySignature.has(source.signature)) {
           const vars = new Map<string, GuidObj>();
           for (const varNode of varNodes)
             vars.set(
               String(varNode.name),
-              remapear(varNode.guid as GuidObj),
+              remap(varNode.guid as GuidObj),
             );
-          const modos = new Map<string, GuidObj>();
-          const modosFonte = Array.isArray(setNode?.variableSetModes)
+          const modes = new Map<string, GuidObj>();
+          const sourceModes = Array.isArray(setNode?.variableSetModes)
             ? (setNode.variableSetModes as Obj[])
             : [];
-          for (const modo of modosFonte)
-            if (ehGuid(modo.id))
-              modos.set(String(modo.name), remapear(modo.id));
-          colecaoPorAssinatura.set(fonte.assinatura, {
-            setGuid: no.guid as GuidObj,
+          for (const mode of sourceModes)
+            if (isGuid(mode.id))
+              modes.set(String(mode.name), remap(mode.id));
+          collectionBySignature.set(source.signature, {
+            setGuid: node.guid as GuidObj,
             vars,
-            modos,
+            modes,
           });
         }
       }
-      if (no.type === "VARIABLE" && internaGuid)
-        no.parentIndex = {
-          guid: { ...internaGuid },
-          position: posicao(posicaoInterna++),
+      if (node.type === "VARIABLE" && internalGuid)
+        node.parentIndex = {
+          guid: { ...internalGuid },
+          position: posicao(internalPosition++),
         };
-      nodes.push(no);
+      nodes.push(node);
     }
   });
 
-  const mensagem: Obj = {
+  const message: Obj = {
     type: "NODE_CHANGES",
     sessionID: 0,
     nodeChanges: nodes,
@@ -4014,13 +4014,13 @@ export function gerarFigUnido(
     bytes: escreverFig(
       SCHEMA_FIG,
       "Message",
-      mensagem as never,
+      message as never,
       101,
-      imagens,
-      opcoes.nomeArquivo ?? "briefingjs-unido",
+      images,
+      options.fileName ?? "briefingjs-merged",
     ),
-    paginas: paginas.map((p) => p.nome),
-    colecoes,
-    avisos,
+    pages: pages.map((p) => p.name),
+    collections,
+    warnings,
   };
 }

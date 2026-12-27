@@ -7,7 +7,7 @@
 //   briefingjs build [pasta]     build normal do site (intacto) + Figma junto,
 //                                na mesma rodada, sobre o artefato de produção
 //   briefingjs validate [pasta]  comparador sobre os artefatos já gerados
-//   briefingjs unir nome=pasta…  um .fig só, uma página por pasta/bundle
+//   briefingjs merge name=folder…  um .fig só, uma página por pasta/bundle
 //
 // A CLI é inicialização, diagnóstico e auditoria; o encaixe no
 // motor é o plugin briefingjs() (builders/nitro.ts) quando o
@@ -41,7 +41,7 @@ import {
 } from "../core/security.js";
 import { collectAssets } from "../emit/assets.js";
 import { decodeFigStrings } from "../emit/emit.js";
-import { emitirFigUnido } from "../emit/unido.js";
+import { emitMergedFig } from "../emit/merged.js";
 import {
   BriefingError,
   type BundleGraph,
@@ -68,9 +68,9 @@ Uso:
   briefingjs doctor [pasta]     diagnóstico legível (exit != 0 se algo essencial falta)
   briefingjs build [pasta]      build normal intacto + artefatos Figma na mesma rodada
   briefingjs validate [pasta]   comparador com gabarito sobre artefatos existentes
-  briefingjs unir nome=pasta…   um .fig só com uma página por lab/rota/stack
+  briefingjs merge name=folder…   um .fig só com uma página por lab/rota/stack
                                 (bundle.json da pasta ou pasta/briefing/);
-                                --output arquivo.fig (padrão briefingjs-unido.fig);
+                                --output file.fig (padrão briefingjs-merged.fig);
                                 avisa ao passar de 3 páginas (plano gratuito)
 
 Opções de build:
@@ -107,7 +107,7 @@ interface Opcoes {
   maxTelas?: number;
   output?: string;
   paletaJpg?: boolean;
-  paginas?: { nome: string; pasta: string }[];
+  pages?: { name: string; folder: string }[];
 }
 
 function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
@@ -154,10 +154,10 @@ function parseArgs(args: string[]): { comando: string; opcoes: Opcoes } {
     } else if (arg === "--output") opcoes.output = valor();
     else if (arg === "--paleta-jpg") opcoes.paletaJpg = true;
     else if (!arg.startsWith("-") && arg.includes("=")) {
-      const [nome, ...restoPasta] = arg.split("=");
-      (opcoes.paginas ??= []).push({
-        nome: nome ?? "",
-        pasta: restoPasta.join("="),
+      const [name, ...folderParts] = arg.split("=");
+      (opcoes.pages ??= []).push({
+        name: name ?? "",
+        folder: folderParts.join("="),
       });
     } else if (!arg.startsWith("-")) opcoes.pasta = arg;
     else
@@ -341,56 +341,56 @@ async function comandoBuild(opcoes: Opcoes): Promise<number> {
   return falhou ? 1 : 0;
 }
 
-async function comandoUnir(opcoes: Opcoes): Promise<number> {
-  const paginas = opcoes.paginas ?? [];
-  if (paginas.length < 2)
+async function runMerge(options: Opcoes): Promise<number> {
+  const pages = options.pages ?? [];
+  if (pages.length < 2)
     throw new BriefingError(
       "USAGE",
-      "unir precisa de pelo menos duas páginas nome=pasta",
+      "merge precisa de pelo menos duas páginas name=folder",
       {
-        hint: "ex.: briefingjs unir lab-html=labs/html lab-tanstack=labs/tanstack --output briefingjs-unido.fig",
+        hint: "ex.: briefingjs merge lab-html=labs/html lab-tanstack=labs/tanstack --output briefingjs-merged.fig",
       },
     );
-  const bundles = paginas.map(({ nome, pasta }) => {
-    const candidatos = [
-      join(pasta, "bundle.json"),
-      join(pasta, "briefing", "bundle.json"),
-      pasta,
+  const bundles = pages.map(({ name, folder }) => {
+    const candidates = [
+      join(folder, "bundle.json"),
+      join(folder, "briefing", "bundle.json"),
+      folder,
     ];
-    const caminho = candidatos.find(
+    const bundlePath = candidates.find(
       (c) => existsSync(c) && statSync(c).isFile(),
     );
-    if (!caminho)
+    if (!bundlePath)
       throw new BriefingError(
         "ARTIFACT_MISSING",
-        `bundle.json não encontrado pra página "${nome}" em ${pasta}`,
-        { hint: "rode briefingjs build na pasta antes de unir" },
+        `bundle.json não encontrado pra página "${name}" em ${folder}`,
+        { hint: "rode briefingjs build na pasta antes do merge" },
       );
     return {
-      nome,
-      bundle: JSON.parse(readFileSync(caminho, "utf8")) as unknown,
+      name,
+      bundle: JSON.parse(readFileSync(bundlePath, "utf8")) as unknown,
     };
   });
-  const saida = resolve(opcoes.output ?? "briefingjs-unido.fig");
-  const { bytes, relatorio } = await emitirFigUnido(bundles, {
-    nomeArquivo:
-      saida
+  const outputPath = resolve(options.output ?? "briefingjs-merged.fig");
+  const { bytes, report } = await emitMergedFig(bundles, {
+    fileName:
+      outputPath
         .split("/")
         .pop()
-        ?.replace(/\.fig$/, "") ?? "briefingjs-unido",
+        ?.replace(/\.fig$/, "") ?? "briefingjs-merged",
   });
-  writeFileSync(saida, bytes);
-  for (const aviso of relatorio.avisos)
-    console.error(`[briefingjs] aviso: ${aviso}`);
+  writeFileSync(outputPath, bytes);
+  for (const warning of report.warnings)
+    console.error(`[briefingjs] aviso: ${warning}`);
   console.log(
-    `[briefingjs] .fig unido em ${saida}: ${relatorio.paginas.length} páginas ` +
-      `(${relatorio.paginas.map((p) => `${p.nome}: ${p.frames} frames, ${p.componentes} componentes`).join("; ")}); ` +
-      `coleções ${relatorio.colecoes.map((c) => `${c.nome} (${c.variaveis} variáveis, ${c.modos.join("/")})`).join(", ") || "nenhuma"}`,
+    `[briefingjs] .fig unido em ${outputPath}: ${report.pages.length} páginas ` +
+      `(${report.pages.map((p) => `${p.name}: ${p.frames} frames, ${p.components} componentes`).join("; ")}); ` +
+      `coleções ${report.collections.map((c) => `${c.name} (${c.variables} variáveis, ${c.modes.join("/")})`).join(", ") || "nenhuma"}`,
   );
-  if (relatorio.falhas.length) {
-    for (const falha of relatorio.falhas)
+  if (report.failures.length) {
+    for (const failure of report.failures)
       console.error(
-        `[briefingjs] conferência página a página reprovou: ${falha}`,
+        `[briefingjs] conferência página a página reprovou: ${failure}`,
       );
     return 1;
   }
@@ -715,8 +715,8 @@ export async function main(args: string[]): Promise<number> {
       return comandoBuild(opcoes);
     case "validate":
       return comandoValidate(opcoes);
-    case "unir":
-      return comandoUnir(opcoes);
+    case "merge":
+      return runMerge(opcoes);
     case "--ajuda":
     case "--help":
     case "-h":
