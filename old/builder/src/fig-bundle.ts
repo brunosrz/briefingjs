@@ -71,6 +71,7 @@ export const SCHEMA_FIG: SchemaKiwi = {
       ["CANVAS", 2],
       ["GROUP", 3],
       ["FRAME", 4],
+      ["VECTOR", 6],
       ["RECTANGLE", 10],
       ["ROUNDED_RECTANGLE", 12],
       ["TEXT", 13],
@@ -573,6 +574,25 @@ function corCompleta(valor: string | undefined): Obj | null {
   if (limpo === "currentcolor") return null; // quem chama resolve
   const nomeada = CORES_NOMEADAS[limpo];
   if (nomeada) return cor(nomeada);
+  // Computed color-mix serializes as color(srgb r g b / a) in
+  // Chromium; unparsed, the decorative ring lost its border.
+  const srgb = limpo.match(
+    /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/,
+  );
+  if (srgb) {
+    const channel = (v: string | undefined): number =>
+      v === undefined
+        ? 0
+        : v.endsWith("%")
+          ? Number(v.slice(0, -1)) / 100
+          : Number(v);
+    return {
+      r: channel(srgb[1]),
+      g: channel(srgb[2]),
+      b: channel(srgb[3]),
+      a: srgb[4] === undefined ? 1 : channel(srgb[4]),
+    };
+  }
   const hsl = limpo.match(
     /hsla?\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\)/,
   );
@@ -968,7 +988,10 @@ function comandosElipse(
 // Parser de path SVG (M/L/H/V/C/S/Q/T/A/Z, absoluto e relativo).
 // Arco vira cúbicas; o resto é direto.
 function comandosPath(d: string): Comando[] {
-  const tokens = d.match(/[MmLlHhVvCcSsQqTtAaZz]|-?[\d.]+(?:e-?\d+)?/g) ?? [];
+  // ".5.5" is two numbers in path data (arc radii glued); a
+  // [\d.]+ token swallowed both into NaN and the glyph vanished.
+  const tokens =
+    d.match(/[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
   const comandos: Comando[] = [];
   let i = 0;
   let atual: [number, number] = [0, 0];
@@ -1213,15 +1236,58 @@ function geometriaSvg(no: No): Comando[] | null {
       const y = num(a.y);
       const w = num(a.width);
       const h = num(a.height);
-      return comandosDePontos(
+      const r = Math.min(num(a.rx, num(a.ry)), w / 2, h / 2);
+      if (!(r > 0))
+        return comandosDePontos(
+          [
+            [x, y],
+            [x + w, y],
+            [x + w, y + h],
+            [x, y + h],
+          ],
+          true,
+        );
+      const k = 0.5522847498 * r;
+      return [
+        [1, [[x + r, y]]],
+        [2, [[x + w - r, y]]],
         [
-          [x, y],
-          [x + w, y],
-          [x + w, y + h],
-          [x, y + h],
+          4,
+          [
+            [x + w - r + k, y],
+            [x + w, y + r - k],
+            [x + w, y + r],
+          ],
         ],
-        true,
-      );
+        [2, [[x + w, y + h - r]]],
+        [
+          4,
+          [
+            [x + w, y + h - r + k],
+            [x + w - r + k, y + h],
+            [x + w - r, y + h],
+          ],
+        ],
+        [2, [[x + r, y + h]]],
+        [
+          4,
+          [
+            [x + r - k, y + h],
+            [x, y + h - r + k],
+            [x, y + h - r],
+          ],
+        ],
+        [2, [[x, y + r]]],
+        [
+          4,
+          [
+            [x, y + r - k],
+            [x + r - k, y],
+            [x + r, y],
+          ],
+        ],
+        [0, []],
+      ];
     }
     case "line":
       return comandosDePontos(
@@ -1242,6 +1308,292 @@ function geometriaSvg(no: No): Comando[] | null {
     default:
       return null;
   }
+}
+
+// Capture keeps the attribute's real case ("viewBox"); reading only
+// "viewbox" made every icon scale 1 and the glyph landed displaced
+// at viewBox size inside a smaller box.
+function viewBoxOf(no: No): number[] {
+  return (no.atributos?.viewBox ?? no.atributos?.viewbox ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+}
+
+const SVG_SHAPE_TAGS = new Set([
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+  "use",
+]);
+
+type Point = [number, number];
+
+function flattenCommands(
+  commands: Comando[],
+): { points: Point[]; closed: boolean }[] {
+  const subpaths: { points: Point[]; closed: boolean }[] = [];
+  let current: Point[] = [];
+  let cursor: Point = [0, 0];
+  let start: Point = [0, 0];
+  const flush = (closed: boolean) => {
+    if (current.length > 1) subpaths.push({ points: current, closed });
+    current = [];
+  };
+  for (const [command, points] of commands) {
+    if (command === 1) {
+      flush(false);
+      cursor = points[0] ?? [0, 0];
+      start = cursor;
+      current = [cursor];
+    } else if (command === 2) {
+      cursor = points[0] ?? cursor;
+      current.push(cursor);
+    } else if (command === 4) {
+      const [c1, c2, end] = points as [Point, Point, Point];
+      const from = cursor;
+      const steps = 12;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const u = 1 - t;
+        current.push([
+          u * u * u * from[0] +
+            3 * u * u * t * c1[0] +
+            3 * u * t * t * c2[0] +
+            t * t * t * end[0],
+          u * u * u * from[1] +
+            3 * u * u * t * c1[1] +
+            3 * u * t * t * c2[1] +
+            t * t * t * end[1],
+        ]);
+      }
+      cursor = end;
+    } else if (command === 3) {
+      const [control, end] = points as [Point, Point];
+      const from = cursor;
+      const steps = 16;
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const u = 1 - t;
+        current.push([
+          u * u * from[0] + 2 * u * t * control[0] + t * t * end[0],
+          u * u * from[1] + 2 * u * t * control[1] + t * t * end[1],
+        ]);
+      }
+      cursor = end;
+    } else if (command === 0) {
+      if (
+        current.length &&
+        (Math.abs(cursor[0] - start[0]) > 1e-9 ||
+          Math.abs(cursor[1] - start[1]) > 1e-9)
+      )
+        current.push(start);
+      flush(true);
+      cursor = start;
+    }
+  }
+  flush(false);
+  return subpaths;
+}
+
+function commandBounds(commands: Comando[]): {
+  minX: number;
+  minY: number;
+  width: number;
+  height: number;
+} | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const sub of flattenCommands(commands))
+    for (const [x, y] of sub.points) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, width: maxX - minX, height: maxY - minY };
+}
+
+function transformCommands(
+  commands: Comando[],
+  scale: number,
+  dx: number,
+  dy: number,
+): Comando[] {
+  return commands.map(([command, points]) => [
+    command,
+    points.map(([x, y]): Point => [x * scale + dx, y * scale + dy]),
+  ]);
+}
+
+// strokeGeometry in the .fig format is the expanded stroke outline,
+// not the center line. A center line there (on a FRAME, which is
+// what shapes used to be) rendered as an empty square: the frame
+// border, no glyph. Expand the stroke here, round caps/joins by
+// default like the icon sets use.
+function strokeOutlineCommands(
+  commands: Comando[],
+  width: number,
+  lineCap: string,
+  lineJoin: string,
+): Comando[] {
+  const half = width / 2;
+  if (!(half > 0)) return [];
+  const out: Comando[] = [];
+  const normal = (a: Point, b: Point): Point => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    return [-dy / len, dx / len];
+  };
+  const arc = (
+    center: Point,
+    from: Point,
+    to: Point,
+    points: Point[],
+  ): void => {
+    let a0 = Math.atan2(from[1], from[0]);
+    let a1 = Math.atan2(to[1], to[0]);
+    let delta = a1 - a0;
+    while (delta > Math.PI) delta -= 2 * Math.PI;
+    while (delta < -Math.PI) delta += 2 * Math.PI;
+    const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 6)));
+    for (let i = 1; i <= steps; i++) {
+      const angle = a0 + (delta * i) / steps;
+      points.push([
+        center[0] + half * Math.cos(angle),
+        center[1] + half * Math.sin(angle),
+      ]);
+    }
+    void a1;
+  };
+  const offsetSide = (
+    points: Point[],
+    closed: boolean,
+    side: 1 | -1,
+  ): Point[] => {
+    const result: Point[] = [];
+    const count = points.length;
+    const segmentNormal = (i: number): Point => {
+      const a = points[i] as Point;
+      const b = points[(i + 1) % count] as Point;
+      const n = normal(a, b);
+      return [n[0] * side, n[1] * side];
+    };
+    const vertexCount = closed ? count - 1 : count;
+    for (let i = 0; i < vertexCount; i++) {
+      const point = points[i] as Point;
+      const prevIndex = closed ? (i - 1 + vertexCount) % vertexCount : i - 1;
+      const nextIndex = closed ? i % vertexCount : i;
+      const hasPrev = closed || i > 0;
+      const hasNext = closed || i < count - 1;
+      if (hasPrev && hasNext) {
+        const nPrev = segmentNormal(prevIndex);
+        const nNext = segmentNormal(nextIndex);
+        if (lineJoin === "miter") {
+          const mx = nPrev[0] + nNext[0];
+          const my = nPrev[1] + nNext[1];
+          const denom = 1 + nPrev[0] * nNext[0] + nPrev[1] * nNext[1];
+          if (Math.abs(denom) > 0.2) {
+            result.push([
+              point[0] + (half * mx) / denom,
+              point[1] + (half * my) / denom,
+            ]);
+            continue;
+          }
+        }
+        result.push([point[0] + half * nPrev[0], point[1] + half * nPrev[1]]);
+        if (lineJoin !== "bevel") arc(point, nPrev, nNext, result);
+        else
+          result.push([point[0] + half * nNext[0], point[1] + half * nNext[1]]);
+      } else if (hasNext) {
+        const n = segmentNormal(nextIndex);
+        result.push([point[0] + half * n[0], point[1] + half * n[1]]);
+      } else if (hasPrev) {
+        const n = segmentNormal(prevIndex);
+        result.push([point[0] + half * n[0], point[1] + half * n[1]]);
+      }
+    }
+    return result;
+  };
+  const signedArea = (points: Point[]): number => {
+    let area = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i] as Point;
+      const [x2, y2] = points[(i + 1) % points.length] as Point;
+      area += x1 * y2 - x2 * y1;
+    }
+    return area / 2;
+  };
+  for (const sub of flattenCommands(commands)) {
+    const points = sub.points.filter(
+      (point, i) =>
+        i === 0 ||
+        Math.hypot(
+          point[0] - (sub.points[i - 1]?.[0] ?? 0),
+          point[1] - (sub.points[i - 1]?.[1] ?? 0),
+        ) > 1e-9,
+    );
+    if (points.length < 2) continue;
+    const left = offsetSide(points, sub.closed, 1);
+    const right = offsetSide(points, sub.closed, -1);
+    if (sub.closed) {
+      // Outer ring and inner ring with opposite winding: the hole
+      // stays a hole under NONZERO.
+      const outer = signedArea(left) >= signedArea(right) ? left : right;
+      const inner = outer === left ? right : left;
+      out.push(...comandosDePontos(outer, true));
+      out.push(...comandosDePontos([...inner].reverse(), true));
+    } else {
+      const polygon: Point[] = [...left];
+      const endPoint = points[points.length - 1] as Point;
+      const startPoint = points[0] as Point;
+      if (lineCap === "round") {
+        const nEnd = normal(points[points.length - 2] as Point, endPoint);
+        arc(endPoint, nEnd, [-nEnd[0], -nEnd[1]], polygon);
+      } else if (lineCap === "square") {
+        const dir = normal(points[points.length - 2] as Point, endPoint);
+        const tangent: Point = [dir[1], -dir[0]];
+        const last = polygon[polygon.length - 1] as Point;
+        polygon.push([
+          last[0] + half * tangent[0],
+          last[1] + half * tangent[1],
+        ]);
+        const firstRight = right[right.length - 1] as Point;
+        polygon.push([
+          firstRight[0] + half * tangent[0],
+          firstRight[1] + half * tangent[1],
+        ]);
+      }
+      polygon.push(...[...right].reverse());
+      if (lineCap === "round") {
+        const nStart = normal(startPoint, points[1] as Point);
+        arc(startPoint, [-nStart[0], -nStart[1]], nStart, polygon);
+      } else if (lineCap === "square") {
+        const dir = normal(startPoint, points[1] as Point);
+        const tangent: Point = [-dir[1], dir[0]];
+        const last = polygon[polygon.length - 1] as Point;
+        polygon.push([
+          last[0] + half * tangent[0],
+          last[1] + half * tangent[1],
+        ]);
+        const firstLeft = left[0] as Point;
+        polygon.push([
+          firstLeft[0] + half * tangent[0],
+          firstLeft[1] + half * tangent[1],
+        ]);
+      }
+      out.push(...comandosDePontos(polygon, true));
+    }
+  }
+  return out;
 }
 
 function padding(no: No, lado: string, indice: number, base = 0): number {
@@ -1763,6 +2115,17 @@ function ehAbsoluto(no: No): boolean {
   return no.estilos.position === "absolute" || no.estilos.position === "fixed";
 }
 
+// Simplified CSS paint order among siblings: explicit z-index on a
+// positioned element (or flex/grid item) wins; everything else
+// keeps DOM order at 0. The comparator mirrors this rule.
+function paintOrderKey(no: No): number {
+  const z = Number(no.estilos["z-index"]);
+  if (!Number.isFinite(z)) return 0;
+  const positioned =
+    no.estilos.position !== undefined && no.estilos.position !== "static";
+  return positioned ? z : 0;
+}
+
 // Largura intrínseca (shrink-to-fit), limitada ao teto quando o
 // conteúdo pode quebrar; nowrap/flex sem shrink estoura de verdade.
 function larguraIntrinseca(
@@ -1786,10 +2149,7 @@ function larguraIntrinseca(
   if (no.tag === "img")
     return Math.min(no.imagem?.largura ?? 300, Math.max(teto, 0)) || 300;
   if (no.tag === "svg") {
-    const viewBox = (no.atributos?.viewbox ?? "")
-      .trim()
-      .split(/\s+/)
-      .map(Number);
+    const viewBox = viewBoxOf(no);
     return viewBox[2] && viewBox[2] <= 64 ? viewBox[2] : 24;
   }
   if (no.tag === "input" || no.tag === "select")
@@ -2032,10 +2392,12 @@ function medir(
         // Centro do filho no AABB do pai -> espaço sem rotação.
         const paiRect = no.retangulo as NonNullable<No["retangulo"]>;
         const cxAabb =
-          filho.retangulo.x + filho.retangulo.largura / 2 -
+          filho.retangulo.x +
+          filho.retangulo.largura / 2 -
           (paiRect.x + paiRect.largura / 2);
         const cyAabb =
-          filho.retangulo.y + filho.retangulo.altura / 2 -
+          filho.retangulo.y +
+          filho.retangulo.altura / 2 -
           (paiRect.y + paiRect.altura / 2);
         const cos = Math.cos(-angulo);
         const sen = Math.sin(-angulo);
@@ -2139,10 +2501,7 @@ function medir(
     const linhas = linhasTexto(no, no.texto ?? "", Math.max(8, interna));
     alturaConteudo = linhas * alturaLinha(no);
   } else if (no.tag === "svg") {
-    const viewBox = (no.atributos?.viewbox ?? "")
-      .trim()
-      .split(/\s+/)
-      .map(Number);
+    const viewBox = viewBoxOf(no);
     const escala = viewBox[2] && viewBox[2] > 0 ? largura / viewBox[2] : 1;
     for (const filho of filhos) {
       const caixa = medir(filho, largura, viewport, { preencher: false });
@@ -2821,11 +3180,23 @@ function variavelDoPaint(
   if (constante) return null;
   if (!corResolvida) return null;
   const chave = chaveCor(corResolvida);
-  const candidatos = ctx.tokensTema.filter(
+  let candidatos = ctx.tokensTema.filter(
     (t) =>
       t[ctx.temaAtual] === chave &&
       PAPEL_COMPATIVEL[papel].includes(papelDoToken(t.nome)),
   );
+  // color-mix(in srgb, var(--page) 78%, transparent) computes to
+  // the page RGB at alpha .78: bind the token, alpha rides on the
+  // paint opacity. Literal translucent fill on the header symbol
+  // judged logo text invisible in the opposite mode.
+  if (!candidatos.length && Number(corResolvida.a ?? 1) < 1) {
+    const rgb = chave.split(",").slice(0, 3).join(",");
+    candidatos = ctx.tokensTema.filter(
+      (t) =>
+        (t[ctx.temaAtual] ?? "").split(",").slice(0, 3).join(",") === rgb &&
+        PAPEL_COMPATIVEL[papel].includes(papelDoToken(t.nome)),
+    );
+  }
   if (!candidatos.length) return null;
   const pares = new Set(candidatos.map((t) => `${t.claro}|${t.escuro}`));
   return pares.size === 1 ? (candidatos[0]?.ref ?? null) : null;
@@ -2904,7 +3275,7 @@ function camposComuns(
 
 function escalaSvg(ctx: Contexto, no: No, tamanho: Tamanho): number {
   if (no.tag !== "svg") return ctx.escalaSvgAtual ?? 1;
-  const viewBox = (no.atributos?.viewbox ?? "").trim().split(/\s+/).map(Number);
+  const viewBox = viewBoxOf(no);
   const larguraViewBox = viewBox[2];
   if (larguraViewBox && larguraViewBox > 0)
     return tamanho.largura / larguraViewBox;
@@ -3084,10 +3455,7 @@ function emitirNo(
     // Sem isso desocultar o símbolo abria menu/painel em toda tela.
     for (const noSimbolo of simbolo.nos) {
       const ocultoInstancia = ocultosInstancia.get(noSimbolo.caminho);
-      if (
-        ocultoInstancia !== undefined &&
-        ocultoInstancia !== noSimbolo.oculto
-      )
+      if (ocultoInstancia !== undefined && ocultoInstancia !== noSimbolo.oculto)
         overrideDe(noSimbolo.guid).visible = !ocultoInstancia;
     }
     campos.symbolData = {
@@ -3155,11 +3523,15 @@ function emitirNo(
       glyphWidth > tamanho.largura * 0.92 ||
       no.estilos["white-space"] === "nowrap" ||
       hasOwnBoxPaint(no));
+  // SVG shape with real geometry is a VECTOR: as a FRAME the
+  // stroke paint became the frame border and the glyph vanished
+  // (empty squares in real Figma, logo/theme/arrows).
+  const svgGeometry = SVG_SHAPE_TAGS.has(no.tag) ? geometriaSvg(no) : null;
   const campos = camposComuns(
     ctx,
     pai,
     indice,
-    texto ? "TEXT" : "FRAME",
+    texto ? "TEXT" : svgGeometry ? "VECTOR" : "FRAME",
     nomeDoNo(no),
     tamanho,
     x,
@@ -3177,7 +3549,40 @@ function emitirNo(
   // Transform CSS (rotate/scale/translate) vira matriz em volta do
   // centro da caixa — terminal inclinado do hero não sai reto.
   const transformCss = no.estilos.transform;
-  if (transformCss && transformCss !== "none") {
+  const matrixCss = transformCss?.match(/matrix(3d)?\(([^)]+)\)/);
+  if (transformCss && transformCss !== "none" && matrixCss) {
+    // Computed transform: project the 2x2 part as an affine around
+    // the box center. matrix3d is column-major; rotateX(66deg)
+    // rings become the thin ellipse the site shows instead of a
+    // full dark circle over the terminal card.
+    const values = (matrixCss[2] ?? "").split(",").map(Number);
+    const is3d = matrixCss[1] === "3d";
+    const m00 = values[0] ?? 1;
+    const m10 = values[1] ?? 0;
+    const m01 = is3d ? (values[4] ?? 0) : (values[2] ?? 0);
+    const m11 = is3d ? (values[5] ?? 1) : (values[3] ?? 1);
+    // Captured rect already includes the translation (carousel
+    // arrows translate(-50%,-50%)); adding it again displaced
+    // them by exactly the translate amount.
+    const tx = no.retangulo ? 0 : is3d ? (values[12] ?? 0) : (values[4] ?? 0);
+    const ty = no.retangulo ? 0 : is3d ? (values[13] ?? 0) : (values[5] ?? 0);
+    const cx = tamanho.largura / 2;
+    const cy = tamanho.altura / 2;
+    const offsetX = no.retangulo
+      ? (no.retangulo.largura - tamanho.largura) / 2
+      : 0;
+    const offsetY = no.retangulo
+      ? (no.retangulo.altura - tamanho.altura) / 2
+      : 0;
+    campos.transform = {
+      m00,
+      m01,
+      m02: finito(x + offsetX + tx + cx - (m00 * cx + m01 * cy)),
+      m10,
+      m11,
+      m12: finito(y + offsetY + ty + cy - (m10 * cx + m11 * cy)),
+    };
+  } else if (transformCss && transformCss !== "none") {
     const rotacao = transformCss.match(/rotate\((-?[\d.]+)deg\)/);
     const escalaCss = transformCss.match(/scale\(([\d.]+)(?:,\s*([\d.]+))?\)/);
     const translacao = transformCss.match(
@@ -3248,14 +3653,17 @@ function emitirNo(
   // reais.
   // Só FORMA svg pinta: o <svg> raiz e <g> são contêineres, e o
   // fill padrão preto neles virava retângulo cobrindo o gráfico.
-  const ehSvg = [
-    "path", "circle", "ellipse", "rect", "line",
-    "polyline", "polygon", "use",
-  ].includes(no.tag);
+  const ehSvg = SVG_SHAPE_TAGS.has(no.tag);
   const visivel = (c: Obj | null): Obj | null =>
     c && typeof c.a === "number" && c.a <= 0 ? null : c;
   const corAtual = corDeEstilo(ctx, no.estilos.color);
-  const varAtual = variavelDoPaint(ctx, no.estilos.color, corAtual, "texto", no.coresConstantes?.includes("color"));
+  const varAtual = variavelDoPaint(
+    ctx,
+    no.estilos.color,
+    corAtual,
+    "texto",
+    no.coresConstantes?.includes("color"),
+  );
   const ehCurrent = (v: string | undefined) =>
     v?.trim().toLowerCase() === "currentcolor";
   const fillBruto = no.estilos["background-color"];
@@ -3264,7 +3672,13 @@ function emitirNo(
   );
   const varFill = ehCurrent(fillBruto)
     ? varAtual
-    : variavelDoPaint(ctx, fillBruto, fill, "fundo", no.coresConstantes?.includes("background-color"));
+    : variavelDoPaint(
+        ctx,
+        fillBruto,
+        fill,
+        "fundo",
+        no.coresConstantes?.includes("background-color"),
+      );
   const fillSvg = !ehSvg
     ? null
     : visivel(
@@ -3276,7 +3690,13 @@ function emitirNo(
       );
   const varFillSvg = ehCurrent(no.estilos.fill)
     ? varAtual
-    : variavelDoPaint(ctx, no.estilos.fill, fillSvg, "svg", no.coresConstantes?.includes("fill"));
+    : variavelDoPaint(
+        ctx,
+        no.estilos.fill,
+        fillSvg,
+        "svg",
+        no.coresConstantes?.includes("fill"),
+      );
   const gradiente = no.estilos["background-image"]
     ? paintGradiente(ctx, no.estilos["background-image"])
     : null;
@@ -3292,7 +3712,10 @@ function emitirNo(
   } else if (paintImagem) {
     campos.fillPaints = [paintImagem];
   } else if (gradiente) {
-    campos.fillPaints = [gradiente, ...(fill ? [paintSolido(fill, varFill)] : [])];
+    campos.fillPaints = [
+      gradiente,
+      ...(fill ? [paintSolido(fill, varFill)] : []),
+    ];
   } else {
     const paint = fillSvg ?? fill;
     campos.fillPaints = paint
@@ -3306,12 +3729,16 @@ function emitirNo(
   const estiloBorda = no.estilos["border-style"]?.trim().toLowerCase();
   const larguraBorda = px(no.estilos["border-width"]) ?? 0;
   const temBorda =
-    !ehSvg && larguraBorda > 0 && estiloBorda !== "none" &&
-    estiloBorda !== "hidden" && estiloBorda !== undefined;
+    !ehSvg &&
+    larguraBorda > 0 &&
+    estiloBorda !== "none" &&
+    estiloBorda !== "hidden" &&
+    estiloBorda !== undefined;
   const strokeBruto = no.estilos.stroke;
   const larguraStroke = px(no.estilos["stroke-width"]) ?? 0;
   const temStroke =
-    ehSvg && larguraStroke > 0 &&
+    ehSvg &&
+    larguraStroke > 0 &&
     strokeBruto?.trim().toLowerCase() !== "none" &&
     strokeBruto !== undefined;
   const bordaBruta = temBorda
@@ -3324,8 +3751,18 @@ function emitirNo(
   );
   const varBorda = ehCurrent(bordaBruta)
     ? varAtual
-    : variavelDoPaint(ctx, bordaBruta, bordaCor, "borda", no.coresConstantes?.includes("border-color") || no.coresConstantes?.includes("stroke"));
-  const bordaLargura = temBorda ? larguraBorda : larguraStroke;
+    : variavelDoPaint(
+        ctx,
+        bordaBruta,
+        bordaCor,
+        "borda",
+        no.coresConstantes?.includes("border-color") ||
+          no.coresConstantes?.includes("stroke"),
+      );
+  // SVG stroke-width is in viewBox units: scale it like geometry.
+  const bordaLargura = temBorda
+    ? larguraBorda
+    : larguraStroke * escalaSvg(ctx, no, tamanho);
   if (bordaCor && bordaLargura > 0) {
     campos.strokePaints = [paintSolido(bordaCor, varBorda)];
     campos.strokeWeight = bordaLargura;
@@ -3350,23 +3787,74 @@ function emitirNo(
     // Overflow hidden/clip/auto recorta no Figma igual ao navegador
     // (carrossel não vaza, card não transborda); visible não recorta.
     const overflow = `${no.estilos.overflow ?? ""} ${no.estilos["overflow-x"] ?? ""} ${no.estilos["overflow-y"] ?? ""}`;
-    campos.frameMaskDisabled = !/hidden|clip|auto|scroll/.test(overflow);
-    const geometria = geometriaSvg(no);
-    campos.fillGeometry = [
-      {
-        windingRule:
-          no.atributos?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO",
-        commandsBlob: blob(
-          ctx,
-          geometria
-            ? blobComandos(geometria, escalaSvg(ctx, no, tamanho))
-            : blobRetangulo(tamanho.largura, tamanho.altura, raio),
-        ),
-        styleID: 0,
-      },
-    ];
-    if (geometria && bordaCor && bordaLargura) {
-      campos.strokeGeometry = campos.fillGeometry;
+    if (!svgGeometry)
+      campos.frameMaskDisabled = !/hidden|clip|auto|scroll/.test(overflow);
+    if (svgGeometry) {
+      // Geometry lives in viewBox coordinates; the node box is the
+      // captured bbox (stroke included). Scale and center the
+      // center line inside the box instead of dropping raw
+      // viewBox coordinates at the node origin.
+      const scale = escalaSvg(ctx, no, tamanho);
+      const bounds = commandBounds(svgGeometry);
+      const dx = bounds
+        ? (tamanho.largura - bounds.width * scale) / 2 - bounds.minX * scale
+        : 0;
+      const dy = bounds
+        ? (tamanho.altura - bounds.height * scale) / 2 - bounds.minY * scale
+        : 0;
+      const local = transformCommands(svgGeometry, scale, dx, dy);
+      const windingRule =
+        no.atributos?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO";
+      campos.fillGeometry =
+        fillSvg || fill
+          ? [
+              {
+                windingRule,
+                commandsBlob: blob(ctx, blobComandos(local, 1)),
+                styleID: 0,
+              },
+            ]
+          : [];
+      if (bordaCor && bordaLargura > 0) {
+        const lineCap =
+          no.estilos["stroke-linecap"] ??
+          no.atributos?.["stroke-linecap"] ??
+          "round";
+        const lineJoin =
+          no.estilos["stroke-linejoin"] ??
+          no.atributos?.["stroke-linejoin"] ??
+          "round";
+        campos.strokeGeometry = [
+          {
+            windingRule: "NONZERO",
+            commandsBlob: blob(
+              ctx,
+              blobComandos(
+                strokeOutlineCommands(local, bordaLargura, lineCap, lineJoin),
+                1,
+              ),
+            ),
+            styleID: 0,
+          },
+        ];
+        campos.strokeJoin =
+          lineJoin === "miter"
+            ? "MITER"
+            : lineJoin === "bevel"
+              ? "BEVEL"
+              : "ROUND";
+      }
+    } else {
+      campos.fillGeometry = [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: blob(
+            ctx,
+            blobRetangulo(tamanho.largura, tamanho.altura, raio),
+          ),
+          styleID: 0,
+        },
+      ];
     }
     // Sem Auto Layout: o Figma relayouta flex no import a partir de
     // gap/padding/grow e descarta a geometria capturada — foi o que
@@ -3501,8 +3989,34 @@ function emitirNo(
   // aba selecionada, botão UA preto sobre cinza): o nó TEXT só
   // carrega a cor do texto e o fundo sumia — branco sobre branco
   // no Figma real. Vira FRAME com o fundo/borda/raio do elemento
-  // e o TEXT como filho inset pelo padding.
-  if (texto && (fill || gradiente)) {
+  // e o TEXT como filho inset pelo padding. Same wrapper when the
+  // box carries padding or flex centering without paint: a plain
+  // nav link is a TEXT whose box includes padding and whose glyph
+  // is flex-centered, so Figma drew it at the box top-left while
+  // Labs/Contato (span inside) sat lower — menu out of line.
+  const padEsq0 = padding(no, "left", 3, tamanho.largura);
+  const padTopo0 = padding(no, "top", 0, tamanho.largura);
+  const padDir0 = padding(no, "right", 1, tamanho.largura);
+  const padBaixo0 = padding(no, "bottom", 2, tamanho.largura);
+  const flexRow =
+    /^(inline-)?flex$/.test(no.estilos.display ?? "") &&
+    no.estilos["flex-direction"] !== "column" &&
+    no.estilos["flex-direction"] !== "column-reverse";
+  const flexColumn =
+    /^(inline-)?flex$/.test(no.estilos.display ?? "") && !flexRow;
+  const verticalCenter =
+    (flexRow && no.estilos["align-items"] === "center") ||
+    (flexColumn && no.estilos["justify-content"] === "center");
+  const horizontalCenter =
+    (flexRow && no.estilos["justify-content"] === "center") ||
+    (flexColumn && no.estilos["align-items"] === "center");
+  const textInset =
+    texto &&
+    !textRuns &&
+    (padEsq0 + padDir0 + padTopo0 + padBaixo0 > 0 ||
+      verticalCenter ||
+      horizontalCenter);
+  if (texto && (fill || gradiente || textInset)) {
     const fundoCampos: Obj = {
       ...campos,
       guid: guid(1, ctx.proximoLocal++),
@@ -3525,26 +4039,63 @@ function emitirNo(
       ],
     };
     for (const campoTexto of [
-      "fontName", "fontSize", "lineHeight", "letterSpacing",
-      "textAlignHorizontal", "textAlignVertical", "textAutoResize",
-      "textCase", "textDecoration", "autoRename",
-      "fontVariantCommonLigatures", "fontVariantContextualLigatures",
-      "fontVersion", "textUserLayoutVersion", "textExplicitLayoutVersion",
-      "textBidiVersion", "textTracking", "emojiImageSet",
-      "paragraphSpacing", "paragraphIndent", "textData",
+      "fontName",
+      "fontSize",
+      "lineHeight",
+      "letterSpacing",
+      "textAlignHorizontal",
+      "textAlignVertical",
+      "textAutoResize",
+      "textCase",
+      "textDecoration",
+      "autoRename",
+      "fontVariantCommonLigatures",
+      "fontVariantContextualLigatures",
+      "fontVersion",
+      "textUserLayoutVersion",
+      "textExplicitLayoutVersion",
+      "textBidiVersion",
+      "textTracking",
+      "emojiImageSet",
+      "paragraphSpacing",
+      "paragraphIndent",
+      "textData",
     ])
       delete fundoCampos[campoTexto];
-    const padEsq = padding(no, "left", 3, tamanho.largura);
-    const padTopo = padding(no, "top", 0, tamanho.largura);
-    const padDir = padding(no, "right", 1, tamanho.largura);
-    const padBaixo = padding(no, "bottom", 2, tamanho.largura);
+    const padEsq = padEsq0;
+    const padTopo = padTopo0;
+    const padDir = padDir0;
+    const padBaixo = padBaixo0;
+    const lhRaw = px(no.estilos["line-height"], { fonte: fontPx });
+    const lineHeightPx =
+      lhRaw !== null && lhRaw > 0
+        ? lhRaw < 4
+          ? lhRaw * fontPx
+          : lhRaw
+        : fontPx * 1.4;
+    const contentWidth = Math.max(1, tamanho.largura - padEsq - padDir);
+    const contentHeight = Math.max(1, tamanho.altura - padTopo - padBaixo);
+    const textX =
+      padEsq +
+      (horizontalCenter && no.estilos["text-align"] !== "center"
+        ? Math.max(0, (contentWidth - glyphWidth) / 2)
+        : 0);
+    const textY =
+      padTopo +
+      (verticalCenter && (singleLineText || glyphWidth <= contentWidth * 1.2)
+        ? Math.max(0, (contentHeight - lineHeightPx) / 2)
+        : 0);
     campos.parentIndex = {
       guid: fundoCampos.guid as Obj,
       position: posicao(0),
     };
     campos.transform = {
-      m00: 1, m01: 0, m02: padEsq,
-      m10: 0, m11: 1, m12: padTopo,
+      m00: 1,
+      m01: 0,
+      m02: textX,
+      m10: 0,
+      m11: 1,
+      m12: textY,
     };
     campos.size = {
       x: finito(Math.max(1, tamanho.largura - padEsq - padDir), 1),
@@ -3574,6 +4125,15 @@ function emitirNo(
           : undefined;
     void display;
     const caminhoPai = ctx.caminhoAtual;
+    // Paint order follows z-index, not DOM order: decorative
+    // rings/monogram carry z-index -1 and painted over the
+    // terminal card when emitted last. parentIndex.position is
+    // the paint order in Figma; emission stays in DOM order.
+    const paintIndex = new Map<number, number>();
+    caixa.filhos
+      .map((filho, i) => ({ i, z: paintOrderKey(filho.no) }))
+      .sort((a, b) => a.z - b.z || a.i - b.i)
+      .forEach((entry, order) => paintIndex.set(entry.i, order));
     caixa.filhos.forEach((filho, i) => {
       ctx.caminhoAtual = caminhoPai
         ? `${caminhoPai}/${filho.no.tag}.${filho.no.classes[0] ?? ""}[${i}]`
@@ -3582,7 +4142,7 @@ function emitirNo(
         ctx,
         filho.no,
         meuGuid,
-        i,
+        paintIndex.get(i) ?? i,
         filho.x,
         filho.y,
         filho.caixa,

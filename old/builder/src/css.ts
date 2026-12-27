@@ -936,6 +936,8 @@ export const PROPRIEDADES = [
   "fill",
   "stroke",
   "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
   "transition-property",
   "transition-duration",
   "transition-timing-function",

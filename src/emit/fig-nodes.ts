@@ -44,7 +44,125 @@ export interface FigNode {
   /** Transform has rotation/skew (m01/m10 nonzero). */
   rotated?: boolean;
   textAutoResize?: string | null;
+  /** Decoded fillGeometry paths (commandsBlob resolved via blobs). */
+  fillGeometry: FigPathGeometry[];
+  /** Decoded strokeGeometry paths (commandsBlob resolved via blobs). */
+  strokeGeometry: FigPathGeometry[];
   raw: Obj;
+}
+
+/**
+ * One decoded Path of fillGeometry/strokeGeometry: commandsBlob is
+ * an index into mensagem.blobs, and the blob is a command stream
+ * (0 close, 1 move, 2 line, 3 quadratic, 4 cubic) with f32
+ * little-endian points. valid=false means the blob was missing,
+ * truncated, had an unknown command or drew nothing.
+ */
+export interface FigPathGeometry {
+  windingRule: string | null;
+  commandsBlob: number | null;
+  valid: boolean;
+  commandCount: number;
+  bounds: { x: number; y: number; width: number; height: number } | null;
+  /** Single axis-aligned rectangle outline (the fallback shape). */
+  rectangle: boolean;
+}
+
+const PATH_COMMAND_POINTS: Record<number, number> = {
+  0: 0,
+  1: 1,
+  2: 1,
+  3: 2,
+  4: 3,
+};
+
+function blobBytes(blobs: unknown[], index: number | null): Uint8Array | null {
+  if (index === null || index < 0 || index >= blobs.length) return null;
+  const entry = blobs[index];
+  const bytes = isObj(entry) ? entry.bytes : entry;
+  if (bytes instanceof Uint8Array) return bytes;
+  if (Array.isArray(bytes)) return Uint8Array.from(bytes as number[]);
+  return null;
+}
+
+function decodePathGeometry(path: Obj, blobs: unknown[]): FigPathGeometry {
+  const commandsBlob =
+    typeof path.commandsBlob === "number" &&
+    Number.isInteger(path.commandsBlob)
+      ? path.commandsBlob
+      : null;
+  const base: FigPathGeometry = {
+    windingRule: str(path.windingRule),
+    commandsBlob,
+    valid: false,
+    commandCount: 0,
+    bounds: null,
+    rectangle: false,
+  };
+  const bytes = blobBytes(blobs, commandsBlob);
+  if (!bytes || bytes.length === 0) return base;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const points: { x: number; y: number }[] = [];
+  const outline: { x: number; y: number }[] = [];
+  let offset = 0;
+  let moves = 0;
+  let draws = 0;
+  let curves = 0;
+  while (offset < bytes.length) {
+    const command = bytes[offset++] as number;
+    const pointCount = PATH_COMMAND_POINTS[command];
+    if (pointCount === undefined) return base;
+    if (offset + pointCount * 8 > bytes.length) return base;
+    base.commandCount++;
+    if (command === 1) moves++;
+    if (command >= 2) draws++;
+    if (command >= 3) curves++;
+    for (let i = 0; i < pointCount; i++) {
+      const x = view.getFloat32(offset, true);
+      const y = view.getFloat32(offset + 4, true);
+      offset += 8;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return base;
+      points.push({ x, y });
+      if (command === 1 || command === 2) outline.push({ x, y });
+    }
+  }
+  if (moves === 0 || draws === 0 || points.length === 0) return base;
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  base.bounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  base.valid = true;
+  // Rectangle fallback: one subpath, straight segments only, the
+  // four bounds corners visited in perimeter order.
+  if (moves === 1 && curves === 0 && maxX > minX && maxY > minY) {
+    const corners = new Set(outline.map((point) => `${point.x},${point.y}`));
+    const onCorner = outline.every(
+      (point) =>
+        (point.x === minX || point.x === maxX) &&
+        (point.y === minY || point.y === maxY),
+    );
+    const perimeter = outline.every((point, i) => {
+      const next = outline[(i + 1) % outline.length] as {
+        x: number;
+        y: number;
+      };
+      return point.x === next.x || point.y === next.y;
+    });
+    base.rectangle = corners.size === 4 && onCorner && perimeter;
+  }
+  return base;
+}
+
+function geometryOf(value: unknown, blobs: unknown[]): FigPathGeometry[] {
+  const paths = Array.isArray(value)
+    ? value.filter(isObj)
+    : isObj(value)
+      ? [value]
+      : [];
+  return paths.map((path) => decodePathGeometry(path, blobs));
 }
 
 /**
@@ -94,6 +212,9 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
     isObj(mensagem) && Array.isArray(mensagem.nodeChanges)
       ? mensagem.nodeChanges
       : [];
+  // mensagem.blobs: Blob{bytes}[]; commandsBlob indexes into it.
+  const blobs =
+    isObj(mensagem) && Array.isArray(mensagem.blobs) ? mensagem.blobs : [];
   const nodes: FigNode[] = [];
   for (const bruto of lista) {
     if (!isObj(bruto) || !bruto.guid) continue;
@@ -140,6 +261,8 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
         Math.abs(num(transform?.m01) ?? 0) > 0.001 ||
         Math.abs(num(transform?.m10) ?? 0) > 0.001,
       textAutoResize: str(bruto.textAutoResize),
+      fillGeometry: geometryOf(bruto.fillGeometry, blobs),
+      strokeGeometry: geometryOf(bruto.strokeGeometry, blobs),
       raw: bruto,
     });
   }
@@ -264,7 +387,28 @@ interface ExpectedNode {
   children: ExpectedNode[];
   /** Instância colapsa a subárvore no .fig (overrides, sem filhos). */
   collapses: boolean;
+  /** Inside an <svg> ancestor: shapes must ship as VECTOR glyphs. */
+  insideSvg: boolean;
+  /** Numeric z-index of a positioned element, else null. */
+  explicitZ: number | null;
+  /** Paint-order key: explicitZ, with auto/non-positioned as 0. */
+  paintZ: number;
 }
+
+/** SVG shape tags that must become VECTOR nodes in the .fig. */
+export const SVG_SHAPE_TAGS = new Set([
+  "path",
+  "circle",
+  "ellipse",
+  "rect",
+  "line",
+  "polyline",
+  "polygon",
+  "use",
+]);
+
+const isSvgShape = (exp: ExpectedNode): boolean =>
+  exp.insideSvg && exp.tag !== null && SVG_SHAPE_TAGS.has(exp.tag);
 
 function selectorOf(no: Obj): string {
   const tag = str(no.tag) ?? "div";
@@ -311,6 +455,7 @@ function expectedFromTree(
   componentNames: Map<string, string>,
   idPrefix: string,
   inheritedHidden = false,
+  insideSvg = false,
 ): ExpectedNode {
   const filhos = Array.isArray(no.filhos)
     ? no.filhos.filter(isObj)
@@ -326,11 +471,26 @@ function expectedFromTree(
     // gabarito é o id antigo do bundle (componente-2).
     (str(no.id) ? (componentNames.get(`node:${no.id}`) ?? null) : null);
   const rect = rectOf(no);
+  // Gabarito carries estilos, graph entities carry styles.
   const styles = isObj(no.estilos)
     ? no.estilos
-    : isObj(no.style)
-      ? no.style
-      : null;
+    : isObj(no.styles)
+      ? no.styles
+      : isObj(no.style)
+        ? no.style
+        : null;
+  // Paint order (same rule as the emitter): stable, numeric
+  // z-index of a positioned element, auto/non-positioned as 0.
+  const position = str(styles?.position);
+  const zRaw = styles?.["z-index"] ?? styles?.zIndex;
+  const zNumeric =
+    typeof zRaw === "number" && Number.isFinite(zRaw)
+      ? zRaw
+      : typeof zRaw === "string" && /^-?\d+(\.\d+)?$/.test(zRaw.trim())
+        ? Number(zRaw)
+        : null;
+  const explicitZ =
+    position !== null && position !== "static" ? zNumeric : null;
   const hidden =
     inheritedHidden ||
     no.oculto === true ||
@@ -356,9 +516,18 @@ function expectedFromTree(
     hidden,
     componentName,
     children: filhos.map((filho, i) =>
-      expectedFromTree(filho, componentNames, `${idPrefix}/${i}`, hidden),
+      expectedFromTree(
+        filho,
+        componentNames,
+        `${idPrefix}/${i}`,
+        hidden,
+        insideSvg || str(no.tag) === "svg",
+      ),
     ),
     collapses: componentName !== null,
+    insideSvg,
+    explicitZ,
+    paintZ: explicitZ ?? 0,
   };
 }
 
@@ -438,6 +607,9 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
             ]
           : [],
         collapses: false,
+        insideSvg: false,
+        explicitZ: null,
+        paintZ: 0,
       });
     }
   } else if (entities.length) {
@@ -449,7 +621,11 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
       lista.push(e);
       byParent.set(pai, lista);
     }
-    const montar = (e: Obj, inheritedHidden = false): ExpectedNode => {
+    const montar = (
+      e: Obj,
+      inheritedHidden = false,
+      insideSvg = false,
+    ): ExpectedNode => {
       const filhos = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
       );
@@ -458,10 +634,13 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
         componentNames,
         e.id as string,
         inheritedHidden,
+        insideSvg,
       );
       return {
         ...base,
-        children: filhos.map((filho) => montar(filho, base.hidden)),
+        children: filhos.map((filho) =>
+          montar(filho, base.hidden, insideSvg || base.tag === "svg"),
+        ),
       };
     };
     for (const e of entities.filter((x) => x.kind === "tela")) {
@@ -483,6 +662,9 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
           .filter((f) => f.kind === "no")
           .map((child) => montar(child)),
         collapses: false,
+        insideSvg: false,
+        explicitZ: null,
+        paintZ: 0,
       });
     }
   }
@@ -520,10 +702,14 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
                 componentNames,
                 `${id}#modelo/${i}`,
                 modelo.oculto === true || modelo.hidden === true,
+                str(modelo.tag) === "svg",
               ),
             )
           : [],
         collapses: false,
+        insideSvg: false,
+        explicitZ: null,
+        paintZ: 0,
       });
     }
   } else {
@@ -554,10 +740,14 @@ function expectedRoots(graph: unknown, gabarito: unknown): ExpectedRoots {
                 componentNames,
                 `${e.id}#modelo/${i}`,
                 modelo.oculto === true || modelo.hidden === true,
+                str(modelo.tag) === "svg",
               ),
             )
           : [],
         collapses: false,
+        insideSvg: false,
+        explicitZ: null,
+        paintZ: 0,
       });
     }
   }
@@ -601,6 +791,12 @@ function score(fig: FigNode, exp: ExpectedNode): number {
   if (fig.text && exp.text && normText(fig.text) === normText(exp.text))
     pontos += 3;
   if (fig.type === "INSTANCE" && exp.componentName) pontos += 2;
+  // SVG shape ships as a VECTOR glyph: the type itself is the
+  // match signal, so a selector name the emitter shortened still
+  // pairs (fig.iconGlyph then judges geometry/paint). A FRAME in
+  // its place keeps matching by name so the gate can fail it
+  // instead of the pair dissolving into unmatched.
+  if (fig.type === "VECTOR" && isSvgShape(exp)) pontos += 2;
   if (fig.type === "TEXT" && exp.text && exp.children.length === 0) pontos += 1;
   if (
     fig.width !== null &&
@@ -700,6 +896,73 @@ export function buildFigNodeMap(
         fig.type,
         `componente ${exp.componentName} não virou instância/símbolo no .fig`,
       );
+    // Icon glyph: a visible SVG shape must be a VECTOR with real
+    // decoded geometry and a visible paint. A FRAME with a border
+    // stroke rendered as an empty square in real Figma while every
+    // structural check passed; a full-bounds rectangle outline is
+    // the emitter fallback, not the glyph (rect/line shapes are
+    // rectangles by nature and exempt from that one clause).
+    if (isSvgShape(exp) && !exp.hidden && fig.visible) {
+      const geometries = [...fig.fillGeometry, ...fig.strokeGeometry];
+      const usable = geometries.filter(
+        (geometry) =>
+          geometry.valid &&
+          geometry.bounds !== null &&
+          (geometry.bounds.width > 0 || geometry.bounds.height > 0),
+      );
+      const hasVisiblePaint = ["fillPaints", "strokePaints"].some(
+        (field) => {
+          const paints = Array.isArray(fig.raw[field])
+            ? fig.raw[field].filter(isObj)
+            : [];
+          return paints.some((paint) => {
+            if (paint.visible === false) return false;
+            if ((num(paint.opacity) ?? 1) <= 0) return false;
+            const color = isObj(paint.color) ? paint.color : null;
+            return (num(color?.a) ?? 1) > 0;
+          });
+        },
+      );
+      const rectangleFallback =
+        usable.length > 0 &&
+        exp.tag !== "rect" &&
+        exp.tag !== "line" &&
+        // A straight-line path (M2 12h20) expands to a rectangle
+        // the height of its stroke: that IS the glyph. The
+        // fallback signature needs a substantial box both ways.
+        (fig.width === null || fig.width > 4) &&
+        (fig.height === null || fig.height > 4) &&
+        usable.every(
+          (geometry) =>
+            geometry.rectangle &&
+            geometry.bounds !== null &&
+            (fig.width === null ||
+              geometry.bounds.width >= fig.width - 1) &&
+            (fig.height === null ||
+              geometry.bounds.height >= fig.height - 1),
+        );
+      const problems: string[] = [];
+      if (fig.type !== "VECTOR")
+        problems.push(`tipo ${fig.type} em vez de VECTOR`);
+      if (usable.length === 0)
+        problems.push(
+          geometries.length === 0
+            ? "sem fillGeometry/strokeGeometry"
+            : "geometria vazia/inválida (commandsBlob sem desenho)",
+        );
+      else if (rectangleFallback)
+        problems.push("geometria é o retângulo fallback da caixa inteira");
+      if (!hasVisiblePaint) problems.push("sem paint visível");
+      if (problems.length)
+        divergencia(
+          exp,
+          fig,
+          "fig.iconGlyph",
+          `VECTOR com geometria real e paint visível para <${exp.tag}> do svg`,
+          `${fig.type} "${fig.name}": ${problems.join("; ")}`,
+          `ícone SVG sem glifo no .fig: ${exp.figName} renderiza como quadradinho vazio (${problems.join("; ")})`,
+        );
+    }
     if (
       fig.type === "TEXT" &&
       exp.text !== null &&
@@ -832,9 +1095,68 @@ export function buildFigNodeMap(
         );
       }
     }
+    // Paint order: expected siblings sorted by the emitter rule
+    // (stable, numeric z-index of a positioned element, auto=0)
+    // so the sequence DP pairs against parentIndex.position,
+    // which ships in paint order, not DOM order.
+    const expFilhos = exp.children
+      .map((child, index) => ({ child, index }))
+      .sort(
+        (a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index,
+      )
+      .map(({ child }) => child);
+    // Paint-order gate: an explicit negative/positive z-index
+    // sibling must sit on its side of the stack in the .fig. The
+    // decorative z-index:-1 circle painted over the terminal in
+    // real Figma because position followed DOM order. Checked on
+    // unique-name pairs independently of the DP, which would
+    // dissolve an inverted pair into unmatched instead of failing.
+    if (
+      exp.children.some(
+        (child) => child.explicitZ !== null && child.explicitZ !== 0,
+      )
+    ) {
+      const countByName = (names: string[]): Map<string, number> => {
+        const counts = new Map<string, number>();
+        for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+        return counts;
+      };
+      const expNameCounts = countByName(exp.children.map((c) => c.figName));
+      const figNameCounts = countByName(restantes.map((c) => c.name));
+      const figIndexByGuid = new Map(
+        restantes.map((child, index) => [child.guid, index]),
+      );
+      const pairs = expFilhos.flatMap((child) => {
+        if (expNameCounts.get(child.figName) !== 1) return [];
+        if (figNameCounts.get(child.figName) !== 1) return [];
+        const figChild = restantes.find((c) => c.name === child.figName);
+        return figChild ? [{ exp: child, fig: figChild }] : [];
+      });
+      let reported = false;
+      for (let a = 0; a < pairs.length && !reported; a++)
+        for (let b = a + 1; b < pairs.length && !reported; b++) {
+          const first = pairs[a] as (typeof pairs)[number];
+          const second = pairs[b] as (typeof pairs)[number];
+          const explicit = [first.exp, second.exp].some(
+            (child) => child.explicitZ !== null && child.explicitZ !== 0,
+          );
+          if (!explicit) continue;
+          const firstIndex = figIndexByGuid.get(first.fig.guid) ?? 0;
+          const secondIndex = figIndexByGuid.get(second.fig.guid) ?? 0;
+          if (firstIndex < secondIndex) continue;
+          reported = true;
+          divergencia(
+            first.exp,
+            first.fig,
+            "fig.paintOrder",
+            `${first.exp.figName} (z-index ${first.exp.explicitZ ?? "auto"}) pintado antes de ${second.exp.figName} (z-index ${second.exp.explicitZ ?? "auto"}) em ${exp.figName}`,
+            `position de ${first.fig.name} ("${first.fig.position}") depois de ${second.fig.name} ("${second.fig.position}") no .fig`,
+            `ordem de pintura divergente no .fig: ${first.exp.figName} devia ficar atrás de ${second.exp.figName} pelo z-index, mas a position o põe por cima`,
+          );
+        }
+    }
     // Alinhamento por sequência com pontuação (extra/ausente não
     // desloca o resto da árvore).
-    const expFilhos = exp.children;
     const dp: number[][] = Array.from({ length: restantes.length + 1 }, () =>
       new Array<number>(expFilhos.length + 1).fill(0),
     );

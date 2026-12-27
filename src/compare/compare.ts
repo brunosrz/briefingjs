@@ -3281,6 +3281,8 @@ export interface FigLayoutMutation {
   /** Finding field that must fire, or null for a faithful fixture. */
   field: string | null;
   nodeChanges: Obj[];
+  /** mensagem.blobs (Blob{bytes}[]) for commandsBlob geometry. */
+  blobs: Obj[];
   gabarito: unknown;
   graph: unknown;
 }
@@ -3292,7 +3294,26 @@ export interface FigLayoutMutationResult {
   findings: FigStructuralFinding[];
 }
 
-function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
+/** Encode a path command stream as a Blob{bytes} (f32 LE points). */
+function pathBlob(commands: [number, ...number[]][]): Obj {
+  const bytes: number[] = [];
+  const scratch = new DataView(new ArrayBuffer(4));
+  for (const [command, ...coords] of commands) {
+    bytes.push(command);
+    for (const coord of coords) {
+      scratch.setFloat32(0, coord, true);
+      bytes.push(
+        scratch.getUint8(0),
+        scratch.getUint8(1),
+        scratch.getUint8(2),
+        scratch.getUint8(3),
+      );
+    }
+  }
+  return { bytes: Uint8Array.from(bytes) };
+}
+
+function figLayoutGolden(): { nodeChanges: Obj[]; blobs: Obj[]; gabarito: Obj } {
   const guid = (localID: number) => ({ sessionID: 1, localID });
   const node = (
     localID: number,
@@ -3390,6 +3411,28 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
     node(13, "TEXT", "dd", 12, 16, 16, 120, 24, text("42 items", 16, 24)),
     node(14, "FRAME", "footer", 3, 40, 700, 920, 60),
     node(15, "TEXT", "p", 14, 16, 16, 300, 24, text("Footer text", 16, 24)),
+    // Hero: terminal first in DOM, decorative circle second with
+    // z-index:-1 — paint order (position) puts the circle behind.
+    node(20, "FRAME", "div.hero", 3, 40, 590, 600, 100),
+    node(21, "FRAME", "div.terminal", 20, 0, 40, 600, 40, {
+      parentIndex: { guid: guid(20), position: "0022" },
+    }),
+    node(22, "FRAME", "div.decor", 20, 520, 0, 80, 80, {
+      parentIndex: { guid: guid(20), position: "0021" },
+    }),
+    // Icon: svg frame with the path shipped as a VECTOR glyph
+    // (real geometry in blobs[0], visible fill paint).
+    node(23, "FRAME", "svg.icon", 3, 700, 590, 24, 24),
+    node(24, "VECTOR", "path", 23, 0, 0, 24, 24, {
+      fillGeometry: [{ windingRule: "NONZERO", commandsBlob: 0 }],
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+          visible: true,
+        },
+      ],
+    }),
     node(100, "VARIABLE_SET", "Theme", 1, 0, 0, 0, 0, {
       variableSetModes: [
         { id: { sessionID: 2, localID: 1 }, name: "Claro" },
@@ -3482,13 +3525,35 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
             leaf("footer", [], null, 40, 700, 920, 60, {
               filhos: [leaf("p", [], "Footer text", 56, 716, 300, 24)],
             }),
+            leaf("div", ["hero"], null, 40, 590, 600, 100, {
+              filhos: [
+                leaf("div", ["terminal"], null, 40, 630, 600, 40, {
+                  estilos: { position: "relative", "z-index": "auto" },
+                }),
+                leaf("div", ["decor"], null, 560, 590, 80, 80, {
+                  estilos: { position: "absolute", "z-index": "-1" },
+                }),
+              ],
+            }),
+            leaf("svg", ["icon"], null, 700, 590, 24, 24, {
+              filhos: [leaf("path", [], null, 700, 590, 24, 24)],
+            }),
           ],
         },
       },
     ],
     componentes: [],
   };
-  return { nodeChanges, gabarito };
+  // blobs[0]: the icon glyph (triangle outline inside the 24 box).
+  const blobs: Obj[] = [
+    pathBlob([
+      [1, 4, 20],
+      [2, 12, 4],
+      [2, 20, 20],
+      [0],
+    ]),
+  ];
+  return { nodeChanges, blobs, gabarito };
 }
 
 export function figLayoutMutations(): FigLayoutMutation[] {
@@ -3496,17 +3561,26 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     id: string,
     description: string,
     field: string | null,
-    mutate: (nodeChanges: Obj[], gabarito: Obj) => void,
+    mutate: (nodeChanges: Obj[], gabarito: Obj, blobs: Obj[]) => void,
   ): FigLayoutMutation => {
-    const { nodeChanges, gabarito } = figLayoutGolden();
-    mutate(nodeChanges, gabarito);
-    return { id, description, field, nodeChanges, gabarito, graph: null };
+    const { nodeChanges, blobs, gabarito } = figLayoutGolden();
+    mutate(nodeChanges, gabarito, blobs);
+    return { id, description, field, nodeChanges, blobs, gabarito, graph: null };
   };
   const at = (nodes: Obj[], localID: number): Obj => {
     const found = nodes[localID];
     if (!found) throw new Error(`fig fixture without node ${localID}`);
     return found;
   };
+  const byId = (nodes: Obj[], localID: number): Obj => {
+    const found = nodes.find(
+      (candidate) => (candidate.guid as Obj).localID === localID,
+    );
+    if (!found) throw new Error(`fig fixture without node ${localID}`);
+    return found;
+  };
+  const gabaritoFilhos = (gabarito: Obj): Obj[] =>
+    (((gabarito.telas as Obj[])[0] as Obj).raiz as Obj).filhos as Obj[];
   // Dark-screen fixtures carry the dark literal background
   // stack, so only the planted anchor defect is under test.
   const darkBackground = (nodes: Obj[]): void => {
@@ -3908,13 +3982,118 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         (filhos[0] as Obj).texto = "Frentes em paralelo, desde 2020.";
       },
     ),
+    make(
+      "icon-glyph-frame-fallback",
+      "path do svg como FRAME com stroke de borda: quadradinho vazio no Figma real",
+      "fig.iconGlyph",
+      (nodes) => {
+        const glyph = byId(nodes, 24);
+        glyph.type = "FRAME";
+        delete glyph.fillGeometry;
+        glyph.strokePaints = [
+          {
+            type: "SOLID",
+            color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+            visible: true,
+          },
+        ];
+      },
+    ),
+    make(
+      "icon-glyph-empty-geometry",
+      "VECTOR com commandsBlob vazio: glifo sem desenho",
+      "fig.iconGlyph",
+      (nodes, _gabarito, blobs) => {
+        blobs[0] = { bytes: new Uint8Array(0) };
+      },
+    ),
+    make(
+      "icon-glyph-rectangle-fallback",
+      "VECTOR com geometria retângulo da caixa inteira em vez do path",
+      "fig.iconGlyph",
+      (nodes, _gabarito, blobs) => {
+        blobs[0] = pathBlob([
+          [1, 0, 0],
+          [2, 24, 0],
+          [2, 24, 24],
+          [2, 0, 24],
+          [0],
+        ]);
+      },
+    ),
+    make(
+      "icon-glyph-no-paint",
+      "VECTOR com geometria real mas sem paint visível",
+      "fig.iconGlyph",
+      (nodes) => {
+        byId(nodes, 24).fillPaints = [];
+      },
+    ),
+    make(
+      "icon-glyph-rect-shape-passes",
+      "rect do svg com geometria retângulo é o glifo certo, não fallback",
+      null,
+      (nodes, gabarito, blobs) => {
+        byId(nodes, 24).name = "rect";
+        blobs[0] = pathBlob([
+          [1, 0, 0],
+          [2, 24, 0],
+          [2, 24, 24],
+          [2, 0, 24],
+          [0],
+        ]);
+        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
+        const shape = (svg.filhos as Obj[])[0] as Obj;
+        shape.tag = "rect";
+        shape.id = "no:rect";
+      },
+    ),
+    make(
+      "icon-glyph-hidden-shape-passes",
+      "forma oculta do svg não precisa de glifo visível",
+      null,
+      (nodes, gabarito) => {
+        const glyph = byId(nodes, 24);
+        glyph.type = "FRAME";
+        glyph.visible = false;
+        delete glyph.fillGeometry;
+        const svg = gabaritoFilhos(gabarito).at(-1) as Obj;
+        ((svg.filhos as Obj[])[0] as Obj).oculto = true;
+      },
+    ),
+    make(
+      "icon-glyph-oversized",
+      "VECTOR do ícone maior que o gabarito: fig.size reprova",
+      "fig.size.width",
+      (nodes) => {
+        (byId(nodes, 24).size as Obj).x = 40;
+      },
+    ),
+    make(
+      "paint-order-negative-z-on-top",
+      "círculo decorativo z-index:-1 com position depois do terminal: pinta por cima",
+      "fig.paintOrder",
+      (nodes) => {
+        (byId(nodes, 22).parentIndex as Obj).position = "0023";
+      },
+    ),
+    make(
+      "paint-order-positive-z-behind",
+      "decorativo z-index:2 com position antes do terminal: fica atrás devendo ficar por cima",
+      "fig.paintOrder",
+      (nodes, gabarito) => {
+        const hero = gabaritoFilhos(gabarito).at(-2) as Obj;
+        const decor = (hero.filhos as Obj[])[1] as Obj;
+        (decor.estilos as Obj)["z-index"] = "2";
+      },
+    ),
   ];
 }
 
 export function runFigLayoutMutations(): FigLayoutMutationResult[] {
   return figLayoutMutations().map((fixture) => {
     const { findings } = buildFigNodeMap(
-      figNodesOf({ nodeChanges: fixture.nodeChanges }),
+      figNodesOf({ nodeChanges: fixture.nodeChanges, blobs: fixture.blobs }),
       fixture.graph,
       fixture.gabarito,
     );

@@ -174,6 +174,15 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "screen-visibility-hidden-frame",
       "screen-visibility-hidden-root",
       "auto-width-multiline-title",
+      "icon-glyph-frame-fallback",
+      "icon-glyph-empty-geometry",
+      "icon-glyph-rectangle-fallback",
+      "icon-glyph-no-paint",
+      "icon-glyph-rect-shape-passes",
+      "icon-glyph-hidden-shape-passes",
+      "icon-glyph-oversized",
+      "paint-order-negative-z-on-top",
+      "paint-order-positive-z-behind",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);
@@ -189,6 +198,70 @@ describe("fig layout mutations (real-Figma defects)", () => {
         expect(failures).toEqual([]);
       }
     }
+  });
+
+  test("faithful fixture fully matches: VECTOR glyph and z-index paint order pair in the DP", () => {
+    const faithful = runFigLayoutMutations().find(
+      (r) => r.id === "faithful-passes",
+    );
+    // No failure, and the only limitation is the pre-existing
+    // token variables (graph is null in the fixture): the decor
+    // (DOM after the terminal, z-index:-1) paired by paint order,
+    // and the path paired as VECTOR — nothing expected unmatched.
+    expect(faithful.findings.map((f) => f.field)).toEqual(["fig.nodeMap"]);
+    expect(faithful.findings[0].obtained).toContain(
+      "0 nó(s) esperado(s) ausente(s)",
+    );
+    expect(faithful.findings[0].message).not.toContain("div.decor");
+    expect(faithful.findings[0].message).not.toContain('"path"');
+  });
+
+  test("commandsBlob decodes through mensagem.blobs into geometry bounds", () => {
+    const encode = (commands) => {
+      const bytes = [];
+      const scratch = new DataView(new ArrayBuffer(4));
+      for (const [command, ...coords] of commands) {
+        bytes.push(command);
+        for (const coord of coords) {
+          scratch.setFloat32(0, coord, true);
+          bytes.push(
+            scratch.getUint8(0),
+            scratch.getUint8(1),
+            scratch.getUint8(2),
+            scratch.getUint8(3),
+          );
+        }
+      }
+      return { bytes: Uint8Array.from(bytes) };
+    };
+    const nodes = figNodesOf({
+      nodeChanges: [
+        node(24, "VECTOR", "circle", 23, 0, 0, 24, 24, {
+          strokeGeometry: [{ windingRule: "NONZERO", commandsBlob: 1 }],
+        }),
+        node(25, "VECTOR", "path", 23, 0, 0, 24, 24, {
+          fillGeometry: [{ windingRule: "NONZERO", commandsBlob: 9 }],
+        }),
+      ],
+      blobs: [
+        encode([[1, 0, 0], [2, 1, 1], [0]]),
+        // Stroke expanded to an outline: bounds span the glyph.
+        encode([[1, 2, 12], [4, 2, 6, 6, 2, 12, 2], [4, 18, 2, 22, 6, 22, 12], [0]]),
+      ],
+    });
+    const [circle, dangling] = nodes;
+    expect(circle.strokeGeometry).toHaveLength(1);
+    expect(circle.strokeGeometry[0].valid).toBe(true);
+    expect(circle.strokeGeometry[0].bounds).toEqual({
+      x: 2,
+      y: 2,
+      width: 20,
+      height: 10,
+    });
+    expect(circle.strokeGeometry[0].rectangle).toBe(false);
+    // Dangling commandsBlob index: geometry present but invalid.
+    expect(dangling.fillGeometry[0].valid).toBe(false);
+    expect(dangling.fillGeometry[0].bounds).toBeNull();
   });
 
   test("text metric estimate: mono advance and greedy wrap", () => {
