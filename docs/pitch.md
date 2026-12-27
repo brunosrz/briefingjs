@@ -39,6 +39,20 @@ de um `.fig` não prova esta emissão. O estado do produto e os limites
 conhecidos estão documentados em [`briefingjs.md`](briefingjs.md) e
 [`auditoria.md`](auditoria.md).
 
+## Capturas de referência
+
+Estas imagens foram geradas pelo pipeline Playwright e mostram o site de
+origem em dois viewports. São entradas de referência da captura; não são
+renders do `.fig`.
+
+**Desktop — site TanStack capturado pelo Playwright:**
+
+![Captura Playwright do site TanStack em viewport desktop](assets/pitch/tanstack-capture-wide.png)
+
+**Mobile — o mesmo site em viewport mobile:**
+
+![Captura Playwright do site TanStack em viewport mobile](assets/pitch/tanstack-capture-mobile.png)
+
 ## Artefato gerado
 
 Esta paleta foi gerada pelo briefingjs no lab TanStack e copiada para
