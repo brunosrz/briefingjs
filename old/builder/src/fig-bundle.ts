@@ -1515,7 +1515,7 @@ export function resolverFamilia(pilha: string | undefined): string {
 function fonte(no: No): { familia: string; estilo: string; tamanho: number } {
   const familia = resolverFamilia(no.estilos["font-family"]);
   const peso = no.estilos["font-weight"] ?? "";
-  const estilo =
+  let estilo =
     peso === "bold" || Number(peso) >= 700
       ? "Bold"
       : Number(peso) >= 600
@@ -1523,6 +1523,10 @@ function fonte(no: No): { familia: string; estilo: string; tamanho: number } {
         : Number(peso) >= 500
           ? "Medium"
           : "Regular";
+  // Roboto Mono has no Semi Bold style in Figma: shipping it
+  // renders 36 missing-font items with a fallback metric.
+  // Bold keeps the same mono advance, so geometry is unchanged.
+  if (familia === "Roboto Mono" && estilo === "Semi Bold") estilo = "Bold";
   return { familia, estilo, tamanho: px(no.estilos["font-size"]) ?? 16 };
 }
 
@@ -3116,13 +3120,20 @@ function emitirNo(
   const estimatedTextWidth = (no.texto?.trim().length ?? 0) * fontPx * 0.54;
   const tightBox =
     tamanho.largura > 0 && tamanho.largura < estimatedTextWidth * 1.18;
+  const lineHeightPx = px(no.estilos["line-height"]) ?? fontPx * 1.4;
   const singleLineText =
     texto &&
     !textRuns &&
     (no.estilos["white-space"] === "nowrap" ||
-      // Botão/pílula com padding vertical: altura da caixa é
-      // linha + padding, texto continua de uma linha.
-      tamanho.altura <= (px(no.estilos["line-height"]) ?? 24) * 2.4);
+      // One captured line only: WIDTH_AND_HEIGHT on a two-line
+      // paragraph makes Figma expand it to a single line wider
+      // than the frame (mobile figcaption/p.leitura cut at the
+      // right edge). Button/pill with vertical padding keeps
+      // auto-width only when the estimated glyphs fit the box.
+      tamanho.altura <= lineHeightPx * 1.6 ||
+      (hasOwnBoxPaint(no) &&
+        tamanho.altura <= lineHeightPx * 2.4 &&
+        estimatedTextWidth <= tamanho.largura * 1.3));
   // Sem alargar a caixa: alargar vazava badge/td no comparador e
   // no frame. Quem absorve a métrica é o auto-resize abaixo —
   // WIDTH_AND_HEIGHT deixa o Figma dimensionar pelo glifo real.
@@ -3735,6 +3746,76 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     return lista[Math.floor(lista.length / 2)] ?? 360;
   };
 
+  // Theme: coleção com modos Claro/Escuro na página interna,
+  // emitida ANTES de símbolos/telas que usam as variáveis:
+  // conjunto definido só no fim do arquivo fez o Figma real
+  // renderizar frame claro preto (tablet) com Theme=Claro.
+  if (nomesVars.length) {
+    // Página interna como no exportador provado (FigCraft): guid
+    // da sessão de camadas (1), filha do documento logo depois
+    // das páginas reais, invisível e internalOnly.
+    const internaGuid = guid(1, ctx.proximoLocal++);
+    const interna: Obj = {
+      ...camposRaiz("Internal Only Canvas", "CANVAS"),
+      guid: internaGuid,
+      parentIndex: { guid: guid(0, 0), position: posicao(1) },
+      visible: false,
+      internalOnly: true,
+    };
+    ctx.nodes.push(interna);
+    const modoClaro = guid(2, 1);
+    const modoEscuro = guid(2, 2);
+    ctx.nodes.push({
+      guid: guid(1, colecaoLocal),
+      phase: "CREATED",
+      parentIndex: { guid: internaGuid, position: posicao(0) },
+      type: "VARIABLE_SET",
+      name: "Theme",
+      sortPosition: posicao(0),
+      variableSetModes: [
+        { id: modoClaro, name: "Claro", sortPosition: posicao(0) },
+        { id: modoEscuro, name: "Escuro", sortPosition: posicao(1) },
+      ],
+    });
+    nomesVars.forEach((nome, i) => {
+      const valorClaro = bundle.theme.claro[nome] ?? "";
+      const valorEscuro = bundle.theme.escuro[nome] ?? "";
+      const corClaro = cor(valorClaro);
+      const corEscuro = cor(valorEscuro);
+      const ehCor = corClaro !== null || corEscuro !== null;
+      const dado = (valor: string, c: Obj | null): Obj =>
+        ehCor
+          ? {
+              value: { colorValue: c ?? { r: 0, g: 0, b: 0, a: 1 } },
+              dataType: "COLOR",
+              resolvedDataType: "COLOR",
+            }
+          : {
+              value: { textValue: valor },
+              dataType: "STRING",
+              resolvedDataType: "STRING",
+            };
+      ctx.nodes.push({
+        guid: ctx.variaveis.get(nome)?.guid ?? guid(1, ctx.proximoLocal++),
+        phase: "CREATED",
+        parentIndex: { guid: internaGuid, position: posicao(i + 1) },
+        type: "VARIABLE",
+        name: nome.replace(/^--/, ""),
+        sortPosition: posicao(i + 1),
+        variableSetID: { guid: guid(1, colecaoLocal) },
+        variableResolvedType: ehCor ? "COLOR" : "STRING",
+        variableDataValues: {
+          entries: [
+            { modeID: modoClaro, variableData: dado(valorClaro, corClaro) },
+            { modeID: modoEscuro, variableData: dado(valorEscuro, corEscuro) },
+          ],
+        },
+        variableScopes: ["ALL_SCOPES"],
+      });
+    });
+  }
+
+
   // Componentes primeiro (SYMBOL), instâncias apontam pra eles.
   let indicePagina = 0;
   let yComponente = 0;
@@ -3881,6 +3962,7 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
     };
     ctx.nodes.push(frame);
     const margemRaiz = margens(tela.raiz, tela.tamanho.largura);
+    const antesRaiz = ctx.nodes.length;
     emitirNo(
       ctx,
       tela.raiz,
@@ -3891,75 +3973,22 @@ export function bundleParaMensagem(bundle: Bundle): Obj {
       caixaRaiz,
       false,
     );
+    // Anchor the theme mode on the screen root too, not only on
+    // the frame: a light tablet frame rendered black in real
+    // Figma with Theme=Claro in the panel, so mode inheritance
+    // from the frame alone is not trustworthy on import.
+    const raizEmitida = ctx.nodes[antesRaiz];
+    if (raizEmitida && nomesVars.length && temaTela)
+      raizEmitida.variableModeBySetMap = {
+        entries: [
+          {
+            variableSetID: { guid: guid(1, colecaoLocal) },
+            variableModeID: guid(2, temaTela === "claro" ? 1 : 2),
+          },
+        ],
+      };
     xTela += tela.tamanho.largura + 120;
   });
-
-  // Theme: coleção com modos Claro/Escuro na página interna,
-  // com os guids pré-alocados que os paints já referenciam.
-  if (nomesVars.length) {
-    // Página interna como no exportador provado (FigCraft): guid
-    // da sessão de camadas (1), filha do documento logo depois
-    // das páginas reais, invisível e internalOnly.
-    const internaGuid = guid(1, ctx.proximoLocal++);
-    const interna: Obj = {
-      ...camposRaiz("Internal Only Canvas", "CANVAS"),
-      guid: internaGuid,
-      parentIndex: { guid: guid(0, 0), position: posicao(1) },
-      visible: false,
-      internalOnly: true,
-    };
-    ctx.nodes.push(interna);
-    const modoClaro = guid(2, 1);
-    const modoEscuro = guid(2, 2);
-    ctx.nodes.push({
-      guid: guid(1, colecaoLocal),
-      phase: "CREATED",
-      parentIndex: { guid: internaGuid, position: posicao(0) },
-      type: "VARIABLE_SET",
-      name: "Theme",
-      sortPosition: posicao(0),
-      variableSetModes: [
-        { id: modoClaro, name: "Claro", sortPosition: posicao(0) },
-        { id: modoEscuro, name: "Escuro", sortPosition: posicao(1) },
-      ],
-    });
-    nomesVars.forEach((nome, i) => {
-      const valorClaro = bundle.theme.claro[nome] ?? "";
-      const valorEscuro = bundle.theme.escuro[nome] ?? "";
-      const corClaro = cor(valorClaro);
-      const corEscuro = cor(valorEscuro);
-      const ehCor = corClaro !== null || corEscuro !== null;
-      const dado = (valor: string, c: Obj | null): Obj =>
-        ehCor
-          ? {
-              value: { colorValue: c ?? { r: 0, g: 0, b: 0, a: 1 } },
-              dataType: "COLOR",
-              resolvedDataType: "COLOR",
-            }
-          : {
-              value: { textValue: valor },
-              dataType: "STRING",
-              resolvedDataType: "STRING",
-            };
-      ctx.nodes.push({
-        guid: ctx.variaveis.get(nome)?.guid ?? guid(1, ctx.proximoLocal++),
-        phase: "CREATED",
-        parentIndex: { guid: internaGuid, position: posicao(i + 1) },
-        type: "VARIABLE",
-        name: nome.replace(/^--/, ""),
-        sortPosition: posicao(i + 1),
-        variableSetID: { guid: guid(1, colecaoLocal) },
-        variableResolvedType: ehCor ? "COLOR" : "STRING",
-        variableDataValues: {
-          entries: [
-            { modeID: modoClaro, variableData: dado(valorClaro, corClaro) },
-            { modeID: modoEscuro, variableData: dado(valorEscuro, corEscuro) },
-          ],
-        },
-        variableScopes: ["ALL_SCOPES"],
-      });
-    });
-  }
 
   return {
     type: "NODE_CHANGES",

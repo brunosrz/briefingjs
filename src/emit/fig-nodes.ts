@@ -30,8 +30,12 @@ export interface FigNode {
   text: string | null;
   /** Primary font family from fontName (TEXT nodes). */
   fontFamily: string | null;
+  /** Primary font style from fontName (TEXT nodes). */
+  fontStyle: string | null;
   /** Font families used by styled runs (styleOverrideTable). */
   runFontFamilies: string[];
+  /** Font family/style pairs used by styled runs. */
+  runFonts: { family: string; style: string | null }[];
   fontSize: number | null;
   /** lineHeight resolved to px (PERCENT is relative to fontSize). */
   lineHeightPx: number | null;
@@ -54,6 +58,13 @@ export const MISSING_FONT_FAMILIES = [
   "HelveticaNeue-Light",
 ] as const;
 
+/**
+ * Family/style pairs Figma does not have even though the family
+ * exists: Roboto Mono Semi Bold rendered as 36 missing-font
+ * items on import (Regular/Medium/Bold are present).
+ */
+export const MISSING_FONT_STYLES = ["Roboto Mono / Semi Bold"] as const;
+
 function measurePx(value: unknown, fontSize: number | null): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (!isObj(value)) return null;
@@ -66,6 +77,10 @@ function measurePx(value: unknown, fontSize: number | null): number | null {
 
 function fontFamilyOf(value: unknown): string | null {
   return isObj(value) ? str(value.family) : null;
+}
+
+function fontStyleOf(value: unknown): string | null {
+  return isObj(value) ? str(value.style) : null;
 }
 
 export function guidKey(guid: unknown): string {
@@ -87,12 +102,19 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
     const textData = isObj(bruto.textData) ? bruto.textData : null;
     const transform = isObj(bruto.transform) ? bruto.transform : null;
     const fontSize = num(bruto.fontSize);
-    const runFontFamilies = Array.isArray(textData?.styleOverrideTable)
+    const runFonts = Array.isArray(textData?.styleOverrideTable)
       ? textData.styleOverrideTable
           .filter(isObj)
-          .map((entry) => fontFamilyOf(entry.fontName))
-          .filter((family): family is string => family !== null)
+          .map((entry) => ({
+            family: fontFamilyOf(entry.fontName),
+            style: fontStyleOf(entry.fontName),
+          }))
+          .filter(
+            (font): font is { family: string; style: string | null } =>
+              font.family !== null,
+          )
       : [];
+    const runFontFamilies = runFonts.map((font) => font.family);
     nodes.push({
       guid: guidKey(bruto.guid),
       type: str(bruto.type) ?? "?",
@@ -108,7 +130,9 @@ export function figNodesOf(mensagem: unknown): FigNode[] {
       stackMode: str(bruto.stackMode),
       text: str(textData?.characters),
       fontFamily: fontFamilyOf(bruto.fontName),
+      fontStyle: fontStyleOf(bruto.fontName),
       runFontFamilies,
+      runFonts,
       fontSize,
       lineHeightPx: measurePx(bruto.lineHeight, fontSize),
       letterSpacingPx: measurePx(bruto.letterSpacing, fontSize),
@@ -1490,28 +1514,277 @@ export function buildFigNodeMap(
   const missingFamilies = new Map(
     MISSING_FONT_FAMILIES.map((family) => [family.toLowerCase(), family]),
   );
+  const missingStyles = new Map(
+    MISSING_FONT_STYLES.map((pair) => [pair.toLowerCase(), pair]),
+  );
   for (const node of nodes) {
     if (node.type !== "TEXT") continue;
-    const families = new Set(
-      [node.fontFamily, ...(node.runFontFamilies ?? [])].filter(
-        (family): family is string => typeof family === "string",
-      ),
-    );
-    for (const family of families) {
-      const canonical = missingFamilies.get(family.toLowerCase());
-      if (!canonical) continue;
+    const fonts = [
+      ...(node.fontFamily
+        ? [{ family: node.fontFamily, style: node.fontStyle }]
+        : []),
+      ...(node.runFonts ?? []),
+    ];
+    const seen = new Set<string>();
+    for (const font of fonts) {
+      const pair = font.style ? `${font.family} / ${font.style}` : null;
+      const canonical =
+        missingFamilies.get(font.family.toLowerCase()) ??
+        (pair ? missingStyles.get(pair.toLowerCase()) : undefined);
+      if (!canonical || seen.has(canonical)) continue;
+      seen.add(canonical);
       addAggregated(
         `missingFont|${canonical}`,
         layoutFinding(
           node,
           "fig.missingFont",
-          "família de fonte que o Figma tem (mapeada na emissão)",
+          "família/estilo de fonte que o Figma tem (mapeado na emissão)",
           `fontName "${canonical}" em ${node.name} ("${(node.text ?? "").trim().slice(0, 60)}")`,
           `fonte ausente no Figma real: "${canonical}" shipped no .fig renderiza com fallback e métrica errada`,
         ),
         frameOf(node)?.name,
       );
     }
+  }
+
+  // Theme resolution: a light tablet frame rendered black in
+  // real Figma with Theme=Claro in the panel and a light literal
+  // fill. Resolve every screen frame through its variable mode:
+  // mode name must match the frame theme, the resolved
+  // background must be light/dark accordingly, and visible text
+  // must contrast with its nearest solid ancestor background.
+  interface Rgb { r: number; g: number; b: number; a: number }
+  const rgbOf = (value: unknown): Rgb | null => {
+    if (!isObj(value)) return null;
+    const r = num(value.r);
+    const g = num(value.g);
+    const b = num(value.b);
+    return r === null || g === null || b === null
+      ? null
+      : { r, g, b, a: num(value.a) ?? 1 };
+  };
+  const composite = (top: Rgb, bottom: Rgb): Rgb => ({
+    r: top.r * top.a + bottom.r * (1 - top.a),
+    g: top.g * top.a + bottom.g * (1 - top.a),
+    b: top.b * top.a + bottom.b * (1 - top.a),
+    a: top.a + bottom.a * (1 - top.a),
+  });
+  const luminance = (c: Rgb): number =>
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const modeNames = new Map<string, string>();
+  const variableValues = new Map<string, Map<string, Rgb>>();
+  for (const node of nodes) {
+    if (node.type === "VARIABLE_SET" && Array.isArray(node.raw.variableSetModes))
+      for (const mode of node.raw.variableSetModes.filter(isObj)) {
+        const name = str(mode.name);
+        if (name) modeNames.set(guidKey(mode.id), name);
+      }
+    if (node.type === "VARIABLE") {
+      const values = new Map<string, Rgb>();
+      const data = isObj(node.raw.variableDataValues)
+        ? node.raw.variableDataValues
+        : null;
+      const entries = Array.isArray(data?.entries) ? data.entries : [];
+      for (const entry of entries.filter(isObj)) {
+        const variableData = isObj(entry.variableData)
+          ? entry.variableData
+          : null;
+        const value = isObj(variableData?.value) ? variableData.value : null;
+        const color = rgbOf(value?.colorValue);
+        if (color) values.set(guidKey(entry.modeID), color);
+      }
+      if (values.size) variableValues.set(node.guid, values);
+    }
+  }
+  const modeOf = (node: FigNode): string | null => {
+    for (const candidate of [node, ...ancestorsOf(node)]) {
+      const map = isObj(candidate.raw.variableModeBySetMap)
+        ? candidate.raw.variableModeBySetMap
+        : null;
+      const entries = Array.isArray(map?.entries) ? map.entries : [];
+      const first = entries.filter(isObj)[0];
+      if (first) return guidKey(first.variableModeID);
+    }
+    return null;
+  };
+  const resolvedFill = (node: FigNode): Rgb | null => {
+    const paints = Array.isArray(node.raw.fillPaints)
+      ? node.raw.fillPaints.filter(isObj)
+      : [];
+    const paint = paints.find(
+      (p) => p.type === "SOLID" && p.visible !== false,
+    );
+    if (!paint) return null;
+    const colorVar = isObj(paint.colorVar) ? paint.colorVar : null;
+    const varValue = isObj(colorVar?.value) ? colorVar.value : null;
+    const alias = isObj(varValue?.alias) ? varValue.alias : null;
+    const opacity = num(paint.opacity) ?? 1;
+    if (alias?.guid) {
+      const values = variableValues.get(guidKey(alias.guid));
+      const mode = modeOf(node);
+      const resolved =
+        (mode ? values?.get(mode) : undefined) ??
+        values?.values().next().value;
+      if (resolved) return { ...resolved, a: resolved.a * opacity };
+    }
+    const literal = rgbOf(paint.color);
+    return literal ? { ...literal, a: literal.a * opacity } : null;
+  };
+  for (const node of nodes) {
+    const parent = node.parentGuid ? byGuid.get(node.parentGuid) : undefined;
+    if (node.type !== "FRAME" || parent?.type !== "CANVAS") continue;
+    const theme = /claro/.test(node.name)
+      ? "Claro"
+      : /escuro/.test(node.name)
+        ? "Escuro"
+        : null;
+    if (!theme) continue;
+    const mode = modeOf(node);
+    const modeName = mode ? modeNames.get(mode) : undefined;
+    if (modeNames.size && modeName !== theme)
+      addAggregated(
+        `themeMode|${node.name}`,
+        layoutFinding(
+          node,
+          "fig.themeMode",
+          `modo ${theme} no frame ${node.name}`,
+          `variableModeBySetMap resolve para ${modeName ?? "nenhum modo"}`,
+          `frame ${theme.toLowerCase()} com modo de tema errado no .fig: ${node.name} renderiza no tema oposto`,
+        ),
+        node.name,
+      );
+    const background = resolvedFill(node);
+    if (
+      background &&
+      ((theme === "Claro" && luminance(background) < 0.5) ||
+        (theme === "Escuro" && luminance(background) > 0.5))
+    )
+      addAggregated(
+        `themeBackground|${node.name}`,
+        layoutFinding(
+          node,
+          "fig.themeBackground",
+          `fundo ${theme.toLowerCase()} resolvido pelo modo no frame ${node.name}`,
+          `fundo resolvido rgb(${Math.round(background.r * 255)},${Math.round(background.g * 255)},${Math.round(background.b * 255)})`,
+          `frame ${theme.toLowerCase()} com fundo do tema oposto no .fig: ${node.name}`,
+        ),
+        node.name,
+      );
+  }
+  for (const node of nodes) {
+    if (node.type !== "TEXT" || !effectivelyVisible(node) || !node.text?.trim())
+      continue;
+    // Symbols carry no theme mode (the instance governs), so
+    // contrast is only judged inside themed screen frames.
+    const screen = frameOf(node);
+    if (!screen || !/claro|escuro/.test(screen.name)) continue;
+    const foregroundPaint = resolvedFill(node);
+    // Translucent text is a decorative watermark by design
+    // (hero monogram at 20% opacity), not invisible body text.
+    if (!foregroundPaint || foregroundPaint.a < 0.5) continue;
+    // Composite translucent ancestor fills (badge blue at 10%
+    // over the card) instead of treating them as opaque.
+    let background: Rgb | null = null;
+    for (const ancestor of ancestorsOf(node)) {
+      const fill = resolvedFill(ancestor);
+      if (!fill) continue;
+      background = background ? composite(background, fill) : fill;
+      if (background.a >= 0.99) break;
+    }
+    if (!background) continue;
+    const foreground = composite(foregroundPaint, background);
+    const ratio =
+      (Math.max(luminance(foreground), luminance(background)) + 0.05) /
+      (Math.min(luminance(foreground), luminance(background)) + 0.05);
+    // Invisible means near-identical colors (black on black
+    // ~1.02); accent text at 1.3 is low contrast by design,
+    // not a theme-mode failure.
+    if (ratio >= 1.25) continue;
+    addAggregated(
+      `themeContrast|${node.name}|${node.text.trim().slice(0, 40)}`,
+      layoutFinding(
+        node,
+        "fig.themeContrast",
+        "texto visível sobre o fundo resolvido pelo modo de tema",
+        `contraste ${ratio.toFixed(2)} em ${frameOf(node)?.name ?? "?"} ("${node.text.trim().slice(0, 60)}")`,
+        `texto invisível por modo de tema no .fig: ${node.name} some sobre o fundo em ${frameOf(node)?.name ?? "?"}`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Horizontal frame leak: visible content crossing the screen
+  // frame's right/left edge is cut by the frame clip in Figma
+  // (mobile sections wider than 420). Scroll/clip regions
+  // (carousel track, table wrap, tabs) clip by design and are
+  // exempt through their clipping ancestor; decorative bleed
+  // up to 8px (carousel arrow over the edge) is design too.
+  // WIDTH_AND_HEIGHT text is measured by estimated glyph width,
+  // since Figma expands the box to the real glyphs on import.
+  const frameLeakReported = new Set<string>();
+  for (const node of byDepth) {
+    if (
+      !effectivelyVisible(node) ||
+      !node.width ||
+      node.name === "::before" ||
+      node.name === "::after" ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      ancestorsOf(node).some((ancestor) =>
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+      ) ||
+      ancestorsOf(node).some((ancestor) => frameLeakReported.has(ancestor.guid))
+    )
+      continue;
+    const frame = frameOf(node);
+    if (
+      !frame?.width ||
+      frame.type !== "FRAME" ||
+      frame.guid === node.guid ||
+      !Number.isFinite(node.x)
+    )
+      continue;
+    const ancestors = ancestorsOf(node);
+    const intermediateClip = ancestors.some(
+      (ancestor) =>
+        ancestor.guid !== frame.guid &&
+        ancestor.parentGuid !== frame.guid &&
+        ancestor.clipsContent,
+    );
+    if (intermediateClip) continue;
+    const abs = figAbs(node);
+    let right = abs.x + node.width;
+    if (
+      node.type === "TEXT" &&
+      node.textAutoResize === "WIDTH_AND_HEIGHT" &&
+      node.text?.trim() &&
+      node.fontSize
+    )
+      right = Math.max(
+        right,
+        abs.x +
+          estimateTextWidthPx(
+            node.text.trim(),
+            node.fontSize,
+            node.letterSpacingPx ?? 0,
+            node.fontFamily,
+          ),
+      );
+    const overRight = right - frame.width;
+    const overLeft = -abs.x;
+    if (!Number.isFinite(right) || !Number.isFinite(abs.x)) continue;
+    if (overRight <= 8 && overLeft <= 8) continue;
+    frameLeakReported.add(node.guid);
+    addAggregated(
+      `frameLeakX|${node.name}|${frame.name}`,
+      layoutFinding(
+        node,
+        "fig.frameLeakX",
+        `conteúdo cabendo nos ${Math.round(frame.width)}px do frame ${frame.name}`,
+        `${node.name} termina em ${Math.round(right)}px (${Math.round(Math.max(overRight, overLeft))}px fora do frame, recortado pelo clip)`,
+        `conteúdo cortado na borda do frame no .fig: ${node.name} mais largo que ${frame.name}`,
+      ),
+      frame.name,
+    );
   }
 
   // Footer/frame-bottom truncation: footer bottom past the frame

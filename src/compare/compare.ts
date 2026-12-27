@@ -3334,9 +3334,56 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
     node(2, "FRAME", "/ · wide", 1, 0, 0, 1000, 800, {
       frameMaskDisabled: false,
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+          visible: true,
+          colorVar: {
+            value: { alias: { guid: guid(101) } },
+            dataType: "ALIAS",
+            resolvedDataType: "COLOR",
+          },
+        },
+      ],
+      variableModeBySetMap: {
+        entries: [
+          {
+            variableSetID: { guid: guid(100) },
+            variableModeID: { sessionID: 2, localID: 1 },
+          },
+        ],
+      },
     }),
-    node(3, "FRAME", "body", 2, 0, 0, 1000, 800),
-    node(4, "TEXT", "h1", 3, 40, 40, 600, 48, text("Title", 40, 48)),
+    node(3, "FRAME", "body", 2, 0, 0, 1000, 800, {
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.98, g: 0.98, b: 0.98, a: 1 },
+          visible: true,
+          colorVar: {
+            value: { alias: { guid: guid(101) } },
+            dataType: "ALIAS",
+            resolvedDataType: "COLOR",
+          },
+        },
+      ],
+    }),
+    node(4, "TEXT", "h1", 3, 40, 40, 600, 48, {
+      ...text("Title", 40, 48),
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.09, g: 0.09, b: 0.1, a: 1 },
+          visible: true,
+          colorVar: {
+            value: { alias: { guid: guid(102) } },
+            dataType: "ALIAS",
+            resolvedDataType: "COLOR",
+          },
+        },
+      ],
+    }),
     node(5, "TEXT", "p", 3, 40, 110, 600, 24, text("Subtitle text", 16, 24)),
     node(6, "TEXT", "button.pill", 3, 40, 160, 90, 24, text("Open", 14, 20)),
     node(7, "FRAME", "div.carousel", 3, 40, 220, 600, 200),
@@ -3351,6 +3398,48 @@ function figLayoutGolden(): { nodeChanges: Obj[]; gabarito: Obj } {
     node(13, "TEXT", "dd", 12, 16, 16, 120, 24, text("42 items", 16, 24)),
     node(14, "FRAME", "footer", 3, 40, 700, 920, 60),
     node(15, "TEXT", "p", 14, 16, 16, 300, 24, text("Footer text", 16, 24)),
+    node(100, "VARIABLE_SET", "Theme", 1, 0, 0, 0, 0, {
+      variableSetModes: [
+        { id: { sessionID: 2, localID: 1 }, name: "Claro" },
+        { id: { sessionID: 2, localID: 2 }, name: "Escuro" },
+      ],
+    }),
+    node(101, "VARIABLE", "page", 1, 0, 0, 0, 0, {
+      variableDataValues: {
+        entries: [
+          {
+            modeID: { sessionID: 2, localID: 1 },
+            variableData: {
+              value: { colorValue: { r: 0.98, g: 0.98, b: 0.98, a: 1 } },
+            },
+          },
+          {
+            modeID: { sessionID: 2, localID: 2 },
+            variableData: {
+              value: { colorValue: { r: 0.07, g: 0.07, b: 0.08, a: 1 } },
+            },
+          },
+        ],
+      },
+    }),
+    node(102, "VARIABLE", "text", 1, 0, 0, 0, 0, {
+      variableDataValues: {
+        entries: [
+          {
+            modeID: { sessionID: 2, localID: 1 },
+            variableData: {
+              value: { colorValue: { r: 0.09, g: 0.09, b: 0.1, a: 1 } },
+            },
+          },
+          {
+            modeID: { sessionID: 2, localID: 2 },
+            variableData: {
+              value: { colorValue: { r: 0.98, g: 0.98, b: 0.98, a: 1 } },
+            },
+          },
+        ],
+      },
+    }),
   ];
   const leaf = (
     tag: string,
@@ -3567,6 +3656,39 @@ export function figLayoutMutations(): FigLayoutMutation[] {
       "fig.missingFont",
       (nodes) => {
         (at(nodes, 5).fontName as Obj).family = "Segoe WPC";
+      },
+    ),
+    make(
+      "missing-font-roboto-mono-semi-bold",
+      "Roboto Mono Semi Bold shipped no .fig (estilo inexistente)",
+      "fig.missingFont",
+      (nodes) => {
+        (at(nodes, 5).fontName as Obj).family = "Roboto Mono";
+        (at(nodes, 5).fontName as Obj).style = "Semi Bold";
+      },
+    ),
+    make(
+      "theme-mode-flipped-light-frame",
+      "frame claro com modo Escuro: fundo preto, título invisível",
+      "fig.themeMode",
+      (nodes, gabarito) => {
+        at(nodes, 2).name = "/ · wide·claro·pt-BR";
+        const map = at(nodes, 2).variableModeBySetMap as Obj;
+        const entry = (map.entries as Obj[])[0] as Obj;
+        (entry.variableModeID as Obj).localID = 2;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        (tela.tamanho as Obj).nome = "wide·claro·pt-BR";
+      },
+    ),
+    make(
+      "frame-leak-x-mobile-content",
+      "conteúdo mais largo que o frame, cortado na borda direita",
+      "fig.frameLeakX",
+      (nodes, gabarito) => {
+        (at(nodes, 12).size as Obj).x = 1100;
+        const tela = (gabarito.telas as Obj[])[0] as Obj;
+        const filhos = (tela.raiz as Obj).filhos as Obj[];
+        ((filhos[5] as Obj).retangulo as Obj).largura = 1100;
       },
     ),
     make(

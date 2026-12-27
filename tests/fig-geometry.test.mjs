@@ -143,6 +143,9 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "empty-frame-hidden-layer",
       "missing-font-jetbrains-mono",
       "missing-font-segoe-wpc",
+      "missing-font-roboto-mono-semi-bold",
+      "theme-mode-flipped-light-frame",
+      "frame-leak-x-mobile-content",
       "visibility-menu-open-in-base-frame",
       "visibility-hidden-layer",
     ]);
