@@ -42,7 +42,9 @@
       "!**/.output",
       "!**/.svelte-kit",
       "!**/.astro",
-      "!**/paraglide"
+      "!**/paraglide",
+      "!**/project.inlang/cache",
+      "!**/project.inlang/.meta.json"
     ]
   },
   "css": {
