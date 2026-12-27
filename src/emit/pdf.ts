@@ -74,7 +74,7 @@ export function pdfText(
 
 // Monta o arquivo: catálogo, árvore de páginas, um par página/
 // conteúdo por página e a fonte compartilhada no fim. Os offsets
-// da xref são em bytes latin1, por isso a contagem usa Buffer.
+// da xref são em bytes latin1, por isso a count usa Buffer.
 export function generatePdf(pages: PdfPage[]): Buffer {
   const fontId = 3 + pages.length * 2;
   const objects: string[] = [

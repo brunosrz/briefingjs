@@ -124,7 +124,7 @@ function countNodes(node: CaptureNode): number {
   while (stack.length) {
     const current = stack.pop() as CaptureNode;
     total += 1;
-    stack.push(...current.filhos);
+    stack.push(...current.children);
   }
   return total;
 }
@@ -134,8 +134,8 @@ function countInstances(node: CaptureNode): number {
   const stack = [node];
   while (stack.length) {
     const current = stack.pop() as CaptureNode;
-    if (current.componente) total += 1;
-    stack.push(...current.filhos);
+    if (current.component) total += 1;
+    stack.push(...current.children);
   }
   return total;
 }
@@ -144,16 +144,16 @@ function sectionsOf(screen: Screen): string[] {
   const sections: string[] = [];
   const visit = (node: CaptureNode): void => {
     if (SECTION_TAGS.has(node.tag)) sections.push(selectorOf(node));
-    for (const child of node.filhos) visit(child);
+    for (const child of node.children) visit(child);
   };
-  visit(screen.raiz);
+  visit(screen.root);
   return sections;
 }
 
 // Primeiro texto da subárvore, para identificar a instância.
 function firstText(node: CaptureNode): string | null {
-  if (node.texto) return node.texto;
-  for (const child of node.filhos) {
+  if (node.text) return node.text;
+  for (const child of node.children) {
     const text = firstText(child);
     if (text) return text;
   }
@@ -166,9 +166,9 @@ interface RenderContext {
 }
 
 function nodeSuffix(node: CaptureNode): string {
-  const hidden = node.oculto ? " /* oculto */" : "";
-  const library = node.biblioteca
-    ? ` /* biblioteca: ${node.biblioteca.origem}/${node.biblioteca.nome} */`
+  const hidden = node.hidden ? " /* hidden */" : "";
+  const library = node.library
+    ? ` /* library: ${node.library.origin}/${node.library.name} */`
     : "";
   return `${hidden}${library}`;
 }
@@ -178,23 +178,23 @@ function declarationsOf(
   parentStyles: Record<string, string>,
 ): string[] {
   const declarations: string[] = [];
-  if (node.retangulo)
+  if (node.rect)
     declarations.push(
-      `width: ${Math.round(node.retangulo.largura)}px; ` +
-        `height: ${Math.round(node.retangulo.altura)}px;`,
+      `width: ${Math.round(node.rect.width)}px; ` +
+        `height: ${Math.round(node.rect.height)}px;`,
     );
   for (const group of PROPERTY_GROUPS) {
     const parts = group
       .filter((property) => {
-        const value = node.estilos[property];
+        const value = node.styles[property];
         if (!value || value === "none") return false;
         return !(INHERITED.has(property) && parentStyles[property] === value);
       })
-      .map((property) => `${property}: ${node.estilos[property]};`);
+      .map((property) => `${property}: ${node.styles[property]};`);
     if (parts.length) declarations.push(parts.join(" "));
   }
-  if (node.texto)
-    declarations.push(`content: "${node.texto.replace(/"/g, "'")}";`);
+  if (node.text)
+    declarations.push(`content: "${node.text.replace(/"/g, "'")}";`);
   return declarations;
 }
 
@@ -210,8 +210,8 @@ function renderNode(
 
   // Instância não expande a árvore de novo: o modelo já foi
   // impresso na seção de componentes; aqui vai o override de texto.
-  if (node.componente && !context.expandInstances) {
-    const name = context.componentNames.get(node.componente) ?? node.componente;
+  if (node.component && !context.expandInstances) {
+    const name = context.componentNames.get(node.component) ?? node.component;
     const text = firstText(node);
     lines.push(
       `${indent}@instance ${name}` +
@@ -222,7 +222,7 @@ function renderNode(
 
   const declarations = declarationsOf(node, parentStyles);
   const empty =
-    node.filhos.length === 0 && !node.texto && !LEAF_TAGS.has(node.tag);
+    node.children.length === 0 && !node.text && !LEAF_TAGS.has(node.tag);
   if (empty) {
     lines.push(
       `${indent}${selectorOf(node)} { ${declarations.join(" ")} }` +
@@ -233,8 +233,8 @@ function renderNode(
   lines.push(`${indent}${selectorOf(node)} {${suffix}`);
   for (const declaration of declarations)
     lines.push(`${indent}  ${declaration}`);
-  for (const child of node.filhos)
-    renderNode(child, depth + 1, context, lines, node.estilos);
+  for (const child of node.children)
+    renderNode(child, depth + 1, context, lines, node.styles);
   lines.push(`${indent}}`);
 }
 
@@ -265,28 +265,28 @@ function styleDifferences(
   const here = path ? `${path} > ${selectorOf(other)}` : selectorOf(other);
   const differences: string[] = [];
   const properties = new Set([
-    ...Object.keys(reference.estilos),
-    ...Object.keys(other.estilos),
+    ...Object.keys(reference.styles),
+    ...Object.keys(other.styles),
   ]);
   const changes = [...properties]
     .filter(
-      (property) => reference.estilos[property] !== other.estilos[property],
+      (property) => reference.styles[property] !== other.styles[property],
     )
-    .map((property) => `${property}: ${other.estilos[property] ?? "(sem)"}`);
+    .map((property) => `${property}: ${other.styles[property] ?? "(sem)"}`);
   if (changes.length) differences.push(`${here} { ${changes.join("; ")} }`);
-  const total = Math.max(reference.filhos.length, other.filhos.length);
+  const total = Math.max(reference.children.length, other.children.length);
   for (let index = 0; index < total; index += 1) {
-    const referenceChild = reference.filhos[index];
-    const otherChild = other.filhos[index];
+    const referenceChild = reference.children[index];
+    const otherChild = other.children[index];
     if (referenceChild && otherChild)
       differences.push(...styleDifferences(referenceChild, otherChild, here));
     else if (otherChild)
       differences.push(
-        `${here} > ${selectorOf(otherChild)} /* só neste tamanho */`,
+        `${here} > ${selectorOf(otherChild)} /* só neste size */`,
       );
     else if (referenceChild)
       differences.push(
-        `${here} > ${selectorOf(referenceChild)} /* ausente neste tamanho */`,
+        `${here} > ${selectorOf(referenceChild)} /* ausente neste size */`,
       );
   }
   return differences;
@@ -295,59 +295,59 @@ function styleDifferences(
 export function generateProof(bundle: CaptureBundle): string {
   const lines: string[] = [];
   const componentNames = new Map(
-    bundle.componentes.map((component) => [component.id, component.nome]),
+    bundle.components.map((component) => [component.id, component.name]),
   );
-  const routes = [...new Set(bundle.telas.map((screen) => screen.rota))];
-  const totalInstances = bundle.telas.reduce(
-    (sum, screen) => sum + countInstances(screen.raiz),
+  const routes = [...new Set(bundle.screens.map((screen) => screen.route))];
+  const totalInstances = bundle.screens.reduce(
+    (sum, screen) => sum + countInstances(screen.root),
     0,
   );
 
   lines.push(
     "/* ============================================================",
     "   briefing — prova de build (.txt)",
-    `   projeto: ${bundle.projeto.nome} (${bundle.projeto.framework}) · ` +
-      `captura: ${bundle.captura}` +
-      `${bundle.navegador ? ` (${bundle.navegador})` : ""}`,
-    `   gerado em: ${bundle.geradoEm}`,
-    `   telas: ${bundle.telas.length} (${routes.length} rota(s) × tamanhos) · ` +
-      `componentes: ${bundle.componentes.length} · ` +
-      `instâncias: ${totalInstances} · biblioteca: ${bundle.biblioteca.length}`,
-    `   theme: ${Object.keys(bundle.theme.claro).length} variáveis claras, ` +
-      `${Object.keys(bundle.theme.escuro).length} escuras` +
-      (bundle.theme.padrao ? ` (padrão do site: ${bundle.theme.padrao})` : ""),
+    `   project: ${bundle.project.name} (${bundle.project.framework}) · ` +
+      `captureMode: ${bundle.captureMode}` +
+      `${bundle.browser ? ` (${bundle.browser})` : ""}`,
+    `   gerado em: ${bundle.generatedAt}`,
+    `   screens: ${bundle.screens.length} (${routes.length} route(s) × sizes) · ` +
+      `components: ${bundle.components.length} · ` +
+      `instâncias: ${totalInstances} · library: ${bundle.library.length}`,
+    `   theme: ${Object.keys(bundle.theme.light).length} variáveis claras, ` +
+      `${Object.keys(bundle.theme.dark).length} escuras` +
+      (bundle.theme.defaultMode ? ` (padrão do site: ${bundle.theme.defaultMode})` : ""),
   );
-  for (const warning of bundle.avisos) lines.push(`   aviso: ${warning}`);
+  for (const warning of bundle.warnings) lines.push(`   aviso: ${warning}`);
   lines.push(
     "   ============================================================ */",
     "",
     "/* ---------- variáveis ---------- */",
   );
   variableBlock(
-    "theme claro",
-    ':root[data-tema="claro"]',
-    bundle.theme.claro,
+    "theme light",
+    ':root[data-theme="light"]',
+    bundle.theme.light,
     lines,
   );
   variableBlock(
-    "theme escuro",
-    ':root[data-tema="escuro"]',
-    bundle.theme.escuro,
+    "theme dark",
+    ':root[data-theme="dark"]',
+    bundle.theme.dark,
     lines,
   );
 
-  lines.push("/* ---------- componentes ---------- */");
-  if (bundle.componentes.length === 0)
-    lines.push("/* NENHUM componente detectado */", "");
-  for (const component of bundle.componentes) {
-    const variants = component.variantes?.length
-      ? ` · variantes: ${component.variantes.join(", ")}`
+  lines.push("/* ---------- components ---------- */");
+  if (bundle.components.length === 0)
+    lines.push("/* NENHUM component detectado */", "");
+  for (const component of bundle.components) {
+    const variants = component.variants?.length
+      ? ` · variants: ${component.variants.join(", ")}`
       : "";
     lines.push(
-      `/* @component ${component.nome} — ${component.ocorrencias} ocorrências${variants} */`,
+      `/* @component ${component.name} — ${component.occurrences} ocorrências${variants} */`,
     );
     renderNode(
-      component.modelo,
+      component.model,
       0,
       { componentNames, expandInstances: true },
       lines,
@@ -355,47 +355,47 @@ export function generateProof(bundle: CaptureBundle): string {
     lines.push("");
   }
 
-  if (bundle.biblioteca.length) {
-    lines.push("/* ---------- biblioteca reconhecida ---------- */");
-    for (const item of bundle.biblioteca) {
-      const variants = item.variantes?.length
-        ? ` variantes=[${item.variantes.join(", ")}]`
+  if (bundle.library.length) {
+    lines.push("/* ---------- library reconhecida ---------- */");
+    for (const item of bundle.library) {
+      const variants = item.variants?.length
+        ? ` variants=[${item.variants.join(", ")}]`
         : "";
-      const sizes = item.tamanhos?.length
-        ? ` tamanhos=[${item.tamanhos.join(", ")}]`
+      const sizes = item.sizes?.length
+        ? ` sizes=[${item.sizes.join(", ")}]`
         : "";
       lines.push(
-        `/* ${item.origem}/${item.nome}${variants}${sizes} usos=${item.usos.length} */`,
+        `/* ${item.origin}/${item.name}${variants}${sizes} uses=${item.uses.length} */`,
       );
     }
     lines.push("");
   }
 
-  lines.push("/* ---------- telas ---------- */");
+  lines.push("/* ---------- screens ---------- */");
   // Árvore completa uma vez por rota, no maior tamanho; os demais
   // entram no resumo e no diff de estilos, para a prova não virar
   // a mesma árvore repetida por tamanho.
   for (const route of routes) {
-    const screens = bundle.telas.filter((screen) => screen.rota === route);
+    const screens = bundle.screens.filter((screen) => screen.route === route);
     const main = screens.reduce((widest, screen) =>
-      screen.tamanho.largura > widest.tamanho.largura ? screen : widest,
+      screen.size.width > widest.size.width ? screen : widest,
     );
     for (const screen of screens)
       lines.push(
-        `/* @tela ${screen.rota} "${screen.titulo}" ${screen.tamanho.nome} ` +
-          `${screen.tamanho.largura}×${screen.tamanho.altura} — ` +
-          `${countNodes(screen.raiz)} nós, ` +
-          `${countInstances(screen.raiz)} instâncias */`,
+        `/* @screen ${screen.route} "${screen.title}" ${screen.size.name} ` +
+          `${screen.size.width}×${screen.size.height} — ` +
+          `${countNodes(screen.root)} nós, ` +
+          `${countInstances(screen.root)} instâncias */`,
       );
     lines.push(`/* seções: ${sectionsOf(main).join(" · ")} */`);
-    renderNode(main.raiz, 0, { componentNames, expandInstances: false }, lines);
+    renderNode(main.root, 0, { componentNames, expandInstances: false }, lines);
     for (const screen of screens) {
       if (screen === main) continue;
-      const differences = styleDifferences(main.raiz, screen.raiz);
+      const differences = styleDifferences(main.root, screen.root);
       lines.push(
-        `/* @tela ${screen.rota} ${screen.tamanho.nome}: ` +
+        `/* @screen ${screen.route} ${screen.size.name}: ` +
           `${differences.length} nó(s) com estilo diferente do ` +
-          `${main.tamanho.nome} */`,
+          `${main.size.name} */`,
       );
       for (const difference of differences.slice(0, 80))
         lines.push(`/*   ${difference} */`);

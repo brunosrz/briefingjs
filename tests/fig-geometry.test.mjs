@@ -31,7 +31,7 @@ function fixture(mutate) {
   const nodes = [
     node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
     node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
-    node(2, "FRAME", "/ · wide·escuro·en", 1, 0, 0, 1366, 1200, {
+    node(2, "FRAME", "/ · wide·dark·en", 1, 0, 0, 1366, 1200, {
       frameMaskDisabled: false,
       fillPaints: [
         {
@@ -59,25 +59,25 @@ function fixture(mutate) {
     node(6, "FRAME", "footer", 3, 103, 1100, 1160, 80),
   ];
   mutate?.(nodes);
-  const leaf = (tag, texto, x, y, largura, altura) => ({
+  const leaf = (tag, text, x, y, width, height) => ({
     id: `no:${tag}`,
     tag,
     classes: [],
-    texto,
-    retangulo: { x, y, largura, altura },
-    filhos: [],
+    text,
+    rect: { x, y, width, height },
+    children: [],
   });
-  const gabarito = {
-    telas: [
+  const reference = {
+    screens: [
       {
-        rota: "/",
-        tamanho: { nome: "wide·escuro·en", largura: 1366, altura: 768 },
-        raiz: {
+        route: "/",
+        size: { name: "wide·dark·en", width: 1366, height: 768 },
+        root: {
           id: "no:body",
           tag: "body",
           classes: [],
-          retangulo: { x: 0, y: 0, largura: 1366, altura: 1200 },
-          filhos: [
+          rect: { x: 0, y: 0, width: 1366, height: 1200 },
+          children: [
             leaf("h1", "Title", 103, 100, 600, 200),
             leaf("p", "Subtitle", 103, 320, 600, 60),
             leaf("footer", null, 103, 1100, 1160, 80),
@@ -85,15 +85,15 @@ function fixture(mutate) {
         },
       },
     ],
-    componentes: [],
+    components: [],
   };
-  return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, gabarito);
+  return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, reference);
 }
 
 const fields = (findings) =>
   findings.filter((f) => f.severity === "fail").map((f) => f.field);
 
-describe("fig geometry (decoded .fig vs gabarito)", () => {
+describe("fig geometry (decoded .fig vs reference)", () => {
   test("faithful geometry passes", () => {
     expect(fields(fixture().findings)).toEqual([]);
   });
@@ -196,7 +196,7 @@ describe("fig layout mutations (real-Figma defects)", () => {
       const failures = result.findings.filter((f) => f.severity === "fail");
       if (result.field) {
         expect(failures.map((f) => f.field)).toContain(result.field);
-        // Achado acionável: aponta nó e diz esperado × obtido.
+        // Achado acionável: aponta nó e diz expected × obtido.
         const finding = failures.find((f) => f.field === result.field);
         expect(finding.nodeName).toBeTruthy();
         expect(finding.expected.length).toBeGreaterThan(0);
@@ -217,7 +217,7 @@ describe("fig layout mutations (real-Figma defects)", () => {
     // and the path paired as VECTOR — nothing expected unmatched.
     expect(faithful.findings.map((f) => f.field)).toEqual(["fig.nodeMap"]);
     expect(faithful.findings[0].obtained).toContain(
-      "0 nó(s) esperado(s) ausente(s)",
+      "0 nó(s) expected(s) ausente(s)",
     );
     expect(faithful.findings[0].message).not.toContain("div.decor");
     expect(faithful.findings[0].message).not.toContain('"path"');
@@ -303,23 +303,23 @@ describe("fig layout mutations (real-Figma defects)", () => {
           symbolData: { symbolID: guid(2), symbolOverrides: [] },
         }),
       ];
-      const gabarito = {
-        telas: [
+      const reference = {
+        screens: [
           {
-            rota: "/",
-            tamanho: { nome: "mobile", largura: 420, altura: 840 },
-            raiz: {
+            route: "/",
+            size: { name: "mobile", width: 420, height: 840 },
+            root: {
               id: "no:body",
               tag: "body",
               classes: [],
-              retangulo: { x: 0, y: 0, largura: 420, altura: 800 },
-              filhos: [],
+              rect: { x: 0, y: 0, width: 420, height: 800 },
+              children: [],
             },
           },
         ],
-        componentes: [],
+        components: [],
       };
-      return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, gabarito);
+      return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, reference);
     };
     expect(fields(build(true).findings)).not.toContain("fig.emptyFrame");
     expect(fields(build(false).findings)).toContain("fig.emptyFrame");

@@ -12,59 +12,59 @@ import { verifyMergedFig, emitMergedFig } from "../src/emit/merged.ts";
 const node = (tag, extra = {}) => ({
   tag,
   classes: [],
-  estilos: {},
-  filhos: [],
+  styles: {},
+  children: [],
   ...extra,
 });
 
 const bundle = (name, theme, text) => ({
-  versao: 1,
-  geradoEm: "2026-12-26T00:00:00.000Z",
-  projeto: {
-    pasta: ".",
-    nome: name,
+  version: 1,
+  generatedAt: "2026-12-26T00:00:00.000Z",
+  project: {
+    folder: ".",
+    name: name,
     framework: "html",
-    gerenciador: null,
-    scriptDev: null,
+    packageManager: null,
+    devScript: null,
   },
-  captura: "navegador",
+  captureMode: "browser",
   theme,
-  componentes: [],
-  biblioteca: [],
-  telas: [
+  components: [],
+  library: [],
+  screens: [
     {
-      rota: "/",
-      titulo: name,
-      tamanho: { nome: "wide·claro·pt-BR", largura: 1366, altura: 768 },
-      tema: "claro",
-      raiz: node("body", {
-        estilos: {
-          "background-color": theme.claro["--page"],
-          color: theme.claro["--text"],
+      route: "/",
+      title: name,
+      size: { name: "wide·light·pt-BR", width: 1366, height: 768 },
+      themeName: "light",
+      root: node("body", {
+        styles: {
+          "background-color": theme.light["--page"],
+          color: theme.light["--text"],
         },
-        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-        filhos: [
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [
           node("h1", {
-            texto: text,
-            estilos: { color: theme.claro["--text"], "font-size": "40px" },
-            retangulo: { x: 40, y: 40, largura: 600, altura: 60 },
+            text: text,
+            styles: { color: theme.light["--text"], "font-size": "40px" },
+            rect: { x: 40, y: 40, width: 600, height: 60 },
           }),
         ],
       }),
     },
   ],
-  avisos: [],
+  warnings: [],
 });
 
 const themeA = {
-  claro: { "--page": "#fafafa", "--text": "#18181b" },
-  escuro: { "--page": "#111113", "--text": "#fafafa" },
-  padrao: "escuro",
+  light: { "--page": "#fafafa", "--text": "#18181b" },
+  dark: { "--page": "#111113", "--text": "#fafafa" },
+  defaultMode: "dark",
 };
 const themeB = {
-  claro: { "--page": "#ffffff", "--text": "#111111", "--accent": "#2563eb" },
-  escuro: { "--page": "#000000", "--text": "#eeeeee", "--accent": "#60a5fa" },
-  padrao: "escuro",
+  light: { "--page": "#ffffff", "--text": "#111111", "--accent": "#2563eb" },
+  dark: { "--page": "#000000", "--text": "#eeeeee", "--accent": "#60a5fa" },
+  defaultMode: "dark",
 };
 
 const nodesOf = (bytes) => readFig(bytes, "Message").mensagem.nodeChanges;

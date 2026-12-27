@@ -9,35 +9,35 @@ import { readFig } from "../src/emit/fig-file.ts";
 const no = (tag, extra = {}) => ({
   tag,
   classes: [],
-  estilos: {},
-  filhos: [],
+  styles: {},
+  children: [],
   ...extra,
 });
 
-function bundleWith(raiz) {
+function bundleWith(root) {
   return {
-    versao: 1,
-    geradoEm: new Date().toISOString(),
-    projeto: {
-      pasta: ".",
-      nome: "p",
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name: "p",
       framework: "html",
-      gerenciador: null,
-      scriptDev: null,
+      packageManager: null,
+      devScript: null,
     },
-    captura: "navegador",
-    theme: { claro: {}, escuro: {} },
-    componentes: [],
-    biblioteca: [],
-    telas: [
+    captureMode: "browser",
+    theme: { light: {}, dark: {} },
+    components: [],
+    library: [],
+    screens: [
       {
-        rota: "/",
-        titulo: "t",
-        tamanho: { nome: "wide", largura: 1366, altura: 768 },
-        raiz,
+        route: "/",
+        title: "t",
+        size: { name: "wide", width: 1366, height: 768 },
+        root,
       },
     ],
-    avisos: [],
+    warnings: [],
   };
 }
 
@@ -74,18 +74,18 @@ function blobBounds(mensagem, index) {
 
 describe("fig icons", () => {
   test("lucide path/circle viram VECTOR com stroke expandido na caixa", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
         no("svg", {
-          atributos: { viewBox: "0 0 24 24" },
-          retangulo: { x: 103, y: 26, largura: 20, altura: 20 },
-          estilos: { color: "rgb(24, 24, 27)" },
-          filhos: [
+          attributes: { viewBox: "0 0 24 24" },
+          rect: { x: 103, y: 26, width: 20, height: 20 },
+          styles: { color: "rgb(24, 24, 27)" },
+          children: [
             no("path", {
-              atributos: { d: "M4 20V4h7a5 5 0 0 1 0 10H4" },
-              retangulo: { x: 106.33, y: 29.33, largura: 9.17, altura: 13.33 },
-              estilos: {
+              attributes: { d: "M4 20V4h7a5 5 0 0 1 0 10H4" },
+              rect: { x: 106.33, y: 29.33, width: 9.17, height: 13.33 },
+              styles: {
                 fill: "none",
                 stroke: "rgb(24, 24, 27)",
                 "stroke-width": "2px",
@@ -96,11 +96,11 @@ describe("fig icons", () => {
             // Sparkles: ".5.5" arc radii glued — tokenizer must
             // split them or the glyph geometry comes out empty.
             no("path", {
-              atributos: {
+              attributes: {
                 d: "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z",
               },
-              retangulo: { x: 104.17, y: 27.17, largura: 17.67, altura: 17.67 },
-              estilos: {
+              rect: { x: 104.17, y: 27.17, width: 17.67, height: 17.67 },
+              styles: {
                 fill: "none",
                 stroke: "rgb(251, 191, 36)",
                 "stroke-width": "2px",
@@ -109,9 +109,9 @@ describe("fig icons", () => {
               },
             }),
             no("circle", {
-              atributos: { cx: "12", cy: "12", r: "4" },
-              retangulo: { x: 109.67, y: 32.67, largura: 6.67, altura: 6.67 },
-              estilos: {
+              attributes: { cx: "12", cy: "12", r: "4" },
+              rect: { x: 109.67, y: 32.67, width: 6.67, height: 6.67 },
+              styles: {
                 fill: "none",
                 stroke: "rgb(24, 24, 27)",
                 "stroke-width": "2px",
@@ -121,7 +121,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const shapes = mensagem.nodeChanges.filter((n) =>
       ["path", "circle"].includes(n.name),
     );
@@ -147,24 +147,24 @@ describe("fig icons", () => {
   });
 
   test("anel z-index -1 pinta atrás do cartão e projeta matrix3d", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
         no("div", {
           classes: ["hero-visual"],
-          retangulo: { x: 725, y: 243, largura: 503, altura: 410 },
-          filhos: [
+          rect: { x: 725, y: 243, width: 503, height: 410 },
+          children: [
             no("div", {
               classes: ["hero-terminal"],
-              retangulo: { x: 763, y: 337, largura: 427, altura: 221 },
-              estilos: {
+              rect: { x: 763, y: 337, width: 427, height: 221 },
+              styles: {
                 position: "absolute",
                 "background-color": "rgba(20, 20, 23, 0.92)",
               },
             }),
             no("::after", {
-              retangulo: { x: 841, y: 312, largura: 270, altura: 270 },
-              estilos: {
+              rect: { x: 841, y: 312, width: 270, height: 270 },
+              styles: {
                 position: "absolute",
                 "z-index": "-1",
                 "border-width": "1px",
@@ -180,7 +180,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const ring = mensagem.nodeChanges.find((n) => n.name === "::after");
     const terminal = mensagem.nodeChanges.find(
       (n) => n.name === "div.hero-terminal",
@@ -197,14 +197,14 @@ describe("fig icons", () => {
     expect(ring.fillPaints).toHaveLength(0);
   });
 
-  test("link de menu flex-center inseta texto na altura do span vizinho", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-      filhos: [
+  test("link de menu flex-center inseta text na height do span vizinho", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
         no("a", {
-          texto: "Sobre",
-          retangulo: { x: 476, y: 17, largura: 56.3, altura: 38 },
-          estilos: {
+          text: "Sobre",
+          rect: { x: 476, y: 17, width: 56.3, height: 38 },
+          styles: {
             display: "flex",
             "align-items": "center",
             padding: "0px 11.2px",
@@ -217,7 +217,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const text = mensagem.nodeChanges.find((n) => n.type === "TEXT");
     expect(text.textData.characters).toBe("Sobre");
     expect(text.transform.m02).toBeCloseTo(11.2, 1);
@@ -228,14 +228,14 @@ describe("fig icons", () => {
   });
 
   test("seta do carrossel grid-center centra o glifo na caixa", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 840 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
         no("button", {
           classes: ["carrossel-seta", "esq"],
-          texto: "‹",
-          retangulo: { x: -7, y: 100, largura: 48, altura: 48 },
-          estilos: {
+          text: "‹",
+          rect: { x: -7, y: 100, width: 48, height: 48 },
+          styles: {
             display: "grid",
             "place-items": "center",
             "background-color": "rgba(255, 255, 255, 0.16)",
@@ -248,7 +248,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const text = mensagem.nodeChanges.find(
       (n) => n.type === "TEXT" && n.textData.characters === "‹",
     );
@@ -256,15 +256,15 @@ describe("fig icons", () => {
     expect(text.transform.m02).toBeGreaterThan(5);
   });
 
-  test("texto direto depois do ::before não fica sob o pseudo", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 840 },
-      filhos: [
+  test("text direto depois do ::before não fica sob o pseudo", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
         no("button", {
           classes: ["pg-acao"],
-          texto: "Rodar",
-          retangulo: { x: 315, y: 100, largura: 75, altura: 28 },
-          estilos: {
+          text: "Rodar",
+          rect: { x: 315, y: 100, width: 75, height: 28 },
+          styles: {
             display: "inline-flex",
             "align-items": "center",
             gap: "7px",
@@ -279,18 +279,18 @@ describe("fig icons", () => {
             "font-size": "12px",
             "line-height": "16px",
           },
-          filhos: [
+          children: [
             no("::before", {
-              texto: "▶",
-              retangulo: { x: 327, y: 108, largura: 6, altura: 11 },
-              estilos: { "font-size": "9px", color: "rgb(143, 199, 255)" },
-              atributos: { "data-pseudo": "before" },
+              text: "▶",
+              rect: { x: 327, y: 108, width: 6, height: 11 },
+              styles: { "font-size": "9px", color: "rgb(143, 199, 255)" },
+              attributes: { "data-pseudo": "before" },
             }),
           ],
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const pseudo = mensagem.nodeChanges.find((n) => n.name === "::before");
     const text = mensagem.nodeChanges.find(
       (n) => n.type === "TEXT" && n.textData.characters === "Rodar",
@@ -304,28 +304,28 @@ describe("fig icons", () => {
   test("gráfico reconhecido com bitmap não emite rótulos comprimidos", () => {
     const png =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 840 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
         no("svg", {
           id: "grafico-svg",
-          atributos: {
+          attributes: {
             viewBox: "0 0 320 200",
             "data-briefing-reconhecido": "grafico",
           },
-          texto: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
-          retangulo: { x: 38, y: 100, largura: 344, altura: 215 },
-          imagem: {
+          text: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
+          rect: { x: 38, y: 100, width: 344, height: 215 },
+          image: {
             src: "chart:grafico:1",
-            tipo: "png",
-            largura: 688,
-            altura: 430,
-            dados: png,
+            kind: "png",
+            width: 688,
+            height: 430,
+            data: png,
           },
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const chart = mensagem.nodeChanges.find((n) =>
       n.name.includes("grafico-svg"),
     );
@@ -339,25 +339,25 @@ describe("fig icons", () => {
   });
 
   test("tabela larga no wrap com scroll escala pra caber no mobile", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 840 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
         no("div", {
           classes: ["tabela-wrap"],
-          retangulo: { x: 17, y: 100, largura: 386, altura: 358 },
-          estilos: { overflow: "auto", "overflow-x": "auto" },
-          filhos: [
+          rect: { x: 17, y: 100, width: 386, height: 358 },
+          styles: { overflow: "auto", "overflow-x": "auto" },
+          children: [
             no("table", {
               id: "tabela-repos",
-              retangulo: { x: 18, y: 101, largura: 594, altura: 356 },
-              filhos: [
+              rect: { x: 18, y: 101, width: 594, height: 356 },
+              children: [
                 no("tr", {
-                  retangulo: { x: 18, y: 101, largura: 594, altura: 52 },
-                  filhos: [
+                  rect: { x: 18, y: 101, width: 594, height: 52 },
+                  children: [
                     no("th", {
-                      texto: "Topics",
-                      retangulo: { x: 356, y: 101, largura: 256, altura: 52 },
-                      estilos: {
+                      text: "Topics",
+                      rect: { x: 356, y: 101, width: 256, height: 52 },
+                      styles: {
                         "font-size": "14px",
                         "line-height": "20px",
                         color: "rgb(24, 24, 27)",
@@ -371,7 +371,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const table = mensagem.nodeChanges.find((n) =>
       n.name.includes("tabela-repos"),
     );
@@ -384,14 +384,14 @@ describe("fig icons", () => {
   });
 
   test("número com letter-spacing nasce auto-width", () => {
-    const raiz = no("body", {
-      retangulo: { x: 0, y: 0, largura: 420, altura: 840 },
-      filhos: [
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 420, height: 840 },
+      children: [
         no("span", {
           classes: ["contato-marca"],
-          texto: "01",
-          retangulo: { x: 17, y: 100, largura: 24, altura: 14 },
-          estilos: {
+          text: "01",
+          rect: { x: 17, y: 100, width: 24, height: 14 },
+          styles: {
             "font-family": "JetBrains Mono, monospace",
             "font-size": "9px",
             "line-height": "14.4px",
@@ -401,7 +401,7 @@ describe("fig icons", () => {
         }),
       ],
     });
-    const mensagem = decode(bundleWith(raiz));
+    const mensagem = decode(bundleWith(root));
     const text = mensagem.nodeChanges.find(
       (n) => n.type === "TEXT" && n.textData.characters === "01",
     );

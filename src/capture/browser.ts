@@ -1,9 +1,16 @@
-// Captura renderizada com navegador de verdade: Playwright
-// (Chromium) primeiro, Chromium/Chrome da máquina via CDP depois.
-// Retângulos e computed styles reais — é o que fecha o abismo para
-// o Export to Figma. Sem navegador, quem chama cai para o
-// fetch+parse (capture.ts), mas nunca em silêncio: a prova exige
-// navegador e falha se não houver.
+// Captura renderizada num navegador de verdade.
+//
+// Dois motores possíveis — Playwright (dependência opcional,
+// resolvida em runtime) e CDP direto num Chromium/Chrome já
+// instalado — mas um único pipeline de captura: navegar, assentar
+// a página, fechar o estado residual, extrair. O que muda entre
+// os motores é só o transporte (como navegar e como avaliar
+// código na página); a extração em si é a mesma função, escrita
+// como função de verdade e serializada para dentro da página.
+//
+// Sem navegador, quem chama cai para o fetch+parse (capture.ts),
+// mas nunca em silêncio: a prova exige navegador e falha se não
+// houver.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -12,9 +19,15 @@ import type { CaptureNode } from "../core/model.js";
 import { freePort } from "../core/server.js";
 import type { RouteCapture } from "./capture.js";
 
-const BROWSER_CANDIDATES = [
-  process.env.BRIEFING_CHROME,
-  process.env.CHROME_PATH,
+// ---------------------------------------------------------------------------
+// Descoberta do navegador instalado
+// ---------------------------------------------------------------------------
+
+// Variáveis de ambiente têm prioridade sobre os caminhos padrão do
+// sistema; a primeira que existir no disco vence.
+const BROWSER_ENV_VARS = ["BRIEFING_CHROME", "CHROME_PATH"] as const;
+
+const SYSTEM_BROWSER_PATHS = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
   "/usr/bin/google-chrome",
@@ -23,36 +36,52 @@ const BROWSER_CANDIDATES = [
 ];
 
 export function findBrowser(): string | null {
-  for (const candidate of BROWSER_CANDIDATES) {
-    if (candidate && existsSync(candidate)) return candidate;
-  }
-  return null;
+  const fromEnvironment = BROWSER_ENV_VARS.map((name) => process.env[name]);
+  const candidates = [...fromEnvironment, ...SYSTEM_BROWSER_PATHS];
+  return candidates.find((path) => path && existsSync(path)) ?? null;
 }
 
-// Extrator avaliado na página: árvore com retângulo, computed
-// style (sem os defaults, para o bundle não explodir), texto misto
-// na ordem, pseudo-elementos com conteúdo/fundo e theme
-// classificado pelo marcador, igual ao caminho fetch. Os campos
-// do nó são os do modelo serializado (português); o código, inglês.
-const EXTRACTOR = `(() => {
-  const props = ${JSON.stringify([
-    ...CSS_PROPERTIES,
-    "justify-items",
-    "align-content",
-    "grid-auto-flow",
-    "grid-auto-columns",
-    "grid-auto-rows",
-    "overflow-wrap",
-    "word-break",
-    "text-overflow",
-    "object-position",
-  ])};
-  const ignored = new Set(["script", "style", "link", "meta", "noscript", "head", "title"]);
-  const useful = ["src", "alt", "href", "placeholder", "type", "value", "rows", "viewBox", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "points", "width", "height", "fill-rule", "role", "aria-label", "title", "name"];
-  const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
-  // Valor com cara de default mas semântico (overflow-x:auto do
-  // trilho era descartado como "auto"): nunca sai do bundle.
-  const keepAlways = new Set([
+// ---------------------------------------------------------------------------
+// Código que roda dentro da página
+// ---------------------------------------------------------------------------
+//
+// As três funções abaixo são autossuficientes de propósito: nada de
+// fora do escopo delas pode ser referenciado, porque o corpo é
+// serializado com Function.prototype.toString e avaliado na página.
+// Tudo de que precisam chega por argumento (JSON) ou vem do DOM.
+
+interface PageConfig {
+  // Propriedades de computed style que entram no bundle.
+  properties: string[];
+}
+
+// Extrai a rota inteira: árvore de nós com retângulo e computed
+// styles, theme só do projeto e análise crua (meta, recursos, CSS).
+function extractPage(config: PageConfig): RouteCapture {
+  type Box = { x: number; y: number; width: number; height: number };
+  type Edges = { top: number; right: number; bottom: number; left: number };
+  // Recorte acumulado dos ancestrais com overflow que corta.
+  type ClipBounds = { x1: number; x2: number; y1: number; y2: number };
+  type WalkState = { ancestorHidden: boolean; clip: ClipBounds | null };
+  type PseudoKind = "before" | "after";
+
+  const SKIPPED_TAGS = new Set([
+    "script", "style", "link", "meta", "noscript", "head", "title",
+  ]);
+  // Além de data-*, estes atributos descrevem o nó no destino.
+  const KEPT_ATTRIBUTES = new Set([
+    "src", "alt", "href", "placeholder", "type", "value", "rows",
+    "viewBox", "d", "cx", "cy", "r", "rx", "ry", "x", "y",
+    "x1", "y1", "x2", "y2", "points", "width", "height",
+    "fill-rule", "role", "aria-label", "title", "name",
+  ]);
+  // Valores com cara de default saem do bundle para ele não
+  // explodir — exceto nas propriedades em que o "default" é
+  // semântico (overflow-x:auto do trilho, por exemplo).
+  const DROPPABLE_VALUES = new Set([
+    "", "none", "normal", "auto", "static", "visible", "0px", "1",
+  ]);
+  const ALWAYS_KEPT = new Set([
     "display", "position", "overflow", "overflow-x", "overflow-y",
     "white-space", "visibility", "opacity", "z-index",
     "min-width", "min-height", "max-width", "max-height",
@@ -65,516 +94,844 @@ const EXTRACTOR = `(() => {
     "text-transform", "letter-spacing", "line-height", "transform",
     "overflow-wrap", "word-break", "text-overflow",
   ]);
-  function stylesOf(computed) {
-    const styles = {};
-    for (const property of props) {
+  const CLIPPING_OVERFLOWS = new Set(["hidden", "clip", "auto", "scroll"]);
+  const ZERO_BOX: Box = { x: 0, y: 0, width: 0, height: 0 };
+
+  const parsePx = (value: string): number => {
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  const isTransparent = (color: string | undefined): boolean =>
+    !color || color === "transparent" || color === "rgba(0, 0, 0, 0)";
+  const collapseWhitespace = (text: string): string =>
+    text.replace(/\s+/g, " ").trim();
+  // Retângulo em coordenadas do documento (scroll somado).
+  const documentBox = (rect: DOMRect): Box => ({
+    x: rect.x + window.scrollX,
+    y: rect.y + window.scrollY,
+    width: rect.width,
+    height: rect.height,
+  });
+  const edgesOf = (read: (side: string) => string): Edges => ({
+    top: parsePx(read("Top")),
+    right: parsePx(read("Right")),
+    bottom: parsePx(read("Bottom")),
+    left: parsePx(read("Left")),
+  });
+
+  function filteredStyles(computed: CSSStyleDeclaration): Record<string, string> {
+    const styles: Record<string, string> = {};
+    for (const property of config.properties) {
       const value = computed.getPropertyValue(property).trim();
       if (!value) continue;
-      if (defaults.has(value) && !keepAlways.has(property)) continue;
+      if (DROPPABLE_VALUES.has(value) && !ALWAYS_KEPT.has(property)) continue;
       styles[property] = value;
     }
     return styles;
   }
-  function pseudoNode(element, which, parentRect) {
-    let computed;
-    try { computed = getComputedStyle(element, "::" + which); } catch { return null; }
-    const content = computed.content;
-    const hasContent = content && content !== "none" && content !== "normal";
-    const hasBackground = computed.backgroundImage !== "none" ||
-      (computed.backgroundColor !== "rgba(0, 0, 0, 0)" &&
-        computed.backgroundColor !== "transparent");
-    const width = parseFloat(computed.width) || 0;
-    const height = parseFloat(computed.height) || 0;
-    if ((!hasContent && !hasBackground) || (width === 0 && height === 0)) return null;
-    if (computed.display === "none") return null;
-    const text = hasContent ? content.replace(/^["']|["']$/g, "") : "";
-    const left = parseFloat(computed.left);
-    const top = parseFloat(computed.top);
-    const node = {
-      tag: "::" + which,
-      classes: [],
-      estilos: stylesOf(computed),
-      retangulo: {
-        x: parentRect.x + (Number.isFinite(left) ? left : (parentRect.largura - width) / 2),
-        y: parentRect.y + (Number.isFinite(top) ? top : (parentRect.altura - height) / 2),
-        largura: width,
-        altura: height,
-      },
-      filhos: [],
-      atributos: { "data-pseudo": which },
-    };
-    if (text && text !== '""') node.texto = text;
-    return node;
-  }
-  // Pseudo-elemento não tem getBoundingClientRect: a posição sai
-  // do layout do pai. Centralizar no pai punha o ponto do
+
+  // --- Pseudo-elementos -----------------------------------------------------
+  //
+  // ::before/::after não têm getBoundingClientRect: a posição é
+  // deduzida do layout do pai. Centralizar no pai punha o ponto do
   // monograma no centro do terminal, o cursor no meio do texto, as
   // bolinhas da janela sobre o título e o ▶ sobre "Rodar" no Figma
-  // real. Absoluto usa left/right/top/bottom; em fluxo, ::before é
-  // o primeiro item e ::after o último (flex linha/coluna, bloco,
-  // inline), com margem, gap, padding e alinhamento do pai.
-  function placePseudo(node, which, element, parentStyle, parentRect, siblings) {
-    if (!node) return;
-    let style;
-    try { style = getComputedStyle(element, "::" + which); } catch { return; }
-    const width = node.retangulo.largura;
-    const height = node.retangulo.altura;
-    if (parentRect.largura === 0 && parentRect.altura === 0) {
-      node.retangulo = { x: 0, y: 0, largura: width, altura: height };
+  // real. Cada modo de layout do pai é uma estratégia na tabela
+  // PLACEMENT_STRATEGIES; a primeira que casar posiciona o pseudo.
+
+  interface PlacementContext {
+    kind: PseudoKind;
+    pseudoStyle: CSSStyleDeclaration;
+    parentStyle: CSSStyleDeclaration;
+    parentBox: Box;
+    contentBox: Box;
+    border: Edges;
+    margin: Edges;
+    size: { width: number; height: number };
+    // Bordas direita/inferior do conteúdo real (irmãos visíveis ou,
+    // sem irmãos, o texto direto do pai); null sem conteúdo.
+    contentRight: number | null;
+    contentBottom: number | null;
+    firstSibling: Box | null;
+    gapX: number;
+    gapY: number;
+    crossCentered: boolean;
+    crossAtEnd: boolean;
+  }
+
+  type PlacementStrategy = {
+    applies: (ctx: PlacementContext) => boolean;
+    place: (ctx: PlacementContext) => { x: number; y: number };
+  };
+
+  const parentDisplay = (ctx: PlacementContext): string => ctx.parentStyle.display;
+  const isFlexParent = (ctx: PlacementContext): boolean =>
+    parentDisplay(ctx) === "flex" || parentDisplay(ctx) === "inline-flex";
+  const isGridParent = (ctx: PlacementContext): boolean =>
+    parentDisplay(ctx) === "grid" || parentDisplay(ctx) === "inline-grid";
+  const isRowParent = (ctx: PlacementContext): boolean =>
+    ctx.parentStyle.flexDirection !== "column" &&
+    ctx.parentStyle.flexDirection !== "column-reverse";
+  const mainCentered = (ctx: PlacementContext): boolean =>
+    ctx.parentStyle.justifyContent === "center" ||
+    (ctx.parentStyle.placeItems || "").includes("center");
+
+  // Eixo transversal (vertical em linha, horizontal em coluna):
+  // alinhamento do pai decide entre centro, fim e início.
+  const crossOffset = (
+    ctx: PlacementContext,
+    start: number,
+    span: number,
+    size: number,
+    marginStart: number,
+    marginEnd: number,
+  ): number =>
+    ctx.crossCentered
+      ? start + (span - size) / 2
+      : ctx.crossAtEnd
+        ? start + span - size - marginEnd
+        : start + marginStart;
+
+  const PLACEMENT_STRATEGIES: PlacementStrategy[] = [
+    {
+      // Absoluto/fixo: left/right/top/bottom mandam. Sem
+      // left/right (anel do hero), o grid/flex do pai centra.
+      applies: (ctx) =>
+        ctx.pseudoStyle.position === "absolute" ||
+        ctx.pseudoStyle.position === "fixed",
+      place: (ctx) => {
+        const { parentBox, border, margin, size } = ctx;
+        const left = Number.parseFloat(ctx.pseudoStyle.left);
+        const right = Number.parseFloat(ctx.pseudoStyle.right);
+        const top = Number.parseFloat(ctx.pseudoStyle.top);
+        const bottom = Number.parseFloat(ctx.pseudoStyle.bottom);
+        const x = Number.isFinite(left)
+          ? parentBox.x + border.left + left + margin.left
+          : Number.isFinite(right)
+            ? parentBox.x + parentBox.width - border.right - right - size.width - margin.right
+            : mainCentered(ctx) || isGridParent(ctx)
+              ? parentBox.x + (parentBox.width - size.width) / 2
+              : ctx.contentBox.x + margin.left;
+        const y = Number.isFinite(top)
+          ? parentBox.y + border.top + top + margin.top
+          : Number.isFinite(bottom)
+            ? parentBox.y + parentBox.height - border.bottom - bottom - size.height - margin.bottom
+            : ctx.crossCentered || isGridParent(ctx)
+              ? parentBox.y + (parentBox.height - size.height) / 2
+              : ctx.contentBox.y + margin.top;
+        return { x, y };
+      },
+    },
+    {
+      // Flex em linha: ::before é o primeiro item, ::after o
+      // último, respeitando gap e justify-content do pai.
+      applies: (ctx) => isFlexParent(ctx) && isRowParent(ctx),
+      place: (ctx) => {
+        const { contentBox, margin, size, contentRight } = ctx;
+        const justify = ctx.parentStyle.justifyContent;
+        let x: number;
+        if (ctx.kind === "before") {
+          x = contentBox.x + margin.left;
+          if (contentRight !== null && justify === "center") {
+            const total =
+              contentRight - contentBox.x + ctx.gapX + size.width + margin.left + margin.right;
+            x = contentBox.x + Math.max(0, (contentBox.width - total) / 2) + margin.left;
+          } else if (contentRight !== null && (justify === "flex-end" || justify === "end")) {
+            x =
+              contentBox.x + contentBox.width -
+              (contentRight - contentBox.x) - ctx.gapX - size.width - margin.right;
+          }
+        } else if (contentRight !== null) {
+          x = contentRight + ctx.gapX + margin.left;
+        } else {
+          x = justify === "center"
+            ? contentBox.x + (contentBox.width - size.width) / 2
+            : contentBox.x + margin.left;
+        }
+        const y = crossOffset(
+          ctx, contentBox.y, contentBox.height, size.height, margin.top, margin.bottom,
+        );
+        return { x, y };
+      },
+    },
+    {
+      // Flex em coluna: ::before no topo, ::after depois do
+      // último irmão; o eixo transversal é o horizontal.
+      applies: (ctx) => isFlexParent(ctx),
+      place: (ctx) => {
+        const { contentBox, margin, size, contentBottom } = ctx;
+        const y =
+          ctx.kind === "before" || contentBottom === null
+            ? contentBox.y + margin.top
+            : contentBottom + ctx.gapY + margin.top;
+        const x = crossOffset(
+          ctx, contentBox.x, contentBox.width, size.width, margin.left, margin.right,
+        );
+        return { x, y };
+      },
+    },
+    {
+      // Grid: place-items/justify/align do pai centram ou não.
+      applies: (ctx) => isGridParent(ctx),
+      place: (ctx) => {
+        const { contentBox, margin, size } = ctx;
+        return {
+          x: mainCentered(ctx)
+            ? contentBox.x + (contentBox.width - size.width) / 2
+            : contentBox.x + margin.left,
+          y: ctx.crossCentered
+            ? contentBox.y + (contentBox.height - size.height) / 2
+            : contentBox.y + margin.top,
+        };
+      },
+    },
+    {
+      // Bloco em fluxo (cursor do terminal): ::after vai depois
+      // do conteúdo, ::before antes dele.
+      applies: (ctx) =>
+        ctx.pseudoStyle.display === "block" ||
+        ctx.pseudoStyle.display === "list-item",
+      place: (ctx) => ({
+        x: ctx.contentBox.x + ctx.margin.left,
+        y:
+          ctx.kind === "after" && ctx.contentBottom !== null
+            ? ctx.contentBottom + ctx.margin.top
+            : ctx.contentBox.y + ctx.margin.top,
+      }),
+    },
+    {
+      // Inline (fallback): ::before antes do texto/irmãos,
+      // ::after depois, centrado na altura do primeiro irmão.
+      applies: () => true,
+      place: (ctx) => {
+        const { contentBox, margin, size, contentRight, firstSibling } = ctx;
+        const x =
+          ctx.kind === "after" && contentRight !== null
+            ? contentRight + margin.left
+            : contentBox.x + margin.left;
+        const y = firstSibling
+          ? firstSibling.y + Math.max(0, (firstSibling.height - size.height) / 2)
+          : contentBox.y + margin.top;
+        return { x, y };
+      },
+    },
+  ];
+
+  // Cria o nó do pseudo se ele pinta algo (conteúdo ou fundo, com
+  // tamanho); a posição inicial é provisória até placePseudo.
+  function buildPseudo(
+    element: Element,
+    kind: PseudoKind,
+    parentBox: Box,
+  ): CaptureNode | null {
+    let computed: CSSStyleDeclaration;
+    try {
+      computed = getComputedStyle(element, `::${kind}`);
+    } catch {
+      return null;
+    }
+    const content = computed.content;
+    const hasContent = Boolean(content) && content !== "none" && content !== "normal";
+    const hasBackground =
+      computed.backgroundImage !== "none" || !isTransparent(computed.backgroundColor);
+    const width = parsePx(computed.width);
+    const height = parsePx(computed.height);
+    if ((!hasContent && !hasBackground) || (width === 0 && height === 0)) return null;
+    if (computed.display === "none") return null;
+
+    const left = Number.parseFloat(computed.left);
+    const top = Number.parseFloat(computed.top);
+    const node: CaptureNode = {
+      tag: `::${kind}`,
+      classes: [],
+      styles: filteredStyles(computed),
+      rect: {
+        x: parentBox.x + (Number.isFinite(left) ? left : (parentBox.width - width) / 2),
+        y: parentBox.y + (Number.isFinite(top) ? top : (parentBox.height - height) / 2),
+        width,
+        height,
+      },
+      attributes: { "data-pseudo": kind },
+      children: [],
+    };
+    const text = hasContent ? content.replace(/^["']|["']$/g, "") : "";
+    if (text && text !== '""') node.text = text;
+    return node;
+  }
+
+  function placePseudo(
+    node: CaptureNode | null,
+    kind: PseudoKind,
+    element: Element,
+    parentStyle: CSSStyleDeclaration,
+    parentBox: Box,
+    siblings: CaptureNode[],
+  ): void {
+    if (!node?.rect) return;
+    let pseudoStyle: CSSStyleDeclaration;
+    try {
+      pseudoStyle = getComputedStyle(element, `::${kind}`);
+    } catch {
       return;
     }
-    const px = (value) => {
-      const parsed = parseFloat(value);
-      return Number.isFinite(parsed) ? parsed : 0;
+    const size = { width: node.rect.width, height: node.rect.height };
+    if (parentBox.width === 0 && parentBox.height === 0) {
+      node.rect = { x: 0, y: 0, ...size };
+      return;
+    }
+
+    const margin = edgesOf((side) =>
+      pseudoStyle.getPropertyValue(`margin-${side.toLowerCase()}`),
+    );
+    const padding = edgesOf((side) =>
+      parentStyle.getPropertyValue(`padding-${side.toLowerCase()}`),
+    );
+    const border = edgesOf((side) =>
+      parentStyle.getPropertyValue(`border-${side.toLowerCase()}-width`),
+    );
+    const contentBox: Box = {
+      x: parentBox.x + border.left + padding.left,
+      y: parentBox.y + border.top + padding.top,
+      width: Math.max(0, parentBox.width - border.left - border.right - padding.left - padding.right),
+      height: Math.max(0, parentBox.height - border.top - border.bottom - padding.top - padding.bottom),
     };
-    const margin = {
-      left: px(style.marginLeft), right: px(style.marginRight),
-      top: px(style.marginTop), bottom: px(style.marginBottom),
-    };
-    const padding = {
-      left: px(parentStyle.paddingLeft), right: px(parentStyle.paddingRight),
-      top: px(parentStyle.paddingTop), bottom: px(parentStyle.paddingBottom),
-    };
-    const border = {
-      left: px(parentStyle.borderLeftWidth), right: px(parentStyle.borderRightWidth),
-      top: px(parentStyle.borderTopWidth), bottom: px(parentStyle.borderBottomWidth),
-    };
-    const content = {
-      x: parentRect.x + border.left + padding.left,
-      y: parentRect.y + border.top + padding.top,
-      width: Math.max(0, parentRect.largura - border.left - border.right - padding.left - padding.right),
-      height: Math.max(0, parentRect.altura - border.top - border.bottom - padding.top - padding.bottom),
-    };
-    const display = parentStyle.display;
-    const isFlex = display === "flex" || display === "inline-flex";
-    const isGrid = display === "grid" || display === "inline-grid";
-    const rowDirection = parentStyle.flexDirection !== "column" &&
-      parentStyle.flexDirection !== "column-reverse";
+
+    // Conteúdo real contra o qual o pseudo se encosta: irmãos
+    // visíveis com tamanho; sem irmãos, o texto direto do pai
+    // (botão "Rodar" sem elemento filho) via Range.
+    const siblingBoxes = siblings
+      .filter((sibling) => !sibling.hidden && sibling.rect &&
+        (sibling.rect.width > 0 || sibling.rect.height > 0))
+      .map((sibling) => sibling.rect as Box);
+    if (siblingBoxes.length === 0) {
+      const textBox = directTextBox(element);
+      if (textBox) siblingBoxes.push(textBox);
+    }
+    const edge = (pick: (box: Box) => number): number | null =>
+      siblingBoxes.length ? Math.max(...siblingBoxes.map(pick)) : null;
+
     const align = parentStyle.alignItems;
-    const justify = parentStyle.justifyContent;
-    const placeItems = parentStyle.placeItems || "";
-    const centeredCross = align === "center" || placeItems.includes("center");
-    const endCross = align === "flex-end" || align === "end";
-    // Texto direto do pai (botão "Rodar" sem elemento filho): o
-    // Range dá o retângulo real do glifo.
-    let textRect = null;
+    const ctx: PlacementContext = {
+      kind,
+      pseudoStyle,
+      parentStyle,
+      parentBox,
+      contentBox,
+      border,
+      margin,
+      size,
+      contentRight: edge((box) => box.x + box.width),
+      contentBottom: edge((box) => box.y + box.height),
+      firstSibling: siblingBoxes[0] ?? null,
+      gapX: parsePx(parentStyle.columnGap),
+      gapY: parsePx(parentStyle.rowGap),
+      crossCentered:
+        align === "center" || (parentStyle.placeItems || "").includes("center"),
+      crossAtEnd: align === "flex-end" || align === "end",
+    };
+    const strategy = PLACEMENT_STRATEGIES.find((candidate) => candidate.applies(ctx));
+    if (strategy) node.rect = { ...strategy.place(ctx), ...size };
+  }
+
+  // Retângulo real do primeiro texto direto não vazio do elemento.
+  function directTextBox(element: Element): Box | null {
     for (const child of element.childNodes) {
-      if (child.nodeType !== 3 || !child.textContent.trim()) continue;
+      if (child.nodeType !== Node.TEXT_NODE || !child.textContent?.trim()) continue;
       try {
         const range = document.createRange();
         range.selectNodeContents(child);
         const rect = range.getBoundingClientRect();
-        if (rect.width > 0) {
-          textRect = {
-            x: rect.x + window.scrollX, y: rect.y + window.scrollY,
-            largura: rect.width, altura: rect.height,
-          };
-        }
-      } catch {}
-      break;
-    }
-    const siblingRects = siblings
-      .filter((sibling) => !sibling.oculto && sibling.retangulo &&
-        (sibling.retangulo.largura > 0 || sibling.retangulo.altura > 0))
-      .map((sibling) => sibling.retangulo);
-    if (textRect && siblingRects.length === 0) siblingRects.push(textRect);
-    const rightEdge = siblingRects.length
-      ? Math.max(...siblingRects.map((rect) => rect.x + rect.largura)) : null;
-    const bottomEdge = siblingRects.length
-      ? Math.max(...siblingRects.map((rect) => rect.y + rect.altura)) : null;
-    const gapX = px(parentStyle.columnGap);
-    const gapY = px(parentStyle.rowGap);
-    let x = null;
-    let y = null;
-    if (style.position === "absolute" || style.position === "fixed") {
-      const left = parseFloat(style.left);
-      const right = parseFloat(style.right);
-      const top = parseFloat(style.top);
-      const bottom = parseFloat(style.bottom);
-      if (Number.isFinite(left)) x = parentRect.x + border.left + left + margin.left;
-      else if (Number.isFinite(right))
-        x = parentRect.x + parentRect.largura - border.right - right - width - margin.right;
-      if (Number.isFinite(top)) y = parentRect.y + border.top + top + margin.top;
-      else if (Number.isFinite(bottom))
-        y = parentRect.y + parentRect.altura - border.bottom - bottom - height - margin.bottom;
-      // Sem left/right (anel do hero): o grid/flex do pai centra.
-      if (x === null)
-        x = justify === "center" || placeItems.includes("center") || isGrid
-          ? parentRect.x + (parentRect.largura - width) / 2
-          : content.x + margin.left;
-      if (y === null)
-        y = centeredCross || isGrid
-          ? parentRect.y + (parentRect.altura - height) / 2
-          : content.y + margin.top;
-    } else if (isFlex && rowDirection) {
-      if (which === "before") {
-        x = content.x + margin.left;
-        if (justify === "center" && rightEdge !== null) {
-          const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
-          x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
-        } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
-          x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
-        }
-      } else {
-        x = rightEdge !== null
-          ? rightEdge + gapX + margin.left
-          : content.x + margin.left;
-        if (justify === "center" && rightEdge === null)
-          x = content.x + (content.width - width) / 2;
+        if (rect.width > 0) return documentBox(rect);
+      } catch {
+        // Range inválido: sem retângulo de texto, segue sem ele.
       }
-      y = centeredCross
-        ? content.y + (content.height - height) / 2
-        : endCross
-          ? content.y + content.height - height - margin.bottom
-          : content.y + margin.top;
-    } else if (isFlex) {
-      y = which === "before"
-        ? content.y + margin.top
-        : bottomEdge !== null
-          ? bottomEdge + gapY + margin.top
-          : content.y + margin.top;
-      x = centeredCross
-        ? content.x + (content.width - width) / 2
-        : endCross
-          ? content.x + content.width - width - margin.right
-          : content.x + margin.left;
-    } else if (isGrid) {
-      x = placeItems.includes("center") || justify === "center"
-        ? content.x + (content.width - width) / 2
-        : content.x + margin.left;
-      y = centeredCross
-        ? content.y + (content.height - height) / 2
-        : content.y + margin.top;
-    } else if (style.display === "block" || style.display === "list-item") {
-      // Bloco em fluxo (cursor do terminal): depois do conteúdo.
-      x = content.x + margin.left;
-      y = which === "before"
-        ? content.y + margin.top
-        : bottomEdge !== null
-          ? bottomEdge + margin.top
-          : content.y + margin.top;
-    } else {
-      // Inline: ::before antes do texto, ::after depois dele.
-      if (which === "before") {
-        x = content.x + margin.left;
-        y = siblingRects.length
-          ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
-          : content.y + margin.top;
-      } else {
-        x = rightEdge !== null ? rightEdge + margin.left : content.x + margin.left;
-        y = siblingRects.length
-          ? siblingRects[0].y + Math.max(0, (siblingRects[0].altura - height) / 2)
-          : content.y + margin.top;
-      }
+      return null;
     }
-    node.retangulo = { x, y, largura: width, altura: height };
+    return null;
   }
-  // context.hidden: ancestral display:none/clone propaga oculto;
-  // context.clip: recorte de overflow do ancestral, marcado no nó.
-  function convert(element, context) {
-    const ctx = context ?? { hidden: false, clip: null };
+
+  // --- Árvore de nós --------------------------------------------------------
+
+  // Recorte que este elemento impõe aos filhos, intersectado com o
+  // dos ancestrais; eixo sem overflow que corta herda o limite.
+  function clipForChildren(
+    computed: CSSStyleDeclaration,
+    box: Box,
+    inherited: ClipBounds | null,
+    hidden: boolean,
+  ): ClipBounds | null {
+    const cutsX = CLIPPING_OVERFLOWS.has(computed.overflowX);
+    const cutsY = CLIPPING_OVERFLOWS.has(computed.overflowY);
+    if (hidden || (!cutsX && !cutsY)) return inherited;
+    return {
+      x1: cutsX ? Math.max(inherited?.x1 ?? -Infinity, box.x) : (inherited?.x1 ?? -Infinity),
+      x2: cutsX ? Math.min(inherited?.x2 ?? Infinity, box.x + box.width) : (inherited?.x2 ?? Infinity),
+      y1: cutsY ? Math.max(inherited?.y1 ?? -Infinity, box.y) : (inherited?.y1 ?? -Infinity),
+      y2: cutsY ? Math.min(inherited?.y2 ?? Infinity, box.y + box.height) : (inherited?.y2 ?? Infinity),
+    };
+  }
+
+  // Marca o nó cortado pelo overflow de algum ancestral.
+  // Tolerância de 1px: scroll fracionário do trilho marcava
+  // partial o item inteiro visível por 0,4px.
+  function clippedMark(box: Box, clip: ClipBounds | null): string | null {
+    if (!clip || box.width === 0 || box.height === 0) return null;
+    const tolerance = 1;
+    const fullyOut =
+      box.x + box.width <= clip.x1 + tolerance ||
+      box.x >= clip.x2 - tolerance ||
+      box.y + box.height <= clip.y1 + tolerance ||
+      box.y >= clip.y2 - tolerance;
+    if (fullyOut) return "true";
+    const crosses =
+      box.x < clip.x1 - tolerance ||
+      box.x + box.width > clip.x2 + tolerance ||
+      box.y < clip.y1 - tolerance ||
+      box.y + box.height > clip.y2 + tolerance;
+    return crosses ? "partial" : null;
+  }
+
+  // Texto misto (ao lado de elementos) vira span com o retângulo
+  // real do glifo e a tipografia herdada do pai.
+  function buildTextSpan(
+    textNode: Node,
+    parentStyle: CSSStyleDeclaration,
+    parentHidden: boolean,
+  ): CaptureNode {
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    const rect = range.getBoundingClientRect();
+    const span: CaptureNode = {
+      tag: "span",
+      classes: [],
+      styles: {
+        color: parentStyle.color,
+        "font-family": parentStyle.fontFamily,
+        "font-size": parentStyle.fontSize,
+        "font-weight": parentStyle.fontWeight,
+        "line-height": parentStyle.lineHeight,
+        "letter-spacing": parentStyle.letterSpacing,
+        "white-space": parentStyle.whiteSpace,
+        visibility: parentStyle.visibility,
+        "text-transform": parentStyle.textTransform,
+        "overflow-wrap": parentStyle.overflowWrap,
+        "word-break": parentStyle.wordBreak,
+        display: "inline",
+      },
+      rect:
+        parentHidden || (rect.width === 0 && rect.height === 0)
+          ? { ...ZERO_BOX }
+          : documentBox(rect),
+      text: collapseWhitespace(textNode.textContent ?? ""),
+      children: [],
+    };
+    if (parentHidden || isVisibilityHidden(parentStyle)) span.hidden = true;
+    return span;
+  }
+
+  const isVisibilityHidden = (style: CSSStyleDeclaration): boolean =>
+    style.visibility === "hidden" || style.visibility === "collapse";
+
+  function buildNode(element: Element, state: WalkState): CaptureNode | null {
     const tag = element.tagName.toLowerCase();
-    if (ignored.has(tag)) return null;
+    if (SKIPPED_TAGS.has(tag)) return null;
+
     const computed = getComputedStyle(element);
-    const rect = element.getBoundingClientRect();
+    const measured = element.getBoundingClientRect();
     const displayNone = computed.display === "none";
     // display:none não tem caixa: 0,0,0,0 sempre, sem somar scroll.
-    const retangulo = displayNone || (ctx.hidden && rect.width === 0 && rect.height === 0)
-      ? { x: 0, y: 0, largura: 0, altura: 0 }
-      : {
-          x: rect.x + window.scrollX,
-          y: rect.y + window.scrollY,
-          largura: rect.width,
-          altura: rect.height,
-        };
-    const isClone = Boolean(element.hasAttribute?.("data-briefing-clone"));
-    const hardHidden = ctx.hidden || displayNone || isClone ||
-      (tag === "dialog" && !element.open);
-    const offDocument = !hardHidden &&
-      (retangulo.x + retangulo.largura <= 0 || retangulo.y + retangulo.altura <= 0);
-    const clipsAxis = (value) =>
-      value === "hidden" || value === "clip" || value === "auto" || value === "scroll";
-    let clip = ctx.clip;
-    if (!hardHidden && (clipsAxis(computed.overflowX) || clipsAxis(computed.overflowY))) {
-      clip = {
-        x1: clipsAxis(computed.overflowX) ? Math.max(ctx.clip?.x1 ?? -Infinity, retangulo.x) : (ctx.clip?.x1 ?? -Infinity),
-        x2: clipsAxis(computed.overflowX) ? Math.min(ctx.clip?.x2 ?? Infinity, retangulo.x + retangulo.largura) : (ctx.clip?.x2 ?? Infinity),
-        y1: clipsAxis(computed.overflowY) ? Math.max(ctx.clip?.y1 ?? -Infinity, retangulo.y) : (ctx.clip?.y1 ?? -Infinity),
-        y2: clipsAxis(computed.overflowY) ? Math.min(ctx.clip?.y2 ?? Infinity, retangulo.y + retangulo.altura) : (ctx.clip?.y2 ?? Infinity),
-      };
-    }
-    const childContext = { hidden: hardHidden, clip };
-    const filhos = [];
-    const before = pseudoNode(element, "before", retangulo);
+    // O mesmo vale para descendente oculto já sem tamanho.
+    const box: Box =
+      displayNone ||
+      (state.ancestorHidden && measured.width === 0 && measured.height === 0)
+        ? { ...ZERO_BOX }
+        : documentBox(measured);
+
+    // Oculto "duro" propaga para os filhos: ancestral oculto,
+    // display:none, clone de captura, dialog fechado. [hidden] com
+    // display forçado está visível — manda o computed.
+    const hidden =
+      state.ancestorHidden ||
+      displayNone ||
+      element.hasAttribute("data-briefing-clone") ||
+      (tag === "dialog" && !(element as HTMLDialogElement).open);
+    // Fora do documento (inteiro acima/à esquerda da origem):
+    // oculto, mas sem propagar — filho pode voltar para dentro.
+    const offDocument =
+      !hidden && (box.x + box.width <= 0 || box.y + box.height <= 0);
+
+    const childState: WalkState = {
+      ancestorHidden: hidden,
+      clip: clipForChildren(computed, box, state.clip, hidden),
+    };
+
+    const children: CaptureNode[] = [];
+    const before = buildPseudo(element, "before", box);
     if (before) {
-      if (hardHidden) before.oculto = true;
-      filhos.push(before);
+      if (hidden) before.hidden = true;
+      children.push(before);
     }
+
     const hasElementChild = element.children.length > 0;
-    // Shadow sem <slot>: light DOM não renderiza (texto de reserva
-    // sobrepunha o shadow). Com slot, entra como filho achatado.
-    const shadow = element.shadowRoot ?? null;
+    const shadow = element.shadowRoot;
+    // Shadow sem <slot>: o light DOM não renderiza (texto de
+    // reserva sobrepunha o shadow). Com slot, o light DOM entra
+    // como filho achatado, texto incluído.
     const shadowHasSlot = shadow ? Boolean(shadow.querySelector("slot")) : false;
-    const convertChildren = (root, textAsSpan) => {
+
+    const appendChildren = (root: Node, textAsSpan: boolean): void => {
       for (const child of root.childNodes) {
-        if (child.nodeType === 3) {
-          const text = child.textContent.replace(/\\s+/g, " ").trim();
+        if (child.nodeType === Node.TEXT_NODE) {
+          const text = collapseWhitespace(child.textContent ?? "");
           if (text && (hasElementChild || textAsSpan)) {
-            const range = document.createRange();
-            range.selectNodeContents(child);
-            const textRect = range.getBoundingClientRect();
-            const span = {
-              tag: "span",
-              classes: [],
-              estilos: {
-                color: computed.color,
-                "font-family": computed.fontFamily,
-                "font-size": computed.fontSize,
-                "font-weight": computed.fontWeight,
-                "line-height": computed.lineHeight,
-                "letter-spacing": computed.letterSpacing,
-                "white-space": computed.whiteSpace,
-                visibility: computed.visibility,
-                "text-transform": computed.textTransform,
-                "overflow-wrap": computed.overflowWrap,
-                "word-break": computed.wordBreak,
-                display: "inline",
-              },
-              retangulo: hardHidden || (textRect.width === 0 && textRect.height === 0)
-                ? { x: 0, y: 0, largura: 0, altura: 0 }
-                : {
-                    x: textRect.x + window.scrollX,
-                    y: textRect.y + window.scrollY,
-                    largura: textRect.width,
-                    altura: textRect.height,
-                  },
-              texto: text,
-              filhos: [],
-            };
-            if (hardHidden || computed.visibility === "hidden" || computed.visibility === "collapse")
-              span.oculto = true;
-            filhos.push(span);
+            children.push(buildTextSpan(child, computed, hidden));
           }
-          continue;
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          const converted = buildNode(child as Element, childState);
+          if (converted) children.push(converted);
         }
-        if (child.nodeType !== 1) continue;
-        const converted = convert(child, childContext);
-        if (converted) filhos.push(converted);
       }
     };
     if (tag !== "canvas") {
-      if (!shadow || shadowHasSlot) convertChildren(element, Boolean(shadow));
-      if (shadow) convertChildren(shadow, false);
+      if (!shadow || shadowHasSlot) appendChildren(element, Boolean(shadow));
+      if (shadow) appendChildren(shadow, false);
     }
-    const after = pseudoNode(element, "after", retangulo);
+
+    const after = buildPseudo(element, "after", box);
     if (after) {
-      if (hardHidden) after.oculto = true;
-      filhos.push(after);
+      if (hidden) after.hidden = true;
+      children.push(after);
     }
-    const realSiblings = filhos.filter((child) => child !== before && child !== after);
-    placePseudo(before, "before", element, computed, retangulo, realSiblings);
-    placePseudo(after, "after", element, computed, retangulo, realSiblings);
-    const directText = [...element.childNodes]
-      .filter((node) => node.nodeType === 3)
-      .map((node) => node.textContent)
-      .join(" ").replace(/\\s+/g, " ").trim();
-    const node = {
+
+    const realSiblings = children.filter((child) => child !== before && child !== after);
+    placePseudo(before, "before", element, computed, box, realSiblings);
+    placePseudo(after, "after", element, computed, box, realSiblings);
+
+    const node: CaptureNode = {
       tag,
       classes: [...element.classList],
-      estilos: stylesOf(computed),
-      retangulo,
-      filhos,
+      styles: filteredStyles(computed),
+      rect: box,
+      children,
     };
     if (element.id) node.id = element.id;
-    // [hidden] com display forçado está visível: manda o computed.
-    if (hardHidden || computed.visibility === "hidden" || computed.visibility === "collapse")
-      node.oculto = true;
-    if (offDocument) node.oculto = true;
-    if (directText && !hasElementChild && !shadow) node.texto = directText;
-    if (tag === "img") node.texto = element.alt || element.getAttribute("src") || "";
+    if (hidden || offDocument || isVisibilityHidden(computed)) node.hidden = true;
+
+    // Texto direto só quando ele é o conteúdo inteiro; misto já
+    // virou span acima.
+    const directText = collapseWhitespace(
+      [...element.childNodes]
+        .filter((child) => child.nodeType === Node.TEXT_NODE)
+        .map((child) => child.textContent ?? "")
+        .join(" "),
+    );
+    if (directText && !hasElementChild && !shadow) node.text = directText;
+    if (tag === "img") {
+      const image = element as HTMLImageElement;
+      node.text = image.alt || image.getAttribute("src") || "";
+    }
     if (tag === "input" || tag === "textarea") {
-      const value = element.value || element.placeholder;
-      if (value) node.texto = value;
+      const field = element as HTMLInputElement | HTMLTextAreaElement;
+      const value = field.value || field.placeholder;
+      if (value) node.text = value;
     }
-    const atributos = {};
+
+    const attributes: Record<string, string> = {};
     for (const attribute of element.attributes) {
-      if (attribute.name.startsWith("data-") || useful.includes(attribute.name))
-        atributos[attribute.name] = attribute.value;
+      if (attribute.name.startsWith("data-") || KEPT_ATTRIBUTES.has(attribute.name)) {
+        attributes[attribute.name] = attribute.value;
+      }
     }
-    if (!hardHidden && ctx.clip && retangulo.largura > 0 && retangulo.altura > 0) {
-      // Tolerância de 1px: scroll fracionário do trilho marcava
-      // partial o item inteiro visível por 0,4px.
-      const eps = 1;
-      const fullyOut = retangulo.x + retangulo.largura <= ctx.clip.x1 + eps ||
-        retangulo.x >= ctx.clip.x2 - eps ||
-        retangulo.y + retangulo.altura <= ctx.clip.y1 + eps ||
-        retangulo.y >= ctx.clip.y2 - eps;
-      const crosses = retangulo.x < ctx.clip.x1 - eps ||
-        retangulo.x + retangulo.largura > ctx.clip.x2 + eps ||
-        retangulo.y < ctx.clip.y1 - eps ||
-        retangulo.y + retangulo.altura > ctx.clip.y2 + eps;
-      if (fullyOut) atributos["data-briefing-clipped"] = "true";
-      else if (crosses) atributos["data-briefing-clipped"] = "partial";
+    if (!hidden) {
+      const mark = clippedMark(box, state.clip);
+      if (mark) attributes["data-briefing-clipped"] = mark;
     }
-    if (Object.keys(atributos).length) node.atributos = atributos;
+    if (Object.keys(attributes).length) node.attributes = attributes;
     return node;
   }
-  // Theme só do projeto: variável de biblioteca (@layer
-  // theme/properties do Tailwind, --tw-*, Monaco, Radix) é
-  // separada e contada, nunca varrida como theme. Override sem
-  // layer do projeto promove a variável.
-  const declarations = new Map();
-  const lightMarker = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:claro|light)["']?\\]|\\.(?:light|claro)\\b/i;
-  const darkMarker = /\\[data-(?:tema|theme|mode|color-scheme)\\s*=\\s*["']?(?:escuro|dark)["']?\\]|\\.(?:dark|escuro)\\b/i;
-  const libraryPrefix = /^--(tw|vscode|monaco|radix)-/;
-  const libraryLayer = /^(theme|properties)(\\.|$)/;
-  const walkRules = (rules, scheme, layer) => {
-    for (const rule of rules) {
-      // Regra de estilo também tem cssRules (nesting, vazio): só
-      // desce em regra de grupo, sem selectorText.
-      if (rule.cssRules && !rule.selectorText) {
-        const media = /prefers-color-scheme\\s*:\\s*(dark|light)/i.exec(rule.conditionText || "");
-        const layerName = rule.name
-          ? (layer ? layer + "." + rule.name : rule.name)
-          : layer;
-        walkRules(rule.cssRules, media ? (media[1] === "dark" ? "escuro" : "claro") : scheme, layerName);
-        continue;
-      }
-      if (!rule.selectorText || !rule.style) continue;
-      const vars = {};
-      for (const name of rule.style)
-        if (name.startsWith("--")) vars[name] = rule.style.getPropertyValue(name).trim();
-      if (!Object.keys(vars).length) continue;
-      for (const selector of rule.selectorText.split(",")) {
-        const single = selector.trim();
-        const target = scheme === "claro" || lightMarker.test(single) ? "claro"
-          : scheme === "escuro" || darkMarker.test(single) ? "escuro"
-          : single === ":root" || single === "html" || single === ":host" ? "base"
-          // @layer properties declara --tw-* em *: conta como
-          // biblioteca separada, fora do theme.
-          : layer && libraryLayer.test(layer) ? "base" : null;
-        if (!target) continue;
-        for (const [name, value] of Object.entries(vars)) {
-          const isLibrary = libraryPrefix.test(name) || (layer && libraryLayer.test(layer));
-          const list = declarations.get(name) || [];
-          list.push({
-            alvo: target, valor: value,
-            origem: isLibrary ? "biblioteca" : "projeto",
-            evidencia: libraryPrefix.test(name)
-              ? "namespace de biblioteca"
-              : layer && libraryLayer.test(layer)
-                ? "@layer " + layer + " (gerada por biblioteca no CSS buildado)"
-                : layer ? "@layer " + layer + " do CSS capturado" : ":root sem layer no CSS capturado",
-            camada: layer || null,
-          });
-          declarations.set(name, list);
+
+  // --- Theme só do projeto --------------------------------------------------
+  //
+  // Variável de biblioteca (@layer theme/properties do Tailwind,
+  // --tw-*, Monaco, Radix) é separada e contada, nunca varrida
+  // como theme. Override sem layer do projeto promove a variável.
+
+  type ThemeTarget = "base" | "light" | "dark";
+  interface VarDeclaration {
+    name: string;
+    value: string;
+    target: ThemeTarget;
+    fromLibrary: boolean;
+    evidence: string;
+    layer: string | null;
+  }
+
+  const LIGHT_MARKER =
+    /\[data-(?:tema|theme|mode|color-scheme)\s*=\s*["']?(?:claro|light)["']?\]|\.(?:light|claro)\b/i;
+  const DARK_MARKER =
+    /\[data-(?:tema|theme|mode|color-scheme)\s*=\s*["']?(?:escuro|dark)["']?\]|\.(?:dark|escuro)\b/i;
+  const LIBRARY_PREFIX = /^--(tw|vscode|monaco|radix)-/;
+  const LIBRARY_LAYER = /^(theme|properties)(\.|$)/;
+  const BASE_SELECTORS = new Set([":root", "html", ":host"]);
+
+  // Para onde uma declaração conta: marcador de tema no seletor ou
+  // @media prefers-color-scheme envolvente; :root/html/:host é a
+  // base; o resto só entra se for layer de biblioteca (para ser
+  // contado como separado).
+  function classifyTarget(
+    selector: string,
+    scheme: "light" | "dark" | null,
+    layer: string | null,
+  ): ThemeTarget | null {
+    if (scheme === "light" || LIGHT_MARKER.test(selector)) return "light";
+    if (scheme === "dark" || DARK_MARKER.test(selector)) return "dark";
+    if (BASE_SELECTORS.has(selector)) return "base";
+    if (layer && LIBRARY_LAYER.test(layer)) return "base";
+    return null;
+  }
+
+  // Percorre as folhas coletando toda declaração de custom
+  // property relevante, com a evidência de origem de cada uma.
+  function collectDeclarations(): VarDeclaration[] {
+    const declarations: VarDeclaration[] = [];
+
+    const visitRules = (
+      rules: CSSRuleList,
+      scheme: "light" | "dark" | null,
+      layer: string | null,
+    ): void => {
+      for (const rule of rules) {
+        // Regra de estilo também tem cssRules (nesting, vazio): só
+        // desce em regra de grupo, sem selectorText.
+        const group = rule as CSSGroupingRule & { name?: string };
+        const styleRule = rule as CSSStyleRule;
+        if (group.cssRules && !styleRule.selectorText) {
+          const media = /prefers-color-scheme\s*:\s*(dark|light)/i.exec(
+            (rule as CSSMediaRule).conditionText || "",
+          );
+          const nestedLayer = group.name
+            ? layer
+              ? `${layer}.${group.name}`
+              : group.name
+            : layer;
+          visitRules(
+            group.cssRules,
+            media ? (media[1] === "dark" ? "dark" : "light") : scheme,
+            nestedLayer,
+          );
+          continue;
+        }
+        if (!styleRule.selectorText || !styleRule.style) continue;
+
+        const variables = [...styleRule.style].filter((name) => name.startsWith("--"));
+        if (!variables.length) continue;
+
+        for (const rawSelector of styleRule.selectorText.split(",")) {
+          const selector = rawSelector.trim();
+          const target = classifyTarget(selector, scheme, layer);
+          if (!target) continue;
+          for (const name of variables) {
+            const libraryByPrefix = LIBRARY_PREFIX.test(name);
+            const libraryByLayer = Boolean(layer && LIBRARY_LAYER.test(layer));
+            declarations.push({
+              name,
+              value: styleRule.style.getPropertyValue(name).trim(),
+              target,
+              fromLibrary: libraryByPrefix || libraryByLayer,
+              evidence: libraryByPrefix
+                ? "namespace de library"
+                : libraryByLayer
+                  ? `@layer ${layer} (gerada por library no CSS buildado)`
+                  : layer
+                    ? `@layer ${layer} do CSS capturado`
+                    : ":root sem layer no CSS capturado",
+              layer,
+            });
+          }
         }
       }
+    };
+
+    for (const sheet of document.styleSheets) {
+      try {
+        visitRules(sheet.cssRules, null, null);
+      } catch {
+        // Folha cross-origin: ilegível, fica de fora.
+      }
     }
-  };
-  for (const sheet of document.styleSheets) {
-    try { walkRules(sheet.cssRules); } catch { /* folha cross-origin */ }
+    return declarations;
   }
-  const base = {}, claro = {}, escuro = {}, origens = {}, bibliotecaVars = [];
-  let hasLight = false, hasDark = false;
-  for (const [name, list] of declarations) {
-    // Cascata: declaração sem layer vence declaração em layer,
-    // independente da ordem das folhas.
-    const ordered = [...list].sort((a, b) => (a.camada ? 0 : 1) - (b.camada ? 0 : 1));
-    const fromProject = ordered.filter((entry) => entry.origem === "projeto");
-    if (!fromProject.length) { bibliotecaVars.push(name); continue; }
-    for (const entry of fromProject) {
-      if (entry.alvo === "claro") { claro[name] = entry.valor; hasLight = true; }
-      else if (entry.alvo === "escuro") { escuro[name] = entry.valor; hasDark = true; }
-      else base[name] = entry.valor;
+
+  function buildTheme(declarations: VarDeclaration[]): RouteCapture["theme"] {
+    const byName = new Map<string, VarDeclaration[]>();
+    for (const declaration of declarations) {
+      const list = byName.get(declaration.name) ?? [];
+      list.push(declaration);
+      byName.set(declaration.name, list);
     }
-    const last = fromProject[fromProject.length - 1];
-    origens[name] = list.some((entry) => entry.origem === "biblioteca")
-      ? last.evidencia + "; sobrescreve default de biblioteca"
-      : last.evidencia;
-  }
-  bibliotecaVars.sort();
-  const themeExtras = {};
-  if (Object.keys(origens).length) themeExtras.origens = origens;
-  if (bibliotecaVars.length) themeExtras.bibliotecaVars = bibliotecaVars;
-  const theme = hasLight && !hasDark
-    ? { claro: { ...base, ...claro }, escuro: { ...base }, padrao: "escuro", ...themeExtras }
-    : hasDark && !hasLight
-      ? { claro: { ...base }, escuro: { ...base, ...escuro }, padrao: "claro", ...themeExtras }
-      : hasLight && hasDark
-        ? { claro: { ...base, ...claro }, escuro: { ...base, ...escuro }, padrao: "claro", ...themeExtras }
-        : { claro: { ...base }, escuro: {}, padrao: "claro", ...themeExtras };
-  // Análise crua para o relatório: meta social, peso dos recursos
-  // e estatísticas do CSS (hover, reduced-motion, breakpoints).
-  const meta = {};
-  for (const element of document.querySelectorAll("meta")) {
-    const key = element.getAttribute("property") || element.getAttribute("name");
-    const content = element.getAttribute("content");
-    if (key && content) meta[key] = content;
-  }
-  const recursos = performance
-    .getEntriesByType("resource")
-    .map((entry) => ({
-      nome: entry.name,
-      tipo: entry.initiatorType || "outro",
-      bytes: entry.transferSize || entry.encodedBodySize || 0,
-    }));
-  let totalRules = 0, hoverRules = 0, reducedMotion = false;
-  const breakpoints = new Set();
-  const animations = new Set();
-  const countRules = (rules) => {
-    for (const rule of rules) {
-      if (rule.cssRules && !rule.selectorText) {
-        const condition = rule.conditionText || "";
-        if (condition.includes("prefers-reduced-motion")) reducedMotion = true;
-        for (const match of condition.matchAll(/(?:min|max)-width:\\s*([\\d.]+)px/g))
-          breakpoints.add(Number(match[1]));
-        if (rule.name && rule.type === 7) animations.add(rule.name);
-        countRules(rule.cssRules);
+
+    const buckets: Record<ThemeTarget, Record<string, string>> = {
+      base: {},
+      light: {},
+      dark: {},
+    };
+    const origins: Record<string, string> = {};
+    const libraryVars: string[] = [];
+    let hasLight = false;
+    let hasDark = false;
+
+    for (const [name, list] of byName) {
+      // Cascata: declaração sem layer vence declaração em layer,
+      // independente da ordem das folhas (ordenação estável).
+      const cascaded = [...list].sort(
+        (a, b) => (a.layer ? 0 : 1) - (b.layer ? 0 : 1),
+      );
+      const fromProject = cascaded.filter((entry) => !entry.fromLibrary);
+      if (!fromProject.length) {
+        libraryVars.push(name);
         continue;
       }
-      totalRules += 1;
-      if (rule.selectorText && rule.selectorText.includes(":hover"))
-        hoverRules += 1;
+      for (const entry of fromProject) {
+        buckets[entry.target][name] = entry.value;
+        if (entry.target === "light") hasLight = true;
+        if (entry.target === "dark") hasDark = true;
+      }
+      const winner = fromProject[fromProject.length - 1] as VarDeclaration;
+      origins[name] = list.some((entry) => entry.fromLibrary)
+        ? `${winner.evidence}; sobrescreve default de library`
+        : winner.evidence;
     }
-  };
-  for (const sheet of document.styleSheets) {
-    try { countRules(sheet.cssRules); } catch { /* cross-origin */ }
-  }
-  const raiz = convert(document.body, { hidden: false, clip: null });
-  // Fundo só no <html>: body transparente não vira frame preto.
-  if (raiz) {
-    const bodyBackground = raiz.estilos?.["background-color"];
-    if (!bodyBackground || bodyBackground === "transparent" || bodyBackground === "rgba(0, 0, 0, 0)") {
-      const htmlBackground = getComputedStyle(document.documentElement).backgroundColor;
-      if (htmlBackground && htmlBackground !== "transparent" && htmlBackground !== "rgba(0, 0, 0, 0)")
-        raiz.estilos["background-color"] = htmlBackground;
+    libraryVars.sort();
+
+    const extras: Partial<RouteCapture["theme"]> = {};
+    if (Object.keys(origins).length) extras.origins = origins;
+    if (libraryVars.length) extras.libraryVars = libraryVars;
+
+    // Só um lado declarado: o outro é a base pura e o padrão é o
+    // lado sem marcador. Nenhum lado: dark vazio.
+    if (hasLight && !hasDark) {
+      return {
+        light: { ...buckets.base, ...buckets.light },
+        dark: { ...buckets.base },
+        defaultMode: "dark",
+        ...extras,
+      };
     }
+    if (hasDark && !hasLight) {
+      return {
+        light: { ...buckets.base },
+        dark: { ...buckets.base, ...buckets.dark },
+        defaultMode: "light",
+        ...extras,
+      };
+    }
+    if (hasLight && hasDark) {
+      return {
+        light: { ...buckets.base, ...buckets.light },
+        dark: { ...buckets.base, ...buckets.dark },
+        defaultMode: "light",
+        ...extras,
+      };
+    }
+    return { light: { ...buckets.base }, dark: {}, defaultMode: "light", ...extras };
   }
-  return {
-    titulo: document.title,
-    raiz,
-    theme,
-    analise: {
+
+  // --- Análise crua para o relatório -----------------------------------------
+
+  function buildAnalysis(): NonNullable<RouteCapture["analysis"]> {
+    const meta: Record<string, string> = {};
+    for (const element of document.querySelectorAll("meta")) {
+      const key = element.getAttribute("property") || element.getAttribute("name");
+      const content = element.getAttribute("content");
+      if (key && content) meta[key] = content;
+    }
+
+    const resources = performance
+      .getEntriesByType("resource")
+      .map((entry) => {
+        const resource = entry as PerformanceResourceTiming;
+        return {
+          name: resource.name,
+          kind: resource.initiatorType || "outro",
+          bytes: resource.transferSize || resource.encodedBodySize || 0,
+        };
+      });
+
+    let rules = 0;
+    let hoverRules = 0;
+    let reducedMotion = false;
+    const breakpoints = new Set<number>();
+    const animations = new Set<string>();
+
+    const visitRules = (ruleList: CSSRuleList): void => {
+      for (const rule of ruleList) {
+        const group = rule as CSSGroupingRule & { name?: string };
+        const styleRule = rule as CSSStyleRule;
+        if (group.cssRules && !styleRule.selectorText) {
+          const condition = (rule as CSSMediaRule).conditionText || "";
+          if (condition.includes("prefers-reduced-motion")) reducedMotion = true;
+          for (const match of condition.matchAll(/(?:min|max)-width:\s*([\d.]+)px/g)) {
+            breakpoints.add(Number(match[1]));
+          }
+          // CSSRule.KEYFRAMES_RULE === 7.
+          if (group.name && rule.type === 7) animations.add(group.name);
+          visitRules(group.cssRules);
+          continue;
+        }
+        rules += 1;
+        if (styleRule.selectorText?.includes(":hover")) hoverRules += 1;
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try {
+        visitRules(sheet.cssRules);
+      } catch {
+        // Folha cross-origin: ilegível, fica de fora.
+      }
+    }
+
+    return {
       meta,
-      recursos,
+      resources,
       css: {
-        folhas: document.styleSheets.length,
-        regras: totalRules,
-        regrasHover: hoverRules,
-        reduzMovimento: reducedMotion,
+        sheets: document.styleSheets.length,
+        rules,
+        hoverRules,
+        reducedMotion,
         breakpoints: [...breakpoints].sort((a, b) => a - b),
-        animacoes: [...animations],
+        animations: [...animations],
       },
-    },
+    };
+  }
+
+  // --- Montagem --------------------------------------------------------------
+
+  const root = buildNode(document.body, { ancestorHidden: false, clip: null });
+  // Fundo só no <html>: body transparente não vira frame preto.
+  if (root && isTransparent(root.styles["background-color"])) {
+    const htmlBackground = getComputedStyle(document.documentElement).backgroundColor;
+    if (!isTransparent(htmlBackground)) {
+      root.styles["background-color"] = htmlBackground;
+    }
+  }
+
+  return {
+    title: document.title,
+    root: root as CaptureNode,
+    theme: buildTheme(collectDeclarations()),
+    analysis: buildAnalysis(),
   };
-})()`;
+}
 
 // Assenta a página antes de extrair: fontes prontas, rolagem até o
 // fim (dispara IntersectionObserver/.revela e lazy-load) e volta
 // para o topo. Sem isso o que está abaixo da dobra sai opacity 0.
-const SETTLE_PAGE = `(async () => {
-  try { await document.fonts.ready; } catch {}
+async function settlePage(): Promise<void> {
+  try {
+    await document.fonts.ready;
+  } catch {
+    // Sem Font Loading API: segue sem esperar fonte.
+  }
   const height = document.documentElement.scrollHeight;
   const step = Math.max(300, window.innerHeight * 0.8);
   for (let y = 0; y < height; y += step) {
@@ -583,43 +940,152 @@ const SETTLE_PAGE = `(async () => {
   }
   window.scrollTo(0, 0);
   await new Promise((resolve) => setTimeout(resolve, 350));
-})()`;
+}
 
 // Captura da base nasce fechada: menu/popover aberto (persistido
 // ou foco/hover residual) não vaza para o frame sem estado. Escape
 // pelo handler do site, popover pela API, gatilho aria-haspopup
 // ainda expandido recebe o clique de fechar. Dialog/details ficam.
-const RESET_BASE_STATE = `(async () => {
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  for (const target of [document.activeElement, document.body, document.documentElement]) {
+async function resetBaseState(): Promise<void> {
+  const wait = (ms: number): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+  const escapeTargets = [
+    document.activeElement,
+    document.body,
+    document.documentElement,
+  ];
+  for (const target of escapeTargets) {
     if (!target) continue;
-    for (const type of ["keydown", "keyup"])
-      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }));
+    for (const type of ["keydown", "keyup"]) {
+      target.dispatchEvent(
+        new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true }),
+      );
+    }
   }
-  document.documentElement.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  document.documentElement.dispatchEvent(
+    new MouseEvent("mouseout", { bubbles: true }),
+  );
   await wait(60);
+
   for (const element of document.querySelectorAll("[popover]")) {
-    try { if (element.matches(":popover-open")) element.hidePopover(); } catch {}
+    try {
+      if (element.matches(":popover-open")) {
+        (element as HTMLElement & { hidePopover(): void }).hidePopover();
+      }
+    } catch {
+      // Popover já fechado ou sem suporte: nada a fazer.
+    }
   }
-  for (const trigger of document.querySelectorAll('[aria-haspopup][aria-expanded="true"]')) {
-    try { trigger.click(); } catch {}
+  const expandedTriggers = document.querySelectorAll(
+    '[aria-haspopup][aria-expanded="true"]',
+  );
+  for (const trigger of expandedTriggers) {
+    try {
+      (trigger as HTMLElement).click();
+    } catch {
+      // Gatilho que não aceita clique programático: segue.
+    }
   }
   await wait(60);
-  try { document.activeElement?.blur?.(); } catch {}
+
+  try {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  } catch {
+    // Sem foco para tirar.
+  }
   window.scrollTo(0, 0);
   await wait(60);
-})()`;
+}
+
+// Serializa uma função autossuficiente (com argumento opcional em
+// JSON) para avaliação na página, igual nos dois transportes.
+function pageExpression<Arg>(
+  fn: (arg: Arg) => unknown,
+  arg?: Arg,
+): string {
+  return arg === undefined
+    ? `(${fn.toString()})()`
+    : `(${fn.toString()})(${JSON.stringify(arg)})`;
+}
+
+// Propriedades extras além das do modelo: layout de grid/flex e
+// quebra de texto que o destino precisa para posicionar.
+const EXTRA_PROPERTIES = [
+  "justify-items",
+  "align-content",
+  "grid-auto-flow",
+  "grid-auto-columns",
+  "grid-auto-rows",
+  "overflow-wrap",
+  "word-break",
+  "text-overflow",
+  "object-position",
+];
+
+const EXTRACT_EXPRESSION = pageExpression(extractPage, {
+  properties: [...CSS_PROPERTIES, ...EXTRA_PROPERTIES],
+});
+const SETTLE_EXPRESSION = pageExpression(settlePage);
+const RESET_EXPRESSION = pageExpression(resetBaseState);
+
+// ---------------------------------------------------------------------------
+// Transporte: o que muda entre Playwright e CDP
+// ---------------------------------------------------------------------------
 
 export interface Capturer {
   type: "playwright" | "cdp";
   capture(
     url: string,
-    size: { largura: number; altura: number },
+    size: { width: number; height: number },
   ): Promise<RouteCapture>;
   close(): Promise<void> | void;
 }
 
-// --- Playwright (dependência resolvida em runtime) ---
+// Superfície mínima que o pipeline exige de um motor de navegador:
+// navegar já no tamanho certo, avaliar expressão na página e
+// encerrar. Cada motor implementa isto do seu jeito.
+interface PageTransport {
+  navigate(url: string, size: { width: number; height: number }): Promise<void>;
+  evaluate<T>(expression: string): Promise<T>;
+  dispose(): Promise<void> | void;
+}
+
+// Pipeline único de captura, independente do motor.
+async function runCapture(
+  transport: PageTransport,
+  url: string,
+  size: { width: number; height: number },
+): Promise<RouteCapture> {
+  await transport.navigate(url, size);
+  await transport.evaluate(SETTLE_EXPRESSION);
+  await transport.evaluate(RESET_EXPRESSION);
+  const result = await transport.evaluate<RouteCapture>(EXTRACT_EXPRESSION);
+  if (!result?.root) throw new Error(`captureMode vazia em ${url}`);
+  return result;
+}
+
+// Base comum dos dois capturadores: só delega para o transporte.
+abstract class TransportCapturer implements Capturer {
+  abstract type: "playwright" | "cdp";
+  protected constructor(private readonly transport: PageTransport) {}
+
+  capture(
+    url: string,
+    size: { width: number; height: number },
+  ): Promise<RouteCapture> {
+    return runCapture(this.transport, url, size);
+  }
+
+  close(): Promise<void> | void {
+    return this.transport.dispose();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Playwright (dependência opcional, resolvida em runtime)
+// ---------------------------------------------------------------------------
+
 interface PlaywrightPage {
   setViewportSize(size: { width: number; height: number }): Promise<void>;
   goto(
@@ -629,10 +1095,12 @@ interface PlaywrightPage {
   evaluate(script: string): Promise<unknown>;
   close(): Promise<void>;
 }
+
 interface PlaywrightBrowser {
   newPage(): Promise<PlaywrightPage>;
   close(): Promise<void>;
 }
+
 interface PlaywrightModule {
   chromium: {
     launch(options: {
@@ -643,14 +1111,35 @@ interface PlaywrightModule {
   };
 }
 
-export class PlaywrightCapturer implements Capturer {
-  type = "playwright" as const;
-  private browser: PlaywrightBrowser;
-  private page: PlaywrightPage;
+class PlaywrightTransport implements PageTransport {
+  constructor(
+    private readonly browser: PlaywrightBrowser,
+    private readonly page: PlaywrightPage,
+  ) {}
 
-  private constructor(browser: PlaywrightBrowser, page: PlaywrightPage) {
-    this.browser = browser;
-    this.page = page;
+  async navigate(
+    url: string,
+    size: { width: number; height: number },
+  ): Promise<void> {
+    await this.page.setViewportSize({ width: size.width, height: size.height });
+    await this.page.goto(url, { waitUntil: "load", timeout: 30000 });
+  }
+
+  async evaluate<T>(expression: string): Promise<T> {
+    return (await this.page.evaluate(expression)) as T;
+  }
+
+  async dispose(): Promise<void> {
+    await this.page.close().catch(() => undefined);
+    await this.browser.close().catch(() => undefined);
+  }
+}
+
+export class PlaywrightCapturer extends TransportCapturer {
+  type = "playwright" as const;
+
+  private constructor(transport: PlaywrightTransport) {
+    super(transport);
   }
 
   static async open(): Promise<PlaywrightCapturer> {
@@ -663,6 +1152,7 @@ export class PlaywrightCapturer implements Capturer {
         "playwright não instalado (bun add -d playwright && playwright install chromium)",
       );
     }
+
     let browser: PlaywrightBrowser;
     try {
       const executable = process.env.BRIEFING_CHROME ?? process.env.CHROME_PATH;
@@ -678,114 +1168,51 @@ export class PlaywrightCapturer implements Capturer {
           "rode: playwright install chromium",
       );
     }
+
     const page = await browser.newPage();
-    return new PlaywrightCapturer(browser, page);
-  }
-
-  async capture(
-    url: string,
-    size: { largura: number; altura: number },
-  ): Promise<RouteCapture> {
-    await this.page.setViewportSize({
-      width: size.largura,
-      height: size.altura,
-    });
-    await this.page.goto(url, { waitUntil: "load", timeout: 30000 });
-    await this.page.evaluate(SETTLE_PAGE);
-    await this.page.evaluate(RESET_BASE_STATE);
-    const result = (await this.page.evaluate(EXTRACTOR)) as RouteCapture;
-    if (!result?.raiz) throw new Error(`captura vazia em ${url}`);
-    return result as RouteCapture & { raiz: CaptureNode };
-  }
-
-  async close(): Promise<void> {
-    await this.page.close().catch(() => undefined);
-    await this.browser.close().catch(() => undefined);
+    return new PlaywrightCapturer(new PlaywrightTransport(browser, page));
   }
 }
 
-// --- CDP direto no Chromium/Chrome da máquina ---
-interface CdpMessage {
+// ---------------------------------------------------------------------------
+// CDP direto no Chromium/Chrome da máquina
+// ---------------------------------------------------------------------------
+
+interface CdpResponse {
   id?: number;
   result?: Record<string, unknown>;
   error?: { message: string };
 }
 
-export class CdpCapturer implements Capturer {
-  type = "cdp" as const;
-  private process: ChildProcess;
-  private socket: WebSocket;
+// Conexão CDP mínima: requisição/resposta por id sobre WebSocket.
+// Eventos do protocolo (sem id) são ignorados — o pipeline espera
+// por tempo, não por evento.
+class CdpConnection {
   private nextId = 1;
-  private pending = new Map<number, (message: CdpMessage) => void>();
+  private readonly waiting = new Map<number, (response: CdpResponse) => void>();
 
-  private constructor(process: ChildProcess, socket: WebSocket) {
-    this.process = process;
-    this.socket = socket;
+  constructor(private readonly socket: WebSocket) {
     socket.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data)) as CdpMessage;
-      if (message.id && this.pending.has(message.id)) {
-        this.pending.get(message.id)?.(message);
-        this.pending.delete(message.id);
-      }
+      const response = JSON.parse(String(event.data)) as CdpResponse;
+      if (response.id === undefined) return;
+      this.waiting.get(response.id)?.(response);
+      this.waiting.delete(response.id);
     });
   }
 
-  static async open(binary: string): Promise<CdpCapturer> {
-    const port = await freePort();
-    const process = spawn(
-      binary,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        `--remote-debugging-port=${port}`,
-        "about:blank",
-      ],
-      { stdio: "ignore" },
-    );
-    const deadline = Date.now() + 15000;
-    let socketUrl: string | null = null;
-    while (Date.now() < deadline && !socketUrl) {
-      try {
-        const targets = (await (
-          await fetch(`http://127.0.0.1:${port}/json/list`)
-        ).json()) as { webSocketDebuggerUrl?: string }[];
-        socketUrl = targets[0]?.webSocketDebuggerUrl ?? null;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-    }
-    if (!socketUrl) {
-      process.kill();
-      throw new Error("navegador não abriu a porta de depuração");
-    }
-    const socket = new WebSocket(socketUrl);
-    await new Promise<void>((resolve, reject) => {
-      socket.addEventListener("open", () => resolve(), { once: true });
-      socket.addEventListener(
-        "error",
-        () => reject(new Error("CDP não conectou")),
-        { once: true },
-      );
-    });
-    const capturer = new CdpCapturer(process, socket);
-    await capturer.send("Page.enable");
-    return capturer;
-  }
-
-  private send(
+  request(
     method: string,
     params: Record<string, unknown> = {},
-  ): Promise<CdpMessage> {
+  ): Promise<CdpResponse> {
     const id = this.nextId++;
     return new Promise((resolve) => {
-      this.pending.set(id, resolve);
+      this.waiting.set(id, resolve);
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }
 
-  private async evaluate<T>(expression: string): Promise<T> {
-    const response = await this.send("Runtime.evaluate", {
+  async evaluate<T>(expression: string): Promise<T> {
+    const response = await this.request("Runtime.evaluate", {
       expression,
       returnByValue: true,
       awaitPromise: true,
@@ -794,29 +1221,102 @@ export class CdpCapturer implements Capturer {
     return result?.value as T;
   }
 
-  async capture(
-    url: string,
-    size: { largura: number; altura: number },
-  ): Promise<RouteCapture> {
-    await this.send("Emulation.setDeviceMetricsOverride", {
-      width: size.largura,
-      height: size.altura,
-      deviceScaleFactor: 1,
-      mobile: size.largura < 600,
-    });
-    await this.send("Page.navigate", { url });
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    await this.evaluate(SETTLE_PAGE);
-    await this.evaluate(RESET_BASE_STATE);
-    const result = await this.evaluate<RouteCapture>(EXTRACTOR);
-    if (!result?.raiz) {
-      throw new Error(`captura vazia em ${url}`);
-    }
-    return result as RouteCapture & { raiz: CaptureNode };
-  }
-
   close(): void {
     this.socket.close();
-    this.process.kill();
+  }
+}
+
+class CdpTransport implements PageTransport {
+  constructor(
+    private readonly browserProcess: ChildProcess,
+    private readonly connection: CdpConnection,
+  ) {}
+
+  async navigate(
+    url: string,
+    size: { width: number; height: number },
+  ): Promise<void> {
+    await this.connection.request("Emulation.setDeviceMetricsOverride", {
+      width: size.width,
+      height: size.height,
+      deviceScaleFactor: 1,
+      mobile: size.width < 600,
+    });
+    await this.connection.request("Page.navigate", { url });
+    // Sem evento de load assinado: espera fixa pela navegação.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+
+  evaluate<T>(expression: string): Promise<T> {
+    return this.connection.evaluate<T>(expression);
+  }
+
+  dispose(): void {
+    this.connection.close();
+    this.browserProcess.kill();
+  }
+}
+
+// Sobe o navegador headless e espera a porta de depuração responder
+// com o alvo da aba inicial.
+async function launchHeadlessBrowser(
+  binary: string,
+): Promise<{ browserProcess: ChildProcess; socketUrl: string }> {
+  const port = await freePort();
+  const browserProcess = spawn(
+    binary,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      `--remote-debugging-port=${port}`,
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    try {
+      const targets = (await (
+        await fetch(`http://127.0.0.1:${port}/json/list`)
+      ).json()) as { webSocketDebuggerUrl?: string }[];
+      const socketUrl = targets[0]?.webSocketDebuggerUrl;
+      if (socketUrl) return { browserProcess, socketUrl };
+    } catch {
+      // Porta ainda não abriu: tenta de novo até o prazo.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+
+  browserProcess.kill();
+  throw new Error("browser não abriu a porta de depuração");
+}
+
+function connectSocket(socketUrl: string): Promise<WebSocket> {
+  const socket = new WebSocket(socketUrl);
+  return new Promise((resolve, reject) => {
+    socket.addEventListener("open", () => resolve(socket), { once: true });
+    socket.addEventListener(
+      "error",
+      () => reject(new Error("CDP não conectou")),
+      { once: true },
+    );
+  });
+}
+
+export class CdpCapturer extends TransportCapturer {
+  type = "cdp" as const;
+
+  private constructor(transport: CdpTransport) {
+    super(transport);
+  }
+
+  static async open(binary: string): Promise<CdpCapturer> {
+    const { browserProcess, socketUrl } = await launchHeadlessBrowser(binary);
+    const socket = await connectSocket(socketUrl);
+    const connection = new CdpConnection(socket);
+    await connection.request("Page.enable");
+    return new CdpCapturer(new CdpTransport(browserProcess, connection));
   }
 }

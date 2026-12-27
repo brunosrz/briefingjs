@@ -37,13 +37,13 @@ export interface StageOneResult {
   limitations: string[];
 }
 
-export function countTreeNodes(node: { filhos?: unknown[] }): number {
+export function countTreeNodes(node: { children?: unknown[] }): number {
   return (
     1 +
-    (node.filhos ?? []).reduce<number>(
+    (node.children ?? []).reduce<number>(
       (sum, child) =>
         sum +
-        countTreeNodes(child as { filhos?: unknown[] }),
+        countTreeNodes(child as { children?: unknown[] }),
       0,
     )
   );
@@ -77,7 +77,7 @@ export async function runStageOneParserBuild(
         baseUrl,
         route,
         cssSource,
-        breakpoints.map((bp) => ({ largura: bp.width, altura: bp.height })),
+        breakpoints.map((bp) => ({ width: bp.width, height: bp.height })),
       );
       captures.forEach((capture, index) => {
         const bp = breakpoints[index];
@@ -87,23 +87,23 @@ export async function runStageOneParserBuild(
           breakpoint: bp.name,
           width: bp.width,
           height: bp.height,
-          nodeCount: countTreeNodes(capture.raiz),
-          title: capture.titulo,
+          nodeCount: countTreeNodes(capture.root),
+          title: capture.title,
         });
         themeTokens = {
           light: Math.max(
             themeTokens.light,
-            Object.keys(capture.theme.claro ?? {}).length,
+            Object.keys(capture.theme.light ?? {}).length,
           ),
           dark: Math.max(
             themeTokens.dark,
-            Object.keys(capture.theme.escuro ?? {}).length,
+            Object.keys(capture.theme.dark ?? {}).length,
           ),
         };
       });
     } catch (error) {
       limitations.push(
-        `etapa 1 (parser): rota ${route} não deduziu sem Chromium (${error instanceof Error ? error.message : String(error)}); etapa 2 corrige pelo gabarito`,
+        `etapa 1 (parser): route ${route} não deduziu sem Chromium (${error instanceof Error ? error.message : String(error)}); etapa 2 corrige pelo reference`,
       );
     }
   }
@@ -132,11 +132,11 @@ export function polishAgainstGabarito(
     );
     if (!match) {
       corrections.push(
-        `${screen.breakpoint}: etapa 1 deduziu ${screen.nodeCount} nós sem tela correspondente no gabarito`,
+        `${screen.breakpoint}: etapa 1 deduziu ${screen.nodeCount} nós sem screen correspondente no reference`,
       );
     } else if (Math.abs(match.nodeCount - screen.nodeCount) > 0) {
       corrections.push(
-        `${screen.breakpoint}: parser ${screen.nodeCount} nós × gabarito Chromium ${match.nodeCount} nós — geometria final corrigida pelo gabarito`,
+        `${screen.breakpoint}: parser ${screen.nodeCount} nós × reference Chromium ${match.nodeCount} nós — geometria final corrigida pelo reference`,
       );
     }
   }

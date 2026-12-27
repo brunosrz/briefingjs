@@ -7,14 +7,14 @@
 > o briefingjs roda junto, na mesma rodada, usando o motor —
 > buildando também para Figma como **saída adicional**. Nada aqui
 > substitui, desvia ou quebra o build original. Se o briefingjs
-> falhar, a falha é isolada e declarada no manifesto; o build de
+> falhar, a falha é isolada e declared no manifesto; o build de
 > produção não cai por causa dele, salvo pedido explícito
 > (`failOnError`).
 
 Foco do primeiro pacote: **HTML/CSS/JS vanilla** e
 **Vite+TanStack+Nitro**. Os demais motores são detectados e rodam
 pelo runner genérico (build + artefato servido), sem encaixe
-próprio provado ainda — limitação declarada, não promessa.
+próprio provado ainda — limitação declared, não promessa.
 
 **Figma real provado no lab html em 2026-12-26** (quinta rodada:
 [https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html](https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html)).
@@ -29,7 +29,7 @@ emissão em questão ser reimportada e registrada.
 briefingjs/                     pacote npm único, instalação global
   src/
     cli/        init / doctor / build / validate (bin briefingjs)
-    core/       contracts.ts (contratos) + graph.ts (bundle-grafo)
+    core/       contracts.ts (contratos) + graph.ts (bundle-graph)
                 theme.ts / security.ts (metade B)
     builders/   encaixe por motor: nitro.ts (plugin + runner +
                 pipeline), vite.ts, next.ts
@@ -57,7 +57,7 @@ navegador/VS Code/Figma são pra depois, fora do pacote npm.
 briefingjs build [pasta]     # build normal intacto + Figma junto
 briefingjs init [pasta]      # descobre e grava briefingjs.json
 briefingjs doctor [pasta]    # diagnóstico legível, exit code honesto
-briefingjs validate [pasta]  # comparador sobre artefatos existentes
+briefingjs validate [pasta]  # comparador sobre artifacts existentes
 ```
 
 `build` faz, por site: descoberta/config → **build real do
@@ -173,7 +173,7 @@ mudança incompatível sobe a versão com migração ou recusa legível):
   `Breakpoint` (padrões mobile/tablet/wide/wide).
 - `BundleGraph`: entidades `tela|no|componente|token|asset` com
   id estável, `name`, `provenance {source, builder, route?}`,
-  edges `contem|instancia-de|usa-token|usa-asset`, `theme`,
+  edges `contem|instance-de|usa-token|usa-asset`, `theme`,
   `counts` e `manifest {builder, site, figmaReal: "not-proved",
 generatedAt, routes, capture, counts, limitations}`.
 - `Gabarito`: captura separada do artefato de produção
@@ -181,7 +181,7 @@ generatedAt, routes, capture, counts, limitations}`.
   comparador casar nó a nó), com `provenance` declarando que veio
   do build de produção servido.
 - `CompareReport`/`Divergence`: gates por comparador, achados
-  acionáveis (nó, rota, breakpoint, campo, esperado, obtido, onde
+  acionáveis (nó, rota, breakpoint, campo, expected, obtido, onde
   corrigir), `figmaRealNote` com a frase obrigatória.
 - Taxonomia de erro: `BriefingError` com código estável
   (`CONFIG_INVALID`, `BUILDER_UNKNOWN`, `BUILD_FAILED`,
@@ -195,7 +195,7 @@ Identidade estável (`src/core/graph.ts`): hash determinístico de
 Mesma página, mesmo nó, mesmo id entre rodadas — é a cola entre
 gabarito, grafo, `.fig` e comparador. Não é identidade semântica
 de fonte (isso exige instrumentação no build — pergunta aberta):
-se o DOM muda de estrutura, o id muda junto, declaradamente.
+se o DOM muda de estrutura, o id muda junto, declaredmente.
 
 ## Runner de produção (`src/builders/`)
 
@@ -217,17 +217,16 @@ grafo → `emitAll` → `compareAll` → manifesto fundido).
 Override manual sempre ganha: `buildCommand`, `startCommand`
 (PORT/HOST no ambiente) e `outputDir` na config. Artefato não
 encontrado = `ARTIFACT_MISSING` legível, nunca servidor de
-desenvolvimento disfarçado de produção. A captura reusa a base
-antiga (`old/builder/src`: navegador, imagens, componentes,
-biblioteca) — mas sobre o artefato de produção, não sobre dev
-server, que era o flagra da issue.
+desenvolvimento disfarçado de produção. A captura vive em `src/capture/` (navegador, imagens) e
+`src/core/` (componentes, biblioteca), sobre o artefato de
+produção, não sobre dev server, que era o flagra da issue.
 
 Theme com origem e uso: o pipeline lê o CSS fonte do projeto
 (`collectCssSources`, sem `node_modules`/output) e classifica os
-tokens do grafo (`enrichThemeFromCss`: declarado no CSS do
+tokens do grafo (`enrichThemeFromCss`: declared no CSS do
 projeto = `project`, uso = `var(--x)` no fonte) e passa as fontes
 pro `emitAll`. Token sem declaração no fonte fica marcado como
-origem não comprovada — é o que impede contagem absurda de passar
+origem não comprovada — é o que impede count absurda de passar
 calada.
 
 ## Gabarito e comparador
@@ -239,22 +238,22 @@ decodificado: geometria, texto, estilo normalizado, cor/token/
 theme, imagem/SVG, componente/instância, contagens, diff de
 screenshot por seção/breakpoint (o pipeline captura viewport nos
 drivers Playwright/CDP e alimenta par de determinismo rotulado —
-mesma tela, duas capturas — mais renders externos declarados em
+mesma tela, duas capturas — mais renders externos declareds em
 `screenshotRenders`; regiões divergentes ligadas aos nós), gate
-`prova-txt` parseando as declarações da prova emitida contra
+`proof-txt` parseando as declarações da prova emitida contra
 gabarito/grafo sem regenerar (ausência = limitação), `.fig` nó a
 nó estrutural com `fig-node-map.json` guid→graphId (não-casado =
 limitação, divergência de casado = falha) e o gate Figma real em
 limitação enquanto esta emissão não for reimportada. A emissão
-roda em quarentena: varredura de segredo enxerga o decodificado
+roda em quarantine: varredura de segredo enxerga o decodificado
 (`.fig` via `lerFig`, `.aco` UTF-16BE, PDF `Tj`, JPG fonte+
 metadado) sobre o conjunto completo com `scannedPaths` conferido,
-e achado bloqueante (segredo ou asset sem procedência declarada
+e achado bloqueante (segredo ou asset sem procedência declared
 em `sites[].assets[]`) não promove artefato pro destino; CLI sai
 
 1. `palette.jpg` é opt-in fora do núcleo. Cada gate declara tolerância e
    justificativa (`COMPARE_TOLERANCES`); o relatório é ordenado por
-   gravidade e aponta nó, rota, breakpoint, seção, estado, esperado,
+   gravidade e aponta nó, rota, breakpoint, seção, estado, expected,
    obtido, diferença e onde corrigir. Mutação plantada é obrigatória
    pra provar o validador: as 8 da issue, as extras (texto
    transbordando, estilo, sobreposição, seção inflada...) e as de
@@ -315,7 +314,7 @@ fixture com evidência (célula sem prova recente desce de nível):
   `argv[1]` sem resolver o symlink do bin instalado (saía 0 sem
   executar) somada a imports `.ts` no `src`; corrigido com
   `realpathSync` e specifiers `.js`, com regressão em
-  `tests/bin-compilado.test.mjs`.
+  `tests/compiled-bin.test.mjs`.
 - Componente ainda é detecção por repetição de subárvore, com
   nome genérico frequente — identidade semântica da fonte é
   trabalho futuro (instrumentação no build). O comparador reprova
@@ -323,7 +322,7 @@ fixture com evidência (célula sem prova recente desce de nível):
 - Token de biblioteca (Tailwind etc.) entra na captura; a
   classificação separa origem, mas o grafo ainda carrega todos —
   filtrar emissão por origem é decisão pendente.
-- `themes`/`locales` na config são aceitos e declarados, mas a
+- `themes`/`locales` na config são aceitos e declareds, mas a
   captura multi-tema/idioma ainda não roda: captura o padrão do
   site e registra a limitação.
 - Rotas: config ou descoberta da base antiga; no lab tanstack só
@@ -334,14 +333,14 @@ fixture com evidência (célula sem prova recente desce de nível):
   no motor provado. Segundo encaixe provado é pergunta aberta.
 - Diff de screenshot é alimentado pelo par de determinismo da
   captura (rotulado, não é site × export) e por renders externos
-  declarados; fidelidade site × export sem render declarado segue
+  declareds; fidelidade site × export sem render declared segue
   limitação. Animações,
   traduções, Monaco/xterm/PDF renderizados e captura multi-tema/
   idioma/estado seguem sem prova — detalhe no checklist.
 - Playwright é dependência do pacote, mas o Chromium é
   **instalação explícita** (`playwright install chromium`), sem
   postinstall mágico; `doctor` diagnostica e Chromium do sistema
-  via CDP é caminho declarado (`BRIEFING_CHROME`).
+  via CDP é caminho declared (`BRIEFING_CHROME`).
 
 ## Padrões seguros (perguntas abertas da issue §11)
 
@@ -349,7 +348,7 @@ Enquanto o Bruno não decide, vale o padrão seguro:
 
 1. **Lentidão no build**: opt-in (CLI ou plugin explícito),
    orçamento é o da captura; nada roda sozinho em build alheio.
-2. **Falha da emissão**: isolada e declarada no manifesto, nunca
+2. **Falha da emissão**: isolada e declared no manifesto, nunca
    sucesso vendido como prova Figma; derruba o build só com
    `failOnError` explícito. Na CLI, comparador reprovado sai 1.
 3. **Ordem de stacks**: Nitro/Vite primeiro, vanilla junto;
@@ -371,10 +370,10 @@ Enquanto o Bruno não decide, vale o padrão seguro:
 ## Segurança como fronteira
 
 O briefingjs executa código do projeto (build dele) — isso é o
-desenho, declarado. Ele não escreve dentro do artefato do motor
-(só o manifesto adicional no modo plugin e a pasta de saída
+desenho, declared. Ele não escreve dentro do artefato do motor
+(só o manifesto adicional no mode plugin e a pasta de saída
 Figma), não sobe dev server fingindo produção e não captura sem
-navegador fingindo fidelidade. Varredura de segredo nos artefatos
+navegador fingindo fidelidade. Varredura de segredo nos artifacts
 gerados (incluindo binário `.fig` em `scanArtifacts`) e licença
 de asset bloqueando redistribuição sem origem conhecida são da
 metade B (`src/core/security.ts` + emissão); export não pode vazar

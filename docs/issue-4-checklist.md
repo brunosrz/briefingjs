@@ -30,8 +30,7 @@ seguro aplicado enquanto não decide).
   encaixe provado; o resto é runner genérico. Matriz em
   `docs/COMPATIBILIDADE.md`.
 - [ ] Caminho de volta Figma → código a partir do espelho — não
-      implementado nesta rodada (plugin antigo em `old/figma/` é
-      base, não entrega).
+      implementado nesta rodada.
 - [x] Código como fonte da verdade, Figma como espelho —
       desenho e comparador com gabarito (`src/compare/compare.ts`).
 
@@ -47,9 +46,8 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
       do escopo agora, pasta não criada (correto pelo desenho).
 - [x] Nome briefingjs (briefing ao contrário, a partir do
       código) — renomeação no PR #5, comentário na issue.
-- [x] Código antigo em `old/` como referência/peças — `old/builder`,
-      `old/figma`; emissão reusa a base por import dinâmico
-      (`src/emit/emit.ts`).
+- [x] Código antigo removido; captura e emissão refeitas em
+      `src/capture/` e `src/emit/` (PR #13).
 
 ## §2 O flagra — problemas que tinham que sumir
 
@@ -62,7 +60,7 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
   continua não provada** e o relatório diz isso literalmente.
 - [x] "Validador aceitava 1269/1269" — theme com origem/uso e
       sanidade que reprova sem fonte/dedupe/uso
-      (`src/core/theme.ts`, mutação `contagem-absurda-1269`,
+      (`src/core/theme.ts`, mutação `count-absurda-1269`,
       `tests/briefingjs.test.mjs`).
 - [x] "Prova nem media o site (fetch)" — captura renderizada com
       navegador exigido sobre o artefato de produção; sem navegador,
@@ -76,7 +74,7 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
   (`inspectFigPaints`); na base `7530b9e`, `boundToVariable: 0`.
 - [ ] Animações/transições capturadas — não provado.
 - [ ] Traduções (PT/EN) capturadas — `themes`/`locales` na config
-      são aceitos e declarados, captura multi-tema/idioma não roda.
+      são aceitos e declareds, captura multi-tema/idioma não roda.
 - [ ] Monaco/xterm/PDF renderizados no export — sem prova nesta
       rodada (conteúdo JS pode sair vazio na captura).
 - [~] Página por rota/tema/idioma/estado — rota `/` × 4
@@ -88,18 +86,18 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
 ## §3 Base aproveitável
 
 - [x] Layout do emissor + captura Playwright + `--exigir-navegador`
-      (PR #2) reusados via `old/builder/src`.
+      (PR #2), refeitos em `src/capture/` e `src/emit/`.
 - [x] Codec `.fig` (Kiwi/ZIP pelo diretório central) com
-      round-trip consistente — `old/builder/src/{kiwi,fig,fig-bundle}.ts`,
+      round-trip consistente — `src/emit/{kiwi,fig-file,fig-bundle}.ts`,
       `docs/FIG.md`. Ressalva: Figma real não provado.
 - [x] Paleta exportada (figma-colors/aco/sketchpalette/svg/pdf/
-      jpg) — `emitAll` grava `paleta/`; teste em
+      jpg) — `emitAll` grava `palette/`; teste em
       `tests/briefingjs.test.mjs`.
 - [x] Relatório de análise `.md`/`.pdf` — `emitAll`.
 - [x] Labs como régua: html e tanstack prontos e iguais em
       conteúdo; demais stacks aguardando (só README/package.json).
-- [~] Plugin do Figma como caminho de importação — base em
-  `old/figma/`, importação completa não provada no Figma real.
+- [~] Plugin do Figma como caminho de importação — não provado
+  no Figma real.
 
 ## §4 Encaixe no Nitro (tabela da issue)
 
@@ -119,7 +117,7 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
       (`src/core/graph.ts`), sem instrumentação no código do usuário.
 - [~] Manifesto como artefato do build — `briefingjs-manifest.json`
   na saída Figma e manifesto adicional ao lado do artefato no
-  modo plugin; módulo virtual no `nitro.vfs` não usado.
+  mode plugin; módulo virtual no `nitro.vfs` não usado.
 - [~] "Figma" como alvo: `.output/figma/` — emite na pasta de
   saída configurada (`export/<nome>/` por padrão) na raiz
   intacto, não dentro de `.output/`.
@@ -137,7 +135,7 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
 Camadas de verdade:
 
 - [x] 1. Verdade renderizada (gabarito separado, build real
-      servido) — `gabarito.json`, proveniência declarada; gabarito
+      servido) — `reference.json`, proveniência declared; gabarito
       sem proveniência de build vira limitação.
 - [x] 2. Bundle JSON/grafo com identidade estável e proveniência
       — `src/core/graph.ts`, `BundleGraph` em contracts.
@@ -154,7 +152,7 @@ Camadas de verdade:
 Correções do desenho:
 
 - [x] Gabarito é artefato separado, bundle não é gabarito de si.
-- [x] Sanidade não é número mágico: contagem bate com fonte,
+- [x] Sanidade não é número mágico: count bate com fonte,
       dedupe, uso e origem ou reprova (theme e contagens).
 - [x] Mutação obrigatória: 8 da issue pegas apontando o nó
       (`mutations()`/`runMutations()`, `tests/briefingjs.test.mjs`):
@@ -168,7 +166,7 @@ Correções do desenho:
   liga gabarito/grafo/comparador; fonte (instrumentação) e nó no
   Figma importado abertos.
 
-Comparadores (gate + tolerância declarada em `COMPARE_TOLERANCES`):
+Comparadores (gate + tolerância declared em `COMPARE_TOLERANCES`):
 
 - [x] Geometria: x/y/largura/altura ±2px, contenção, transbordo,
       vazamento, sobreposição nova entre irmãos, seção inflada.
@@ -176,16 +174,16 @@ Comparadores (gate + tolerância declarada em `COMPARE_TOLERANCES`):
       cor no gate estilo.
 - [x] Estilo/CSS normalizado no subconjunto emitido; propriedade
       prometida ausente reprova.
-- [x] Cor/token/theme: valor por modo, origem, uso, sanidade.
+- [x] Cor/token/theme: valor por mode, origem, uso, sanidade.
 - [x] Imagem/SVG: hash, src, dimensões.
 - [x] Componente/instância: nome genérico reprova, variante,
       mestre × mediana das instâncias.
-- [x] Contagens plausíveis: componentes/imagens/SVGs/textos,
+- [x] Contagens plausíveis: componentes/imagens/SVGs/texts,
       id duplicado, nó faltando/sobrando.
 - [x] Equivalência semântica entre stacks html×tanstack:
       `compareStacks()` casa por rota/breakpoint+texto/imagem/
-      componente/seção (não por id), textos/imagens/tokens de projeto
-      iguais, geometria ±2px, contagens dentro de 5% declarado,
+      componente/seção (não por id), texts/imagens/tokens de projeto
+      iguais, geometria ±2px, contagens dentro de 5% declared,
       divergência = falha acionável; mutações de equivalência em
       `runEquivalenceMutations()` + `tests/compare-area.test.mjs`.
       [~] Rodar sobre os bundles reais dos dois labs e zerar a
@@ -193,20 +191,20 @@ Comparadores (gate + tolerância declarada em `COMPARE_TOLERANCES`):
       (nós 2396×3177, theme 13×1670) e o comparador reprova — é o
       flagra funcionando, não equivalência provada.
 - [x] Screenshot/diff por seção/breakpoint: `diffScreenshots()`
-      com tolerância declarada (canal ±8/255, ≤0,1% dos pixels),
+      com tolerância declared (canal ±8/255, ≤0,1% dos pixels),
       regiões divergentes ligadas aos nós responsáveis; sem render
-      reproduzível, gate limitation declarada. Captura no pipeline
+      reproduzível, gate limitation declared. Captura no pipeline
       (Playwright/CDP) alimenta par de determinismo rotulado +
-      renders externos declarados (`screenshotRenders`, PNG
+      renders externos declareds (`screenshotRenders`, PNG
       decodificado por decoder próprio); site × export sem render
-      declarado segue limitação.
+      declared segue limitação.
 - [x] Gates passa/falha/limitação com tolerância + justificativa
       escritas; relatório JSON + markdown ordenado por gravidade com
-      nó, rota, breakpoint, seção, estado, esperado, obtido, diferença
+      nó, rota, breakpoint, seção, estado, expected, obtido, diferença
       e onde corrigir (`renderCompareMarkdown`).
 - [~] Onde roda: CI/local rodam captura/bundle/prova/`.fig`/
   comparadores/mutação nos testes; diff de screenshot alimentado
-  pelo determinismo da captura e por renders externos declarados;
+  pelo determinismo da captura e por renders externos declareds;
   Figma real provado no lab html em 2026-12-26, reimportação de
   cada emissão manual/registrada.
 
@@ -230,8 +228,8 @@ Critério de pronto do comparador (§10):
   projetos não provados. Sem postinstall mágico.
 - [~] Espera por estabilidade de layout em vez de rede quieta —
   captura da base antiga assenta a página; critério formal de
-  estabilidade com tolerância/janela declarada não é gate.
-- [ ] Animação congelada em estado final declarado / região não
+  estabilidade com tolerância/janela declared não é gate.
+- [ ] Animação congelada em estado final declared / região não
       determinística marcada — não provado.
 - [~] Caixa de texto com quebra real, ordem de pintura, foco/hover
   como estado, mapa de limitação por nó (pseudo/shadow/iframe/
@@ -240,12 +238,12 @@ Critério de pronto do comparador (§10):
 - [ ] Determinismo como prova (rodada repetida equivalente, CI com
       repetição curta) — não implementado como gate.
 - [x] Fetch degradado só rotulado sem fidelidade — captura exige
-      navegador e falha alto; `capture: "fetch"` fica declarado no
+      navegador e falha alto; `capture: "fetch"` fica declared no
       manifesto quando é o caso.
 
 ## §7 Theme como entidade
 
-- [x] Origem/uso/modo por token; separação projeto/biblioteca/
+- [x] Origem/uso/mode por token; separação projeto/biblioteca/
       sem-token (`src/core/theme.ts`).
 - [~] Formato canônico primeiro, exports derivados — `theme.json`
   - paleta derivada; JPG continua na paleta (fora do núcleo é
@@ -273,7 +271,7 @@ Critério de pronto do comparador (§10):
 - [x] Matriz de compatibilidade gerada de fixture com evidência:
       `generateCompatibilityMatrix()` + `renderCompatibilityMarkdown()`
       em `src/core/contracts.ts`; célula sem prova recente (janela
-      declarada de 90 dias) desce de nível sozinha; retrato em
+      declared de 90 dias) desce de nível sozinha; retrato em
       `docs/COMPATIBILIDADE.md`, teste em
       `tests/compare-area.test.mjs`.
 
@@ -281,9 +279,8 @@ Critério de pronto do comparador (§10):
 
 - [x] Manter: labs régua, codec Kiwi/`.fig`, núcleo de emissão,
       testes/fixtures, docs, captura com navegador como gabarito,
-      paleta/relatório/prova regenerados do modelo.
-- [~] Manter plugin do Figma — base em `old/figma/`, sem prova no
-  Figma real.
+      palette/relatório/prova regenerados do modelo.
+- [~] Manter plugin do Figma — sem prova no Figma real.
 - [x] Rebaixar: orquestração externa como motor, detecção
       heurística como verdade, fetch como caminho normal, validador
       por regex como auditoria, CLI como entrada principal (CLI é
@@ -292,7 +289,7 @@ Critério de pronto do comparador (§10):
   rebaixado a provisório e reprovado pelo comparador; substituto
   semântico aberto.
 - [x] Refazer: núcleo agnóstico com contratos, encaixe fino
-      Nitro/Vite, bundle-grafo versionado com proveniência/identidade,
+      Nitro/Vite, bundle-graph versionado com proveniência/identidade,
       gabarito separado, comparador com mutação e equivalência entre
       stacks, theme do modelo canônico.
 - [~] Orquestração dos labs (SConstruct/prova) pela arquitetura
@@ -308,7 +305,7 @@ Critério de pronto do comparador (§10):
   números medidos como documento próprio, não.
 - [x] PR 1 encaixe Nitro mínimo provado em build/prerender —
       plugin + hook `compiled` provados no lab (PR #8).
-- [x] PR 2 núcleo agnóstico: bundle-grafo versionado com
+- [x] PR 2 núcleo agnóstico: bundle-graph versionado com
       identidade e proveniência consumindo o encaixe.
 - [x] PR 3 gabarito separado + comparador com mutação obrigatória.
 - [~] PR 4 emissão `.fig` conferida contra o gabarito — conferida
@@ -330,7 +327,7 @@ Critério de pronto do comparador (§10):
 - [?] 1. Lentidão adicional aceitável — padrão: opt-in, nada roda
   sozinho em build alheio.
 - [?] 2. Emissão Figma falhar sem derrubar build — padrão: falha
-  isolada declarada; `failOnError` opt-in; CLI com comparador
+  isolada declared; `failOnError` opt-in; CLI com comparador
   reprovado sai 1.
 - [?] 3. Segundo motor provado depois de Nitro/Vite — aberto.
 - [?] 4. Plugin oficial × complementar — padrão: complementar via
@@ -358,7 +355,7 @@ Critério de pronto do comparador (§10):
 - [x] Global, fora do projeto brifado: não entra no
       `package.json`/`node_modules` dele; bin compilado instalado
       provado pelo symlink (commit `7530b9e`,
-      `tests/bin-compilado.test.mjs`).
+      `tests/compiled-bin.test.mjs`).
 - [x] Executa código do projeto (roda o builder dele) e gera a
       exportação + `briefingjs.json` na raiz.
 - [x] Primeira vez descobre sozinho e grava; depois lê a config e
@@ -388,7 +385,7 @@ Critério de pronto do comparador (§10):
 - Lab tanstack: build normal `.output` intacto + Figma junto, 16
   telas, comparador sem divergência de erro, theme 13/13 de projeto
   com 1663 variáveis de biblioteca separadas, 1258 paints ligados.
-- Equivalência html×tanstack: textos, imagens, tokens e componentes
+- Equivalência html×tanstack: texts, imagens, tokens e componentes
   batem; geometria/estilo divergem entre os labs reais (flagra do
   comparador, divergência dos labs, não equivalência zerada).
 - Figma real: **importou, variáveis reprovadas** em 2026-12-26.
@@ -397,36 +394,36 @@ Critério de pronto do comparador (§10):
   (16 frames, 5 componentes), mas painel Variáveis vazio e
   frames claro escuros: `key`/`assetRef` são endereço de
   biblioteca publicada, variável local é só `guid`. Corrigido
-  no formato do exportador provado (FigCraft) + modo explícito
+  no formato do exportador provado (FigCraft) + mode explícito
   por frame (`variableModeBySetMap`), regressão em
   `tests/theme.test.mjs`.
-- Figma real, terceira rodada: variáveis/modos OK, **fundo
+- Figma real, terceira rodada: variáveis/modes OK, **fundo
   reprovado pelo Bruno** — frame claro com fundo preto fixo do
   body/instância cobrindo o `#FAFAFA`. Causa: `fill`/`stroke`
   computados padrão de todo HTML (`rgb(0,0,0)`/`1px`) aplicados
   em qualquer tag, sobrescrevendo `background-color` e
   inventando borda. Corrigido: fill/stroke só em forma SVG,
   transparente sem paint, borda só com estilo+largura reais,
-  casamento cor→token pelo modo da tela; regressão em
+  casamento cor→token pelo mode da tela; regressão em
   `tests/theme.test.mjs`. Reimportação conferindo fundo
   claro/escuro pendente naquela rodada.
 - Figma real, quarta rodada: fundo e variáveis OK, **tema
   invertido reprovado** — título branco no claro/preto no
-  escuro, cards brancos nos dois modos. Causa: modelo capturado
+  escuro, cards brancos nos dois modes. Causa: modelo capturado
   na tela clara emitido assumindo o padrão escuro, casamento só
   por valor (`#18181b`→`surface`, card literal). Corrigido:
-  `temaModelo` na detecção, casamento por papel + par de modos,
+  `temaModelo` na detecção, casamento por papel + par de modes,
   cor constante entre temas literal, texto com fundo vira
-  frame+texto, contraste por modo no comparador (texto
+  frame+texto, contraste por mode no comparador (texto
   invisível = erro). Lab html: comparador sem divergência,
   título em `text`, cards em `surface`. Lab tanstack: 1 falha
   fiel à captura (aba do editor invisível no claro do próprio
   site).
 - Figma real, quinta rodada: **PASSOU** em 2026-12-26 —
   https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html importado nos Rascunhos; título legível escuro no
-  claro e claro no escuro, cards acompanhando o modo, troca de
-  modo do frame recolorindo fundo+textos+cards, gráfico visível
-  nos dois modos, coleção Theme com modos Claro/Escuro. Meta da
+  claro e claro no escuro, cards acompanhando o mode, troca de
+  mode do frame recolorindo fundo+texts+cards, gráfico visível
+  nos dois modes, coleção Theme com modes Claro/Escuro. Meta da
   issue fechada no implementável; resta merge do Bruno e
   decisões §11 nos padrões seguros.
 

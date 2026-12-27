@@ -19,11 +19,11 @@ import {
 
 function fixture(arquivos) {
   const root = mkdtempSync(join(tmpdir(), "briefing-detect-"));
-  for (const [nome, conteudo] of Object.entries(arquivos)) {
-    const caminho = join(root, nome);
-    mkdirSync(join(caminho, ".."), { recursive: true });
+  for (const [name, conteudo] of Object.entries(arquivos)) {
+    const path = join(root, name);
+    mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(
-      caminho,
+      path,
       typeof conteudo === "string" ? conteudo : JSON.stringify(conteudo),
     );
   }
@@ -89,13 +89,13 @@ describe("fixture por builder", () => {
     ],
     ["unknown", { "README.md": "nada aqui" }],
   ];
-  for (const [esperado, arquivos] of casos) {
-    test(`detecta ${esperado} (${Object.keys(arquivos).join(", ")})`, () => {
+  for (const [expected, arquivos] of casos) {
+    test(`detecta ${expected} (${Object.keys(arquivos).join(", ")})`, () => {
       const root = fixture(arquivos);
       const deteccao = detectSite(root);
-      expect(deteccao.builder).toBe(esperado);
-      expect(detectBuilder(root)).toBe(esperado);
-      if (esperado !== "unknown") expect(deteccao.evidence.length).toBeGreaterThan(0);
+      expect(deteccao.builder).toBe(expected);
+      expect(detectBuilder(root)).toBe(expected);
+      if (expected !== "unknown") expect(deteccao.evidence.length).toBeGreaterThan(0);
     });
   }
 
@@ -124,7 +124,7 @@ describe("fixture por builder", () => {
 });
 
 describe("discoverSites / config", () => {
-  test("monorepo: filhos sites descobertos, nome duplicado desambiguado", () => {
+  test("monorepo: children sites descobertos, name duplicado desambiguado", () => {
     const root = fixture({
       "apps/web/package.json": { name: "web", dependencies: { next: "^15" } },
       "apps/web/next.config.mjs": "export default {}",
@@ -204,16 +204,16 @@ describe("discoverSites / config", () => {
 describe("capture config nova (end/resources/repeat/opt-ins)", () => {
   test("valida e resolve padrões seguros", () => {
     const root = fixture({ "index.html": "<html></html>" });
-    const padrao = resolveCapture(root, {});
-    expect(padrao.animation).toBe("freeze");
-    expect(padrao.resourcesStrict).toBe(true);
-    expect(padrao.inventory).toBe(true);
-    expect(padrao.outputFigma).toBe(false);
-    expect(padrao.devReload).toBe(false);
-    expect(padrao.interactionGraph).toBe(true);
-    expect(padrao.sitemapRoutes).toBe(true);
-    expect(padrao.renderedCrawl).toBe(false);
-    expect(padrao.determinism.repeat).toBe(false);
+    const defaultMode = resolveCapture(root, {});
+    expect(defaultMode.animation).toBe("freeze");
+    expect(defaultMode.resourcesStrict).toBe(true);
+    expect(defaultMode.inventory).toBe(true);
+    expect(defaultMode.outputFigma).toBe(false);
+    expect(defaultMode.devReload).toBe(false);
+    expect(defaultMode.interactionGraph).toBe(true);
+    expect(defaultMode.sitemapRoutes).toBe(true);
+    expect(defaultMode.renderedCrawl).toBe(false);
+    expect(defaultMode.determinism.repeat).toBe(false);
 
     const optIn = resolveCapture(root, {
       capture: {

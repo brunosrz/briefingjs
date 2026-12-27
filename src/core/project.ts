@@ -31,7 +31,7 @@ export function readPackageJson(folder: string): PackageJson | null {
 
 // O lockfile presente diz qual gerenciador o projeto usa; a ordem
 // é a prioridade quando mais de um lockfile convive na pasta.
-const LOCKFILES: [file: string, manager: ProjectInfo["gerenciador"]][] = [
+const LOCKFILES: [file: string, manager: ProjectInfo["packageManager"]][] = [
   ["bun.lock", "bun"],
   ["bun.lockb", "bun"],
   ["pnpm-lock.yaml", "pnpm"],
@@ -39,7 +39,7 @@ const LOCKFILES: [file: string, manager: ProjectInfo["gerenciador"]][] = [
   ["package-lock.json", "npm"],
 ];
 
-function detectManager(folder: string): ProjectInfo["gerenciador"] {
+function detectManager(folder: string): ProjectInfo["packageManager"] {
   for (const [file, manager] of LOCKFILES) {
     if (existsSync(join(folder, file))) return manager;
   }
@@ -50,7 +50,7 @@ export function detectProject(folder: string): ProjectInfo {
   const pkg = readPackageJson(folder);
   const dependencies = { ...pkg?.dependencies, ...pkg?.devDependencies };
 
-  // A dependência declarada manda; vite.config solto só conta
+  // A dependência declared manda; vite.config solto só conta
   // quando há package.json (senão é HTML puro com um arquivo a mais).
   let framework: ProjectInfo["framework"] = "html";
   if (dependencies.next) framework = "next";
@@ -67,11 +67,11 @@ export function detectProject(folder: string): ProjectInfo {
 
   const scripts = pkg?.scripts ?? {};
   return {
-    pasta: folder,
-    nome: typeof pkg?.name === "string" ? pkg.name : basename(folder),
+    folder: folder,
+    name: typeof pkg?.name === "string" ? pkg.name : basename(folder),
     framework,
-    gerenciador: detectManager(folder),
-    scriptDev: scripts.dev ? "dev" : scripts.start ? "start" : null,
+    packageManager: detectManager(folder),
+    devScript: scripts.dev ? "dev" : scripts.start ? "start" : null,
   };
 }
 
@@ -202,22 +202,22 @@ export function discoverRoutes(
   const routes = new Set<string>(["/"]);
   switch (project.framework) {
     case "next":
-      nextRoutes(project.pasta, routes);
+      nextRoutes(project.folder, routes);
       break;
     case "astro":
-      astroRoutes(project.pasta, routes);
+      astroRoutes(project.folder, routes);
       break;
     case "vite":
-      viteRoutes(project.pasta, routes);
+      viteRoutes(project.folder, routes);
       break;
     case "html":
-      htmlRoutes(project.pasta, routes);
+      htmlRoutes(project.folder, routes);
       break;
   }
   const sorted = [...routes].sort();
   if (sorted.length === 1) {
     warnings.push(
-      "nenhuma rota além de / descoberta; use --rotas pra passar mais",
+      "nenhuma route além de / descoberta; use --routes pra passar mais",
     );
   }
   return sorted;

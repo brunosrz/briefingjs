@@ -23,7 +23,7 @@ export type KiwiType =
   | "string"
   | "int64"
   | "uint64"
-  | string; // nome de outra definição
+  | string; // name de outra definição
 
 export interface KiwiField {
   name: string;
@@ -48,7 +48,7 @@ export type KiwiValue =
   | boolean
   | number
   | string
-  | Uint8Array // campo byte[]
+  | Uint8Array // field byte[]
   | KiwiValue[]
   | { [field: string]: KiwiValue };
 
@@ -180,7 +180,7 @@ class ByteSource {
 
   readByte(): number {
     const value = this.data[this.offset];
-    if (value === undefined) throw new Error("kiwi: fim inesperado");
+    if (value === undefined) throw new Error("kiwi: fim inexpected");
     this.offset++;
     return value;
   }
@@ -283,7 +283,7 @@ export function encodeSchema(schema: KiwiSchema): Uint8Array {
       const typeId =
         PRIMITIVE_IDS.get(field.type) ?? indexByName.get(field.type);
       if (typeId === undefined)
-        throw new Error(`kiwi: tipo desconhecido ${field.type}`);
+        throw new Error(`kiwi: kind desconhecido ${field.type}`);
       sink.pushVarInt(typeId);
       sink.pushByte(field.array ? 1 : 0);
       sink.pushVarUint(field.value);
@@ -336,7 +336,7 @@ export function decodeSchema(bytes: Uint8Array): KiwiSchema {
         const typeName =
           PRIMITIVE_BY_ID.get(field.typeId) ?? raw[field.typeId]?.name;
         if (typeName === undefined)
-          throw new Error(`kiwi: id de tipo inválido ${field.typeId}`);
+          throw new Error(`kiwi: id de kind inválido ${field.typeId}`);
         const decoded: KiwiField = {
           name: field.name,
           type: typeName,
@@ -407,7 +407,7 @@ function writeValue(
     for (const field of definition.fields) {
       const fieldValue = record[field.name];
       if (fieldValue === undefined)
-        throw new Error(`kiwi: struct ${type} sem o campo ${field.name}`);
+        throw new Error(`kiwi: struct ${type} sem o field ${field.name}`);
       writeField(sink, byName, field, fieldValue);
     }
     return;
@@ -507,7 +507,7 @@ function readValue(
       (candidate) => candidate.value === fieldId,
     );
     if (!field)
-      throw new Error(`kiwi: campo ${fieldId} desconhecido em ${type}`);
+      throw new Error(`kiwi: field ${fieldId} desconhecido em ${type}`);
     record[field.name] = readField(source, byName, field, depth);
   }
 }

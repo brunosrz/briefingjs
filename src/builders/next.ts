@@ -1,6 +1,6 @@
 // Encaixe Next: build real (`bun run build`) + artefato servido
 // (`next start` sobre o .next, ou out/ estático quando o projeto
-// exporta estático). Limitação declarada: ainda não há plugin
+// exporta estático). Limitação declared: ainda não há plugin
 // dentro do build do Next (next.config) — o junto aqui é a mesma
 // rodada da CLI, com o build normal intacto e o Figma ao lado.
 // Nuxt/Astro/SvelteKit/Angular usam o mesmo runner genérico
@@ -19,7 +19,7 @@ export async function buildProduction(
 ): Promise<ProductionServer> {
   const servidor = await buildProductionCompartilhado(site, options);
   servidor.limitations.push(
-    "Next: sem plugin no next.config nesta rodada; build normal + captura do artefato na mesma rodada da CLI",
+    "Next: sem plugin no next.config nesta rodada; build normal + captureMode do artefato na mesma rodada da CLI",
   );
   return servidor;
 }

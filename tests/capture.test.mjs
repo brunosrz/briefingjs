@@ -1,7 +1,7 @@
 // Testes da captura (descoberta de rotas, eixos, combinatória,
 // config capture). bun test importando o TypeScript direto de src/,
 // mesmo padrão de tests/briefingjs.test.mjs:
-//   bun test tests/captura.test.mjs
+//   bun test tests/capture.test.mjs
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,24 +82,24 @@ describe("normalizeRoute/extractLinksFromHtml", () => {
 });
 
 describe("planScreens (combinatória com teto)", () => {
-  test("página por rota×breakpoint×tema×idioma×estado com variante única", () => {
-    const telas = planScreens({
+  test("página por route×breakpoint×themeName×language×state com variant única", () => {
+    const screens = planScreens({
       routes: ["/", "/sobre"],
       breakpoints: [bp("mobile", 420, 840), bp("wide")],
-      themes: [{ name: "claro" }, { name: "escuro" }],
+      themes: [{ name: "light" }, { name: "dark" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
       states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "#menu" }] }],
       maxScreens: 256,
     });
     // / : 2bp×2×2×2estados=16; /sobre: 2×2×2×1=8
-    expect(telas.length).toBe(24);
-    const nomes = new Set(telas.map((t) => `${t.route}@${t.variantName}`));
+    expect(screens.length).toBe(24);
+    const nomes = new Set(screens.map((t) => `${t.route}@${t.variantName}`));
     expect(nomes.size).toBe(24);
-    expect(telas.some((t) => t.variantName === "wide·escuro·en·menu")).toBe(true);
+    expect(screens.some((t) => t.variantName === "wide·dark·en·menu")).toBe(true);
   });
 
-  test("variante simples mantém nome do breakpoint (compatível)", () => {
-    const telas = planScreens({
+  test("variant simples mantém name do breakpoint (compatível)", () => {
+    const screens = planScreens({
       routes: ["/"],
       breakpoints: [bp("wide")],
       themes: [],
@@ -107,39 +107,39 @@ describe("planScreens (combinatória com teto)", () => {
       states: [],
       maxScreens: 256,
     });
-    expect(telas[0].variantName).toBe("wide");
+    expect(screens[0].variantName).toBe("wide");
   });
 
-  test("estado com filtro de eixos só entra nas combinações declaradas", () => {
-    const telas = planScreens({
+  test("state com filterOf de eixos só entra nas combinações declareds", () => {
+    const screens = planScreens({
       routes: ["/"],
       breakpoints: [bp("mobile", 420, 840), bp("wide")],
-      themes: [{ name: "claro" }, { name: "escuro" }],
+      themes: [{ name: "light" }, { name: "dark" }],
       locales: [{ name: "pt-BR" }, { name: "en" }],
       states: [{
         name: "playground-grafo",
         breakpoints: ["mobile", "wide"],
-        themes: ["claro"],
+        themes: ["light"],
         locales: ["pt-BR"],
         actions: [{ type: "click", selector: '[data-aba="grafo"]' }],
       }],
       maxScreens: 256,
     });
     // Base 2×2×2=8 + estado só em claro/pt-BR nos 2 breakpoints.
-    expect(telas.length).toBe(10);
-    const doEstado = telas.filter((t) => t.state?.name === "playground-grafo");
+    expect(screens.length).toBe(10);
+    const doEstado = screens.filter((t) => t.state?.name === "playground-grafo");
     expect(doEstado.map((t) => t.variantName).sort()).toEqual([
-      "mobile·claro·pt-BR·playground-grafo",
-      "wide·claro·pt-BR·playground-grafo",
+      "mobile·light·pt-BR·playground-grafo",
+      "wide·light·pt-BR·playground-grafo",
     ]);
   });
 
-  test("filtro de eixo desconhecido falha alto, estado não some em silêncio", () => {
+  test("filterOf de eixo desconhecido falha alto, state não some em silêncio", () => {
     expect(() =>
       planScreens({
         routes: ["/"],
         breakpoints: [bp("wide")],
-        themes: [{ name: "claro" }],
+        themes: [{ name: "light" }],
         locales: [{ name: "pt-BR" }],
         states: [{
           name: "menu", breakpoints: ["tablet"],
@@ -155,27 +155,27 @@ describe("planScreens (combinatória com teto)", () => {
       planScreens({
         routes: Array.from({ length: 20 }, (_, i) => `/r${i}`),
         breakpoints: [bp("a"), bp("b"), bp("c"), bp("d")],
-        themes: [{ name: "claro" }, { name: "escuro" }],
+        themes: [{ name: "light" }, { name: "dark" }],
         locales: [{ name: "pt-BR" }, { name: "en" }],
         states: [],
         maxScreens: 256,
       }),
-    ).toThrow(/320 telas > capture\.maxScreens=256/);
+    ).toThrow(/320 screens > capture\.maxScreens=256/);
   });
 });
 
 describe("variantUrl", () => {
-  test("idioma fora do padrão leva lang=; padrão não; query declarada ganha", () => {
-    const tela = { route: "/", breakpoint: bp("wide"), locale: { name: "en" }, variantName: "x" };
-    expect(variantUrl("http://x.test", tela, false)).toBe("http://x.test/?lang=en");
-    expect(variantUrl("http://x.test", tela, true)).toBe("http://x.test/");
-    const declarada = { ...tela, locale: { name: "en", query: { idioma: "en-US" } } };
-    expect(variantUrl("http://x.test", declarada, false)).toBe("http://x.test/?idioma=en-US");
+  test("language fora do padrão leva lang=; padrão não; query declared ganha", () => {
+    const screen = { route: "/", breakpoint: bp("wide"), locale: { name: "en" }, variantName: "x" };
+    expect(variantUrl("http://x.test", screen, false)).toBe("http://x.test/?lang=en");
+    expect(variantUrl("http://x.test", screen, true)).toBe("http://x.test/");
+    const declared = { ...screen, locale: { name: "en", query: { language: "en-US" } } };
+    expect(variantUrl("http://x.test", declared, false)).toBe("http://x.test/?language=en-US");
   });
 });
 
 describe("config capture (validação e resolução)", () => {
-  test("estado sem seletor / ação desconhecida / teto inválido falham legível", () => {
+  test("state sem seletor / ação desconhecida / teto inválido falham legível", () => {
     const base = { sites: [{ root: "." }] };
     expect(() =>
       validateConfig({ ...base, capture: { states: [{ name: "m", actions: [{ type: "click" }] }] } }),
@@ -201,8 +201,8 @@ describe("config capture (validação e resolução)", () => {
     ).not.toThrow();
   });
 
-  test("resolveCapture aplica padrões seguros e determinismo declarado", () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+  test("resolveCapture aplica padrões seguros e determinismo declared", () => {
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     const capture = resolveCapture(root, {});
     expect(capture.maxScreens).toBe(256);
     expect(capture.maxRoutes).toBe(50);
@@ -216,13 +216,13 @@ describe("config capture (validação e resolução)", () => {
   });
 
   test("resolveSites espelha eixos resolvidos em themes/locales", () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     writeFileSync(join(root, "index.html"), "<html></html>");
     const sites = resolveSites(root, {
       sites: [{ root: ".", builder: "html" }],
-      capture: { themes: ["claro", "escuro"], locales: ["pt-BR", "en"] },
+      capture: { themes: ["light", "dark"], locales: ["pt-BR", "en"] },
     });
-    expect(sites[0].themes).toEqual(["claro", "escuro"]);
+    expect(sites[0].themes).toEqual(["light", "dark"]);
     expect(sites[0].locales).toEqual(["pt-BR", "en"]);
     expect(sites[0].capture.themes[0].colorScheme).toBe("light");
     expect(sites[0].capture.themes[1].colorScheme).toBe("dark");
@@ -230,8 +230,8 @@ describe("config capture (validação e resolução)", () => {
 });
 
 describe("detecção de eixos do site", () => {
-  test("tema claro/escuro via data-tema e idioma via inlang", () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+  test("tema claro/escuro via data-tema e language via inlang", () => {
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     mkdirSync(join(root, "css"));
     mkdirSync(join(root, "project.inlang"));
     writeFileSync(
@@ -243,22 +243,22 @@ describe("detecção de eixos do site", () => {
       JSON.stringify({ baseLocale: "pt-BR", locales: ["pt-BR", "en"] }),
     );
     const eixos = detectCaptureAxes(root);
-    expect(eixos.themes.map((t) => t.name)).toEqual(["claro", "escuro"]);
+    expect(eixos.themes.map((t) => t.name)).toEqual(["light", "dark"]);
     expect(eixos.themes[0].attributes).toEqual({ "data-tema": "claro" });
     expect(eixos.locales.map((l) => l.name)).toEqual(["pt-BR", "en"]);
     expect(eixos.evidence.length).toBeGreaterThanOrEqual(2);
   });
 
   test("um lado só não inventa eixo", () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     writeFileSync(join(root, "index.html"), '<html data-tema="escuro"></html>');
     expect(detectCaptureAxes(root).themes).toEqual([]);
   });
 });
 
-describe("descoberta de rotas", () => {
+describe("descoberta de routes", () => {
   test("vanilla: crawl de links internos do HTML servido", async () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     writeFileSync(
       join(root, "index.html"),
       '<html><head><link rel="alternate" hreflang="pt-BR" href="/">' +
@@ -310,6 +310,9 @@ describe("descoberta de rotas", () => {
 
   test("override de rotas desliga a descoberta", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+
+  test("override de routes desliga a descoberta", async () => {
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     const capture = resolveCapture(root, {});
     const descobertas = await discoverRoutes(
       siteFalso(root, { routes: ["/so-esta"] }),
@@ -317,11 +320,11 @@ describe("descoberta de rotas", () => {
       capture,
     );
     expect(descobertas.routes).toEqual(["/so-esta"]);
-    expect(descobertas.sources["/so-esta"]).toEqual(["override (config/--rotas)"]);
+    expect(descobertas.sources["/so-esta"]).toEqual(["override (config/--routes)"]);
   });
 
-  test("motor: prerender .output/public + routeTree TanStack, dinâmica declarada", () => {
-    const root = mkdtempSync(join(tmpdir(), "briefing-captura-"));
+  test("motor: prerender .output/public + routeTree TanStack, dinâmica declared", () => {
+    const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-"));
     mkdirSync(join(root, ".output", "public", "sobre"), { recursive: true });
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, ".output", "public", "index.html"), "<html></html>");
@@ -341,9 +344,9 @@ describe("descoberta de rotas", () => {
   });
 });
 
-describe("eventos de recurso/console (classificação)", () => {
-  test("CSS/JS mesma origem falho é crítico; resto é limitação nomeada", () => {
-    const eventos = [
+describe("events de recurso/console (classificação)", () => {
+  test("CSS/JS mesma origin falho é crítico; resto é limitação nomeada", () => {
+    const events = [
       { kind: "response", url: "http://127.0.0.1:9/app.css", status: 404, resourceType: "stylesheet" },
       { kind: "requestfailed", url: "http://127.0.0.1:9/chunk.js", resourceType: "script", failure: "net::ERR_FAILED" },
       { kind: "response", url: "http://127.0.0.1:9/foto.png", status: 404, resourceType: "image" },
@@ -352,7 +355,7 @@ describe("eventos de recurso/console (classificação)", () => {
       { kind: "console", level: "log", text: "oi" },
       { kind: "pageerror", text: "TypeError: x" },
     ];
-    const classificados = classifyCaptureEvents(eventos, "http://127.0.0.1:9", "/");
+    const classificados = classifyCaptureEvents(events, "http://127.0.0.1:9", "/");
     expect(classificados.critical.length).toBe(2);
     expect(classificados.limitations.join(" ")).toContain("foto.png");
     expect(classificados.limitations.join(" ")).toContain("console.error: boom");
@@ -364,72 +367,72 @@ describe("eventos de recurso/console (classificação)", () => {
   });
 });
 
-describe("determinismo (canonicalização/hash/assinatura)", () => {
+describe("determinismo (canonicalização/hash/signature)", () => {
   test("porta e timestamp fora; conteúdo dentro", () => {
     expect(canonicalizeUrl("http://127.0.0.1:54321/sobre")).toBe(
-      "http://<origem-local>/sobre",
+      "http://<origin-local>/sobre",
     );
     const a = captureHash({
-      geradoEm: "2026-12-26T10:00:00.000Z",
+      generatedAt: "2026-12-26T10:00:00.000Z",
       baseUrl: "http://127.0.0.1:1111",
-      telas: [{ rota: "/", texto: "oi" }],
+      screens: [{ route: "/", text: "oi" }],
     });
     const b = captureHash({
-      geradoEm: "2027-01-01T00:00:00.000Z",
+      generatedAt: "2027-01-01T00:00:00.000Z",
       baseUrl: "http://127.0.0.1:2222",
-      telas: [{ rota: "/", texto: "oi" }],
+      screens: [{ route: "/", text: "oi" }],
     });
-    const c = captureHash({ telas: [{ rota: "/", texto: "tchau" }] });
+    const c = captureHash({ screens: [{ route: "/", text: "tchau" }] });
     expect(a).toBe(b);
     expect(a).not.toBe(c);
     expect(canonicalizeCaptureValue({ b: 1, a: 2 })).toEqual({ a: 2, b: 1 });
   });
 
-  test("assinatura cobre texto/imagens/fontes/animações/canvas", () => {
-    const raiz = {
-      tag: "body", classes: [], estilos: { "font-family": "Inter" },
-      filhos: [
-        { tag: "h1", classes: [], estilos: {}, texto: "Título", filhos: [] },
+  test("signature cobre text/imagens/fontes/animações/canvas", () => {
+    const root = {
+      tag: "body", classes: [], styles: { "font-family": "Inter" },
+      children: [
+        { tag: "h1", classes: [], styles: {}, text: "Título", children: [] },
         {
-          tag: "img", classes: [], estilos: {}, atributos: { src: "/a.png" },
-          imagem: { src: "/a.png", dados: "QUJD" }, filhos: [],
+          tag: "img", classes: [], styles: {}, attributes: { src: "/a.png" },
+          image: { src: "/a.png", data: "QUJD" }, children: [],
         },
         {
-          tag: "canvas", classes: [], estilos: {},
-          imagem: { src: "canvas:1", dados: "REVG", largura: 10, altura: 20 },
-          filhos: [],
+          tag: "canvas", classes: [], styles: {},
+          image: { src: "canvas:1", data: "REVG", width: 10, height: 20 },
+          children: [],
         },
         {
-          tag: "div", classes: [], estilos: {}, filhos: [],
-          animacoes: [{ tipo: "CSSAnimation", nome: "girar", iteracoes: "infinita" }],
+          tag: "div", classes: [], styles: {}, children: [],
+          animations: [{ kind: "CSSAnimation", name: "girar", iterations: "infinita" }],
         },
       ],
     };
-    const assinatura = screenSignature(raiz);
-    expect(assinatura.textos).toBe(1);
-    expect(assinatura.fontes).toEqual(["Inter"]);
-    expect(assinatura.imagens.length).toBe(2);
-    expect(assinatura.canvas).toEqual(["canvas:1:10x20"]);
-    expect(assinatura.animacoes).toEqual(["CSSAnimation:girar:iter=infinita"]);
-    expect(screenSignature(raiz).hash).toBe(assinatura.hash);
+    const signature = screenSignature(root);
+    expect(signature.texts).toBe(1);
+    expect(signature.fontes).toEqual(["Inter"]);
+    expect(signature.imagens.length).toBe(2);
+    expect(signature.canvas).toEqual(["canvas:1:10x20"]);
+    expect(signature.animations).toEqual(["CSSAnimation:girar:iter=infinita"]);
+    expect(screenSignature(root).hash).toBe(signature.hash);
   });
 
-  test("grafo de interação como dado (links + estados)", () => {
+  test("grafo de interação como dado (links + states)", () => {
     const grafo = buildInteractionGraph({
       routes: ["/", "/sobre"],
-      telas: [{
-        rota: "/",
-        raiz: {
-          tag: "body", filhos: [
-            { tag: "a", atributos: { href: "/sobre" }, filhos: [] },
-            { tag: "a", atributos: { href: "https://externo.test/" }, filhos: [] },
+      screens: [{
+        route: "/",
+        root: {
+          tag: "body", children: [
+            { tag: "a", attributes: { href: "/sobre" }, children: [] },
+            { tag: "a", attributes: { href: "https://externo.test/" }, children: [] },
           ],
         },
       }],
       states: [{ name: "menu", routes: ["/"], actions: [{ type: "click", selector: "#menu" }] }],
     });
-    expect(grafo.edges).toContainEqual({ from: "rota:/", to: "rota:/sobre", kind: "link" });
-    expect(grafo.edges.some((e) => e.kind === "estado" && e.detail.includes("#menu"))).toBe(true);
+    expect(grafo.edges).toContainEqual({ from: "route:/", to: "route:/sobre", kind: "link" });
+    expect(grafo.edges.some((e) => e.kind === "state" && e.detail.includes("#menu"))).toBe(true);
   });
 });
 
@@ -489,10 +492,10 @@ describe("inventário de leitura do motor", () => {
     expect(sem.routes.has("/blog")).toBe(false);
   });
 
-  test("extração de config é leitura de texto, sem executar", () => {
-    const texto = 'routeRules: { "/a": {}, "/b": {} }, external: ["x", "y"]';
-    expect(extractConfigKeys(texto, "routeRules")).toEqual(["/a", "/b"]);
-    expect(extractConfigList(texto, "external")).toEqual(["x", "y"]);
+  test("extração de config é leitura de text, sem executar", () => {
+    const text = 'routeRules: { "/a": {}, "/b": {} }, external: ["x", "y"]';
+    expect(extractConfigKeys(text, "routeRules")).toEqual(["/a", "/b"]);
+    expect(extractConfigList(text, "external")).toEqual(["x", "y"]);
   });
 
   test("doctor: revisão/cache do Playwright parseados", () => {
@@ -515,11 +518,11 @@ describe("inventário de leitura do motor", () => {
 
 // Captura real (navegador) sobre site vanilla temporário.
 async function capturarHtml(html, captureExtra = {}, arquivos = {}) {
-  const root = mkdtempSync(join(tmpdir(), "briefing-captura-real-"));
+  const root = mkdtempSync(join(tmpdir(), "briefing-captureMode-real-"));
   writeFileSync(join(root, "index.html"), html);
-  for (const [nome, conteudo] of Object.entries(arquivos)) {
-    mkdirSync(join(root, nome, ".."), { recursive: true });
-    writeFileSync(join(root, nome), conteudo);
+  for (const [name, conteudo] of Object.entries(arquivos)) {
+    mkdirSync(join(root, name, ".."), { recursive: true });
+    writeFileSync(join(root, name), conteudo);
   }
   const servidor = await serveStaticDir(root);
   const capture = resolveCapture(root, {
@@ -533,8 +536,8 @@ async function capturarHtml(html, captureExtra = {}, arquivos = {}) {
   }
 }
 
-describe("captura real: recursos críticos e console", () => {
-  test("CSS crítico 404 derruba (padrão), nunca gabarito degradado", async () => {
+describe("captureMode real: resources críticos e console", () => {
+  test("CSS crítico 404 derruba (padrão), nunca reference degradado", async () => {
     await expect(
       capturarHtml(
         '<html><head><link rel="stylesheet" href="/sumiu.css"></head><body><h1>Oi</h1></body></html>',
@@ -542,18 +545,18 @@ describe("captura real: recursos críticos e console", () => {
     ).rejects.toThrow(/recurso crítico falhou.*sumiu\.css/);
   }, 60_000);
 
-  test("strict=false registra limitação nomeada e captura", async () => {
+  test("strict=false registra limitação nomeada e captureMode", async () => {
     const resultado = await capturarHtml(
       '<html><head><link rel="stylesheet" href="/sumiu.css"></head>' +
         "<body><h1>Oi</h1><script>console.error('erro proposital')</script></body></html>",
       { resources: { strict: false } },
     );
-    expect(resultado.captura.resources.critical.join(" ")).toContain("sumiu.css");
-    expect(resultado.captura.limitations.join(" ")).toContain("limitação nomeada");
-    expect(resultado.captura.limitations.join(" ")).toContain("console.error");
-    expect(resultado.captura.captureHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(resultado.captura.limitationMap.gate.comparator).toBe("captura-limitacoes");
-    expect(resultado.captura.gabarito).toBe(true);
+    expect(resultado.captureMode.resources.critical.join(" ")).toContain("sumiu.css");
+    expect(resultado.captureMode.limitations.join(" ")).toContain("limitação nomeada");
+    expect(resultado.captureMode.limitations.join(" ")).toContain("console.error");
+    expect(resultado.captureMode.captureHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(resultado.captureMode.limitationMap.gate.comparator).toBe("captureMode-limitations");
+    expect(resultado.captureMode.reference).toBe(true);
   }, 60_000);
 
   test("Less que não compila é limitação nomeada (strict=false)", async () => {
@@ -562,10 +565,10 @@ describe("captura real: recursos críticos e console", () => {
         "<script>window.less = { pageLoadFinished: Promise.resolve() }</script></head>" +
         "<body><h1>Less</h1></body></html>",
       { resources: { strict: false } },
-      { "estilo.less": "@cor: red; h1 { color: @cor; }" },
+      { "estilo.less": "@color: red; h1 { color: @color; }" },
     );
-    expect(resultado.captura.limitations.join(" ")).toContain("Less não compilou");
-    expect(resultado.captura.limitations.join(" ")).toContain("/estilo.less");
+    expect(resultado.captureMode.limitations.join(" ")).toContain("Less não compilou");
+    expect(resultado.captureMode.limitations.join(" ")).toContain("/estilo.less");
   }, 60_000);
 
   test("Less que compila e remove o link não vira pendência fantasma", async () => {
@@ -580,13 +583,13 @@ describe("captura real: recursos críticos e console", () => {
       { resources: { strict: true } },
       { "estilo.less": "@cor: red; h1 { color: @cor; }" },
     );
-    expect(resultado.captura.limitations.join(" ")).not.toContain(
+    expect(resultado.captureMode.limitations.join(" ")).not.toContain(
       "Less não compilou",
     );
   }, 60_000);
 });
 
-describe("captura real: animação, reconhecedores, repetição", () => {
+describe("captureMode real: animação, reconhecedores, repetição", () => {
   test("animation end + metadados por nó + infinita limitação", async () => {
     const resultado = await capturarHtml(
       `<html><head><style>
@@ -599,85 +602,85 @@ describe("captura real: animação, reconhecedores, repetição", () => {
       </body></html>`,
       { animation: "end" },
     );
-    expect(resultado.captura.animations.total).toBeGreaterThanOrEqual(2);
-    expect(resultado.captura.animations.infinite).toBeGreaterThanOrEqual(1);
-    const tela = resultado.bundle.telas[0];
+    expect(resultado.captureMode.animations.total).toBeGreaterThanOrEqual(2);
+    expect(resultado.captureMode.animations.infinite).toBeGreaterThanOrEqual(1);
+    const screen = resultado.bundle.screens[0];
     const comAnimacao = [];
-    const andar = (no) => {
-      if (no.animacoes) comAnimacao.push(no);
-      for (const filho of no.filhos ?? []) andar(filho);
+    const walk = (no) => {
+      if (no.animations) comAnimacao.push(no);
+      for (const filho of no.children ?? []) walk(filho);
     };
-    andar(tela.raiz);
+    walk(screen.root);
     const finita = comAnimacao.find((n) =>
-      n.animacoes.some((a) => a.nome === "crescer"),
+      n.animations.some((a) => a.name === "crescer"),
     );
     expect(finita).toBeTruthy();
-    const meta = finita.animacoes.find((a) => a.nome === "crescer");
-    expect(meta.tipo).toBe("CSSAnimation");
+    const meta = finita.animations.find((a) => a.name === "crescer");
+    expect(meta.kind).toBe("CSSAnimation");
     expect(meta.duracao).toBe(2000);
     expect(meta.delay).toBe(500);
-    expect(meta.iteracoes).toBe(3);
+    expect(meta.iterations).toBe(3);
     expect(meta.fill).toBe("forwards");
     expect(meta.easing).toContain("ease-in");
     expect(meta.keyframes.length).toBeGreaterThanOrEqual(2);
-    expect(finita.estilos["animation-iteration-count"]).toBe("3");
+    expect(finita.styles["animation-iteration-count"]).toBe("3");
     expect(
-      tela.limitacoes.some(
+      screen.limitations.some(
         (l) => l.feature === "animation" && l.status === "limitacao",
       ),
     ).toBe(true);
-    expect(tela.limitacoesTotal).toBeGreaterThanOrEqual(tela.limitacoes.length);
-    expect(tela.limitacoesTruncadas).toBe(
-      tela.limitacoesTotal - tela.limitacoes.length,
+    expect(screen.limitationsTotal).toBeGreaterThanOrEqual(screen.limitations.length);
+    expect(screen.limitationsTruncated).toBe(
+      screen.limitationsTotal - screen.limitations.length,
     );
   }, 60_000);
 
-  test("Monaco/xterm/PDF colapsam, extraem texto, limitação aproximado", async () => {
+  test("Monaco/xterm/PDF colapsam, extraem text, limitação aproximado", async () => {
     const resultado = await capturarHtml(
       `<html><body>
         <div class="monaco-editor"><div class="view-lines"><div>const x = 1;</div><div>const y = 2;</div></div></div>
-        <div class="xterm"><div class="xterm-rows"><div>$ ls</div><div>arquivo.txt</div></div><textarea></textarea></div>
+        <div class="xterm"><div class="xterm-rows"><div>$ ls</div><div>file.txt</div></div><textarea></textarea></div>
         <div class="react-pdf__Document"><div class="page"><div class="textLayer">Texto do PDF</div><canvas width="10" height="10"></canvas></div></div>
       </body></html>`,
     );
-    expect(resultado.captura.recognizers).toEqual({ monaco: 1, xterm: 1, pdf: 1, grafico: 0 });
-    const tela = resultado.bundle.telas[0];
+    expect(resultado.captureMode.recognizers).toEqual({ monaco: 1, xterm: 1, pdf: 1, grafico: 0 });
+    const screen = resultado.bundle.screens[0];
     const reconhecidos = [];
-    const andar = (no) => {
-      if (no.atributos?.["data-briefing-reconhecido"]) reconhecidos.push(no);
-      for (const filho of no.filhos ?? []) andar(filho);
+    const walk = (no) => {
+      if (no.attributes?.["data-briefing-reconhecido"]) reconhecidos.push(no);
+      for (const filho of no.children ?? []) walk(filho);
     };
-    andar(tela.raiz);
+    walk(screen.root);
     expect(reconhecidos.length).toBe(3);
-    for (const no of reconhecidos) expect(no.filhos.length).toBe(0);
-    expect(reconhecidos.map((n) => n.texto).join(" ")).toContain("const x = 1;");
-    expect(reconhecidos.map((n) => n.texto).join(" ")).toContain("arquivo.txt");
-    expect(reconhecidos.map((n) => n.texto).join(" ")).toContain("Texto do PDF");
+    for (const no of reconhecidos) expect(no.children.length).toBe(0);
+    expect(reconhecidos.map((n) => n.text).join(" ")).toContain("const x = 1;");
+    expect(reconhecidos.map((n) => n.text).join(" ")).toContain("file.txt");
+    expect(reconhecidos.map((n) => n.text).join(" ")).toContain("Texto do PDF");
     for (const feature of ["monaco", "xterm", "pdf"])
       expect(
-        tela.limitacoes.some(
+        screen.limitations.some(
           (l) => l.feature === feature && l.status === "aproximado",
         ),
       ).toBe(true);
   }, 60_000);
 
-  test("determinism.repeat compara assinatura e passa no estável", async () => {
+  test("determinism.repeat compara signature e passa no estável", async () => {
     const resultado = await capturarHtml(
-      "<html><body><h1>Estável</h1><p>mesmo texto</p></body></html>",
+      "<html><body><h1>Estável</h1><p>mesmo text</p></body></html>",
       { determinism: { repeat: true } },
     );
-    expect(resultado.captura.determinismRepeat.checked).toBe(1);
-    expect(resultado.captura.determinismRepeat.divergences).toEqual([]);
-    const assinatura = Object.values(resultado.captura.signatures)[0];
-    expect(assinatura.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(resultado.captureMode.determinismRepeat.checked).toBe(1);
+    expect(resultado.captureMode.determinismRepeat.divergences).toEqual([]);
+    const signature = Object.values(resultado.captureMode.signatures)[0];
+    expect(signature.hash).toMatch(/^[0-9a-f]{64}$/);
   }, 60_000);
 
-  test("crawl renderizado (opt-in) acha rota só no DOM", async () => {
+  test("crawl renderizado (opt-in) acha route só no DOM", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-rendered-"));
     writeFileSync(
       join(root, "index.html"),
       '<html><body><div id="app"></div><script>' +
-        'document.getElementById("app").innerHTML = \'<a href="/rota-\' + \'spa">SPA</a>\';' +
+        'document.getElementById("app").innerHTML = \'<a href="/route-\' + \'spa">SPA</a>\';' +
         "</script></body></html>",
     );
     // Sem arquivo da rota: fonte/fetch não acham; fallback SPA serve.
@@ -690,16 +693,16 @@ describe("captura real: animação, reconhecedores, repetição", () => {
         siteFalso(root, { capture }),
         servidor.url,
       );
-      expect(resultado.captura.routes).toContain("/rota-spa");
+      expect(resultado.captureMode.routes).toContain("/route-spa");
       expect(
-        resultado.captura.routeSources["/rota-spa"].join(" "),
+        resultado.captureMode.routeSources["/route-spa"].join(" "),
       ).toContain("crawl renderizado");
     } finally {
       await servidor.close();
     }
   }, 60_000);
 
-  test("dev reload opt-in grava rotulado não-gabarito", async () => {
+  test("dev reload opt-in grava rotulado não-reference", async () => {
     const root = mkdtempSync(join(tmpdir(), "briefing-devreload-"));
     writeFileSync(join(root, "index.html"), "<html><body><h1>Dev</h1></body></html>");
     const servidor = await serveStaticDir(root);
@@ -710,8 +713,8 @@ describe("captura real: animação, reconhecedores, repetição", () => {
       const gravado = JSON.parse(
         readFileSync(join(root, "export", "site", "dev-capture.json"), "utf8"),
       );
-      expect(gravado.gabarito).toBe(false);
-      expect(gravado.rotulo).toContain("NÃO é gabarito");
+      expect(gravado.reference).toBe(false);
+      expect(gravado.label).toContain("NÃO é reference");
       expect(existsSync(join(root, "export", "site", "dev-capture.json"))).toBe(true);
     } finally {
       await servidor.close();
@@ -719,7 +722,7 @@ describe("captura real: animação, reconhecedores, repetição", () => {
   }, 60_000);
 });
 
-describe("captura real: .output/figma opt-in", () => {
+describe("captureMode real: .output/figma opt-in", () => {
   test("sem opt-in não toca; com opt-in espelha .fig/manifesto", async () => {
     const { buildFigmaArtifacts } = await import("../src/builders/nitro.ts");
     for (const outputFigma of [false, true]) {
@@ -743,9 +746,9 @@ describe("captura real: .output/figma opt-in", () => {
         expect(existsSync(espelho)).toBe(outputFigma);
         const manifesto = JSON.parse(readFileSync(resultado.manifestPath, "utf8"));
         expect(manifesto.run.captureHash).toMatch(/^[0-9a-f]{64}$/);
-        expect(manifesto.run.canonicalUrl).toBe("http://<origem-local>");
+        expect(manifesto.run.canonicalUrl).toBe("http://<origin-local>");
         expect(manifesto.run.capture.limitationMap.gate.comparator).toBe(
-          "captura-limitacoes",
+          "captureMode-limitations",
         );
       } finally {
         await servidor.close();

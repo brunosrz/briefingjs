@@ -67,7 +67,7 @@ function startStaticServer(
   port: number,
   url: string,
 ): Promise<RunningServer> {
-  const root = resolve(project.pasta);
+  const root = resolve(project.folder);
   const server: Server = createServer((request, response) => {
     let pathname: string;
     try {
@@ -194,8 +194,8 @@ async function startDevServer(
   port: number,
   url: string,
 ): Promise<RunningServer> {
-  const manager = project.gerenciador ?? "npm";
-  const script = project.scriptDev as string;
+  const manager = project.packageManager ?? "npm";
+  const script = project.devScript as string;
   // npm só repassa flag pro script depois do "--"; os outros
   // gerenciadores aceitam a flag direto no run.
   const args =
@@ -203,7 +203,7 @@ async function startDevServer(
       ? ["run", script, "--", "--port", String(port), "--host", "127.0.0.1"]
       : ["run", script, "--port", String(port), "--host", "127.0.0.1"];
   const child = spawn(manager, args, {
-    cwd: project.pasta,
+    cwd: project.folder,
     env: {
       ...process.env,
       PORT: String(port),
@@ -254,7 +254,7 @@ export async function startServer(
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   // Sem script de dev não há o que subir: serve a pasta como está.
-  if (project.framework === "html" || !project.scriptDev) {
+  if (project.framework === "html" || !project.devScript) {
     return startStaticServer(project, port, url);
   }
   return startDevServer(project, port, url);

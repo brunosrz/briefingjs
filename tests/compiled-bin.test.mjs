@@ -11,13 +11,13 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const raiz = resolve(import.meta.dirname, "..");
+const root = resolve(import.meta.dirname, "..");
 
 test("bin compilado via symlink executa e emite .fig", async () => {
   const tmp = mkdtempSync(join(tmpdir(), "briefingjs-bin-"));
   const dist = join(tmp, "dist");
-  execFileSync(join(raiz, "node_modules/.bin/tsc"), ["-p", "tsconfig.json", "--outDir", dist], {
-    cwd: raiz,
+  execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", "tsconfig.json", "--outDir", dist], {
+    cwd: root,
     stdio: "pipe",
   });
   const bin = join(tmp, "briefingjs");
@@ -30,30 +30,30 @@ test("bin compilado via symlink executa e emite .fig", async () => {
 
   const { emitAll } = await import(pathToFileURL(join(dist, "src/emit/emit.js")).href);
   const bundle = {
-    versao: 1,
-    geradoEm: new Date().toISOString(),
-    projeto: { pasta: ".", nome: "probe", framework: "html", gerenciador: null, scriptDev: null },
-    captura: "navegador",
-    theme: { claro: { "--bg": "#ffffff" }, escuro: { "--bg": "#000000" }, padrao: "claro" },
-    componentes: [],
-    biblioteca: [],
-    telas: [{
-      rota: "/", titulo: "Probe",
-      tamanho: { nome: "wide", largura: 1366, altura: 768 },
-      raiz: {
-        tag: "body", classes: [], estilos: { "background-color": "var(--bg)" },
-        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-        filhos: [{
-          tag: "div", classes: ["card"], texto: "Ola",
-          estilos: { "background-color": "#ff0000" },
-          retangulo: { x: 40, y: 40, largura: 320, altura: 200 }, filhos: [],
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: { folder: ".", name: "probe", framework: "html", packageManager: null, devScript: null },
+    captureMode: "browser",
+    theme: { light: { "--bg": "#ffffff" }, dark: { "--bg": "#000000" }, defaultMode: "light" },
+    components: [],
+    library: [],
+    screens: [{
+      route: "/", title: "Probe",
+      size: { name: "wide", width: 1366, height: 768 },
+      root: {
+        tag: "body", classes: [], styles: { "background-color": "var(--bg)" },
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [{
+          tag: "div", classes: ["card"], text: "Ola",
+          styles: { "background-color": "#ff0000" },
+          rect: { x: 40, y: 40, width: 320, height: 200 }, children: [],
         }],
       },
     }],
-    avisos: [],
+    warnings: [],
   };
-  const saida = join(tmp, "figma");
-  await emitAll(bundle, { nodes: [] }, null, saida);
-  assert.ok(existsSync(join(saida, "briefing.fig")), ".fig emitido pelo dist");
-  assert.ok(existsSync(join(saida, "prova.txt")), "prova emitida pelo dist");
+  const output = join(tmp, "figma");
+  await emitAll(bundle, { nodes: [] }, null, output);
+  assert.ok(existsSync(join(output, "briefing.fig")), ".fig emitido pelo dist");
+  assert.ok(existsSync(join(output, "proof.txt")), "prova emitida pelo dist");
 });

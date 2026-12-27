@@ -3,35 +3,35 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SECOES_ESPERADAS, validarProva } from "./validar-prova.mjs";
+import { EXPECTED_SECTIONS, validateProof } from "./validate-proof.mjs";
 
-const provaBoa = `/* projeto: lab (html) · captura: navegador (playwright)
-   telas: 4 (1 rota(s) × tamanhos) · componentes: 2 · instâncias: 3 · biblioteca: 0
-   theme: 2 variáveis claras, 2 escuras (padrão do site: escuro) */
-/* theme claro: 2 variáveis */
-:root[data-tema="claro"] { --page: #fafafa; }
-/* theme escuro: 2 variáveis */
-:root[data-tema="escuro"] { --page: #111113; }
+const provaBoa = `/* project: lab (html) · captureMode: browser (playwright)
+   screens: 4 (1 route(s) × sizes) · components: 2 · instâncias: 3 · library: 0
+   theme: 2 variáveis claras, 2 escuras (padrão do site: dark) */
+/* theme light: 2 variáveis */
+:root[data-theme="light"] { --page: #fafafa; }
+/* theme dark: 2 variáveis */
+:root[data-theme="dark"] { --page: #111113; }
 /* @component Card — 3 ocorrências */
 article.card { display: flex; }
-/* seções: ${SECOES_ESPERADAS.join(" · ")} */
+/* seções: ${EXPECTED_SECTIONS.join(" · ")} */
 div#monaco {  } /* VAZIO */
 span.erro {  } /* VAZIO */
 @instance Card "Vectora"
 `;
 
 test("prova completa passa", () => {
-  assert.deepEqual(validarProva(provaBoa), []);
+  assert.deepEqual(validateProof(provaBoa), []);
 });
 
 test("prova vazia reprova", () => {
-  assert.ok(validarProva("").length > 0);
-  assert.ok(validarProva("   \n").length > 0);
+  assert.ok(validateProof("").length > 0);
+  assert.ok(validateProof("   \n").length > 0);
 });
 
 test("seção faltando reprova", () => {
   const semPlayground = provaBoa.replace("section#playground · ", "");
-  const falhas = validarProva(semPlayground);
+  const falhas = validateProof(semPlayground);
   assert.ok(
     falhas.some((f) => f.includes("section#playground")),
     falhas,
@@ -43,34 +43,34 @@ test("theme de um lado só reprova", () => {
     "theme: 2 variáveis claras",
     "theme: 0 variáveis claras",
   );
-  assert.ok(validarProva(semClaro).some((f) => f.includes("claro")));
+  assert.ok(validateProof(semClaro).some((f) => f.includes("light")));
 });
 
-test("VAZIO inesperado reprova, esperado não", () => {
+test("VAZIO inexpected reprova, expected não", () => {
   const comVazio = `${provaBoa}section#projetos {  } /* VAZIO */\n`;
-  const falhas = validarProva(comVazio);
+  const falhas = validateProof(comVazio);
   assert.ok(
-    falhas.some((f) => f.includes("VAZIO inesperado")),
+    falhas.some((f) => f.includes("VAZIO inexpected")),
     falhas,
   );
 });
 
-test("captura fetch reprova (prova é renderizada)", () => {
+test("captureMode fetch reprova (prova é renderizada)", () => {
   const fetchProva = provaBoa.replace(
-    "captura: navegador (playwright)",
-    "captura: fetch",
+    "captureMode: browser (playwright)",
+    "captureMode: fetch",
   );
-  assert.ok(validarProva(fetchProva).some((f) => f.includes("Playwright")));
+  assert.ok(validateProof(fetchProva).some((f) => f.includes("Playwright")));
 });
 
-test("sem componentes reprova", () => {
-  const semComponentes = provaBoa.replace("componentes: 2", "componentes: 0");
+test("sem components reprova", () => {
+  const semComponentes = provaBoa.replace("components: 2", "components: 0");
   assert.ok(
-    validarProva(semComponentes).some((f) => f.includes("componentes")),
+    validateProof(semComponentes).some((f) => f.includes("components")),
   );
 });
 
-// Regressão do layout antigo: validar-prova chamava a CLI e o
+// Regressão do layout antigo: validate-proof chamava a CLI e o
 // codec num caminho que não existe mais e o build-check quebrava
 // na máquina do Bruno sem nenhum teste pegar. Varre o código e a
 // config (fora de labs/ e docs históricos) atrás de
@@ -83,21 +83,21 @@ import {
   CODEC_FIG,
   CODEC_FIG_BUNDLE,
   saidaDoLab,
-} from "./validar-prova.mjs";
+} from "./validate-proof.mjs";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MORTOS = [
   ["packages", "builder"].join("/"),
-  ["--exigir", "navegador"].join("-"),
+  ["--exigir", "browser"].join("-"),
 ];
 
 function arquivosDe(base) {
-  const caminho = join(RAIZ, base);
-  if (statSync(caminho).isFile()) return [caminho];
-  return readdirSync(caminho).flatMap((nome) =>
-    ["node_modules", "dist", "dist-test"].includes(nome)
+  const path = join(RAIZ, base);
+  if (statSync(path).isFile()) return [path];
+  return readdirSync(path).flatMap((name) =>
+    ["node_modules", "dist", "dist-test"].includes(name)
       ? []
-      : arquivosDe(join(base, nome)),
+      : arquivosDe(join(base, name)),
   );
 }
 
@@ -113,10 +113,10 @@ test("sem referência ao layout antigo no código e na config", () => {
     "tsconfig.json",
   ].flatMap(arquivosDe);
   const achados = [];
-  for (const arquivo of alvos) {
-    const texto = readFileSync(arquivo, "utf8");
+  for (const file of alvos) {
+    const text = readFileSync(file, "utf8");
     for (const morto of MORTOS)
-      if (texto.includes(morto)) achados.push(`${arquivo}: ${morto}`);
+      if (text.includes(morto)) achados.push(`${file}: ${morto}`);
   }
   assert.deepEqual(achados, []);
 });

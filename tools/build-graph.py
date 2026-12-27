@@ -10,11 +10,11 @@ manual, rodada na máquina de quem tem os clones, e o resultado
 
 Uso (na raiz do briefing, clones irmãos em ``~/workspace``):
 
-    python3 tools/gerar-grafo.py
+    python3 tools/build-graph.py
 
 Caminhos fora do padrão, um por repo:
 
-    python3 tools/gerar-grafo.py \\
+    python3 tools/build-graph.py \\
         --repo vectora=/caminho/do/vectora \\
         --repo ability=/caminho/do/AbilitySystem
 
@@ -319,8 +319,8 @@ def descricao_pacote(pasta: Path) -> tuple[str | None, str | None]:
     return None, None
 
 
-def dependencias_declaradas(pasta: Path) -> set[str]:
-    """Nomes de dependências declaradas em package.json/Cargo.toml."""
+def dependencias_declareds(pasta: Path) -> set[str]:
+    """Nomes de dependências declareds em package.json/Cargo.toml."""
     nomes: set[str] = set()
     pacote = ler_json(pasta / "package.json")
     for campo in ("dependencies", "devDependencies", "peerDependencies"):
@@ -399,7 +399,7 @@ class Gerador:
     ) -> dict:
         if id_no in self.nos:
             return self.nos[id_no]
-        contagem = self.contador.contar(pasta) if pasta else Counter()
+        count = self.contador.contar(pasta) if pasta else Counter()
         pacote, desc_pacote = descricao_pacote(pasta) if pasta else (None, None)
         if descricao is None and desc_pacote:
             descricao = {"pt": desc_pacote, "en": desc_pacote}
@@ -418,10 +418,10 @@ class Gerador:
             "filhos": [],
             "caminho": caminho_rel,
             "link": link,
-            "arquivos": sum(contagem.values()),
+            "arquivos": sum(count.values()),
             "linguagens": [
                 {"nome": nome_lang, "arquivos": qtd}
-                for nome_lang, qtd in contagem.most_common(3)
+                for nome_lang, qtd in count.most_common(3)
             ],
         }
         if descricao:
@@ -430,7 +430,7 @@ class Gerador:
             no["pacote"] = pacote
             self.por_pacote[pacote] = id_no
         if pasta:
-            deps = dependencias_declaradas(pasta)
+            deps = dependencias_declareds(pasta)
             if deps:
                 self.deps_brutas[id_no] = deps
         self.nos[id_no] = no
@@ -549,14 +549,14 @@ class Gerador:
                             f"{rel}src",
                         )
                         no["arquivos"] = len(arquivos)
-                        contagem = Counter(
+                        count = Counter(
                             LINGUAGENS[a.suffix.lower()]
                             for a in arquivos
                             if a.suffix.lower() in LINGUAGENS
                         )
                         no["linguagens"] = [
                             {"nome": n, "arquivos": q}
-                            for n, q in contagem.most_common(3)
+                            for n, q in count.most_common(3)
                         ]
                         no["arquivos_lista"] = [a.name for a in arquivos][:12]
                 for modulo in modulos:
@@ -678,12 +678,12 @@ def gerar(raiz_clones: Path, sobrescritas: dict[str, Path]) -> dict:
             relatorio.append(f"{repo['id']}: SEM CLONE (nó sem filhos)")
 
     hub["arquivos"] = sum(gerador.nos[filho]["arquivos"] for filho in hub["filhos"])
-    contagem_hub: Counter[str] = Counter()
+    count_hub: Counter[str] = Counter()
     for filho in hub["filhos"]:
         for lang in gerador.nos[filho]["linguagens"]:
-            contagem_hub[lang["nome"]] += lang["arquivos"]
+            count_hub[lang["nome"]] += lang["arquivos"]
     hub["linguagens"] = [
-        {"nome": n, "arquivos": q} for n, q in contagem_hub.most_common(3)
+        {"nome": n, "arquivos": q} for n, q in count_hub.most_common(3)
     ]
 
     # Dependências reais entre pacotes/crates do ecossistema.
@@ -711,7 +711,7 @@ def gerar(raiz_clones: Path, sobrescritas: dict[str, Path]) -> dict:
     return {
         "versao": VERSAO,
         "geradoEm": datetime.now(UTC).strftime("%Y-%m-%d"),
-        "fonte": "tools/gerar-grafo.py (clones locais, rodado manualmente)",
+        "fonte": "tools/build-graph.py (clones locais, rodado manualmente)",
         "raiz": "brunosrz",
         "nos": list(gerador.nos.values()),
         "arestas": arestas,

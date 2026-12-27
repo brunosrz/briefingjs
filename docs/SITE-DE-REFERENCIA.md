@@ -2,7 +2,7 @@
 
 Todos os projetos em `labs/` são laboratórios brunosrz: o mesmo
 portfólio, refatorado pra melhor a partir do brunosrz.com. Do site
-atual entram só a **paleta de cores e os textos**; o resto é a versão
+atual entram só a **paleta de cores e os texts**; o resto é a versão
 que ele deveria ser — animações, estados, Monaco, grafo, playground.
 
 Motivo duplo: demonstrar capacidade multi-stack (auditoria completa
@@ -74,10 +74,10 @@ noutras.
    workbenches...), nós menores nos níveis profundos, rótulos
    aparecendo conforme o zoom e câmera que anima até o nó
    clicado e os vizinhos, sem trocar de tela. Painel lateral
-   com contagem de arquivos, linguagens, dependências e link.
+   com count de arquivos, linguagens, dependências e link.
    Os dados vêm de um grafo gerado fora do
    site, manualmente, a partir dos clones locais
-   (`tools/gerar-grafo.py` → `grafo.json` commitado); repo sem
+   (`tools/build-graph.py` → `grafo.json` commitado); repo sem
    clone entra sem filhos, sem estrutura inventada. Só projeto
    público/open source aparece.
 4. **Markdown** — README real de um projeto renderizado, editável ao

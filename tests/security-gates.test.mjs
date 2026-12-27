@@ -1,5 +1,5 @@
-// Escopo B: segurança decodificada/quarentena, licença por
-// evidência, gate prova-txt, .fig nó a nó, screenshot PNG,
+// Escopo B: segurança decodificada/quarantine, licença por
+// evidência, gate proof-txt, .fig nó a nó, screenshot PNG,
 // palette.jpg opt-in e evidência Figma real separada da emissão.
 import { describe, expect, test } from "bun:test";
 import {
@@ -20,7 +20,7 @@ import {
   scanArtifacts,
 } from "../src/core/security.ts";
 import { decodePng } from "../src/core/png.ts";
-import { bundleToGraph, gabaritoFromBundle } from "../src/core/graph.ts";
+import { bundleToGraph, referenceFromBundle } from "../src/core/graph.ts";
 import {
   decodeFigNodes,
   emitAll,
@@ -31,58 +31,58 @@ import { buildFigNodeMap } from "../src/emit/fig-nodes.ts";
 import { generateFig } from "../src/emit/fig-bundle.ts";
 import { collectAssets } from "../src/emit/assets.ts";
 import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
-import { checkProva, parseProva } from "../src/compare/prova.ts";
+import { checkProof, parseProof } from "../src/compare/proof-check.ts";
 import { resolveSites, validateConfig } from "../src/detect/detect.ts";
 import { main } from "../src/cli/index.ts";
 
 const bundleAntigo = (extra = {}) => ({
-  versao: 1,
-  geradoEm: "2026-12-26T00:00:00.000Z",
-  projeto: {
-    pasta: ".",
-    nome: "probe",
+  version: 1,
+  generatedAt: "2026-12-26T00:00:00.000Z",
+  project: {
+    folder: ".",
+    name: "probe",
     framework: "html",
-    gerenciador: null,
-    scriptDev: null,
+    packageManager: null,
+    devScript: null,
   },
-  captura: "navegador",
+  captureMode: "browser",
   theme: {
-    claro: { "--bg": "#ffffff", "--fg": "#111111" },
-    escuro: { "--bg": "#000000", "--fg": "#eeeeee" },
-    padrao: "claro",
+    light: { "--bg": "#ffffff", "--fg": "#111111" },
+    dark: { "--bg": "#000000", "--fg": "#eeeeee" },
+    defaultMode: "light",
   },
-  componentes: [],
-  biblioteca: [],
-  telas: [
+  components: [],
+  library: [],
+  screens: [
     {
-      rota: "/",
-      titulo: "Probe",
-      tamanho: { nome: "wide", largura: 1366, altura: 768 },
-      raiz: {
+      route: "/",
+      title: "Probe",
+      size: { name: "wide", width: 1366, height: 768 },
+      root: {
         tag: "body",
         classes: [],
-        estilos: { "background-color": "#ffffff" },
-        retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-        filhos: [
+        styles: { "background-color": "#ffffff" },
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [
           {
             tag: "div",
             classes: ["card"],
-            texto: "Ola mundo",
-            estilos: { color: "#111111", "font-family": "Inter, sans-serif" },
-            retangulo: { x: 40, y: 40, largura: 320, altura: 200 },
-            filhos: [],
+            text: "Ola mundo",
+            styles: { color: "#111111", "font-family": "Inter, sans-serif" },
+            rect: { x: 40, y: 40, width: 320, height: 200 },
+            children: [],
           },
         ],
       },
     },
   ],
-  avisos: [],
+  warnings: [],
   ...extra,
 });
 
 const grafoEGabarito = (bundle) => ({
   graph: bundleToGraph(bundle, { builder: "html", site: "probe" }),
-  gabarito: gabaritoFromBundle(bundle, {
+  reference: referenceFromBundle(bundle, {
     builder: "html",
     site: "probe",
     baseUrl: "http://127.0.0.1:1/",
@@ -100,13 +100,13 @@ function pngRgb(width, height, rgb) {
     for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
     return (c ^ 0xffffffff) >>> 0;
   };
-  const chunk = (tipo, dados) => {
+  const chunk = (kind, data) => {
     const cab = Buffer.alloc(8);
-    cab.writeUInt32BE(dados.length, 0);
-    cab.write(tipo, 4, "ascii");
+    cab.writeUInt32BE(data.length, 0);
+    cab.write(kind, 4, "ascii");
     const rodape = Buffer.alloc(4);
-    rodape.writeUInt32BE(crc(Buffer.concat([cab.subarray(4), dados])), 0);
-    return Buffer.concat([cab, dados, rodape]);
+    rodape.writeUInt32BE(crc(Buffer.concat([cab.subarray(4), data])), 0);
+    return Buffer.concat([cab, data, rodape]);
   };
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -131,17 +131,17 @@ function pngRgb(width, height, rgb) {
 
 describe("varredura enxerga decodificado", () => {
   const segredo = "ghp_" + "a".repeat(36);
-  test(".aco UTF-16BE, PDF Tj quebrado/escapado, JPG metadado e fonte", () => {
+  test(".aco UTF-16BE, PDF Tj quebrado/escaped, JPG metadado e fonte", () => {
     // .aco v2 com nome = segredo em UTF-16BE
-    const nome = `${segredo}\0`;
+    const name = `${segredo}\0`;
     const aco = Buffer.concat([
       Buffer.from([0, 2, 0, 1, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0]),
       (() => {
         const b = Buffer.alloc(4);
-        b.writeUInt32BE(nome.length);
+        b.writeUInt32BE(name.length);
         return b;
       })(),
-      Buffer.from(nome, "utf16le").swap16(),
+      Buffer.from(name, "utf16le").swap16(),
     ]);
     const pdf = new TextEncoder().encode(
       `%PDF-1.4\nBT (ghp_${"a".repeat(20)}) Tj (${"a".repeat(16)}) Tj ET\n` +
@@ -161,25 +161,25 @@ describe("varredura enxerga decodificado", () => {
       ]),
     );
     const report = scanArtifacts([
-      { path: "paleta/adobe-swatch.aco", content: new Uint8Array(aco) },
-      { path: "relatorio.pdf", content: pdf },
+      { path: "palette/adobe-swatch.aco", content: new Uint8Array(aco) },
+      { path: "report.pdf", content: pdf },
       {
-        path: "paleta/palette.jpg",
+        path: "palette/palette.jpg",
         content: jpg,
         sourceText: `<svg>${segredo}</svg>`,
       },
       {
         path: "briefing.fig",
         content: new Uint8Array([1, 2, 3]),
-        decodedTexts: [`nome ${segredo}`],
+        decodedTexts: [`name ${segredo}`],
       },
     ]);
     expect(report.ok).toBe(false);
     expect(report.scannedPaths).toEqual([
       "briefing.fig",
-      "paleta/adobe-swatch.aco",
-      "paleta/palette.jpg",
-      "relatorio.pdf",
+      "palette/adobe-swatch.aco",
+      "palette/palette.jpg",
+      "report.pdf",
     ]);
     const vias = new Set(report.findings.map((f) => f.via));
     expect(vias.has("decoded")).toBe(true);
@@ -195,18 +195,18 @@ describe("varredura enxerga decodificado", () => {
     ).toThrow("fora da varredura: briefingjs-manifest.json");
   });
 
-  test("redactSecrets não republica valor", () => {
-    const texto = redactSecrets(
-      `Bearer ${"x".repeat(24)} e ${segredo} API_KEY=valor-secreto-123`,
+  test("redactSecrets não republica value", () => {
+    const text = redactSecrets(
+      `Bearer ${"x".repeat(24)} e ${segredo} API_KEY=value-secreto-123`,
     );
-    expect(texto).not.toContain(segredo);
-    expect(texto).not.toContain("valor-secreto-123");
-    expect(texto).toContain("[redigido]");
+    expect(text).not.toContain(segredo);
+    expect(text).not.toContain("value-secreto-123");
+    expect(text).toContain("[redigido]");
   });
 });
 
-describe("licença por evidência, sem inventar origem", () => {
-  test("remoto bloqueia, declarado passa, fonte é aviso, project-file passa", () => {
+describe("licença por evidência, sem inventar origin", () => {
+  test("remoto bloqueia, declared passa, fonte é aviso, project-file passa", () => {
     expect(
       classifyAsset({ src: "https://cdn.exemplo.com/foto.png" }).classification,
     ).toBe("remote");
@@ -232,7 +232,7 @@ describe("licença por evidência, sem inventar origem", () => {
         {
           src: "imagens/logo.svg",
           classification: "project-file",
-          evidence: "arquivo dentro do projeto: /projeto/imagens/logo.svg",
+          evidence: "file dentro do project: /project/imagens/logo.svg",
         },
       ]),
     ).toHaveLength(0);
@@ -241,28 +241,28 @@ describe("licença por evidência, sem inventar origem", () => {
 
   test("coleta background-image e fontes do bundle/CSS", () => {
     const bundle = bundleAntigo();
-    bundle.telas[0].raiz.filhos[0].estilos["background-image"] =
-      "url(https://cdn.exemplo.com/fundo.png)";
+    bundle.screens[0].root.children[0].styles["background-image"] =
+      "url(https://cdn.exemplo.com/background.png)";
     const assets = collectAssets(bundle, null, {
       cssSources: [
         {
-          path: "/projeto/src/app.css",
+          path: "/project/src/app.css",
           css: "@font-face{font-family:'MinhaFonte';src:url(https://fonts.exemplo.com/m.woff2)}",
         },
       ],
     });
-    const fundo = assets.find((a) => a.kind === "background");
-    expect(fundo.classification).toBe("remote");
+    const background = assets.find((a) => a.kind === "background");
+    expect(background.classification).toBe("remote");
     expect(assets.some((a) => a.kind === "fonte" && a.name === "Inter")).toBe(
       true,
     );
     expect(
       assets.some((a) => a.kind === "fonte" && a.name === "MinhaFonte"),
     ).toBe(true);
-    const declarados = collectAssets(bundle, null, {
+    const declareds = collectAssets(bundle, null, {
       declarations: [{ match: "https://cdn.exemplo.com/*", license: "CC0" }],
     });
-    expect(declarados.find((a) => a.kind === "background").classification).toBe(
+    expect(declareds.find((a) => a.kind === "background").classification).toBe(
       "declared",
     );
   });
@@ -284,7 +284,7 @@ describe("licença por evidência, sem inventar origem", () => {
         },
       ],
     });
-    const [site] = resolveSites("/tmp/projeto", config);
+    const [site] = resolveSites("/tmp/project", config);
     expect(site.paletteJpg).toBe(true);
     expect(site.assets[0].license).toBe("OFL-1.1");
     expect(site.screenshotRenders).toHaveLength(1);
@@ -301,15 +301,15 @@ describe("licença por evidência, sem inventar origem", () => {
   });
 });
 
-describe("emissão em quarentena + conjunto completo", () => {
-  test("segredo bloqueia e destino não recebe artefato", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "briefingjs-quarentena-"));
+describe("emissão em quarantine + conjunto completo", () => {
+  test("segredo bloqueia e destination não recebe artefato", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-quarantine-"));
     const outDir = join(dir, "figma");
     const bundle = bundleAntigo();
-    bundle.telas[0].raiz.filhos[0].texto = "ghp_" + "b".repeat(36);
-    const { graph, gabarito } = grafoEGabarito(bundle);
+    bundle.screens[0].root.children[0].text = "ghp_" + "b".repeat(36);
+    const { graph, reference } = grafoEGabarito(bundle);
     await expect(
-      emitAll(bundle, graph, gabarito, outDir),
+      emitAll(bundle, graph, reference, outDir),
     ).rejects.toBeInstanceOf(SecurityBlockedError);
     expect(existsSync(outDir)).toBe(false);
   });
@@ -317,19 +317,19 @@ describe("emissão em quarentena + conjunto completo", () => {
   test("asset remoto bloqueia; declaração libera; manifesto registra tudo", async () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-licenca-"));
     const bundle = bundleAntigo();
-    bundle.telas[0].raiz.filhos[0].imagem = {
+    bundle.screens[0].root.children[0].image = {
       src: "https://cdn.exemplo.com/foto.png",
-      tipo: "png",
-      dados: "",
+      kind: "png",
+      data: "",
     };
-    const { graph, gabarito } = grafoEGabarito(bundle);
+    const { graph, reference } = grafoEGabarito(bundle);
     await expect(
-      emitAll(bundle, graph, gabarito, join(dir, "bloqueado")),
-    ).rejects.toThrow("sem origem/licença conhecida");
+      emitAll(bundle, graph, reference, join(dir, "bloqueado")),
+    ).rejects.toThrow("sem origin/licença conhecida");
     expect(existsSync(join(dir, "bloqueado"))).toBe(false);
 
     const outDir = join(dir, "figma");
-    const resultado = await emitAll(bundle, graph, gabarito, outDir, {
+    const resultado = await emitAll(bundle, graph, reference, outDir, {
       assetDeclarations: [
         {
           match: "https://cdn.exemplo.com/*",
@@ -343,20 +343,20 @@ describe("emissão em quarentena + conjunto completo", () => {
       ],
     });
     const manifesto = resultado.manifest;
-    for (const esperado of [
+    for (const expected of [
       "briefingjs-manifest.json",
       "bundle.json",
       "bundle-graph.json",
-      "bundle-grafo.json",
-      "gabarito.json",
+      "bundle-graph.json",
+      "reference.json",
       "compare-report.json",
       "fig-node-map.json",
       "briefing.fig",
-      "paleta/adobe-swatch.aco",
-      "paleta/palette.pdf",
-      "prova.txt",
+      "palette/adobe-swatch.aco",
+      "palette/palette.pdf",
+      "proof.txt",
     ])
-      expect(manifesto.security.scannedPaths).toContain(esperado);
+      expect(manifesto.security.scannedPaths).toContain(expected);
     expect(manifesto.security.ok).toBe(true);
     expect(manifesto.figmaRealEvidence.provedAt).toBe("2026-12-26");
     expect(manifesto.figmaRealEvidence.url).toContain("figma.com/design/");
@@ -364,65 +364,65 @@ describe("emissão em quarentena + conjunto completo", () => {
     expect(resultado.report.figmaRealEvidence.provedAt).toBe("2026-12-26");
     expect(resultado.report.thisEmissionReimported).toBe(false);
     // JPG fora do núcleo por padrão, README condicional, aviso propagado.
-    expect(existsSync(join(outDir, "paleta/palette.jpg"))).toBe(false);
+    expect(existsSync(join(outDir, "palette/palette.jpg"))).toBe(false);
     expect(
-      readFileSync(join(outDir, "paleta/README.md"), "utf8"),
+      readFileSync(join(outDir, "palette/README.md"), "utf8"),
     ).not.toContain("palette.jpg");
-    expect(manifesto.avisos.join(" ")).toContain("palette.jpg fora da emissão");
+    expect(manifesto.warnings.join(" ")).toContain("palette.jpg fora da emissão");
     expect(manifesto.palette).toEqual({ jpgOptIn: false, jpgGenerated: false });
   });
 
   test("paletteJpg opt-in tenta gerar e README acompanha o resultado", async () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-jpg-"));
     const bundle = bundleAntigo();
-    const { graph, gabarito } = grafoEGabarito(bundle);
-    const resultado = await emitAll(bundle, graph, gabarito, dir, {
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir, {
       paletteJpg: true,
     });
     expect(resultado.manifest.palette.jpgOptIn).toBe(true);
-    const readme = readFileSync(join(dir, "paleta/README.md"), "utf8");
+    const readme = readFileSync(join(dir, "palette/README.md"), "utf8");
     expect(readme.includes("palette.jpg")).toBe(
       resultado.manifest.palette.jpgGenerated,
     );
     if (!resultado.manifest.palette.jpgGenerated)
-      expect(resultado.manifest.avisos.join(" ")).toContain(
+      expect(resultado.manifest.warnings.join(" ")).toContain(
         "palette.jpg não gerado",
       );
   });
 });
 
-describe("gate prova-txt e .fig nó a nó", () => {
+describe("gate proof-txt e .fig nó a nó", () => {
   test("prova emitida passa; declaração adulterada reprova; ausência é limitação", async () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-prova-"));
     const bundle = bundleAntigo();
-    const { graph, gabarito } = grafoEGabarito(bundle);
-    const resultado = await emitAll(bundle, graph, gabarito, dir);
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir);
     const provaGate = resultado.report.gates.find(
-      (g) => g.comparator === "prova-txt",
+      (g) => g.comparator === "proof-txt",
     );
     expect(provaGate.status).toBe("pass");
-    const prova = readFileSync(join(dir, "prova.txt"), "utf8");
-    expect(parseProva(prova).telas).toBe(1);
-    expect(checkProva(prova, gabarito, graph)).toHaveLength(0);
+    const prova = readFileSync(join(dir, "proof.txt"), "utf8");
+    expect(parseProof(prova).screens).toBe(1);
+    expect(checkProof(prova, reference, graph)).toHaveLength(0);
     const adulterada = prova
-      .replace("telas: 1", "telas: 7")
+      .replace("screens: 1", "screens: 7")
       .replace('content: "Ola mundo"', 'content: "Texto inventado"');
-    const achados = checkProva(adulterada, gabarito, graph);
+    const achados = checkProof(adulterada, reference, graph);
     expect(
-      achados.some((a) => a.severity === "fail" && a.field === "prova.telas"),
+      achados.some((a) => a.severity === "fail" && a.field === "proof.screens"),
     ).toBe(true);
-    expect(achados.some((a) => a.field === "prova.content")).toBe(true);
-    const semProva = await compareAll(gabarito, graph);
+    expect(achados.some((a) => a.field === "proof.content")).toBe(true);
+    const semProva = await compareAll(reference, graph);
     expect(
-      semProva.gates.find((g) => g.comparator === "prova-txt").status,
+      semProva.gates.find((g) => g.comparator === "proof-txt").status,
     ).toBe("limitation");
   });
 
   test("fig-node-map casa frame/nós/token; gate estrutural sem limitação de mapa", async () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-figmap-"));
     const bundle = bundleAntigo();
-    const { graph, gabarito } = grafoEGabarito(bundle);
-    const resultado = await emitAll(bundle, graph, gabarito, dir);
+    const { graph, reference } = grafoEGabarito(bundle);
+    const resultado = await emitAll(bundle, graph, reference, dir);
     const mapa = JSON.parse(
       readFileSync(join(dir, "fig-node-map.json"), "utf8"),
     );
@@ -480,7 +480,7 @@ describe("CLI validate sai 1 por segurança", () => {
   test("artefato com segredo bloqueia mesmo com comparador ok", async () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-cli-"));
     const bundle = bundleAntigo();
-    const { graph, gabarito } = grafoEGabarito(bundle);
+    const { graph, reference } = grafoEGabarito(bundle);
     writeFileSync(
       join(dir, "briefingjs.json"),
       JSON.stringify({
@@ -489,10 +489,10 @@ describe("CLI validate sai 1 por segurança", () => {
         sites: [{ root: ".", builder: "html" }],
       }),
     );
-    await emitAll(bundle, graph, gabarito, join(dir, "briefing"));
+    await emitAll(bundle, graph, reference, join(dir, "briefing"));
     writeFileSync(
-      join(dir, "briefing", "prova.txt"),
-      `${readFileSync(join(dir, "briefing", "prova.txt"), "utf8")}\n${"ghp_" + "c".repeat(36)}\n`,
+      join(dir, "briefing", "proof.txt"),
+      `${readFileSync(join(dir, "briefing", "proof.txt"), "utf8")}\n${"ghp_" + "c".repeat(36)}\n`,
     );
     expect(await main(["validate", dir])).toBe(1);
   });
@@ -501,7 +501,7 @@ describe("CLI validate sai 1 por segurança", () => {
 describe("integração lab: alinhamento .fig, contagens, contraste, limitações", () => {
   // Regressão 2026-12-26 (lab html, 241 falhas): position base-94
   // ordenada por localeCompare embaralhava irmãos de mesmo nome;
-  // seletor esperado sem #id do modelo; instância referenciada
+  // seletor expected sem #id do modelo; instância referenciada
   // pelo id antigo (componente-2) não casava com componente:hash;
   // span sintético de input ficava não-casado.
   test("buildFigNodeMap casa instância, #id, sequência e span sintético", () => {
@@ -517,68 +517,68 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
     const itens = Array.from({ length: 12 }, (_, i) => ({
       tag: "article",
       classes: ["item"],
-      retangulo: { x: 0, y: i * 40, largura: 300, altura: 40 },
-      filhos: [
+      rect: { x: 0, y: i * 40, width: 300, height: 40 },
+      children: [
         {
           tag: "h3",
           classes: [],
-          texto: `item-${i}`,
-          retangulo: { x: 0, y: i * 40, largura: 300, altura: 20 },
-          filhos: [],
+          text: `item-${i}`,
+          rect: { x: 0, y: i * 40, width: 300, height: 20 },
+          children: [],
         },
       ],
     }));
-    const gabarito = {
-      telas: [
+    const reference = {
+      screens: [
         {
-          rota: "/",
-          tamanho: { nome: "wide", largura: 1366, altura: 768 },
-          limitacoes: [
-            { caminho: "0", tag: "header", feature: "filter", status: "aproximado" },
+          route: "/",
+          size: { name: "wide", width: 1366, height: 768 },
+          limitations: [
+            { path: "0", tag: "header", feature: "filter", status: "aproximado" },
           ],
-          limitacoesTotal: 1,
-          limitacoesTruncadas: 0,
-          raiz: {
+          limitationsTotal: 1,
+          limitationsTruncated: 0,
+          root: {
             tag: "body",
             classes: [],
             id: "no:body",
-            retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-            filhos: [
+            rect: { x: 0, y: 0, width: 1366, height: 768 },
+            children: [
               {
                 tag: "header",
                 classes: ["topo"],
                 id: "no:topo",
-                componente: "componente-2",
-                retangulo: { x: 0, y: 0, largura: 1366, altura: 73 },
-                filhos: [],
+                component: "component-2",
+                rect: { x: 0, y: 0, width: 1366, height: 73 },
+                children: [],
               },
             ],
           },
         },
       ],
-      componentes: [
+      components: [
         {
-          id: "componente:abc123",
-          nome: "Topo",
-          modelo: {
+          id: "component:abc123",
+          name: "Topo",
+          model: {
             tag: "header",
             classes: ["topo"],
-            componente: "componente-2",
-            retangulo: { x: 0, y: 0, largura: 1366, altura: 73 },
-            filhos: [
+            component: "component-2",
+            rect: { x: 0, y: 0, width: 1366, height: 73 },
+            children: [
               {
                 tag: "section",
                 classes: ["secao"],
                 id: "projetos",
-                retangulo: { x: 0, y: 0, largura: 1092, altura: 500 },
-                filhos: [
+                rect: { x: 0, y: 0, width: 1092, height: 500 },
+                children: [
                   {
                     tag: "input",
                     classes: [],
                     id: "busca",
-                    texto: "Buscar no grafo",
-                    retangulo: { x: 0, y: 0, largura: 200, altura: 32 },
-                    filhos: [],
+                    text: "Buscar no grafo",
+                    rect: { x: 0, y: 0, width: 200, height: 32 },
+                    children: [],
                   },
                   ...itens,
                 ],
@@ -589,12 +589,12 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       ],
     };
     let local = 0;
-    const figNo = (type, name, parentGuid, indice, extra = {}) => ({
+    const figNo = (type, name, parentGuid, index, extra = {}) => ({
       guid: `1:${local++}`,
       type,
       name,
       parentGuid,
-      position: posicao(indice),
+      position: posicao(index),
       width: extra.width ?? 300,
       height: extra.height ?? 40,
       text: extra.text ?? null,
@@ -635,105 +635,105 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
       width: 1366,
       height: 768,
     });
-    const instancia = figNo("INSTANCE", "Topo", body.guid, 0, {
+    const instance = figNo("INSTANCE", "Topo", body.guid, 0, {
       width: 1366,
       height: 73,
     });
-    nodes.push(frame, body, instancia);
+    nodes.push(frame, body, instance);
 
-    const { nodeMap, findings } = buildFigNodeMap(nodes, { entities: [] }, gabarito);
+    const { nodeMap, findings } = buildFigNodeMap(nodes, { entities: [] }, reference);
     expect(findings).toEqual([]);
     expect(nodeMap.unmatchedFig).toEqual([]);
     expect(nodeMap.unmatchedExpected).toEqual([]);
-    expect(nodeMap.map[instancia.guid]).toBe("no:topo");
+    expect(nodeMap.map[instance.guid]).toBe("no:topo");
     expect(nodeMap.map[span.guid]).toBe(
       nodeMap.map[input.guid],
     );
   });
 
-  test("captura-limitacoes lê telas[].limitacoes (não pass indevido)", async () => {
+  test("captureMode-limitations lê captureScreens[].limitations (não pass indevido)", async () => {
     const bundle = bundleAntigo();
-    const { graph, gabarito } = grafoEGabarito(bundle);
-    gabarito.telas[0].limitacoes = [
-      { caminho: "0", tag: "div", feature: "canvas", status: "aproximado" },
-      { caminho: "1", tag: "div", feature: "pseudo", status: "capturado" },
+    const { graph, reference } = grafoEGabarito(bundle);
+    reference.captureScreens[0].limitations = [
+      { path: "0", tag: "div", feature: "canvas", status: "aproximado" },
+      { path: "1", tag: "div", feature: "pseudo", status: "capturado" },
     ];
-    gabarito.telas[0].limitacoesTotal = 2;
-    gabarito.telas[0].limitacoesTruncadas = 0;
-    const report = await compareAll(gabarito, graph);
-    const gate = report.gates.find((g) => g.comparator === "captura-limitacoes");
+    reference.captureScreens[0].limitationsTotal = 2;
+    reference.captureScreens[0].limitationsTruncated = 0;
+    const report = await compareAll(reference, graph);
+    const gate = report.gates.find((g) => g.comparator === "captureMode-limitations");
     expect(gate.status).toBe("limitation");
     const achado = report.findings.find(
-      (f) => f.comparator === "captura-limitacoes",
+      (f) => f.comparator === "captureMode-limitations",
     );
     expect(achado.obtained).toContain("2 limitação");
     expect(achado.obtained).toContain("canvas:aproximado=1");
   });
 
-  test("images não conta canvas; contagem declarada não mascara calculada", () => {
+  test("images não conta canvas; count declared não mascara calculada", () => {
     const bundle = bundleAntigo();
-    bundle.telas[0].raiz.filhos = [
+    bundle.screens[0].root.children = [
       {
         tag: "img",
         classes: [],
-        imagem: { src: "a.png", tipo: "png", largura: 10, altura: 10, dados: "iVBORw0KGgo=" },
-        estilos: {},
-        retangulo: { x: 0, y: 0, largura: 10, altura: 10 },
-        filhos: [],
+        image: { src: "a.png", kind: "png", width: 10, height: 10, data: "iVBORw0KGgo=" },
+        styles: {},
+        rect: { x: 0, y: 0, width: 10, height: 10 },
+        children: [],
       },
       {
         tag: "canvas",
         classes: [],
-        imagem: { src: "canvas:0", tipo: "png", largura: 10, altura: 10, dados: "iVBORw0KGgo=" },
-        estilos: {},
-        retangulo: { x: 0, y: 20, largura: 10, altura: 10 },
-        filhos: [],
+        image: { src: "canvas:0", kind: "png", width: 10, height: 10, data: "iVBORw0KGgo=" },
+        styles: {},
+        rect: { x: 0, y: 20, width: 10, height: 10 },
+        children: [],
       },
     ];
     const graph = bundleToGraph(bundle, { builder: "html", site: "probe" });
     expect(graph.counts.images).toBe(1);
-    graph.counts.images = 99; // declarado errado de propósito
+    graph.counts.images = 99; // declared errado de propósito
     return import("../src/compare/compare.ts").then(({ normalizeGraph }) => {
       expect(normalizeGraph(graph).counts.images).toBe(1);
       expect(normalizeGraph(graph).counts.canvas).toBe(1);
     });
   });
 
-  test("span sintético de input com cor constante não liga em --text", async () => {
+  test("span sintético de input com color constante não liga em --text", async () => {
     const bundle = bundleAntigo({
       theme: {
-        claro: { "--text": "#18181b", "--page": "#fafafa" },
-        escuro: { "--text": "#fafafa", "--page": "#101013" },
-        padrao: "escuro",
+        light: { "--text": "#18181b", "--page": "#fafafa" },
+        dark: { "--text": "#fafafa", "--page": "#101013" },
+        defaultMode: "dark",
       },
-      componentes: [
+      components: [
         {
-          id: "componente-1",
-          nome: "Painel",
-          ocorrencias: 1,
-          modelo: {
+          id: "component-1",
+          name: "Painel",
+          occurrences: 1,
+          model: {
             tag: "div",
             classes: ["painel"],
-            componente: "componente-1",
-            estilos: { "background-color": "rgb(21, 21, 24)" },
-            coresConstantes: ["background-color"],
-            retangulo: { x: 0, y: 0, largura: 400, altura: 200 },
-            filhos: [
+            component: "component-1",
+            styles: { "background-color": "rgb(21, 21, 24)" },
+            constantColors: ["background-color"],
+            rect: { x: 0, y: 0, width: 400, height: 200 },
+            children: [
               {
                 tag: "input",
                 classes: [],
                 id: "busca",
-                texto: "Buscar no grafo",
-                atributos: { placeholder: "Buscar no grafo" },
-                estilos: {
+                text: "Buscar no grafo",
+                attributes: { placeholder: "Buscar no grafo" },
+                styles: {
                   color: "rgb(250, 250, 250)",
                   "background-color": "rgba(255, 255, 255, 0.03)",
                   "font-family": "Inter, sans-serif",
                   "font-size": "14px",
                 },
-                coresConstantes: ["color", "background-color"],
-                retangulo: { x: 16, y: 16, largura: 200, altura: 32 },
-                filhos: [],
+                constantColors: ["color", "background-color"],
+                rect: { x: 16, y: 16, width: 200, height: 32 },
+                children: [],
               },
             ],
           },
@@ -747,28 +747,28 @@ describe("integração lab: alinhamento .fig, contagens, contraste, limitações
 });
 
 describe("geometria svg degenerada", () => {
-  test("path vertical (largura 0, altura real) não colapsa pra 0x0", async () => {
+  test("path vertical (width 0, height real) não colapsa pra 0x0", async () => {
     const bundle = bundleAntigo({
-      componentes: [
+      components: [
         {
-          id: "componente-1",
-          nome: "Icone",
-          ocorrencias: 1,
-          modelo: {
+          id: "component-1",
+          name: "Icone",
+          occurrences: 1,
+          model: {
             tag: "svg",
             classes: ["lucide"],
-            componente: "componente-1",
-            atributos: { viewbox: "0 0 24 24", width: "15", height: "15" },
-            estilos: { display: "inline" },
-            retangulo: { x: 0, y: 0, largura: 15, altura: 15 },
-            filhos: [
+            component: "component-1",
+            attributes: { viewbox: "0 0 24 24", width: "15", height: "15" },
+            styles: { display: "inline" },
+            rect: { x: 0, y: 0, width: 15, height: 15 },
+            children: [
               {
                 tag: "path",
                 classes: [],
-                atributos: { d: "M12 19V5" },
-                estilos: { display: "inline", fill: "none", stroke: "rgb(0, 0, 0)", "stroke-width": "2px" },
-                retangulo: { x: 7.5, y: 3.125, largura: 0, altura: 8.75 },
-                filhos: [],
+                attributes: { d: "M12 19V5" },
+                styles: { display: "inline", fill: "none", stroke: "rgb(0, 0, 0)", "stroke-width": "2px" },
+                rect: { x: 7.5, y: 3.125, width: 0, height: 8.75 },
+                children: [],
               },
             ],
           },

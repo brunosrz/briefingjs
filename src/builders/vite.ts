@@ -53,7 +53,7 @@ export async function buildProduction(
   const servidor = await buildProductionCompartilhado(site, options);
   if (site.builder === "vite") {
     servidor.limitations.push(
-      "Vite puro: gabarito capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
+      "Vite puro: reference capturado do dist/ servido estaticamente (fallback SPA); SSR não se aplica",
     );
   }
   if (
@@ -66,7 +66,7 @@ export async function buildProduction(
   }
   if (site.builder === "html") {
     servidor.limitations.push(
-      "vanilla: rotas pelo crawl de links internos do HTML servido (teto em capture.routes); página sem link de entrada só entra via routes/--rotas",
+      "vanilla: routes pelo crawl de links internos do HTML servido (teto em capture.routes); página sem link de input só entra via routes/--routes",
     );
   }
   return servidor;

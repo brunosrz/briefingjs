@@ -55,8 +55,8 @@ function pascalFromSlug(slug: string): string {
     .join("");
 }
 
-// Variantes declaradas num cva: dentro de variants:, o bloco
-// variant: { default: ..., destructive: ... } e o bloco size:.
+// Variantes declareds num cva: dentro de variants:, o bloco
+// variant: { defaultMode: ..., destructive: ... } e o bloco size:.
 // Só a chave importa; o valor é classe, não nome.
 function cvaOptions(source: string): {
   variants: string[];
@@ -84,14 +84,14 @@ export function recognizeLibrary(folder: string): LibraryComponent[] {
   const catalog = new Map<string, LibraryComponent>();
   const ensure = (
     name: string,
-    origin: LibraryComponent["origem"],
+    origin: LibraryComponent["origin"],
     file?: string,
   ): LibraryComponent => {
     const key = `${origin}:${name}`;
     let entry = catalog.get(key);
     if (!entry) {
-      entry = { nome: name, origem: origin, usos: [] };
-      if (file) entry.arquivo = file;
+      entry = { name: name, origin: origin, uses: [] };
+      if (file) entry.file = file;
       catalog.set(key, entry);
     }
     return entry;
@@ -118,8 +118,8 @@ export function recognizeLibrary(folder: string): LibraryComponent[] {
       const slug = (rel.split("/").pop() ?? "").replace(/\.(tsx|jsx)$/, "");
       const entry = ensure(pascalFromSlug(slug), "shadcn", rel);
       const { variants, sizes } = cvaOptions(source);
-      if (variants.length > 0) entry.variantes = variants;
-      if (sizes.length > 0) entry.tamanhos = sizes;
+      if (variants.length > 0) entry.variants = variants;
+      if (sizes.length > 0) entry.sizes = sizes;
     }
 
     for (const match of source.matchAll(importPattern)) {
@@ -146,7 +146,7 @@ export function recognizeLibrary(folder: string): LibraryComponent[] {
 
   // Segunda passada, catálogo completo: cada uso JSX de um nome do
   // catálogo fora da própria components/ui vira uso registrado,
-  // com variante, tamanho e parte (Dialog.Root) quando declarados.
+  // com variante, tamanho e parte (Dialog.Root) quando declareds.
   const usagePattern = /<([A-Z][\w.]*)\b([^>]*?)\/?>/g;
   for (const file of files) {
     const source = sources.get(file);
@@ -162,19 +162,19 @@ export function recognizeLibrary(folder: string): LibraryComponent[] {
         catalog.get(`radix:${base}`) ??
         catalog.get(`lucide:${base}`);
       if (!entry) continue;
-      const usage: LibraryComponent["usos"][number] = { arquivo: rel };
+      const usage: LibraryComponent["uses"][number] = { file: rel };
       const variant = attributes.match(/\bvariant=["']([\w-]+)["']/)?.[1];
-      if (variant) usage.variante = variant;
+      if (variant) usage.variant = variant;
       const size = attributes.match(/\bsize=["']([\w-]+)["']/)?.[1];
-      if (size) usage.tamanho = size;
+      if (size) usage.size = size;
       if (tag.includes(".")) {
-        usage.parte = tag.split(".").slice(1).join(".");
+        usage.part = tag.split(".").slice(1).join(".");
       }
-      entry.usos.push(usage);
+      entry.uses.push(usage);
     }
   }
 
-  return [...catalog.values()].sort((a, b) => a.nome.localeCompare(b.nome));
+  return [...catalog.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Anota o nó capturado com a biblioteca dele: data-slot é a marca
@@ -186,28 +186,28 @@ export function annotateLibrary(
 ): void {
   const shadcnBySlug = new Map<string, LibraryComponent>();
   for (const entry of catalog) {
-    if (entry.origem !== "shadcn") continue;
-    const slug = entry.nome.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+    if (entry.origin !== "shadcn") continue;
+    const slug = entry.name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
     shadcnBySlug.set(slug, entry);
   }
 
   const visit = (node: CaptureNode): void => {
-    const slot = node.atributos?.["data-slot"];
+    const slot = node.attributes?.["data-slot"];
     if (slot) {
-      node.biblioteca = {
-        nome: shadcnBySlug.get(slot)?.nome ?? pascalFromSlug(slot),
-        origem: "shadcn",
+      node.library = {
+        name: shadcnBySlug.get(slot)?.name ?? pascalFromSlug(slot),
+        origin: "shadcn",
       };
     } else if (node.classes.includes("lucide")) {
       const iconClass = node.classes.find((name) => name.startsWith("lucide-"));
       if (iconClass) {
-        node.biblioteca = {
-          nome: pascalFromSlug(iconClass.slice("lucide-".length)),
-          origem: "lucide",
+        node.library = {
+          name: pascalFromSlug(iconClass.slice("lucide-".length)),
+          origin: "lucide",
         };
       }
     }
-    for (const child of node.filhos) visit(child);
+    for (const child of node.children) visit(child);
   };
-  for (const screen of screens) visit(screen.raiz);
+  for (const screen of screens) visit(screen.root);
 }

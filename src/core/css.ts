@@ -14,10 +14,10 @@ import type { StyleMap, ThemeTokens } from "./model.js";
 export interface CssRule {
   selector: string;
   declarations: StyleMap;
-  // Propriedades declaradas com !important nesta regra.
+  // Propriedades declareds com !important nesta regra.
   important?: Set<string>;
   order: number;
-  // Posição da @layer na ordem de declaração (menor = declarada
+  // Posição da @layer na ordem de declaração (menor = declared
   // antes = menor prioridade normal). Ausente = sem layer, que
   // vence qualquer layer.
   layer?: number;
@@ -26,7 +26,7 @@ export interface CssRule {
   // (Tailwind) de variável do projeto no theme.
   layerName?: string;
   // Esquema forçado pelo @media (prefers-color-scheme) envolvente.
-  scheme?: "claro" | "escuro";
+  scheme?: "light" | "dark";
   // Condição @media completa que envolve a regra.
   media?: string;
 }
@@ -91,7 +91,7 @@ export function parseCss(
   };
 
   interface WalkContext {
-    scheme?: "claro" | "escuro";
+    scheme?: "light" | "dark";
     media?: string;
     layer?: number;
     layerName?: string;
@@ -143,8 +143,8 @@ export function parseCss(
         if (schemeMatch) {
           child.scheme =
             (schemeMatch[1] ?? "").toLowerCase() === "dark"
-              ? "escuro"
-              : "claro";
+              ? "dark"
+              : "light";
         }
         if (condition) {
           child.media = context.media
@@ -209,7 +209,7 @@ export function parseCss(
 }
 
 // Prioridade para aplicar em ordem crescente (quem aplica por
-// último vence): layer declarada antes perde para a de depois, e
+// último vence): layer declared antes perde para a de depois, e
 // regra SEM layer vence qualquer layer — layer vem antes de
 // especificidade.
 function normalPriority(a: CssRule, b: CssRule): number {
@@ -223,7 +223,7 @@ function normalPriority(a: CssRule, b: CssRule): number {
 }
 
 // !important inverte a layer: importante em layer vence importante
-// sem layer, e layer declarada antes vence a de depois.
+// sem layer, e layer declared antes vence a de depois.
 function importantPriority(a: CssRule, b: CssRule): number {
   const layerA = a.layer ?? Number.MAX_SAFE_INTEGER;
   const layerB = b.layer ?? Number.MAX_SAFE_INTEGER;
@@ -263,7 +263,7 @@ const DARK_MARKER =
 // Evidência, nesta ordem: namespace de biblioteca (--tw-* Tailwind,
 // --vscode-*/--monaco-* Monaco, --radix-* Radix); camada gerada
 // por biblioteca (@layer theme/properties do Tailwind v4 no CSS
-// buildado); o resto é projeto — :root sem layer, @theme declarado
+// buildado); o resto é projeto — :root sem layer, @theme declared
 // na fonte, camada própria. Override do projeto (sem layer) sobre
 // variável de biblioteca promove a variável a projeto.
 const LIBRARY_PREFIX = /^--(tw|vscode|monaco|radix)-/;
@@ -276,19 +276,19 @@ export function variableOrigin(
   if (LIBRARY_PREFIX.test(name)) {
     return {
       origin: "library",
-      evidence: `namespace de biblioteca (${name.split("-").slice(0, 3).join("-")}-*)`,
+      evidence: `namespace de library (${name.split("-").slice(0, 3).join("-")}-*)`,
     };
   }
   if (layerName && LIBRARY_LAYER.test(layerName)) {
     return {
       origin: "library",
-      evidence: `@layer ${layerName} (gerada por biblioteca no CSS buildado)`,
+      evidence: `@layer ${layerName} (gerada por library no CSS buildado)`,
     };
   }
   if (layerName === "@theme") {
     return {
       origin: "project",
-      evidence: "@theme declarado no CSS fonte do projeto",
+      evidence: "@theme declared no CSS fonte do project",
     };
   }
   if (layerName) {
@@ -302,7 +302,7 @@ export function variableOrigin(
 
 export function extractTheme(rules: CssRule[]): ThemeTokens {
   interface Declaration {
-    target: "base" | "claro" | "escuro";
+    target: "base" | "light" | "dark";
     value: string;
     origin: "project" | "library";
     evidence: string;
@@ -323,10 +323,10 @@ export function extractTheme(rules: CssRule[]): ThemeTokens {
     );
     if (variables.length === 0) continue;
     const target =
-      rule.scheme === "claro" || LIGHT_MARKER.test(rule.selector)
-        ? "claro"
-        : rule.scheme === "escuro" || DARK_MARKER.test(rule.selector)
-          ? "escuro"
+      rule.scheme === "light" || LIGHT_MARKER.test(rule.selector)
+        ? "light"
+        : rule.scheme === "dark" || DARK_MARKER.test(rule.selector)
+          ? "dark"
           : rule.selector === ":root" ||
               rule.selector === "html" ||
               rule.selector === ":host"
@@ -337,7 +337,7 @@ export function extractTheme(rules: CssRule[]): ThemeTokens {
       if (!target) {
         // @layer properties declara --tw-* em `*,:before,...`, fora
         // do :root: não entra no theme, mas conta como biblioteca
-        // separada para a contagem bater com a fonte.
+        // separada para a count bater com a fonte.
         if (origin === "library") {
           record(name, { target: "base", value, origin, evidence });
         }
@@ -348,69 +348,69 @@ export function extractTheme(rules: CssRule[]): ThemeTokens {
   }
 
   const base: Record<string, string> = {};
-  const claro: Record<string, string> = {};
-  const escuro: Record<string, string> = {};
-  const origens: Record<string, string> = {};
-  const bibliotecaVars: string[] = [];
+  const light: Record<string, string> = {};
+  const dark: Record<string, string> = {};
+  const origins: Record<string, string> = {};
+  const libraryVars: string[] = [];
   let hasLight = false;
   let hasDark = false;
   for (const [name, declarations] of byVariable) {
     const fromProject = declarations.filter((d) => d.origin === "project");
     if (fromProject.length === 0) {
-      bibliotecaVars.push(name);
+      libraryVars.push(name);
       continue;
     }
     // Só declaração do projeto entra no theme; valor de biblioteca
     // da mesma variável é o default que o projeto sobrescreveu.
     for (const declaration of fromProject) {
-      if (declaration.target === "claro") {
-        claro[name] = declaration.value;
+      if (declaration.target === "light") {
+        light[name] = declaration.value;
         hasLight = true;
-      } else if (declaration.target === "escuro") {
-        escuro[name] = declaration.value;
+      } else if (declaration.target === "dark") {
+        dark[name] = declaration.value;
         hasDark = true;
       } else {
         base[name] = declaration.value;
       }
     }
     const last = fromProject.at(-1);
-    origens[name] = declarations.some((d) => d.origin === "library")
-      ? `${last?.evidence}; sobrescreve default de biblioteca`
+    origins[name] = declarations.some((d) => d.origin === "library")
+      ? `${last?.evidence}; sobrescreve default de library`
       : (last?.evidence ?? "CSS capturado");
   }
-  bibliotecaVars.sort();
+  libraryVars.sort();
   const extras = {
-    ...(Object.keys(origens).length ? { origens } : {}),
-    ...(bibliotecaVars.length ? { bibliotecaVars } : {}),
+    ...(Object.keys(origins).length ? { origins } : {}),
+    ...(libraryVars.length ? { libraryVars } : {}),
   };
   // Override herda da base o que não redefine. A base é o padrão
   // do site: se só o claro tem override, o padrão é escuro, e
   // vice-versa.
   if (hasLight && !hasDark) {
     return {
-      claro: { ...base, ...claro },
-      escuro: { ...base },
-      padrao: "escuro",
+      light: { ...base, ...light },
+      dark: { ...base },
+      defaultMode: "dark",
       ...extras,
     };
   }
   if (hasDark && !hasLight) {
     return {
-      claro: { ...base },
-      escuro: { ...base, ...escuro },
-      padrao: "claro",
+      light: { ...base },
+      dark: { ...base, ...dark },
+      defaultMode: "light",
       ...extras,
     };
   }
   if (hasLight && hasDark) {
     return {
-      claro: { ...base, ...claro },
-      escuro: { ...base, ...escuro },
-      padrao: "claro",
+      light: { ...base, ...light },
+      dark: { ...base, ...dark },
+      defaultMode: "light",
       ...extras,
     };
   }
-  return { claro: { ...base }, escuro: {}, padrao: "claro", ...extras };
+  return { light: { ...base }, dark: {}, defaultMode: "light", ...extras };
 }
 
 // var(--x, reserva com parênteses) resolvido com balanceamento —
@@ -751,7 +751,7 @@ export function matchesSelector(
 export interface Viewport {
   width: number;
   height: number;
-  scheme?: "claro" | "escuro";
+  scheme?: "light" | "dark";
 }
 
 function mediaLength(value: string): number | null {
@@ -815,7 +815,7 @@ function mediaCondition(condition: string, viewport: Viewport): boolean {
         : viewport.width > viewport.height;
     case "prefers-color-scheme":
       return (
-        (value === "dark" ? "escuro" : "claro") === (viewport.scheme ?? "claro")
+        (value === "dark" ? "dark" : "light") === (viewport.scheme ?? "light")
       );
     case "prefers-reduced-motion":
       return value === "no-preference";
@@ -836,7 +836,7 @@ export function mediaMatches(
   viewport: Viewport | undefined,
 ): boolean {
   if (!media) return true;
-  if (!viewport) return true; // sem tamanho, não filtra (compat)
+  if (!viewport) return true; // sem size, não filtra (compat)
   // Lista separada por vírgula é OU.
   return splitTopLevel(media).some((query) => {
     let rest = query.trim().toLowerCase();

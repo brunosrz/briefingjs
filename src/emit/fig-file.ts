@@ -17,7 +17,7 @@ import {
 
 export interface FigFile {
   mensagem: unknown;
-  entradas?: Map<string, Uint8Array>;
+  entries?: Map<string, Uint8Array>;
 }
 
 const CANVAS_ENTRY = "canvas.fig";
@@ -122,7 +122,7 @@ function unzipEntries(data: Uint8Array): Map<string, Uint8Array> {
     cursor += 46 + nameSize + extraSize + commentSize;
   }
 
-  if (entries.size === 0) throw new Error(".fig: ZIP sem entradas legíveis");
+  if (entries.size === 0) throw new Error(".fig: ZIP sem entries legíveis");
   return entries;
 }
 
@@ -210,13 +210,13 @@ function zipEntries(entries: Map<string, Uint8Array>): Uint8Array {
  * chunk já descomprimido.
  */
 export function readFig(data: Uint8Array, rootType?: string): FigFile {
-  const entradas = unzipEntries(data);
-  const canvas = entradas.get(CANVAS_ENTRY);
+  const entries = unzipEntries(data);
+  const canvas = entries.get(CANVAS_ENTRY);
   if (!canvas) throw new Error(".fig: sem canvas.fig");
 
   const magic = textDecoder.decode(canvas.subarray(0, 8));
   if (magic !== CANVAS_MAGIC)
-    throw new Error(`.fig: magic inesperado ${magic}`);
+    throw new Error(`.fig: magic inexpected ${magic}`);
 
   const view = viewOf(canvas);
   // A versão é lida para validar o cabeçalho inteiro; o contrato
@@ -241,7 +241,7 @@ export function readFig(data: Uint8Array, rootType?: string): FigFile {
   const mensagem = rootType
     ? decodeMessage(schema, rootType, messageChunk)
     : messageChunk;
-  return { mensagem, entradas };
+  return { mensagem, entries };
 }
 
 // PNG 1x1 mínimo que acompanha o arquivo como thumbnail.

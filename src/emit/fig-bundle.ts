@@ -12,7 +12,7 @@
 // estimada pelo layout próprio, sem navegador) vai como posição
 // absoluta em cada nó, sem Auto Layout que o Figma reinterpretaria
 // na importação. Tema claro/escuro vira coleção de variáveis com
-// dois modos, modo explícito ancorado em cada nó da tela e fundo
+// dois modes, mode explícito ancorado em cada nó da tela e fundo
 // da tela literal — resolução de variável na importação já se
 // mostrou capaz de inverter frame claro/escuro no Figma real.
 
@@ -24,10 +24,10 @@ import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 
 type Obj = Record<string, KiwiValue>;
 type Rgba = { r: number; g: number; b: number; a: number };
-type ThemeName = "claro" | "escuro";
+type ThemeName = "light" | "dark";
 
 // ---------------------------------------------------------------------
-// Schema kiwi do .fig, declarado em tabelas compactas:
+// Schema kiwi do .fig, declared em tabelas compactas:
 // enum "NOME=valor ...", struct "campo:tipo ..." (valor = ordem),
 // message "campo:tipo=id ..." com [] marcando campo array.
 // ---------------------------------------------------------------------
@@ -68,7 +68,7 @@ function messageDefinition(name: string, spec: string) {
     type: "message" as const,
     fields: spec.split(" ").map((member) => {
       const match = member.match(/^([^:=]+):([^\[=]+)(\[\])?=(\d+)$/);
-      if (!match) throw new Error(`schema .fig: campo inválido ${member}`);
+      if (!match) throw new Error(`schema .fig: field inválido ${member}`);
       return {
         name: match[1] ?? "",
         type: match[2] ?? "",
@@ -160,7 +160,7 @@ export const FIG_SCHEMA: KiwiSchema = {
     // ALIAS/COLOR apontando pro guid do nó VARIABLE local, sem key nem
     // assetRef (esses endereçam asset de biblioteca publicada e fazem
     // a variável sumir do painel). color/stops ficam como fallback
-    // literal do modo da tela.
+    // literal do mode da tela.
     messageDefinition(
       "ColorStopVar",
       "color:Color=1 colorVar:VariableData=2 position:float=3",
@@ -210,7 +210,7 @@ export const FIG_SCHEMA: KiwiSchema = {
       "entries:VariableDataValuesEntry[]=1",
     ),
     // Modo explícito da coleção num nó (o "apply variable mode" da
-    // interface): sem ele todo frame resolve no modo padrão.
+    // interface): sem ele todo frame resolve no mode padrão.
     messageDefinition(
       "VariableModeBySetMapEntry",
       "variableSetID:VariableSetID=1 variableModeID:GUID=2",
@@ -1094,7 +1094,7 @@ function commandsBlob(commands: PathCommand[], scale: number): Uint8Array {
 }
 
 function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
-  const attrs = node.atributos ?? {};
+  const attrs = node.attributes ?? {};
   const num = (value: string | undefined, fallback = 0): number =>
     value === undefined ? fallback : Number(value) || 0;
   switch (node.tag) {
@@ -1152,7 +1152,7 @@ function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
 // "viewbox" fazia todo ícone escalar 1 e o glifo pousava deslocado
 // no tamanho do viewBox dentro de uma caixa menor.
 function viewBoxOf(node: CaptureNode): number[] {
-  return (node.atributos?.viewBox ?? node.atributos?.viewbox ?? "")
+  return (node.attributes?.viewBox ?? node.attributes?.viewbox ?? "")
     .trim()
     .split(/[\s,]+/)
     .map(Number);
@@ -1527,9 +1527,9 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
 type Side = (typeof SIDES)[number];
 
 function paddingSide(node: CaptureNode, side: Side, base = 0): number {
-  const direct = px(node.estilos[`padding-${side}`], { base });
+  const direct = px(node.styles[`padding-${side}`], { base });
   if (direct !== null) return direct;
-  const parts = splitSpaces(node.estilos.padding ?? "").map((part) =>
+  const parts = splitSpaces(node.styles.padding ?? "").map((part) =>
     px(part, { base }),
   );
   if (parts.some((part) => part === null)) return 0;
@@ -1549,9 +1549,9 @@ interface Margins {
 
 // Margem dos 4 lados; auto vira flag (centra no block, empurra no flex).
 function marginsOf(node: CaptureNode, base: number): Margins {
-  const shorthand = expandShorthand(splitSpaces(node.estilos.margin ?? ""));
+  const shorthand = expandShorthand(splitSpaces(node.styles.margin ?? ""));
   const raw = SIDES.map((side, index) => {
-    const direct = node.estilos[`margin-${side}`];
+    const direct = node.styles[`margin-${side}`];
     return direct !== undefined ? direct : shorthand[index];
   });
   const amount = (value: string | undefined): number =>
@@ -1573,10 +1573,10 @@ function borderTotals(node: CaptureNode): {
   horizontal: number;
   vertical: number;
 } {
-  const style = node.estilos["border-style"];
+  const style = node.styles["border-style"];
   if (style === "none" || style === "hidden")
     return { horizontal: 0, vertical: 0 };
-  const width = px(node.estilos["border-width"]) ?? 0;
+  const width = px(node.styles["border-width"]) ?? 0;
   return { horizontal: width * 2, vertical: width * 2 };
 }
 
@@ -1596,7 +1596,7 @@ const NON_TEXT_TAGS = new Set(
 );
 
 function isTextLeaf(node: CaptureNode): boolean {
-  if (node.filhos.length !== 0 || !node.texto) return false;
+  if (node.children.length !== 0 || !node.text) return false;
   if (TEXT_TAGS.has(node.tag)) return true;
   // Folha com texto fora da lista (div de título, dd, option...)
   // também é texto: virar FRAME apagava o conteúdo no .fig.
@@ -1626,35 +1626,35 @@ const MERGED_TEXT_TAGS = new Set(
 );
 
 function hasOwnBoxPaint(node: CaptureNode): boolean {
-  const background = node.estilos["background-color"]?.trim().toLowerCase();
+  const background = node.styles["background-color"]?.trim().toLowerCase();
   if (
     background &&
     background !== "transparent" &&
     background !== "rgba(0, 0, 0, 0)"
   )
     return true;
-  const borderWidth = Number.parseFloat(node.estilos["border-width"] ?? "0");
-  return borderWidth > 0 && node.estilos["border-style"] !== "none";
+  const borderWidth = Number.parseFloat(node.styles["border-width"] ?? "0");
+  return borderWidth > 0 && node.styles["border-style"] !== "none";
 }
 
 function collectTextRuns(node: CaptureNode): TextRun[] | null {
-  if (!MERGED_TEXT_TAGS.has(node.tag) || node.filhos.length === 0) return null;
-  if (node.componente) return null;
+  if (!MERGED_TEXT_TAGS.has(node.tag) || node.children.length === 0) return null;
+  if (node.component) return null;
   // Flex/grid com filhos block é layout, não parágrafo: fundir
   // apagava o espaçamento e a caixa do pai.
-  if (/flex|grid/.test(node.estilos.display ?? "")) return null;
+  if (/flex|grid/.test(node.styles.display ?? "")) return null;
   const runs: TextRun[] = [];
-  if (node.texto?.trim()) runs.push({ text: node.texto, node });
+  if (node.text?.trim()) runs.push({ text: node.text, node });
   const walk = (child: CaptureNode): boolean => {
-    if (child.oculto) return true;
+    if (child.hidden) return true;
     if (!INLINE_RUN_TAGS.has(child.tag) || hasOwnBoxPaint(child)) return false;
-    const display = child.estilos.display;
+    const display = child.styles.display;
     if (display && !/^(inline|inline-block|contents)$/.test(display))
       return false;
-    if (child.texto) runs.push({ text: child.texto, node: child });
-    return child.filhos.every(walk);
+    if (child.text) runs.push({ text: child.text, node: child });
+    return child.children.every(walk);
   };
-  if (!node.filhos.every(walk)) return null;
+  if (!node.children.every(walk)) return null;
   const visible = runs.filter((run) => run.text.trim().length > 0);
   return visible.length > 1 ? visible : null;
 }
@@ -1677,12 +1677,12 @@ function joinTextRuns(runs: TextRun[]): JoinedRuns {
     ) {
       // Espaço só quando a captura mostra separação: runs adjacentes
       // (logo "bruno"+"srz") não ganham espaço.
-      const previous = ranges.at(-1)?.run.node.retangulo;
-      const current = run.node.retangulo;
+      const previous = ranges.at(-1)?.run.node.rect;
+      const current = run.node.rect;
       const separated =
         !previous ||
         !current ||
-        current.x > previous.x + previous.largura + 2 ||
+        current.x > previous.x + previous.width + 2 ||
         current.y > previous.y + 2;
       if (separated) characters += " ";
     }
@@ -1789,8 +1789,8 @@ interface FontChoice {
 }
 
 function fontOf(node: CaptureNode): FontChoice {
-  const family = resolveFamily(node.estilos["font-family"]);
-  const weight = node.estilos["font-weight"] ?? "";
+  const family = resolveFamily(node.styles["font-family"]);
+  const weight = node.styles["font-weight"] ?? "";
   let style =
     weight === "bold" || Number(weight) >= 700
       ? "Bold"
@@ -1802,7 +1802,7 @@ function fontOf(node: CaptureNode): FontChoice {
   // Roboto Mono não tem Semi Bold no Figma: mandar o estilo gera
   // fonte ausente com métrica de fallback. Bold mantém o avanço.
   if (family === "Roboto Mono" && style === "Semi Bold") style = "Bold";
-  return { family, style, size: px(node.estilos["font-size"]) ?? 16 };
+  return { family, style, size: px(node.styles["font-size"]) ?? 16 };
 }
 
 // Largura estimada do texto por caractere: decide quebra de linha
@@ -1811,7 +1811,7 @@ function estimatedTextWidth(node: CaptureNode, text: string): number {
   const font = fontOf(node);
   const mono = /mono|code|courier/i.test(font.family);
   const tracking =
-    px(node.estilos["letter-spacing"], { fontSize: font.size }) ?? 0;
+    px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0;
   let total = 0;
   for (const char of text) {
     let factor: number;
@@ -1826,13 +1826,13 @@ function estimatedTextWidth(node: CaptureNode, text: string): number {
     total += factor * font.size + tracking;
   }
   if (font.style === "Bold" || font.style === "Semi Bold") total *= 1.03;
-  if (node.estilos["text-transform"] === "uppercase") total *= 1.08;
+  if (node.styles["text-transform"] === "uppercase") total *= 1.08;
   return total;
 }
 
 function lineHeightOf(node: CaptureNode): number {
   const font = fontOf(node);
-  const declared = px(node.estilos["line-height"], { fontSize: font.size });
+  const declared = px(node.styles["line-height"], { fontSize: font.size });
   if (declared !== null && declared > 0)
     return declared < 4 ? declared * font.size : declared;
   return font.size * 1.4;
@@ -1844,7 +1844,7 @@ function wrappedLineCount(
   text: string,
   width: number,
 ): number {
-  if (node.estilos["white-space"] === "nowrap") return 1;
+  if (node.styles["white-space"] === "nowrap") return 1;
   let lines = 0;
   for (const paragraph of text.split("\n")) {
     const words = paragraph.split(/\s+/).filter(Boolean);
@@ -1869,15 +1869,15 @@ function wrappedLineCount(
 // Filhos efetivos: texto direto de nó misto (label + input, botão +
 // svg) vira span sintético, senão some no .fig.
 function effectiveChildren(node: CaptureNode): CaptureNode[] {
-  const children = [...node.filhos];
+  const children = [...node.children];
   // Gráfico/grafo reconhecido com bitmap capturado: o texto extraído
   // é conteúdo do papel, não desenho — como span ele comprimia os
   // rótulos sobre a caixa vazia. O bitmap já traz barras e rótulos.
   const recognizedChart =
-    (node.atributos?.["data-briefing-reconhecido"] === "grafico" ||
-      node.atributos?.["data-briefing-reconhecido"] === "grafo") &&
-    Boolean(node.imagem);
-  if (!node.texto || node.tag === "img" || isTextLeaf(node) || recognizedChart)
+    (node.attributes?.["data-briefing-reconhecido"] === "grafico" ||
+      node.attributes?.["data-briefing-reconhecido"] === "grafo") &&
+    Boolean(node.image);
+  if (!node.text || node.tag === "img" || isTextLeaf(node) || recognizedChart)
     return children;
   const inherited: Record<string, string> = {};
   for (const prop of [
@@ -1892,81 +1892,81 @@ function effectiveChildren(node: CaptureNode): CaptureNode[] {
     "text-transform",
     "white-space",
   ]) {
-    const value = node.estilos[prop];
+    const value = node.styles[prop];
     if (value) inherited[prop] = value;
   }
   // Retângulo do texto direto: sem ele o span nascia no padding do
   // pai e o ::before em fluxo pintava por cima do texto. Pseudo
   // antes desloca pelo tamanho + gap; flex/grid centrado centra na
   // caixa de conteúdo.
-  const parentRect = node.retangulo;
+  const parentRect = node.rect;
   const pseudoBefore = children.find(
-    (child) => child.tag === "::before" && !child.oculto && child.retangulo,
+    (child) => child.tag === "::before" && !child.hidden && child.rect,
   );
   const gapPx =
     px(
-      node.estilos["column-gap"] ??
-        splitSpaces(node.estilos.gap ?? "")[1] ??
-        splitSpaces(node.estilos.gap ?? "")[0],
+      node.styles["column-gap"] ??
+        splitSpaces(node.styles.gap ?? "")[1] ??
+        splitSpaces(node.styles.gap ?? "")[0],
     ) ?? 0;
-  const padLeft = paddingSide(node, "left", parentRect?.largura ?? 0);
-  const padRight = paddingSide(node, "right", parentRect?.largura ?? 0);
-  const padTop = paddingSide(node, "top", parentRect?.largura ?? 0);
-  const padBottom = paddingSide(node, "bottom", parentRect?.largura ?? 0);
-  const textWidth = estimatedTextWidth(node, node.texto);
+  const padLeft = paddingSide(node, "left", parentRect?.width ?? 0);
+  const padRight = paddingSide(node, "right", parentRect?.width ?? 0);
+  const padTop = paddingSide(node, "top", parentRect?.width ?? 0);
+  const padBottom = paddingSide(node, "bottom", parentRect?.width ?? 0);
+  const textWidth = estimatedTextWidth(node, node.text);
   const textHeight = lineHeightOf(node);
   const flexRowParent =
-    /^(inline-)?flex$/.test(node.estilos.display ?? "") &&
-    node.estilos["flex-direction"] !== "column" &&
-    node.estilos["flex-direction"] !== "column-reverse";
+    /^(inline-)?flex$/.test(node.styles.display ?? "") &&
+    node.styles["flex-direction"] !== "column" &&
+    node.styles["flex-direction"] !== "column-reverse";
   const gridCenterParent =
-    /^(inline-)?grid$/.test(node.estilos.display ?? "") &&
-    (node.estilos["place-items"]?.includes("center") ||
-      (node.estilos["align-items"] === "center" &&
-        (node.estilos["justify-items"] === "center" ||
-          node.estilos["justify-content"] === "center")));
+    /^(inline-)?grid$/.test(node.styles.display ?? "") &&
+    (node.styles["place-items"]?.includes("center") ||
+      (node.styles["align-items"] === "center" &&
+        (node.styles["justify-items"] === "center" ||
+          node.styles["justify-content"] === "center")));
   const syntheticRect = parentRect
     ? {
         x:
           parentRect.x +
           padLeft +
-          (pseudoBefore?.retangulo
-            ? pseudoBefore.retangulo.largura + gapPx
+          (pseudoBefore?.rect
+            ? pseudoBefore.rect.width + gapPx
             : gridCenterParent
               ? Math.max(
                   0,
-                  (parentRect.largura - padLeft - padRight - textWidth) / 2,
+                  (parentRect.width - padLeft - padRight - textWidth) / 2,
                 )
               : 0),
         y:
           parentRect.y +
-          ((flexRowParent && node.estilos["align-items"] === "center") ||
+          ((flexRowParent && node.styles["align-items"] === "center") ||
           gridCenterParent
-            ? Math.max(padTop, (parentRect.altura - textHeight) / 2)
+            ? Math.max(padTop, (parentRect.height - textHeight) / 2)
             : padTop),
-        largura: Math.min(
+        width: Math.min(
           textWidth,
-          Math.max(1, parentRect.largura - padLeft - padRight),
+          Math.max(1, parentRect.width - padLeft - padRight),
         ),
-        altura: Math.min(
+        height: Math.min(
           textHeight,
-          Math.max(1, parentRect.altura - padTop - padBottom),
+          Math.max(1, parentRect.height - padTop - padBottom),
         ),
       }
     : undefined;
   const syntheticSpan: CaptureNode = {
     tag: "span",
     classes: [],
-    estilos: { ...inherited, display: "inline" },
-    ...(syntheticRect ? { retangulo: syntheticRect } : {}),
+    styles: { ...inherited, display: "inline" },
+    ...(syntheticRect ? { rect: syntheticRect } : {}),
     // A cor herdada carrega a evidência de constante entre temas:
-    // sem isso o span sintético ligava no token do outro modo e
-    // sumia no modo da tela.
-    ...(node.coresConstantes?.includes("color")
-      ? { coresConstantes: ["color"] }
+    // sem isso o span sintético ligava no token do outro mode e
+    // sumia no mode da tela.
+    ...(node.constantColors?.includes("color")
+      ? { constantColors: ["color"] }
       : {}),
-    texto: node.texto,
-    filhos: [],
+    text: node.text,
+    children: [],
   };
   // ::before é o primeiro item em fluxo: o texto vem depois dele.
   const pseudoIndex = pseudoBefore ? children.indexOf(pseudoBefore) : -1;
@@ -1981,24 +1981,24 @@ const INLINE_TAGS = new Set(
 );
 
 function isInline(node: CaptureNode): boolean {
-  const display = node.estilos.display;
+  const display = node.styles.display;
   if (display) return display.startsWith("inline");
   return INLINE_TAGS.has(node.tag);
 }
 
 function isAbsolute(node: CaptureNode): boolean {
   return (
-    node.estilos.position === "absolute" || node.estilos.position === "fixed"
+    node.styles.position === "absolute" || node.styles.position === "fixed"
   );
 }
 
 // Ordem de pintura entre irmãos, simplificada: z-index explícito em
 // elemento posicionado vence; o resto mantém a ordem do DOM em 0.
 function paintOrderKey(node: CaptureNode): number {
-  const z = Number(node.estilos["z-index"]);
+  const z = Number(node.styles["z-index"]);
   if (!Number.isFinite(z)) return 0;
   const positioned =
-    node.estilos.position !== undefined && node.estilos.position !== "static";
+    node.styles.position !== undefined && node.styles.position !== "static";
   return positioned ? z : 0;
 }
 
@@ -2060,7 +2060,7 @@ const SCALED_STYLE_PROPS = [
 // zoom out. Trilha com vários filhos (carrossel) mantém o corte:
 // cada item cabe, a trilha rola por desenho.
 function scaleNodeStyles(node: CaptureNode, scale: number): CaptureNode {
-  const styles = { ...node.estilos };
+  const styles = { ...node.styles };
   for (const prop of SCALED_STYLE_PROPS) {
     const value = styles[prop];
     if (!value) continue;
@@ -2071,8 +2071,8 @@ function scaleNodeStyles(node: CaptureNode, scale: number): CaptureNode {
   }
   return {
     ...node,
-    estilos: styles,
-    filhos: node.filhos.map((child) => scaleNodeStyles(child, scale)),
+    styles: styles,
+    children: node.children.map((child) => scaleNodeStyles(child, scale)),
   };
 }
 
@@ -2105,21 +2105,21 @@ function intrinsicWidth(
   viewport: Viewport,
   depth = 0,
 ): number {
-  if (node.retangulo) return node.retangulo.largura;
+  if (node.rect) return node.rect.width;
   const ctx = measureContextFor(ceiling, viewport);
-  const cssWidth = px(node.estilos.width, ctx);
+  const cssWidth = px(node.styles.width, ctx);
   const horizontalExtras =
     paddingSide(node, "left", ceiling) +
     paddingSide(node, "right", ceiling) +
     borderTotals(node).horizontal;
   if (cssWidth !== null)
-    return node.estilos["box-sizing"] === "content-box"
+    return node.styles["box-sizing"] === "content-box"
       ? cssWidth + horizontalExtras
       : cssWidth;
   if (isTextLeaf(node))
-    return estimatedTextWidth(node, node.texto ?? "") + horizontalExtras;
+    return estimatedTextWidth(node, node.text ?? "") + horizontalExtras;
   if (node.tag === "img")
-    return Math.min(node.imagem?.largura ?? 300, Math.max(ceiling, 0)) || 300;
+    return Math.min(node.image?.width ?? 300, Math.max(ceiling, 0)) || 300;
   if (node.tag === "svg") {
     const viewBox = viewBoxOf(node);
     return viewBox[2] && viewBox[2] <= 64 ? viewBox[2] : 24;
@@ -2127,18 +2127,18 @@ function intrinsicWidth(
   if (node.tag === "input" || node.tag === "select")
     return Math.max(
       120,
-      estimatedTextWidth(node, node.texto ?? "") + horizontalExtras + 16,
+      estimatedTextWidth(node, node.text ?? "") + horizontalExtras + 16,
     );
   if (depth > 12) return Math.min(ceiling, 200);
   const children = effectiveChildren(node).filter(
-    (child) => !child.oculto && !isAbsolute(child),
+    (child) => !child.hidden && !isAbsolute(child),
   );
   if (!children.length)
-    return node.texto
-      ? estimatedTextWidth(node, node.texto) + horizontalExtras
+    return node.text
+      ? estimatedTextWidth(node, node.text) + horizontalExtras
       : horizontalExtras;
-  const gap = px(node.estilos.gap ?? node.estilos["column-gap"], ctx) ?? 0;
-  const display = node.estilos.display;
+  const gap = px(node.styles.gap ?? node.styles["column-gap"], ctx) ?? 0;
+  const display = node.styles.display;
   const outerWidth = (child: CaptureNode): number => {
     const margin = marginsOf(child, ceiling);
     return (
@@ -2150,12 +2150,12 @@ function intrinsicWidth(
   let content: number;
   if (
     (display === "flex" || display === "inline-flex") &&
-    node.estilos["flex-direction"] !== "column"
+    node.styles["flex-direction"] !== "column"
   ) {
     content =
       children.reduce((sum, child) => sum + outerWidth(child), 0) +
       gap * Math.max(0, children.length - 1);
-    if (node.estilos["flex-wrap"] === "wrap")
+    if (node.styles["flex-wrap"] === "wrap")
       content = Math.min(content, ceiling);
   } else if (display === "grid" || display === "inline-grid") {
     const columns = gridColumns(node, ceiling, viewport, children.length);
@@ -2166,7 +2166,7 @@ function intrinsicWidth(
     content = Math.max(...children.map(outerWidth));
   }
   const total = content + horizontalExtras;
-  const maxWidth = px(node.estilos["max-width"], ctx);
+  const maxWidth = px(node.styles["max-width"], ctx);
   return maxWidth !== null ? Math.min(total, maxWidth) : total;
 }
 
@@ -2185,8 +2185,8 @@ function gridColumns(
   itemCount: number,
 ): number[] {
   const ctx = measureContextFor(innerWidth, viewport);
-  const gap = px(node.estilos["column-gap"] ?? node.estilos.gap, ctx) ?? 0;
-  const template = node.estilos["grid-template-columns"]?.trim();
+  const gap = px(node.styles["column-gap"] ?? node.styles.gap, ctx) ?? 0;
+  const template = node.styles["grid-template-columns"]?.trim();
   if (!template || template === "none") return [innerWidth];
   const readTrack = (part: string): GridTrack => {
     const minmax = part.match(/^minmax\(([\s\S]+)\)$/);
@@ -2235,7 +2235,7 @@ function gridColumns(
   }
   if (!tracks.length) return [innerWidth];
   const children = effectiveChildren(node).filter(
-    (child) => !child.oculto && !isAbsolute(child),
+    (child) => !child.hidden && !isAbsolute(child),
   );
   const widths = tracks.map((track, index) => {
     if (track.fixed !== undefined) return track.fixed;
@@ -2287,7 +2287,7 @@ function gridColumns(
 }
 
 function gridSpan(node: CaptureNode): number {
-  const value = node.estilos["grid-column"] ?? "";
+  const value = node.styles["grid-column"] ?? "";
   const span = value.match(/span\s+(\d+)/);
   if (span) return Math.max(1, Number(span[1]));
   const range = value.match(/^(\d+)\s*\/\s*(-?\d+)$/);
@@ -2301,7 +2301,7 @@ function gridSpan(node: CaptureNode): number {
 // filhos com coordenadas AABB dentro de frame rotacionado
 // sobrepunha as linhas no Figma real.
 function rotationOf(node: CaptureNode): number {
-  const transform = node.estilos.transform ?? "";
+  const transform = node.styles.transform ?? "";
   const matrix = transform.match(
     /matrix\((-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),/,
   );
@@ -2357,24 +2357,24 @@ function measureNode(
   const padBottom = paddingSide(node, "bottom", availableWidth);
   const border = borderTotals(node);
   const margin = marginsOf(node, availableWidth);
-  const borderBox = node.estilos["box-sizing"] !== "content-box";
+  const borderBox = node.styles["box-sizing"] !== "content-box";
 
   // Retângulo do navegador manda: posição dos filhos é o retângulo
   // deles menos o do pai (scroll em 0 na captura).
-  if (node.retangulo) {
+  if (node.rect) {
     const angle = rotationOf(node) || (options.ancestorRotation ?? 0);
     const realSize = angle
-      ? unrotatedSize(node.retangulo.largura, node.retangulo.altura, angle)
-      : { width: node.retangulo.largura, height: node.retangulo.altura };
+      ? unrotatedSize(node.rect.width, node.rect.height, angle)
+      : { width: node.rect.width, height: node.rect.height };
     const rawChildren = effectiveChildren(node);
-    const visibleChildren = rawChildren.filter((child) => !child.oculto);
+    const visibleChildren = rawChildren.filter((child) => !child.hidden);
     const scrollFitScale = (child: CaptureNode): number => {
-      const overflowX = `${node.estilos.overflow ?? ""} ${node.estilos["overflow-x"] ?? ""}`;
+      const overflowX = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""}`;
       if (!/auto|scroll/.test(overflowX)) return 1;
       if (visibleChildren.length !== 1 || visibleChildren[0] !== child)
         return 1;
-      const childWidth = child.retangulo?.largura ?? 0;
-      const wrapWidth = node.retangulo?.largura ?? 0;
+      const childWidth = child.rect?.width ?? 0;
+      const wrapWidth = node.rect?.width ?? 0;
       if (!childWidth || !wrapWidth || childWidth <= wrapWidth + 2) return 1;
       const scale = wrapWidth / childWidth;
       return scale >= 0.4 ? scale : 1;
@@ -2384,7 +2384,7 @@ function measureNode(
       const child = scale < 1 ? scaleNodeStyles(rawChild, scale) : rawChild;
       const measured = measureNode(
         rawChild,
-        node.retangulo?.largura ?? availableWidth,
+        node.rect?.width ?? availableWidth,
         viewport,
         {
           fill: false,
@@ -2392,23 +2392,23 @@ function measureNode(
         },
       );
       const box = scale < 1 ? scaleBox(measured, scale) : measured;
-      let x = child.retangulo
-        ? child.retangulo.x - (node.retangulo?.x ?? 0)
+      let x = child.rect
+        ? child.rect.x - (node.rect?.x ?? 0)
         : padLeft;
-      let y = child.retangulo
-        ? child.retangulo.y - (node.retangulo?.y ?? 0)
+      let y = child.rect
+        ? child.rect.y - (node.rect?.y ?? 0)
         : padTop;
-      if (angle && child.retangulo && node.retangulo) {
+      if (angle && child.rect && node.rect) {
         // Centro do filho no AABB do pai -> espaço sem rotação.
-        const parentRect = node.retangulo;
+        const parentRect = node.rect;
         const centerAabbX =
-          child.retangulo.x +
-          child.retangulo.largura / 2 -
-          (parentRect.x + parentRect.largura / 2);
+          child.rect.x +
+          child.rect.width / 2 -
+          (parentRect.x + parentRect.width / 2);
         const centerAabbY =
-          child.retangulo.y +
-          child.retangulo.altura / 2 -
-          (parentRect.y + parentRect.altura / 2);
+          child.rect.y +
+          child.rect.height / 2 -
+          (parentRect.y + parentRect.height / 2);
         const cos = Math.cos(-angle);
         const sin = Math.sin(-angle);
         const centerX = centerAabbX * cos - centerAabbY * sin;
@@ -2426,7 +2426,7 @@ function measureNode(
   }
 
   // --- largura ---
-  const cssWidthRaw = node.estilos.width?.trim();
+  const cssWidthRaw = node.styles.width?.trim();
   const cssWidth =
     cssWidthRaw &&
     !/^(auto|fit-content|max-content|min-content)$/.test(cssWidthRaw)
@@ -2438,8 +2438,8 @@ function measureNode(
     width = borderBox
       ? cssWidth
       : cssWidth + padLeft + padRight + border.horizontal;
-  else if (node.tag === "img" && node.imagem?.largura)
-    width = Math.min(node.imagem.largura, availableWidth);
+  else if (node.tag === "img" && node.image?.width)
+    width = Math.min(node.image.width, availableWidth);
   else if (
     options.fill &&
     !isInline(node) &&
@@ -2451,8 +2451,8 @@ function measureNode(
       intrinsicWidth(node, availableWidth, viewport),
       Math.max(0, availableWidth - margin.left - margin.right),
     );
-  const maxWidth = px(node.estilos["max-width"], widthCtx);
-  const minWidth = px(node.estilos["min-width"], widthCtx);
+  const maxWidth = px(node.styles["max-width"], widthCtx);
+  const minWidth = px(node.styles["min-width"], widthCtx);
   if (maxWidth !== null && options.forcedWidth === undefined)
     width = Math.min(
       width,
@@ -2468,7 +2468,7 @@ function measureNode(
   const originY = padTop + border.vertical / 2;
 
   // --- altura definida (antes dos filhos: justify distribui nela) ---
-  const cssHeightRaw = node.estilos.height?.trim();
+  const cssHeightRaw = node.styles.height?.trim();
   let cssHeight =
     cssHeightRaw && cssHeightRaw !== "auto"
       ? px(cssHeightRaw, heightCtx)
@@ -2485,15 +2485,15 @@ function measureNode(
   const placeAbsolutes = (parentHeight: number): void => {
     for (const child of children.filter(isAbsolute)) {
       const childMargin = marginsOf(child, innerWidth);
-      const left = px(child.estilos.left, { ...widthCtx, base: width });
-      const right = px(child.estilos.right, { ...widthCtx, base: width });
-      const top = px(child.estilos.top, { ...heightCtx, base: parentHeight });
-      const bottom = px(child.estilos.bottom, {
+      const left = px(child.styles.left, { ...widthCtx, base: width });
+      const right = px(child.styles.right, { ...widthCtx, base: width });
+      const top = px(child.styles.top, { ...heightCtx, base: parentHeight });
+      const bottom = px(child.styles.bottom, {
         ...heightCtx,
         base: parentHeight,
       });
       const forcedWidth =
-        left !== null && right !== null && !child.estilos.width
+        left !== null && right !== null && !child.styles.width
           ? Math.max(0, width - left - right)
           : undefined;
       const box = measureNode(child, width, viewport, {
@@ -2527,7 +2527,7 @@ function measureNode(
   if (isTextLeaf(node)) {
     const lines = wrappedLineCount(
       node,
-      node.texto ?? "",
+      node.text ?? "",
       Math.max(8, innerWidth),
     );
     contentHeight = lines * lineHeightOf(node);
@@ -2536,19 +2536,19 @@ function measureNode(
     const scale = viewBox[2] && viewBox[2] > 0 ? width / viewBox[2] : 1;
     for (const child of children) {
       const box = measureNode(child, width, viewport, { fill: false });
-      const x = child.atributos?.x ? Number(child.atributos.x) * scale : 0;
-      const y = child.atributos?.y ? Number(child.atributos.y) * scale : 0;
+      const x = child.attributes?.x ? Number(child.attributes.x) * scale : 0;
+      const y = child.attributes?.y ? Number(child.attributes.y) * scale : 0;
       placed.push({ node: child, x, y, box });
     }
     contentHeight =
       viewBox[3] && viewBox[2] ? (width * viewBox[3]) / viewBox[2] : width;
   } else if (children.length) {
-    const display = node.estilos.display;
+    const display = node.styles.display;
     const inFlow = children.filter((child) => !isAbsolute(child));
-    const gapParts = splitSpaces(node.estilos.gap ?? "");
-    const rowGap = px(node.estilos["row-gap"] ?? gapParts[0], widthCtx) ?? 0;
+    const gapParts = splitSpaces(node.styles.gap ?? "");
+    const rowGap = px(node.styles["row-gap"] ?? gapParts[0], widthCtx) ?? 0;
     const columnGap =
-      px(node.estilos["column-gap"] ?? gapParts[1] ?? gapParts[0], widthCtx) ??
+      px(node.styles["column-gap"] ?? gapParts[1] ?? gapParts[0], widthCtx) ??
       0;
 
     if (display === "grid" || display === "inline-grid") {
@@ -2556,7 +2556,7 @@ function measureNode(
         node,
         innerWidth,
         viewport,
-        inFlow.filter((child) => !child.oculto).length,
+        inFlow.filter((child) => !child.hidden).length,
       );
       const columnX: number[] = [];
       let accumulated = originX;
@@ -2564,9 +2564,9 @@ function measureNode(
         columnX.push(accumulated);
         accumulated += column + columnGap;
       }
-      for (const child of inFlow.filter((candidate) => candidate.oculto))
+      for (const child of inFlow.filter((candidate) => candidate.hidden))
         placeHidden(child, originX, originY);
-      const visible = inFlow.filter((child) => !child.oculto);
+      const visible = inFlow.filter((child) => !child.hidden);
       let y = originY;
       let index = 0;
       while (index < visible.length) {
@@ -2588,7 +2588,7 @@ function measureNode(
             columnGap * (span - 1);
           const childMargin = marginsOf(child, innerWidth);
           const justifySelf =
-            child.estilos["justify-self"] ?? node.estilos["place-items"];
+            child.styles["justify-self"] ?? node.styles["place-items"];
           const box = measureNode(child, itemWidth, viewport, {
             fill: !(
               justifySelf === "center" ||
@@ -2615,10 +2615,10 @@ function measureNode(
           ),
         );
         for (const item of rowItems) {
-          const align = node.estilos["align-items"];
+          const align = node.styles["align-items"];
           if (
             (!align || align === "stretch" || align === "normal") &&
-            !item.node.estilos.height &&
+            !item.node.styles.height &&
             item.box.height < rowHeight
           )
             item.box.height = rowHeight - item.margin.top - item.margin.bottom;
@@ -2633,8 +2633,8 @@ function measureNode(
       contentHeight = Math.max(0, y - rowGap - originY);
     } else if (
       (display === "flex" || display === "inline-flex") &&
-      node.estilos["flex-direction"] !== "column" &&
-      node.estilos["flex-direction"] !== "column-reverse"
+      node.styles["flex-direction"] !== "column" &&
+      node.styles["flex-direction"] !== "column-reverse"
     ) {
       // Flex linha: base (basis/width/intrínseca), grow/shrink, wrap.
       interface FlexItem {
@@ -2646,20 +2646,20 @@ function measureNode(
       const items: FlexItem[] = [];
       for (const child of inFlow) {
         const childMargin = marginsOf(child, innerWidth);
-        if (child.oculto) {
+        if (child.hidden) {
           placeHidden(child, originX, originY);
           continue;
         }
-        const basisRaw = child.estilos["flex-basis"]?.trim();
+        const basisRaw = child.styles["flex-basis"]?.trim();
         const basis =
           basisRaw && basisRaw !== "auto" && basisRaw !== "content"
             ? px(basisRaw, { ...widthCtx, base: innerWidth })
             : null;
         const base =
           basis ??
-          px(child.estilos.width, { ...widthCtx, base: innerWidth }) ??
+          px(child.styles.width, { ...widthCtx, base: innerWidth }) ??
           (node.tag === "tr"
-            ? innerWidth / Math.max(1, inFlow.filter((c) => !c.oculto).length)
+            ? innerWidth / Math.max(1, inFlow.filter((c) => !c.hidden).length)
             : intrinsicWidth(child, innerWidth, viewport));
         items.push({
           node: child,
@@ -2669,7 +2669,7 @@ function measureNode(
         });
       }
       const lines: FlexItem[][] = [];
-      if (node.estilos["flex-wrap"] === "wrap") {
+      if (node.styles["flex-wrap"] === "wrap") {
         let currentLine: FlexItem[] = [];
         let occupied = 0;
         for (const item of items) {
@@ -2699,19 +2699,19 @@ function measureNode(
           columnGap * Math.max(0, line.length - 1);
         const free = innerWidth - occupiedBase;
         const totalGrow = line.reduce(
-          (sum, item) => sum + (Number(item.node.estilos["flex-grow"]) || 0),
+          (sum, item) => sum + (Number(item.node.styles["flex-grow"]) || 0),
           0,
         );
         const totalShrink = line.reduce(
           (sum, item) =>
             sum +
-            (Number(item.node.estilos["flex-shrink"] ?? 1) || 0) * item.base,
+            (Number(item.node.styles["flex-shrink"] ?? 1) || 0) * item.base,
           0,
         );
         for (const item of line) {
           let itemWidth = item.base;
-          const grow = Number(item.node.estilos["flex-grow"]) || 0;
-          const shrink = Number(item.node.estilos["flex-shrink"] ?? 1) || 0;
+          const grow = Number(item.node.styles["flex-grow"]) || 0;
+          const shrink = Number(item.node.styles["flex-shrink"] ?? 1) || 0;
           if (free > 0 && totalGrow > 0) itemWidth += (free * grow) / totalGrow;
           else if (free < 0 && totalShrink > 0 && shrink > 0)
             itemWidth = Math.max(
@@ -2731,7 +2731,7 @@ function measureNode(
           columnGap * Math.max(0, line.length - 1);
         const leftover = Math.max(0, innerWidth - occupiedFinal);
         const distribution = justifyDistribution(
-          node.estilos["justify-content"],
+          node.styles["justify-content"],
           leftover,
           line.length,
         );
@@ -2746,10 +2746,10 @@ function measureNode(
         );
         for (const item of line) {
           const align =
-            item.node.estilos["align-self"] ?? node.estilos["align-items"];
+            item.node.styles["align-self"] ?? node.styles["align-items"];
           if (
             (!align || align === "stretch" || align === "normal") &&
-            !item.node.estilos.height &&
+            !item.node.styles.height &&
             item.box.height < lineHeight
           )
             item.box.height = lineHeight - item.margin.top - item.margin.bottom;
@@ -2777,12 +2777,12 @@ function measureNode(
       contentHeight = Math.max(0, y - rowGap - originY);
     } else if (display === "flex" || display === "inline-flex") {
       // Flex coluna.
-      const align = node.estilos["align-items"];
+      const align = node.styles["align-items"];
       const stretch = !align || align === "stretch" || align === "normal";
       const items: { node: CaptureNode; box: Box; margin: Margins }[] = [];
       for (const child of inFlow) {
         const childMargin = marginsOf(child, innerWidth);
-        if (child.oculto) {
+        if (child.hidden) {
           placeHidden(child, originX, originY);
           continue;
         }
@@ -2802,7 +2802,7 @@ function measureNode(
           : occupied;
       const leftover = Math.max(0, innerHeight - occupied);
       const distribution = justifyDistribution(
-        node.estilos["justify-content"],
+        node.styles["justify-content"],
         leftover,
         items.length,
       );
@@ -2840,7 +2840,7 @@ function measureNode(
       while (index < inFlow.length) {
         const child = inFlow[index];
         if (!child) break;
-        if (child.oculto) {
+        if (child.hidden) {
           placeHidden(child, originX, y);
           index++;
           continue;
@@ -2851,7 +2851,7 @@ function measureNode(
           let inlineLineHeight = 0;
           while (index < inFlow.length) {
             const item = inFlow[index];
-            if (!item || item.oculto || !isInline(item) || item.tag === "img")
+            if (!item || item.hidden || !isInline(item) || item.tag === "img")
               break;
             const itemMargin = marginsOf(item, innerWidth);
             const box = measureNode(item, innerWidth, viewport, {
@@ -2899,14 +2899,14 @@ function measureNode(
       }
       contentHeight = Math.max(0, y + previousMarginBottom - originY);
     }
-  } else if (node.texto) {
+  } else if (node.text) {
     contentHeight =
-      wrappedLineCount(node, node.texto, Math.max(8, innerWidth)) *
+      wrappedLineCount(node, node.text, Math.max(8, innerWidth)) *
       lineHeightOf(node);
   }
 
   // --- altura final ---
-  const aspectRaw = node.estilos["aspect-ratio"]?.trim();
+  const aspectRaw = node.styles["aspect-ratio"]?.trim();
   const aspect =
     aspectRaw?.match(/^([\d.]+)\s*\/\s*([\d.]+)$/) ??
     (aspectRaw && /^[\d.]+$/.test(aspectRaw)
@@ -2916,27 +2916,27 @@ function measureNode(
   if (cssHeight !== null) height = cssHeight;
   else if (aspect?.[1] && aspect[2])
     height = (width * Number(aspect[2])) / Number(aspect[1]);
-  else if (node.tag === "img" && node.imagem?.largura && node.imagem.altura)
-    height = (width * node.imagem.altura) / node.imagem.largura;
+  else if (node.tag === "img" && node.image?.width && node.image.height)
+    height = (width * node.image.height) / node.image.width;
   else if (
     node.tag === "canvas" &&
-    node.atributos?.width &&
-    node.atributos.height
+    node.attributes?.width &&
+    node.attributes.height
   )
     height =
-      (width * Number(node.atributos.height)) / Number(node.atributos.width);
+      (width * Number(node.attributes.height)) / Number(node.attributes.width);
   else if (node.tag === "input" || node.tag === "select")
     height = lineHeightOf(node) + padTop + padBottom + border.vertical;
   else if (node.tag === "textarea")
     height =
-      lineHeightOf(node) * (Number(node.atributos?.rows) || 3) +
+      lineHeightOf(node) * (Number(node.attributes?.rows) || 3) +
       padTop +
       padBottom +
       border.vertical;
   else if (node.tag === "hr") height = Math.max(1, border.vertical);
   else height = contentHeight + padTop + padBottom + border.vertical;
-  const minHeight = px(node.estilos["min-height"], heightCtx);
-  const maxHeight = px(node.estilos["max-height"], heightCtx);
+  const minHeight = px(node.styles["min-height"], heightCtx);
+  const maxHeight = px(node.styles["max-height"], heightCtx);
   if (minHeight !== null) height = Math.max(height, minHeight);
   if (maxHeight !== null) height = Math.min(height, maxHeight);
   height = Math.max(0, height);
@@ -2987,8 +2987,8 @@ interface VariableRef {
 interface ThemeToken {
   name: string;
   ref: VariableRef;
-  claro: string | null;
-  escuro: string | null;
+  light: string | null;
+  dark: string | null;
 }
 
 interface EmitContext {
@@ -3009,11 +3009,11 @@ interface EmitContext {
   // Variáveis do theme pré-alocadas (nome --x -> guid do nó
   // VARIABLE) pra paint nascer ligado via colorVar.
   variables: Map<string, VariableRef>;
-  // Valores por modo e tokens com o par claro/escuro: a captura de
-  // uma tela clara traz rgb do modo claro, e casar só por valor é
+  // Valores por mode e tokens com o par claro/escuro: a captura de
+  // uma tela clara traz rgb do mode claro, e casar só por valor é
   // ambíguo (#fafafa é --page no claro e --text no escuro). O
   // casamento usa tema da tela/modelo + papel do paint + par de
-  // modos. currentTheme é o tema da tela/símbolo sendo emitido.
+  // modes. currentTheme é o tema da tela/símbolo sendo emitido.
   themeValues: Record<ThemeName, Map<string, string>>;
   themeTokens: ThemeToken[];
   currentTheme: ThemeName;
@@ -3106,9 +3106,9 @@ const COMPATIBLE_TOKEN_ROLES: Record<PaintRole, TokenRole[]> = {
 
 // Qual variável liga este paint: var(--x) explícito manda. Cor
 // literal só liga token cujo valor NO TEMA DA TELA/MODELO é
-// exatamente a cor do paint — ligar pelo valor do outro modo
-// recolore o paint no modo da tela. Cor que só existe no outro
-// modo, ou sem candidato compatível com o papel, fica literal.
+// exatamente a cor do paint — ligar pelo valor do outro mode
+// recolore o paint no mode da tela. Cor que só existe no outro
+// mode, ou sem candidato compatível com o papel, fica literal.
 // Só liga se o par claro/escuro for único; ambiguidade real fica
 // literal, nunca chute.
 function variableForPaint(
@@ -3123,7 +3123,7 @@ function variableForPaint(
     .match(/^var\(\s*(--[\w-]+)\s*(?:,[\s\S]*)?\)$/);
   if (explicit?.[1]) return ctx.variables.get(explicit[1]) ?? null;
   // Cor constante entre temas (evidência do par claro/escuro):
-  // literal nos dois modos, nunca token.
+  // literal nos dois modes, nunca token.
   if (constant) return null;
   if (!resolvedColor) return null;
   const key = colorKey(resolvedColor);
@@ -3144,20 +3144,20 @@ function variableForPaint(
   }
   if (!candidates.length) return null;
   const pairs = new Set(
-    candidates.map((token) => `${token.claro}|${token.escuro}`),
+    candidates.map((token) => `${token.light}|${token.dark}`),
   );
   return pairs.size === 1 ? (candidates[0]?.ref ?? null) : null;
 }
 
 // Tema do modelo de componente quando o bundle não traz temaModelo:
-// qual modo explica mais cores literais da subárvore. Empate ou sem
+// qual mode explica mais cores literais da subárvore. Empate ou sem
 // evidência = tema padrão.
 function inferModelTheme(
   ctx: EmitContext,
   model: CaptureNode,
   fallback: ThemeName,
 ): ThemeName {
-  const score: Record<ThemeName, number> = { claro: 0, escuro: 0 };
+  const score: Record<ThemeName, number> = { light: 0, dark: 0 };
   const visit = (node: CaptureNode): void => {
     for (const prop of [
       "color",
@@ -3166,19 +3166,19 @@ function inferModelTheme(
       "fill",
       "stroke",
     ]) {
-      const raw = node.estilos[prop];
+      const raw = node.styles[prop];
       if (!raw || raw.includes("var(")) continue;
       const color = parseCssColor(raw);
       if (!color) continue;
       const key = colorKey(color);
-      for (const mode of ["claro", "escuro"] as const)
+      for (const mode of ["light", "dark"] as const)
         if (ctx.themeTokens.some((token) => token[mode] === key)) score[mode]++;
     }
-    for (const child of node.filhos) visit(child);
+    for (const child of node.children) visit(child);
   };
   visit(model);
-  if (score.claro === score.escuro) return fallback;
-  return score.claro > score.escuro ? "claro" : "escuro";
+  if (score.light === score.dark) return fallback;
+  return score.light > score.dark ? "light" : "dark";
 }
 
 // Cor de um estilo resolvendo var(--x) pelo valor do tema atual (a
@@ -3242,18 +3242,18 @@ function svgScale(ctx: EmitContext, node: CaptureNode, size: Size): number {
 // Paint IMAGE com os bytes em images/<sha1> no contêiner, como no
 // .fig real (hash de 20 bytes + nome + dimensões originais).
 function imagePaint(ctx: EmitContext, node: CaptureNode): Obj | null {
-  if (!node.imagem) return null;
-  const bytes = Uint8Array.from(atob(node.imagem.dados), (char) =>
+  if (!node.image) return null;
+  const bytes = Uint8Array.from(atob(node.image.data), (char) =>
     char.charCodeAt(0),
   );
   const hash = createHash("sha1").update(bytes).digest();
   const key = `images/${hash.toString("hex")}`;
   if (!ctx.images.has(key)) ctx.images.set(key, bytes);
   const name =
-    node.imagem.src
+    node.image.src
       .split("/")
       .at(-1)
-      ?.replace(/\.[^.]+$/, "") || "imagem";
+      ?.replace(/\.[^.]+$/, "") || "image";
   return {
     type: "IMAGE",
     opacity: 1,
@@ -3262,25 +3262,25 @@ function imagePaint(ctx: EmitContext, node: CaptureNode): Obj | null {
     transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
     image: { hash: [...hash], name },
     imageScaleMode:
-      node.estilos["object-fit"] === "contain"
+      node.styles["object-fit"] === "contain"
         ? "FIT"
-        : node.estilos["object-fit"] === "fill"
+        : node.styles["object-fit"] === "fill"
           ? "STRETCH"
           : "FILL",
-    ...(node.imagem.largura
-      ? { originalImageWidth: Math.round(node.imagem.largura) }
+    ...(node.image.width
+      ? { originalImageWidth: Math.round(node.image.width) }
       : {}),
-    ...(node.imagem.altura
-      ? { originalImageHeight: Math.round(node.imagem.altura) }
+    ...(node.image.height
+      ? { originalImageHeight: Math.round(node.image.height) }
       : {}),
-    ...(node.atributos?.alt ? { altText: node.atributos.alt } : {}),
+    ...(node.attributes?.alt ? { altText: node.attributes.alt } : {}),
   };
 }
 
 // Caminho estrutural de cada texto/imagem na árvore, na ordem em
 // que a emissão emite (texto mesclado consome uma entrada só). É a
 // chave que alinha símbolo e instância mesmo quando uma repetição
-// falta: alinhar por ordem deslocava todos os textos.
+// falta: alinhar por ordem deslocava todos os texts.
 function structuralPaths(
   node: CaptureNode,
   path: string,
@@ -3288,18 +3288,18 @@ function structuralPaths(
   images: Map<string, CaptureNode>,
   hidden?: Map<string, boolean>,
 ): void {
-  hidden?.set(path, !!node.oculto);
+  hidden?.set(path, !!node.hidden);
   const runs = collectTextRuns(node);
   if (runs) {
     texts.set(path, joinTextRuns(runs).characters);
-    if (node.tag === "img" && node.imagem) images.set(path, node);
+    if (node.tag === "img" && node.image) images.set(path, node);
     return;
   }
-  if (isTextLeaf(node)) texts.set(path, node.texto ?? "");
-  else if (node.texto && node.tag !== "img")
-    texts.set(`${path}/#texto`, node.texto);
-  if (node.tag === "img" && node.imagem) images.set(path, node);
-  node.filhos.forEach((child, index) => {
+  if (isTextLeaf(node)) texts.set(path, node.text ?? "");
+  else if (node.text && node.tag !== "img")
+    texts.set(`${path}/#text`, node.text);
+  if (node.tag === "img" && node.image) images.set(path, node);
+  node.children.forEach((child, index) => {
     structuralPaths(
       child,
       `${path}/${child.tag}.${child.classes[0] ?? ""}[${index}]`,
@@ -3324,7 +3324,7 @@ function applyFlexChild(
     fields.stackPositioning = "ABSOLUTE";
     return;
   }
-  const grow = Number(node.estilos["flex-grow"]) || 0;
+  const grow = Number(node.styles["flex-grow"]) || 0;
   if (grow > 0) fields.stackChildPrimaryGrow = grow;
 }
 
@@ -3344,7 +3344,7 @@ function textLines(characters: string): Obj[] {
 }
 
 // Instância só quando o tamanho capturado bate com o símbolo:
-// modelo capturado no wide instanciado no mobile renderizava layout
+// modelo capturado no wide instancedo no mobile renderizava layout
 // de computador espremido em largura de celular. Tamanho diferente
 // expande com a geometria capturada daquela tela.
 function emitInstance(
@@ -3358,7 +3358,7 @@ function emitInstance(
   expand: boolean,
   parentFlex: "row" | "column" | undefined,
 ): Size | null {
-  const symbol = node.componente ? ctx.symbols.get(node.componente) : undefined;
+  const symbol = node.component ? ctx.symbols.get(node.component) : undefined;
   const faithful =
     symbol &&
     Math.abs(box.width - symbol.size.width) <= 8 &&
@@ -3374,7 +3374,7 @@ function emitInstance(
     size,
     x,
     y,
-    !node.oculto,
+    !node.hidden,
   );
   // Overrides alinhados por caminho estrutural: texto, imagem e
   // visibilidade da instância onde diferem do símbolo. O símbolo
@@ -3411,7 +3411,7 @@ function emitInstance(
   }
   for (const symbolImage of symbol.images) {
     const imageNode = instanceImages.get(symbolImage.path);
-    if (imageNode?.imagem && imageNode.imagem.src !== symbolImage.src) {
+    if (imageNode?.image && imageNode.image.src !== symbolImage.src) {
       const paint = imagePaint(ctx, imageNode);
       if (paint) overrideFor(symbolImage.guid).fillPaints = [paint];
     }
@@ -3432,7 +3432,7 @@ function emitInstance(
     ctx.collectingNodes.push({
       guid: fields.guid as Obj,
       path: ctx.currentPath,
-      hidden: !!node.oculto,
+      hidden: !!node.hidden,
     });
   ctx.nodes.push(fields);
   return size;
@@ -3447,15 +3447,15 @@ function applyCssTransform(
   x: number,
   y: number,
 ): void {
-  const transformCss = node.estilos.transform;
+  const transformCss = node.styles.transform;
   if (!transformCss || transformCss === "none") return;
   // x/y são o canto do AABB capturado; o centro do AABB é o centro
   // da caixa sem rotação.
-  const offsetX = node.retangulo
-    ? (node.retangulo.largura - size.width) / 2
+  const offsetX = node.rect
+    ? (node.rect.width - size.width) / 2
     : 0;
-  const offsetY = node.retangulo
-    ? (node.retangulo.altura - size.height) / 2
+  const offsetY = node.rect
+    ? (node.rect.height - size.height) / 2
     : 0;
   const centerX = size.width / 2;
   const centerY = size.height / 2;
@@ -3494,8 +3494,8 @@ function applyCssTransform(
     // O retângulo capturado já inclui a translação (setas do
     // carrossel com translate(-50%,-50%)); somar de novo deslocava
     // exatamente o valor da translação.
-    const tx = node.retangulo ? 0 : is3d ? (values[12] ?? 0) : (values[4] ?? 0);
-    const ty = node.retangulo ? 0 : is3d ? (values[13] ?? 0) : (values[5] ?? 0);
+    const tx = node.rect ? 0 : is3d ? (values[12] ?? 0) : (values[4] ?? 0);
+    const ty = node.rect ? 0 : is3d ? (values[13] ?? 0) : (values[5] ?? 0);
     place(m00, m01, m10, m11, tx, ty);
     return;
   }
@@ -3568,17 +3568,17 @@ function resolvePaints(
   const isCurrentColor = (value: string | undefined): boolean =>
     value?.trim().toLowerCase() === "currentcolor";
   const constant = (prop: string): boolean =>
-    node.coresConstantes?.includes(prop) ?? false;
+    node.constantColors?.includes(prop) ?? false;
 
-  const currentColor = styleColor(ctx, node.estilos.color);
+  const currentColor = styleColor(ctx, node.styles.color);
   const currentRef = variableForPaint(
     ctx,
-    node.estilos.color,
+    node.styles.color,
     currentColor,
     "text",
     constant("color"),
   );
-  const backgroundRaw = node.estilos["background-color"];
+  const backgroundRaw = node.styles["background-color"];
   const background = visibleOnly(
     isCurrentColor(backgroundRaw)
       ? currentColor
@@ -3596,52 +3596,52 @@ function resolvePaints(
   const svgFill = !isSvgShape
     ? null
     : visibleOnly(
-        node.estilos.fill?.trim().toLowerCase() === "none"
+        node.styles.fill?.trim().toLowerCase() === "none"
           ? null
-          : isCurrentColor(node.estilos.fill)
+          : isCurrentColor(node.styles.fill)
             ? currentColor
-            : styleColor(ctx, node.estilos.fill),
+            : styleColor(ctx, node.styles.fill),
       );
-  const svgFillRef = isCurrentColor(node.estilos.fill)
+  const svgFillRef = isCurrentColor(node.styles.fill)
     ? currentRef
     : variableForPaint(
         ctx,
-        node.estilos.fill,
+        node.styles.fill,
         svgFill,
         "svg",
         constant("fill"),
       );
-  const gradient = node.estilos["background-image"]
-    ? gradientPaint(ctx, node.estilos["background-image"])
+  const gradient = node.styles["background-image"]
+    ? gradientPaint(ctx, node.styles["background-image"])
     : null;
-  const image = node.imagem ? imagePaint(ctx, node) : null;
+  const image = node.image ? imagePaint(ctx, node) : null;
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
       guid: fields.guid as Obj,
       path: ctx.imagePathQueue?.shift() ?? "",
-      src: node.imagem?.src ?? "",
+      src: node.image?.src ?? "",
     });
 
   // Borda HTML: estilo diferente de none/hidden E largura > 0
   // (border-color computado sem borda é só currentColor repetido).
   // Stroke SVG: stroke diferente de none E stroke-width > 0.
-  const borderStyle = node.estilos["border-style"]?.trim().toLowerCase();
-  const htmlBorderWidth = px(node.estilos["border-width"]) ?? 0;
+  const borderStyle = node.styles["border-style"]?.trim().toLowerCase();
+  const htmlBorderWidth = px(node.styles["border-width"]) ?? 0;
   const hasHtmlBorder =
     !isSvgShape &&
     htmlBorderWidth > 0 &&
     borderStyle !== "none" &&
     borderStyle !== "hidden" &&
     borderStyle !== undefined;
-  const strokeRaw = node.estilos.stroke;
-  const strokeWidth = px(node.estilos["stroke-width"]) ?? 0;
+  const strokeRaw = node.styles.stroke;
+  const strokeWidth = px(node.styles["stroke-width"]) ?? 0;
   const hasSvgStroke =
     isSvgShape &&
     strokeWidth > 0 &&
     strokeRaw?.trim().toLowerCase() !== "none" &&
     strokeRaw !== undefined;
   const borderRaw = hasHtmlBorder
-    ? node.estilos["border-color"]
+    ? node.styles["border-color"]
     : hasSvgStroke
       ? strokeRaw
       : undefined;
@@ -3698,14 +3698,14 @@ function textMetrics(
   isText: boolean,
   runs: TextRun[] | null,
 ): TextMetrics {
-  const fontPx = px(node.estilos["font-size"]) ?? 16;
-  const estimatedWidth = (node.texto?.trim().length ?? 0) * fontPx * 0.54;
+  const fontPx = px(node.styles["font-size"]) ?? 16;
+  const estimatedWidth = (node.text?.trim().length ?? 0) * fontPx * 0.54;
   const tightBox = size.width > 0 && size.width < estimatedWidth * 1.18;
-  const lineHeightPx = px(node.estilos["line-height"]) ?? fontPx * 1.4;
+  const lineHeightPx = px(node.styles["line-height"]) ?? fontPx * 1.4;
   const singleLine =
     isText &&
     !runs &&
-    (node.estilos["white-space"] === "nowrap" ||
+    (node.styles["white-space"] === "nowrap" ||
       // Uma linha capturada só: WIDTH_AND_HEIGHT num parágrafo de
       // duas linhas faz o Figma expandi-lo pra uma linha mais larga
       // que o frame. Rótulo/botão com padding vertical mantém
@@ -3718,8 +3718,8 @@ function textMetrics(
       (size.height <= lineHeightPx * 2.4 &&
         estimatedWidth <= size.width * 1.3 &&
         hasOwnBoxPaint(node)));
-  const glyphWidth = node.texto?.trim()
-    ? estimatedTextWidth(node, node.texto.trim())
+  const glyphWidth = node.text?.trim()
+    ? estimatedTextWidth(node, node.text.trim())
     : estimatedWidth;
   const autoWidth =
     singleLine &&
@@ -3727,12 +3727,12 @@ function textMetrics(
       // Rótulo mono maiúsculo com letter-spacing senta exatamente na
       // borda da caixa no navegador; a métrica do Figma quebra.
       glyphWidth > size.width * 0.92 ||
-      node.estilos["white-space"] === "nowrap" ||
+      node.styles["white-space"] === "nowrap" ||
       // Rótulo mono curto com tracking: caixa HEIGHT na largura
       // capturada cortava o glifo mesmo com folga na estimativa —
       // o Figma soma tracking depois do último glifo.
-      ((px(node.estilos["letter-spacing"], { fontSize: fontPx }) ?? 0) > 0 &&
-        (node.texto?.trim().length ?? 0) <= 12 &&
+      ((px(node.styles["letter-spacing"], { fontSize: fontPx }) ?? 0) > 0 &&
+        (node.text?.trim().length ?? 0) <= 12 &&
         glyphWidth <= size.width * 1.3) ||
       hasOwnBoxPaint(node));
   return { fontPx, glyphWidth, singleLine, autoWidth };
@@ -3750,10 +3750,10 @@ function emitTextFields(
   const joined = runs ? joinTextRuns(runs) : null;
   const characters = joined
     ? joined.characters
-    : (node.texto ?? "").replaceAll("\0", "");
+    : (node.text ?? "").replaceAll("\0", "");
   fields.fontName = { family: font.family, style: font.style, postscript: "" };
   fields.fontSize = font.size;
-  const declaredLineHeight = px(node.estilos["line-height"], {
+  const declaredLineHeight = px(node.styles["line-height"], {
     fontSize: font.size,
   });
   fields.lineHeight =
@@ -3763,10 +3763,10 @@ function emitTextFields(
         : { value: declaredLineHeight, units: "PIXELS" }
       : { value: 140, units: "PERCENT" };
   fields.letterSpacing = {
-    value: px(node.estilos["letter-spacing"], { fontSize: font.size }) ?? 0,
+    value: px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0,
     units: "PIXELS",
   };
-  const alignment = node.estilos["text-align"];
+  const alignment = node.styles["text-align"];
   fields.textAlignHorizontal =
     alignment === "center"
       ? "CENTER"
@@ -3781,16 +3781,16 @@ function emitTextFields(
   // multilinha/título cresce pra baixo na largura do pai.
   fields.textAutoResize = metrics.autoWidth ? "WIDTH_AND_HEIGHT" : "HEIGHT";
   fields.textCase =
-    node.estilos["text-transform"] === "uppercase"
+    node.styles["text-transform"] === "uppercase"
       ? "UPPER"
-      : node.estilos["text-transform"] === "lowercase"
+      : node.styles["text-transform"] === "lowercase"
         ? "LOWER"
-        : node.estilos["text-transform"] === "capitalize"
+        : node.styles["text-transform"] === "capitalize"
           ? "TITLE"
           : "ORIGINAL";
-  fields.textDecoration = node.estilos["text-decoration"]?.includes("underline")
+  fields.textDecoration = node.styles["text-decoration"]?.includes("underline")
     ? "UNDERLINE"
-    : node.estilos["text-decoration"]?.includes("line-through")
+    : node.styles["text-decoration"]?.includes("line-through")
       ? "STRIKETHROUGH"
       : "NONE";
   fields.autoRename = false;
@@ -3821,13 +3821,13 @@ function emitTextFields(
     const table: Obj[] = [];
     const seen = new Map<string, number>();
     for (const { start, end, run } of joined.ranges) {
-      const runColor = styleColor(ctx, run.node.estilos.color);
+      const runColor = styleColor(ctx, run.node.styles.color);
       const runRef = variableForPaint(
         ctx,
-        run.node.estilos.color,
+        run.node.styles.color,
         runColor,
         "text",
-        run.node.coresConstantes?.includes("color"),
+        run.node.constantColors?.includes("color"),
       );
       const runFont = fontOf(run.node);
       const sameAsBase =
@@ -3929,15 +3929,15 @@ function emitNode(
     size,
     x,
     y,
-    !node.oculto,
+    !node.hidden,
   );
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
       guid: fields.guid as Obj,
       path: ctx.currentPath,
-      hidden: !!node.oculto,
+      hidden: !!node.hidden,
     });
-  const opacity = Number(node.estilos.opacity);
+  const opacity = Number(node.styles.opacity);
   if (Number.isFinite(opacity)) fields.opacity = opacity;
   applyCssTransform(fields, node, size, x, y);
 
@@ -3978,7 +3978,7 @@ function emitNode(
   }
 
   const radius =
-    px(splitSpaces(node.estilos["border-radius"] ?? "")[0], {
+    px(splitSpaces(node.styles["border-radius"] ?? "")[0], {
       base: Math.min(size.width, size.height),
     }) ?? 0;
   if (radius > 0) {
@@ -3992,7 +3992,7 @@ function emitNode(
   if (!isText) {
     // Overflow hidden/clip/auto recorta no Figma igual ao navegador
     // (carrossel não vaza, card não transborda); visible não recorta.
-    const overflow = `${node.estilos.overflow ?? ""} ${node.estilos["overflow-x"] ?? ""} ${node.estilos["overflow-y"] ?? ""}`;
+    const overflow = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""} ${node.styles["overflow-y"] ?? ""}`;
     if (!svgGeometry)
       fields.frameMaskDisabled = !/hidden|clip|auto|scroll/.test(overflow);
     if (svgGeometry) {
@@ -4101,7 +4101,7 @@ function emitSvgGeometry(
     : 0;
   const local = transformCommands(geometry, scale, dx, dy);
   const windingRule =
-    node.atributos?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO";
+    node.attributes?.["fill-rule"] === "evenodd" ? "ODD" : "NONZERO";
   fields.fillGeometry =
     paints.svgFill || paints.background
       ? [
@@ -4114,12 +4114,12 @@ function emitSvgGeometry(
       : [];
   if (!paints.borderColor || paints.borderWidth <= 0) return;
   const lineCap =
-    node.estilos["stroke-linecap"] ??
-    node.atributos?.["stroke-linecap"] ??
+    node.styles["stroke-linecap"] ??
+    node.attributes?.["stroke-linecap"] ??
     "round";
   const lineJoin =
-    node.estilos["stroke-linejoin"] ??
-    node.atributos?.["stroke-linejoin"] ??
+    node.styles["stroke-linejoin"] ??
+    node.attributes?.["stroke-linejoin"] ??
     "round";
   const outlineBlob = registerBlob(
     ctx,
@@ -4169,26 +4169,26 @@ function wrapTextNode(
   const padRight = paddingSide(node, "right", size.width);
   const padBottom = paddingSide(node, "bottom", size.width);
   const flexRow =
-    /^(inline-)?flex$/.test(node.estilos.display ?? "") &&
-    node.estilos["flex-direction"] !== "column" &&
-    node.estilos["flex-direction"] !== "column-reverse";
+    /^(inline-)?flex$/.test(node.styles.display ?? "") &&
+    node.styles["flex-direction"] !== "column" &&
+    node.styles["flex-direction"] !== "column-reverse";
   const flexColumn =
-    /^(inline-)?flex$/.test(node.estilos.display ?? "") && !flexRow;
+    /^(inline-)?flex$/.test(node.styles.display ?? "") && !flexRow;
   // Grid place-items:center (botão de seta do carrossel): o glifo
   // sentava no canto da caixa sobre a borda do card.
   const gridCenter =
-    /^(inline-)?grid$/.test(node.estilos.display ?? "") &&
-    (node.estilos["place-items"]?.includes("center") ||
-      (node.estilos["align-items"] === "center" &&
-        (node.estilos["justify-items"] === "center" ||
-          node.estilos["justify-content"] === "center")));
+    /^(inline-)?grid$/.test(node.styles.display ?? "") &&
+    (node.styles["place-items"]?.includes("center") ||
+      (node.styles["align-items"] === "center" &&
+        (node.styles["justify-items"] === "center" ||
+          node.styles["justify-content"] === "center")));
   const verticalCenter =
-    (flexRow && node.estilos["align-items"] === "center") ||
-    (flexColumn && node.estilos["justify-content"] === "center") ||
+    (flexRow && node.styles["align-items"] === "center") ||
+    (flexColumn && node.styles["justify-content"] === "center") ||
     gridCenter;
   const horizontalCenter =
-    (flexRow && node.estilos["justify-content"] === "center") ||
-    (flexColumn && node.estilos["align-items"] === "center") ||
+    (flexRow && node.styles["justify-content"] === "center") ||
+    (flexColumn && node.styles["align-items"] === "center") ||
     gridCenter;
   const textInset =
     isText &&
@@ -4226,7 +4226,7 @@ function wrapTextNode(
     ],
   };
   for (const fieldName of TEXT_FIELD_NAMES) delete backgroundFields[fieldName];
-  const rawLineHeight = px(node.estilos["line-height"], {
+  const rawLineHeight = px(node.styles["line-height"], {
     fontSize: metrics.fontPx,
   });
   const lineHeightPx =
@@ -4239,7 +4239,7 @@ function wrapTextNode(
   const contentHeight = Math.max(1, size.height - padTop - padBottom);
   const textX =
     padLeft +
-    (horizontalCenter && node.estilos["text-align"] !== "center"
+    (horizontalCenter && node.styles["text-align"] !== "center"
       ? Math.max(0, (contentWidth - metrics.glyphWidth) / 2)
       : 0);
   const textY =
@@ -4308,15 +4308,15 @@ function rootFields(name: string, type: string): Obj {
 function unhideModel(node: CaptureNode, isRoot = true): CaptureNode {
   const clone: CaptureNode = {
     ...node,
-    filhos: node.filhos.map((child) => unhideModel(child, false)),
+    children: node.children.map((child) => unhideModel(child, false)),
   };
-  if (isRoot) delete clone.oculto;
+  if (isRoot) delete clone.hidden;
   if (
-    clone.retangulo &&
-    clone.retangulo.largura === 0 &&
-    clone.retangulo.altura === 0
+    clone.rect &&
+    clone.rect.width === 0 &&
+    clone.rect.height === 0
   )
-    delete clone.retangulo;
+    delete clone.rect;
   return clone;
 }
 
@@ -4325,20 +4325,20 @@ function unhideModel(node: CaptureNode, isRoot = true): CaptureNode {
 function themeVariableNames(bundle: CaptureBundle): string[] {
   return [
     ...new Set([
-      ...Object.keys(bundle.theme.claro),
-      ...Object.keys(bundle.theme.escuro),
+      ...Object.keys(bundle.theme.light),
+      ...Object.keys(bundle.theme.dark),
     ]),
   ]
     .filter(
       (name) =>
-        !bundle.theme.bibliotecaVars?.includes(name) &&
+        !bundle.theme.libraryVars?.includes(name) &&
         !/^--(tw|vscode|monaco|radix)-/.test(name),
     )
     .sort();
 }
 
 function defaultTheme(bundle: CaptureBundle): ThemeName {
-  return bundle.theme.padrao === "claro" ? "claro" : "escuro";
+  return bundle.theme.defaultMode === "light" ? "light" : "dark";
 }
 
 function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
@@ -4346,7 +4346,7 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): Obj {
     entries: [
       {
         variableSetID: { guid: guidOf(1, collectionLocal) },
-        variableModeID: guidOf(2, theme === "claro" ? 1 : 2),
+        variableModeID: guidOf(2, theme === "light" ? 1 : 2),
       },
     ],
   };
@@ -4368,7 +4368,7 @@ export function bundleToMessage(
     viewport: { width: 1440, height: 900 },
     images: new Map(),
     variables: new Map(),
-    themeValues: { claro: new Map(), escuro: new Map() },
+    themeValues: { light: new Map(), dark: new Map() },
     themeTokens: [],
     currentTheme: defaultTheme(bundle),
   };
@@ -4381,20 +4381,20 @@ export function bundleToMessage(
   const collectionLocal = variableNames.length ? ctx.nextLocal++ : 0;
   for (const name of variableNames)
     ctx.variables.set(name, { guid: guidOf(1, ctx.nextLocal++) });
-  for (const theme of ["claro", "escuro"] as const) {
-    const other: ThemeName = theme === "claro" ? "escuro" : "claro";
+  for (const theme of ["light", "dark"] as const) {
+    const other: ThemeName = theme === "light" ? "dark" : "light";
     for (const name of variableNames) {
       const value = bundle.theme[theme][name] ?? bundle.theme[other][name];
       if (value) ctx.themeValues[theme].set(name, value);
     }
   }
   // Par claro/escuro de cada token pro casamento por papel: valor
-  // ausente num modo herda o outro (token de modo único).
+  // ausente num mode herda o outro (token de mode único).
   for (const name of variableNames) {
     const ref = ctx.variables.get(name);
     if (!ref) continue;
     const modeKey = (theme: ThemeName): string | null => {
-      const other: ThemeName = theme === "claro" ? "escuro" : "claro";
+      const other: ThemeName = theme === "light" ? "dark" : "light";
       const value = bundle.theme[theme][name] ?? bundle.theme[other][name];
       const color = value ? parseCssColor(value) : null;
       return color ? colorKey(color) : null;
@@ -4402,8 +4402,8 @@ export function bundleToMessage(
     ctx.themeTokens.push({
       name,
       ref,
-      claro: modeKey("claro"),
-      escuro: modeKey("escuro"),
+      light: modeKey("light"),
+      dark: modeKey("dark"),
     });
   }
 
@@ -4412,9 +4412,9 @@ export function bundleToMessage(
   ctx.nodes.push(document);
 
   const pageBackground = basicColor(
-    bundle.theme.padrao === "claro"
-      ? bundle.theme.claro["--page"]
-      : bundle.theme.escuro["--page"],
+    bundle.theme.defaultMode === "light"
+      ? bundle.theme.light["--page"]
+      : bundle.theme.dark["--page"],
   ) ?? {
     r: 0.11764705926179886,
     g: 0.11764705926179886,
@@ -4436,21 +4436,21 @@ export function bundleToMessage(
 
   // Layout das telas primeiro: a largura real das instâncias decide
   // a largura do símbolo.
-  const screenBoxes = bundle.telas.map((screen) =>
+  const screenBoxes = bundle.screens.map((screen) =>
     measureNode(
-      screen.raiz,
-      screen.tamanho.largura,
-      { width: screen.tamanho.largura, height: screen.tamanho.altura },
+      screen.root,
+      screen.size.width,
+      { width: screen.size.width, height: screen.size.height },
       { fill: true },
     ),
   );
   const instanceWidths = new Map<string, number[]>();
   const collectInstanceWidths = (box: Box): void => {
     for (const child of box.children) {
-      if (child.node.componente) {
-        const widths = instanceWidths.get(child.node.componente) ?? [];
+      if (child.node.component) {
+        const widths = instanceWidths.get(child.node.component) ?? [];
         widths.push(child.box.width);
-        instanceWidths.set(child.node.componente, widths);
+        instanceWidths.set(child.node.component, widths);
       }
       collectInstanceWidths(child.box);
     }
@@ -4469,7 +4469,7 @@ export function bundleToMessage(
     return widths[Math.floor(widths.length / 2)] ?? 360;
   };
 
-  // Coleção Theme com modos Claro/Escuro na página interna, emitida
+  // Coleção Theme com modes Claro/Escuro na página interna, emitida
   // ANTES de símbolos/telas que usam as variáveis: conjunto definido
   // só no fim do arquivo fez o Figma real renderizar frame claro
   // preto com Theme=Claro.
@@ -4497,8 +4497,8 @@ export function bundleToMessage(
       ],
     });
     variableNames.forEach((name, index) => {
-      const lightValue = bundle.theme.claro[name] ?? "";
-      const darkValue = bundle.theme.escuro[name] ?? "";
+      const lightValue = bundle.theme.light[name] ?? "";
+      const darkValue = bundle.theme.dark[name] ?? "";
       const lightColor = basicColor(lightValue);
       const darkColor = basicColor(darkValue);
       const isColor = lightColor !== null || darkColor !== null;
@@ -4544,23 +4544,23 @@ export function bundleToMessage(
   let pageIndex = 0;
   let componentY = 0;
   let widestSymbol = 0;
-  for (const component of bundle.componentes) {
+  for (const component of bundle.components) {
     // Símbolo nasce dos paints do modelo, capturado numa tela de um
     // tema só: emitir assumindo o padrão casava título claro com
-    // token escuro e invertia os dois modos. Tema do modelo manda;
+    // token escuro e invertia os dois modes. Tema do modelo manda;
     // bundle antigo sem proveniência infere pelas cores.
     ctx.currentTheme =
-      component.temaModelo ??
-      inferModelTheme(ctx, component.modelo, defaultTheme(bundle));
+      component.modelTheme ??
+      inferModelTheme(ctx, component.model, defaultTheme(bundle));
     const nodesBefore = ctx.nodes.length;
     ctx.collectingTexts = [];
     ctx.collectingImages = [];
     ctx.collectingNodes = [];
-    const modelPath = `${component.modelo.tag}.${component.modelo.classes[0] ?? ""}`;
+    const modelPath = `${component.model.tag}.${component.model.classes[0] ?? ""}`;
     ctx.currentPath = modelPath;
     const modelTexts = new Map<string, string>();
     const modelImages = new Map<string, CaptureNode>();
-    structuralPaths(component.modelo, modelPath, modelTexts, modelImages);
+    structuralPaths(component.model, modelPath, modelTexts, modelImages);
     ctx.textPathQueue = [...modelTexts.keys()];
     ctx.imagePathQueue = [...modelImages.keys()];
     ctx.viewport = { width: 1366, height: 768 };
@@ -4568,7 +4568,7 @@ export function bundleToMessage(
     widestSymbol = Math.max(widestSymbol, width);
     // Modelo cujas ocorrências nascem ocultas mediria 0×0: o símbolo
     // é a definição, então desoculta o clone antes de medir/emitir.
-    const model = unhideModel(component.modelo);
+    const model = unhideModel(component.model);
     const modelBox = measureNode(model, width, ctx.viewport, {
       forcedWidth: width,
     });
@@ -4585,13 +4585,13 @@ export function bundleToMessage(
     const symbol = ctx.nodes[nodesBefore];
     if (symbol) {
       symbol.type = "SYMBOL";
-      symbol.name = component.nome;
+      symbol.name = component.name;
       symbol.isSymbolPublishable = true;
       symbol.isPublishable = true;
       ctx.symbols.set(component.id, {
         guid: symbol.guid as Obj,
         size,
-        name: component.nome,
+        name: component.name,
         texts: ctx.collectingTexts ?? [],
         images: ctx.collectingImages ?? [],
         nodes: ctx.collectingNodes ?? [],
@@ -4607,29 +4607,29 @@ export function bundleToMessage(
   }
 
   let screenX = widestSymbol + 160;
-  bundle.telas.forEach((screen, screenIndex) => {
+  bundle.screens.forEach((screen, screenIndex) => {
     ctx.viewport = {
-      width: screen.tamanho.largura,
-      height: screen.tamanho.altura,
+      width: screen.size.width,
+      height: screen.size.height,
     };
     const rootBox = screenBoxes[screenIndex] ?? {
-      width: screen.tamanho.largura,
-      height: screen.tamanho.altura,
+      width: screen.size.width,
+      height: screen.size.height,
       children: [],
     };
     // Frame com a altura da página inteira, não do viewport: o
     // conteúdo não transborda pra baixo do frame.
-    const frameHeight = Math.max(screen.tamanho.altura, rootBox.height);
-    // Tema da tela manda no modo explícito do frame e no fundo
-    // literal: frame claro nasce claro, não escuro esperando o modo
+    const frameHeight = Math.max(screen.size.height, rootBox.height);
+    // Tema da tela manda no mode explícito do frame e no fundo
+    // literal: frame claro nasce claro, não escuro esperando o mode
     // padrão da coleção.
     const screenTheme: ThemeName | null =
-      screen.tema === "claro" || screen.tema === "escuro"
-        ? screen.tema
-        : screen.tamanho.nome.includes("claro")
-          ? "claro"
-          : screen.tamanho.nome.includes("escuro")
-            ? "escuro"
+      screen.themeName === "light" || screen.themeName === "dark"
+        ? screen.themeName
+        : screen.size.name.includes("light")
+          ? "light"
+          : screen.size.name.includes("dark")
+            ? "dark"
             : null;
     ctx.currentTheme = screenTheme ?? defaultTheme(bundle);
     const screenBackground =
@@ -4641,14 +4641,14 @@ export function bundleToMessage(
         pageGuid,
         pageIndex++,
         "FRAME",
-        `${screen.rota} · ${screen.tamanho.nome}`,
-        { width: screen.tamanho.largura, height: frameHeight },
+        `${screen.route} · ${screen.size.name}`,
+        { width: screen.size.width, height: frameHeight },
         screenX,
         0,
         true,
       ),
       // Fundo da tela literal, nunca ligado em --page: o Figma real
-      // renderizou frame claro preto mesmo com modo ancorado e
+      // renderizou frame claro preto mesmo com mode ancorado e
       // fallback literal corretos. Tela temática já é a variante do
       // tema; o fundo dela é esse tema no próprio arquivo, sem
       // resolução de variável pra confiar.
@@ -4663,7 +4663,7 @@ export function bundleToMessage(
           windingRule: "NONZERO",
           commandsBlob: registerBlob(
             ctx,
-            rectangleBlob(screen.tamanho.largura, frameHeight, 0),
+            rectangleBlob(screen.size.width, frameHeight, 0),
           ),
           styleID: 0,
         },
@@ -4681,7 +4681,7 @@ export function bundleToMessage(
         0,
         "RECTANGLE",
         "screen-background",
-        { width: screen.tamanho.largura, height: frameHeight },
+        { width: screen.size.width, height: frameHeight },
         0,
         0,
         true,
@@ -4693,20 +4693,20 @@ export function bundleToMessage(
           windingRule: "NONZERO",
           commandsBlob: registerBlob(
             ctx,
-            rectangleBlob(screen.tamanho.largura, frameHeight, 0),
+            rectangleBlob(screen.size.width, frameHeight, 0),
           ),
           styleID: 0,
         },
       ],
     });
-    const rootMargin = marginsOf(screen.raiz, screen.tamanho.largura);
+    const rootMargin = marginsOf(screen.root, screen.size.width);
     const nodesBeforeRoot = ctx.nodes.length;
     // Frame e raiz nunca nascem ocultos: a tela base é o estado
     // visível, o que quer que a captura tenha marcado na raiz.
     // Filhos mantêm a visibilidade capturada.
     emitNode(
       ctx,
-      { ...screen.raiz, oculto: false },
+      { ...screen.root, hidden: false },
       frame.guid as Obj,
       1,
       rootMargin.left,
@@ -4734,14 +4734,14 @@ export function bundleToMessage(
       });
     }
     // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
-    // herança de modo dos ancestrais não é honrada na importação, e
+    // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias
-    // também: o modo da instância governa o conteúdo do símbolo.
+    // também: o mode da instância governa o conteúdo do símbolo.
     // Símbolos ficam sem âncora (são o modelo).
     if (variableNames.length && screenTheme)
       for (const emitted of ctx.nodes.slice(nodesBeforeRoot))
         emitted.variableModeBySetMap = modeMapFor(collectionLocal, screenTheme);
-    screenX += screen.tamanho.largura + 120;
+    screenX += screen.size.width + 120;
   });
 
   return {
@@ -4760,7 +4760,7 @@ export function generateFig(bundle: CaptureBundle): Uint8Array {
     message as Obj,
     101,
     lastContext?.images,
-    bundle.projeto.nome,
+    bundle.project.name,
   );
 }
 
@@ -4809,7 +4809,7 @@ function themeSignature(bundle: CaptureBundle): string {
   return themeVariableNames(bundle)
     .map(
       (name) =>
-        `${name}=${bundle.theme.claro[name] ?? ""}|${bundle.theme.escuro[name] ?? ""}`,
+        `${name}=${bundle.theme.light[name] ?? ""}|${bundle.theme.dark[name] ?? ""}`,
     )
     .join(";");
 }
@@ -4829,7 +4829,7 @@ export function mergeFigPages(
   const warnings: string[] = [];
   if (pages.length > limit)
     warnings.push(
-      `${pages.length} páginas num arquivo só passa do limite de ${limit} páginas do plano gratuito do Figma: o arquivo é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limit} páginas`,
+      `${pages.length} páginas num file só passa do limite de ${limit} páginas do plano gratuito do Figma: o file é emitido mesmo assim, mas importar/publicar pode exigir plano pago ou dividir em arquivos de até ${limit} páginas`,
     );
   const seenNames = new Set<string>();
   for (const page of pages) {
@@ -4863,7 +4863,7 @@ export function mergeFigPages(
   let internalPosition = 0;
 
   sources.forEach((source, index) => {
-    // Sessões próprias por página: nós 10+2i, modos 11+2i.
+    // Sessões próprias por página: nós 10+2i, modes 11+2i.
     // Documento 0:0 é um só; página vira 0:(1+índice).
     const nodeSession = 10 + index * 2;
     const modeSession = 11 + index * 2;
@@ -4893,7 +4893,7 @@ export function mergeFigPages(
         : undefined;
     const reuses = Boolean(shared && setNode);
     if (reuses && shared && setNode) {
-      // Paints/modos desta página apontam pra coleção dona.
+      // Paints/modes desta página apontam pra coleção dona.
       remapped.set(guidKey(setNode.guid as GuidValue), shared.setGuid);
       for (const varNode of varNodes) {
         const owner = shared.vars.get(String(varNode.name));

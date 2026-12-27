@@ -1,6 +1,6 @@
 // Testes da área compare/security/contracts (issue #4): equivalência
 // semântica entre stacks, diff de screenshot ligado a nó, gates com
-// tolerância declarada, mutações extras, segurança/redistribuição e
+// tolerância declared, mutações extras, segurança/redistribuição e
 // matriz de compatibilidade gerada de fixture com evidência.
 //   bun test tests/compare-area.test.mjs
 import { describe, expect, test } from "bun:test";
@@ -70,7 +70,7 @@ describe("screenshot/diff por seção e breakpoint", () => {
     expect(diff.findings[0].field).toBe("screenshot.dimensions");
 
     const [fixture] = mutations();
-    const report = await compareAll(fixture.gabarito, fixture.gabarito);
+    const report = await compareAll(fixture.reference, fixture.reference);
     expect(report.gates.find((g) => g.comparator === "screenshot").status).toBe("limitation");
     expect(report.figmaRealNote).toBe("Figma real: não provado nesta rodada");
     for (const gate of report.gates) {
@@ -92,24 +92,24 @@ describe("equivalência semântica entre stacks (html × tanstack)", () => {
 
     const results = runEquivalenceMutations();
     expect(results.map((r) => r.id)).toEqual([
-      "equivalente-passa", "texto-divergente-stacks",
+      "equivalente-passa", "text-divergente-stacks",
       "geometria-divergente-stacks", "token-divergente-stacks",
-      "no-faltando-stacks", "theme-biblioteca-stacks",
+      "no-faltando-stacks", "theme-library-stacks",
       "screenshot-regiao-divergente", "screenshot-igual-passa",
     ]);
     for (const r of results) expect(r.caught).toBe(true);
-    const texto = results.find((r) => r.id === "texto-divergente-stacks");
-    expect(texto.report.findings.some((f) => f.severity === "fail")).toBe(true);
+    const text = results.find((r) => r.id === "text-divergente-stacks");
+    expect(text.report.findings.some((f) => f.severity === "fail")).toBe(true);
     expect(
-      texto.report.gates.find((g) => g.comparator === "equivalencia-stacks").status,
+      text.report.gates.find((g) => g.comparator === "equivalencia-stacks").status,
     ).toBe("fail");
   });
 
   test("mutações extras da issue são pegas apontando o nó", async () => {
     const results = await runExtraMutations();
     expect(results.map((r) => r.id)).toEqual([
-      "texto-transbordando", "estilo-divergente", "estilo-ausente",
-      "imagem-src-trocada", "no-faltando", "id-duplicado",
+      "text-transbordando", "estilo-divergente", "estilo-ausente",
+      "image-src-trocada", "no-faltando", "id-duplicado",
       "sobreposicao-indevida", "secao-inflada",
     ]);
     for (const r of results) {
@@ -120,7 +120,7 @@ describe("equivalência semântica entre stacks (html × tanstack)", () => {
 });
 
 describe("segurança: segredo em artefato e licença de asset", () => {
-  test("padrões novos e binário (.fig) são varridos sem expor valor", () => {
+  test("padrões novos e binário (.fig) são varridos sem expor value", () => {
     const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.assinatura123456";
     const stripe = "sk_live_" + "a".repeat(24);
     const figBytes = new TextEncoder().encode(`binario${stripe}resto`);
@@ -141,12 +141,12 @@ describe("segurança: segredo em artefato e licença de asset", () => {
     expect(tudo).not.toContain(stripe);
   });
 
-  test("asset sem origem bloqueia redistribuição; origem conhecida libera", () => {
+  test("asset sem origin bloqueia redistribuição; origin conhecida libera", () => {
     const assets = [
       { path: "foto.png" },
       { src: "https://cdn.exemplo.com/logo.svg" },
-      { path: "icone.svg", origin: "projeto", license: "MIT" },
-      { path: "interno.png", origin: "projeto", redistributable: false },
+      { path: "icone.svg", origin: "project", license: "MIT" },
+      { path: "interno.png", origin: "project", redistributable: false },
       { path: "misterio.png", origin: "unknown", license: "desconhecida" },
     ];
     const gate = redistributionGate(assets);
@@ -155,7 +155,7 @@ describe("segurança: segredo em artefato e licença de asset", () => {
     expect(gate.blockedAssets).toContain("interno.png");
     expect(gate.blockedAssets).toContain("misterio.png");
     expect(gate.blockedAssets).not.toContain("icone.svg");
-    expect(checkAssetLicenses([{ path: "a.png", origin: "projeto" }])).toHaveLength(0);
+    expect(checkAssetLicenses([{ path: "a.png", origin: "project" }])).toHaveLength(0);
     expect(redistributionGate(assets, { unknownAsset: "ignore" }).allowed).toBe(false);
   });
 });
@@ -187,7 +187,7 @@ describe("matriz de compatibilidade gerada de fixture", () => {
     expect(porBuilder.nitro.level).toBe("proved");
     expect(porBuilder.html.level).toBe("proved");
     expect(porBuilder.next.level).toBe("declared");
-    expect(porBuilder.next.downgradeReason).toContain("janela declarada");
+    expect(porBuilder.next.downgradeReason).toContain("janela declared");
     expect(porBuilder.angular.level).toBe("unproved");
     const md = renderCompatibilityMarkdown(matrix);
     expect(md).toContain("Vite+TanStack+Nitro");
@@ -211,16 +211,16 @@ const noBase = (extra = {}) => ({
 const grafo = (...nodes) => ({ nodes });
 
 describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
-  test("normalize preserva tag/classes/atributos/oculto e herda seção", () => {
+  test("normalize preserva tag/classes/attributes/hidden e herda seção", () => {
     const g = normalizeGraph({
       nodes: [{
         id: "sec", tag: "section", classes: ["secao"], route: "/",
-        breakpoint: "wide", atributos: { id: "projetos" },
-        filhos: [{
+        breakpoint: "wide", attributes: { id: "projetos" },
+        children: [{
           id: "filho", tag: "button", classes: ["btn", "flex", "px-4"],
-          texto: "Abrir", oculto: true,
-          atributos: { "data-testid": "abrir", "aria-label": "Abrir projeto" },
-          retangulo: { x: 0, y: 0, largura: 120, altura: 40 },
+          text: "Abrir", hidden: true,
+          attributes: { "data-testid": "abrir", "aria-label": "Abrir project" },
+          rect: { x: 0, y: 0, width: 120, height: 40 },
         }],
       }],
     });
@@ -228,7 +228,7 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(filho.tag).toBe("button");
     expect(filho.classes).toEqual(["btn", "flex", "px-4"]);
     expect(filho.attributes["data-testid"]).toBe("abrir");
-    expect(filho.attributes["aria-label"]).toBe("Abrir projeto");
+    expect(filho.attributes["aria-label"]).toBe("Abrir project");
     expect(filho.hidden).toBe(true);
     expect(filho.section).toBe("projetos");
     // Utility fora da chave; tag/classe semântica/data/aria/seção/texto dentro.
@@ -238,10 +238,10 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(chave).not.toContain("px-4");
     expect(chave).toContain("abrir");
     expect(chave).toContain("projetos");
-    expect(chave).toContain("oculto");
+    expect(chave).toContain("hidden");
   });
 
-  test("instância sem tag/classe/texto tem identidade (não some da equivalência)", () => {
+  test("instância sem tag/classe/text tem identidade (não some da equivalência)", () => {
     const g = normalizeGraph(grafo({
       id: "card-1", kind: "instance", route: "/", breakpoint: "wide",
       rect: { x: 40, y: 40, width: 320, height: 200 },
@@ -293,11 +293,11 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(dentro.ok).toBe(true);
   });
 
-  test("oculto fora da equivalência visual, contado/declarado à parte", () => {
-    const visivel = noBase({ tag: "button", classes: ["btn"], texto: "Abrir" });
-    const oculto = { ...visivel, id: "o1", oculto: true };
-    // Oculto dos dois lados não é par visível nem falha: declarado.
-    const ok = compareStacks(grafo(oculto), grafo({ ...oculto, id: "o2" }));
+  test("hidden fora da equivalência visual, contado/declared à part", () => {
+    const visivel = noBase({ tag: "button", classes: ["btn"], text: "Abrir" });
+    const hidden = { ...visivel, id: "o1", hidden: true };
+    // Oculto dos dois lados não é par visível nem falha: declared.
+    const ok = compareStacks(grafo(hidden), grafo({ ...hidden, id: "o2" }));
     expect(ok.ok).toBe(true);
     expect(ok.matchedNodes).toBe(0);
     expect(ok.hiddenDeclared.left).toBe(1);
@@ -305,40 +305,40 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(ok.hiddenDeclared.leftBySection.projetos).toBe(1);
     // Visível de um lado × só oculto do outro: o visível fica sem
     // equivalente (conteúdo que a outra stack não mostrou) e reprova.
-    const cruzado = compareStacks(grafo(visivel), grafo(oculto));
+    const cruzado = compareStacks(grafo(visivel), grafo(hidden));
     expect(cruzado.ok).toBe(false);
     expect(cruzado.matchedNodes).toBe(0);
     expect(cruzado.unmatchedLeft).toBe(1);
     expect(cruzado.unmatchedRight).toBe(0);
     expect(cruzado.hiddenDeclared.right).toBe(1);
-    // Clone declarado de loop também é oculto declarado, não front.
-    const clone = { ...visivel, id: "c1", atributos: { "data-briefing-clone": "carrossel" } };
+    // Clone declared de loop também é oculto declared, não front.
+    const clone = { ...visivel, id: "c1", attributes: { "data-briefing-clone": "carrossel" } };
     const comClone = compareStacks(grafo(visivel, clone), grafo({ ...visivel, id: "v2" }));
     expect(comClone.ok).toBe(true);
     expect(comClone.hiddenDeclared.left).toBe(1);
   });
 
-  test("tela/estado ausente num lado reprova", () => {
-    const base = noBase({ tag: "button", classes: ["btn"], texto: "Abrir" });
+  test("screen/state ausente num lado reprova", () => {
+    const base = noBase({ tag: "button", classes: ["btn"], text: "Abrir" });
     const comEstado = grafo(
       base,
-      { ...base, id: "g1", estado: "playground-grafo" },
+      { ...base, id: "g1", state: "playground-grafo" },
     );
     const semEstado = grafo(base);
     const report = compareStacks(comEstado, semEstado);
     expect(report.ok).toBe(false);
-    expect(report.findings.some((f) => f.field === "equivalencia.tela")).toBe(true);
+    expect(report.findings.some((f) => f.field === "equivalencia.screen")).toBe(true);
     expect(report.screens).toEqual({ left: 2, right: 1, matched: 1 });
     const igual = compareStacks(comEstado, structuredClone(comEstado));
     expect(igual.ok).toBe(true);
     expect(igual.screens.matched).toBe(2);
   });
 
-  test("recognizer casa por papel+caixa+texto; texto trocado reprova", () => {
+  test("recognizer casa por papel+caixa+text; text trocado reprova", () => {
     const editor = (extra = {}) => noBase({
       tag: "div", classes: ["monaco-editor"], section: "playground",
-      atributos: { "data-briefing-reconhecido": "monaco" },
-      texto: "const x = 1;",
+      attributes: { "data-briefing-reconhecido": "monaco" },
+      text: "const x = 1;",
       rect: { x: 0, y: 0, width: 800, height: 320 },
       style: { display: "block", "font-size": "13px" },
       ...extra,
@@ -356,7 +356,7 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(ok.matchedNodes).toBe(1);
     const trocado = compareStacks(
       grafo(editor()),
-      grafo(editor({ id: "fb", texto: "const y = 2;" })),
+      grafo(editor({ id: "fb", text: "const y = 2;" })),
     );
     expect(trocado.ok).toBe(false);
     const caixa = compareStacks(
@@ -387,26 +387,26 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(caixa.ok).toBe(false);
   });
 
-  test("canvas casa por seção/papel/ordem, não pelo caminho DOM", () => {
+  test("canvas casa por seção/papel/ordem, não pelo path DOM", () => {
     const canvas = (extra = {}) => noBase({
       tag: "canvas", classes: [], section: "jogo",
-      atributos: { id: "jogo-canvas" },
+      attributes: { id: "jogo-canvas" },
       rect: { x: 0, y: 0, width: 560, height: 560 },
-      imagem: { src: "canvas:0.3.1", hash: "sha256:abc", largura: 560, altura: 560 },
+      image: { src: "canvas:0.3.1", hash: "sha256:abc", width: 560, height: 560 },
       ...extra,
     });
     const ok = compareStacks(
       grafo(canvas()),
       grafo(canvas({
         id: "wrapper-profundo",
-        imagem: { src: "canvas:9.9.9.9", hash: "sha256:abc", largura: 560, altura: 560 },
+        image: { src: "canvas:9.9.9.9", hash: "sha256:abc", width: 560, height: 560 },
       })),
     );
     expect(ok.ok).toBe(true);
     expect(ok.matchedNodes).toBe(1);
     // Dois canvas na seção: ordem distingue; trocar tamanhos reprova.
     const dois = (larguras) => grafo(...larguras.map((w, i) => canvas({
-      id: `c${i}`, atributos: { id: "palco" },
+      id: `c${i}`, attributes: { id: "palco" },
       rect: { x: i * 600, y: 0, width: w, height: 560 },
     })));
     expect(compareStacks(dois([560, 320]), dois([560, 320])).ok).toBe(true);
@@ -416,27 +416,27 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
   });
 
   test("item atual do menu Labs: equivalência intencional com evidência, sem tolerância cega", () => {
-    const item = (texto, atual, x) => noBase({
-      id: `${texto}-${atual ? "atual" : "normal"}`,
-      tag: "a", classes: ["labs-item"], texto, section: "navegacao",
-      estado: "menu-labs",
-      atributos: atual ? { "aria-current": "page", href: "#playground" } : { href: "#playground" },
+    const item = (text, atual, x) => noBase({
+      id: `${text}-${atual ? "atual" : "normal"}`,
+      tag: "a", classes: ["labs-item"], text, section: "navegacao",
+      state: "menu-labs",
+      attributes: atual ? { "aria-current": "page", href: "#playground" } : { href: "#playground" },
       rect: { x, y: 40, width: 160, height: 36 },
       style: { display: "block", color: atual ? "#3399ff" : "#a1a1aa" },
     });
     // html marca HTML, tanstack marca TanStack: cor do indicador
-    // difere nos dois itens, declarado como limitação com evidência.
+    // difere nos dois itens, declared como limitação com evidência.
     const ok = compareStacks(
       grafo(item("TanStack", false, 0), item("HTML", true, 0)),
       grafo(item("TanStack", true, 0), item("HTML", false, 0)),
     );
     expect(ok.ok).toBe(true);
-    const declaradas = ok.findings.filter((f) => f.severity === "limitation" && f.field === "style.color");
-    expect(declaradas).toHaveLength(2);
-    expect(declaradas[0].message).toContain("aria-current único");
+    const declareds = ok.findings.filter((f) => f.severity === "limitation" && f.field === "style.color");
+    expect(declareds).toHaveLength(2);
+    expect(declareds[0].message).toContain("aria-current único");
     // Sem aria-current, a mesma cor divergente reprova.
     const semEvidencia = compareStacks(
-      grafo(item("TanStack", false, 0), { ...item("HTML", true, 0), atributos: { href: "#playground" } }),
+      grafo(item("TanStack", false, 0), { ...item("HTML", true, 0), attributes: { href: "#playground" } }),
       grafo(item("TanStack", false, 0), item("HTML", false, 0)),
     );
     expect(semEvidencia.ok).toBe(false);
@@ -450,7 +450,7 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
 
   test("duplicados desempatam por proximidade, não pela ordem da lista", () => {
     const botao = (id, x, width) => noBase({
-      id, tag: "button", classes: ["btn"], texto: "Abrir",
+      id, tag: "button", classes: ["btn"], text: "Abrir",
       rect: { x, y: 40, width, height: 40 },
     });
     const left = grafo(botao("a", 0, 100), botao("b", 500, 200));
@@ -486,8 +486,8 @@ describe("labs: contraste da janela, reset único e locale", () => {
       expect(fonte).toContain("color: #9a9aa3");
       // Só .tabs (fora da janela) e .markdown-saida (fundo do tema)
       // mantêm var(--text/muted/subtle): 8 usos de cor nos dois.
-      const usos = fonte.match(/color: var\(--(?:text|muted|subtle)\)/g) ?? [];
-      expect(usos).toHaveLength(8);
+      const uses = fonte.match(/color: var\(--(?:text|muted|subtle)\)/g) ?? [];
+      expect(uses).toHaveLength(8);
     }
     expect(contraste("#fafafa", "#101013")).toBeGreaterThan(10);
     expect(contraste("#a1a1aa", "#151518")).toBeGreaterThan(4.5);
@@ -511,27 +511,27 @@ describe("labs: contraste da janela, reset único e locale", () => {
       expect(fonte).not.toContain("cdn.jsdelivr.net");
       expect(fonte).not.toContain("https://cdn.");
     }
-    for (const caminho of [
+    for (const path of [
       "node_modules/@xterm/xterm/css/xterm.css",
       "node_modules/@xterm/xterm/lib/xterm.js",
       "node_modules/@xterm/addon-fit/lib/addon-fit.js",
       "node_modules/mathjs/lib/browser/math.js",
       "node_modules/monaco-editor/min/vs/loader.js",
-    ]) expect(index).toContain(caminho);
-    for (const caminho of [
+    ]) expect(index).toContain(path);
+    for (const path of [
       "../node_modules/pdfjs-dist/build/pdf.min.mjs",
       "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
       "../node_modules/monaco-editor/min/",
       "../node_modules/web-tree-sitter",
       'await import("lit")',
-    ]) expect(main).toContain(caminho);
+    ]) expect(main).toContain(path);
     const htmlDeps = JSON.parse(ler("../labs/html/package.json")).dependencies;
     const tanstackDeps = JSON.parse(ler("../labs/tanstack/package.json")).dependencies;
-    for (const nome of [
+    for (const name of [
       "@gdscript-analyzer/wasm", "@xterm/addon-fit", "@xterm/xterm",
       "mathjs", "monaco-editor", "pdfjs-dist",
       "tree-sitter-wasms", "web-tree-sitter",
-    ]) expect(htmlDeps[nome]).toBe(tanstackDeps[nome]);
+    ]) expect(htmlDeps[name]).toBe(tanstackDeps[name]);
     expect(htmlDeps.lit).toBeDefined();
   });
 

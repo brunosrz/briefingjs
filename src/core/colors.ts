@@ -59,7 +59,7 @@ function parseChannel(token: string): number {
     : clamp255(Number(token));
 }
 
-// Matiz CSS: graus por padrão, com turn/rad/grad quando declarado.
+// Matiz CSS: graus por padrão, com turn/rad/grad quando declared.
 function parseHue(token: string): number {
   if (token === "none") return 0;
   if (token.endsWith("turn")) return Number(token.slice(0, -4)) * 360;
@@ -384,7 +384,7 @@ function toHex(color: Rgba): string {
 // Coleta as cores únicas da captura, ordenadas por uso: primeiro
 // as variáveis do theme (claro e escuro, marcando de onde veio),
 // depois as cores dos nós da maior tela de cada rota — tela menor
-// repetiria a mesma árvore e inflaria a contagem.
+// repetiria a mesma árvore e inflaria a count.
 export function collectPalette(bundle: CaptureBundle): Palette {
   const byHex = new Map<string, CapturedColor>();
   const register = (value: string | undefined, variable?: string): void => {
@@ -407,14 +407,14 @@ export function collectPalette(bundle: CaptureBundle): Palette {
     });
   };
 
-  for (const theme of [bundle.theme.claro, bundle.theme.escuro])
+  for (const theme of [bundle.theme.light, bundle.theme.dark])
     for (const [name, value] of Object.entries(theme)) register(value, name);
 
   const largestByRoute = new Map<string, Screen>();
-  for (const screen of bundle.telas) {
-    const known = largestByRoute.get(screen.rota);
-    if (!known || screen.tamanho.largura > known.tamanho.largura)
-      largestByRoute.set(screen.rota, screen);
+  for (const screen of bundle.screens) {
+    const known = largestByRoute.get(screen.route);
+    if (!known || screen.size.width > known.size.width)
+      largestByRoute.set(screen.route, screen);
   }
 
   const gradients = new Set<string>();
@@ -424,7 +424,7 @@ export function collectPalette(bundle: CaptureBundle): Palette {
     ...largestByRoute.values(),
   ]
     .reverse()
-    .map((screen) => ({ node: screen.raiz, insideSvg: false }));
+    .map((screen) => ({ node: screen.root, insideSvg: false }));
   while (stack.length) {
     const { node, insideSvg } = stack.pop() as {
       node: CaptureNode;
@@ -433,7 +433,7 @@ export function collectPalette(bundle: CaptureBundle): Palette {
     // fill/stroke fora de SVG é o preto padrão do computed style,
     // e border-color sem borda é só o currentColor repetido: os
     // dois entrariam como cor "usada" sem ser.
-    const borderStyle = node.estilos["border-style"];
+    const borderStyle = node.styles["border-style"];
     const hasBorder =
       borderStyle !== undefined &&
       borderStyle !== "none" &&
@@ -446,20 +446,20 @@ export function collectPalette(bundle: CaptureBundle): Palette {
       )
         continue;
       if (property.startsWith("border") && !hasBorder) continue;
-      register(node.estilos[property]);
+      register(node.styles[property]);
     }
-    const background = node.estilos["background-image"];
+    const background = node.styles["background-image"];
     if (background?.includes("gradient")) {
       gradients.add(background);
       for (const match of background.matchAll(EMBEDDED_COLOR))
         register(match[0]);
     }
-    const shadow = node.estilos["box-shadow"];
+    const shadow = node.styles["box-shadow"];
     if (shadow)
       for (const match of shadow.matchAll(EMBEDDED_COLOR)) register(match[0]);
     const childInsideSvg = insideSvg || node.tag === "svg";
-    for (let index = node.filhos.length - 1; index >= 0; index -= 1) {
-      const child = node.filhos[index];
+    for (let index = node.children.length - 1; index >= 0; index -= 1) {
+      const child = node.children[index];
       if (child) stack.push({ node: child, insideSvg: childInsideSvg });
     }
   }

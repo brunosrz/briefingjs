@@ -21,59 +21,59 @@ const isObj = (v: unknown): v is Obj =>
 
 export interface CollectAssetsOptions {
   declarations?: AssetDeclaration[];
-  /** Raiz do site: arquivo local existente aqui é evidência project-file. */
+  /** Raiz do site: arquivo local existing aqui é evidência project-file. */
   siteRoot?: string;
   /** Pasta do artefato do motor: idem, é o que foi servido/capturado. */
   engineOutputDir?: string;
-  /** CSS fonte do projeto (@font-face e background-image declarados). */
+  /** CSS fonte do projeto (@font-face e background-image declareds). */
   cssSources?: { path: string; css: string }[] | string;
-  /** URL base servida: src same-origin vira caminho do artefato. */
+  /** URL base servida: src same-origin vira path do artefato. */
   baseUrl?: string;
 }
 
-function globCasa(padrao: string, valor: string): boolean {
-  if (!padrao.includes("*")) return padrao === valor;
-  const escapado = padrao
+function globMatches(pattern: string, value: string): boolean {
+  if (!pattern.includes("*")) return pattern === value;
+  const escaped = pattern
     .split("*")
     .map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
     .join(".*");
-  return new RegExp(`^${escapado}$`).test(valor);
+  return new RegExp(`^${escaped}$`).test(value);
 }
 
-function declaracaoDe(
+function declarationOf(
   asset: AssetInput,
   declarations: AssetDeclaration[],
 ): AssetDeclaration | undefined {
-  const candidatos = [asset.src, asset.path, asset.name, asset.id].filter(
+  const candidates = [asset.src, asset.path, asset.name, asset.id].filter(
     (v): v is string => typeof v === "string" && v !== "",
   );
-  return declarations.find((d) => candidatos.some((c) => globCasa(d.match, c)));
+  return declarations.find((d) => candidates.some((c) => globMatches(d.match, c)));
 }
 
 /** Caminho local do src, se ele aponta pra dentro do projeto/output. */
 function arquivoLocal(src: string, opts: CollectAssetsOptions): string | null {
-  let caminho = src.split(/[?#]/)[0] ?? src;
-  if (/^https?:\/\//i.test(caminho)) {
+  let path = src.split(/[?#]/)[0] ?? src;
+  if (/^https?:\/\//i.test(path)) {
     if (!opts.baseUrl) return null;
     try {
-      const url = new URL(caminho);
+      const url = new URL(path);
       const base = new URL(opts.baseUrl);
       if (url.origin !== base.origin) return null;
-      caminho = decodeURIComponent(url.pathname);
+      path = decodeURIComponent(url.pathname);
     } catch {
       return null;
     }
   }
-  if (/^(data|canvas|blob):/i.test(caminho)) return null;
-  const relativo = caminho.replace(/^\.?\//, "");
-  for (const raiz of [opts.siteRoot, opts.engineOutputDir]) {
-    if (!raiz) continue;
-    for (const candidato of [
-      join(raiz, relativo),
-      join(raiz, "public", relativo),
+  if (/^(data|canvas|blob):/i.test(path)) return null;
+  const relativo = path.replace(/^\.?\//, "");
+  for (const root of [opts.siteRoot, opts.engineOutputDir]) {
+    if (!root) continue;
+    for (const candidate of [
+      join(root, relativo),
+      join(root, "public", relativo),
     ]) {
-      const absoluto = resolve(candidato);
-      if (absoluto.startsWith(resolve(raiz)) && existsSync(absoluto))
+      const absoluto = resolve(candidate);
+      if (absoluto.startsWith(resolve(root)) && existsSync(absoluto))
         return absoluto;
     }
   }
@@ -84,7 +84,7 @@ function comEvidencia(
   asset: AssetInput,
   opts: CollectAssetsOptions,
 ): ClassifiedAsset {
-  const declaracao = declaracaoDe(asset, opts.declarations ?? []);
+  const declaracao = declarationOf(asset, opts.declarations ?? []);
   if (declaracao) {
     return classifyAsset({
       ...asset,
@@ -95,7 +95,7 @@ function comEvidencia(
         ? { redistributable: declaracao.redistributable }
         : {}),
       classification: "declared",
-      evidence: `declarado em sites[].assets[] (match: ${declaracao.match})`,
+      evidence: `declared em sites[].assets[] (match: ${declaracao.match})`,
     });
   }
   const src = asset.src ?? asset.path ?? "";
@@ -105,7 +105,7 @@ function comEvidencia(
       return classifyAsset({
         ...asset,
         classification: "project-file",
-        evidence: `arquivo dentro do projeto/artefato servido: ${local}`,
+        evidence: `file dentro do project/artefato servido: ${local}`,
       });
     // Caminho relativo servido pelo próprio artefato (same-origin
     // na captura) sem arquivo achado no disco: evidência fraca —
@@ -116,9 +116,9 @@ function comEvidencia(
 
 const URL_CSS = /url\(\s*(?:"([^"]+)"|'([^']+)'|([^)"']+))\s*\)/g;
 
-function urlsCss(valor: string): string[] {
+function urlsCss(value: string): string[] {
   const urls: string[] = [];
-  for (const m of valor.matchAll(URL_CSS)) {
+  for (const m of value.matchAll(URL_CSS)) {
     const url = (m[1] ?? m[2] ?? m[3] ?? "").trim();
     if (url) urls.push(url);
   }
@@ -130,7 +130,7 @@ function urlsCss(valor: string): string[] {
  * família usada nos estilos (referência pelo nome, sem arquivo
  * embutido) e @font-face do CSS (arquivo local = project-file,
  * remoto sem declaração = aviso de referência, bloqueio só se
- * declarado não-redistribuível).
+ * declared não-redistribuível).
  */
 export function collectAssets(
   bundle: unknown,
@@ -139,45 +139,45 @@ export function collectAssets(
 ): ClassifiedAsset[] {
   const porChave = new Map<string, AssetInput>();
   const adicionar = (asset: AssetInput) => {
-    const chave = `${asset.kind ?? "imagem"}|${asset.src ?? asset.path ?? asset.name ?? ""}`;
+    const chave = `${asset.kind ?? "image"}|${asset.src ?? asset.path ?? asset.name ?? ""}`;
     if (!porChave.has(chave)) porChave.set(chave, asset);
   };
 
-  const andar = (v: unknown): void => {
+  const walk = (v: unknown): void => {
     if (!v || typeof v !== "object") return;
     if (Array.isArray(v)) {
-      for (const item of v) andar(item);
+      for (const item of v) walk(item);
       return;
     }
     const o = v as Obj;
-    const img = isObj(o.imagem) ? o.imagem : isObj(o.image) ? o.image : null;
+    const img = isObj(o.image) ? o.image : isObj(o.image) ? o.image : null;
     if (img && typeof img.src === "string" && img.src)
-      adicionar({ src: img.src, path: img.src, kind: "imagem" });
+      adicionar({ src: img.src, path: img.src, kind: "image" });
     if (
       o.kind === "asset" &&
       isObj(o.payload) &&
       typeof o.payload.src === "string"
     )
-      adicionar({ src: o.payload.src, path: o.payload.src, kind: "imagem" });
-    const estilos = isObj(o.estilos)
-      ? o.estilos
+      adicionar({ src: o.payload.src, path: o.payload.src, kind: "image" });
+    const styles = isObj(o.styles)
+      ? o.styles
       : isObj(o.styles)
         ? o.styles
         : isObj(o.style)
           ? o.style
           : null;
-    if (estilos) {
-      for (const campo of [
+    if (styles) {
+      for (const field of [
         "background-image",
         "backgroundImage",
         "background",
       ]) {
-        const valor = estilos[campo];
-        if (typeof valor === "string")
-          for (const url of urlsCss(valor))
+        const value = styles[field];
+        if (typeof value === "string")
+          for (const url of urlsCss(value))
             adicionar({ src: url, path: url, kind: "background" });
       }
-      const familia = estilos["font-family"] ?? estilos.fontFamily;
+      const familia = styles["font-family"] ?? styles.fontFamily;
       if (typeof familia === "string") {
         const primeira = familia.split(",")[0]?.replace(/["']/g, "").trim();
         if (primeira && !primeira.startsWith("var("))
@@ -188,10 +188,10 @@ export function collectAssets(
           });
       }
     }
-    for (const valor of Object.values(o)) andar(valor);
+    for (const value of Object.values(o)) walk(value);
   };
-  andar(bundle);
-  andar(graph);
+  walk(bundle);
+  walk(graph);
 
   // @font-face e background-image do CSS fonte do projeto.
   const fontesCss =
@@ -199,8 +199,8 @@ export function collectAssets(
       ? [{ path: "(css)", css: opts.cssSources }]
       : (opts.cssSources ?? []);
   for (const fonte of fontesCss) {
-    for (const bloco of fonte.css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
-      const corpo = bloco[1] ?? "";
+    for (const block of fonte.css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+      const corpo = block[1] ?? "";
       const familia = corpo
         .match(/font-family\s*:\s*([^;]+)/)?.[1]
         ?.replace(/["']/g, "")
@@ -219,7 +219,7 @@ export function collectAssets(
           ...(localCss && existsSync(localCss)
             ? {
                 classification: "project-file" as const,
-                evidence: `@font-face em ${fonte.path} -> arquivo no projeto: ${localCss}`,
+                evidence: `@font-face em ${fonte.path} -> file no project: ${localCss}`,
               }
             : { evidence: `@font-face em ${fonte.path}` }),
         });
@@ -238,7 +238,7 @@ export function collectAssets(
           ...(localCss && existsSync(localCss)
             ? {
                 classification: "project-file" as const,
-                evidence: `background-image em ${fonte.path} -> arquivo no projeto: ${localCss}`,
+                evidence: `background-image em ${fonte.path} -> file no project: ${localCss}`,
               }
             : {}),
         });

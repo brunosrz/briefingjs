@@ -26,7 +26,7 @@ function signature(node: CaptureNode, cache: SignatureCache): string {
   const known = cache.get(node);
   if (known !== undefined) return known;
   const childForms: string[] = [];
-  for (const child of node.filhos) {
+  for (const child of node.children) {
     if (child.tag === "::before" || child.tag === "::after") continue;
     const form = signature(child, cache);
     if (childForms[childForms.length - 1] !== form) childForms.push(form);
@@ -43,7 +43,7 @@ function subtreeSize(
   const known = cache.get(node);
   if (known !== undefined) return known;
   let size = 1;
-  for (const child of node.filhos) size += subtreeSize(child, cache);
+  for (const child of node.children) size += subtreeSize(child, cache);
   cache.set(node, size);
   return size;
 }
@@ -53,7 +53,7 @@ function collectClasses(
   into = new Set<string>(),
 ): Set<string> {
   for (const name of node.classes) into.add(name);
-  for (const child of node.filhos) collectClasses(child, into);
+  for (const child of node.children) collectClasses(child, into);
   return into;
 }
 
@@ -160,7 +160,7 @@ const ROLE_BY_TAG: Record<string, string> = {
 const MEANINGLESS_ROLES = new Set(["presentation", "none", "generic"]);
 
 function declaredRole(node: CaptureNode): string | null {
-  const role = node.atributos?.role?.trim().toLowerCase();
+  const role = node.attributes?.role?.trim().toLowerCase();
   return role && !MEANINGLESS_ROLES.has(role) ? role : null;
 }
 
@@ -394,13 +394,13 @@ function shortText(
   tags: Set<string>,
   maxWords: number,
 ): string | null {
-  if (tags.has(node.tag) && node.texto?.trim()) {
-    const text = node.texto.trim().replace(/\s+/g, " ");
+  if (tags.has(node.tag) && node.text?.trim()) {
+    const text = node.text.trim().replace(/\s+/g, " ");
     if (text.split(" ").length <= maxWords && /[a-zA-ZÀ-ÿ]/.test(text)) {
       return text;
     }
   }
-  for (const child of node.filhos) {
+  for (const child of node.children) {
     const found = shortText(child, tags, maxWords);
     if (found) return found;
   }
@@ -435,9 +435,9 @@ function ancestorContext(ancestors: CaptureNode[]): NameEvidence | null {
       continue;
     }
     const label =
-      ancestor.atributos?.["aria-label"] ??
-      ancestor.atributos?.["data-component"] ??
-      ancestor.atributos?.["data-testid"];
+      ancestor.attributes?.["aria-label"] ??
+      ancestor.attributes?.["data-component"] ??
+      ancestor.attributes?.["data-testid"];
     if (label) {
       const name = pascalCase(label);
       if (name && !isGenericName(name)) {
@@ -502,14 +502,14 @@ export function nameComponent(
   ancestors: CaptureNode[] = [],
   index = 0,
 ): ComponentName {
-  if (node.biblioteca) {
+  if (node.library) {
     return {
-      name: node.biblioteca.nome,
-      provenance: `biblioteca reconhecida (${node.biblioteca.origem})`,
+      name: node.library.name,
+      provenance: `library reconhecida (${node.library.origin})`,
     };
   }
 
-  const attributes = node.atributos ?? {};
+  const attributes = node.attributes ?? {};
   for (const key of IDENTITY_ATTRIBUTES) {
     const value = attributes[key]?.trim();
     if (!value) continue;
@@ -529,7 +529,7 @@ export function nameComponent(
   if (className) {
     return {
       name: className,
-      provenance: `classe semântica do projeto (.${node.classes.join(".")})`,
+      provenance: `classe semântica do project (.${node.classes.join(".")})`,
     };
   }
 
@@ -571,14 +571,14 @@ export function nameComponent(
   }
 
   // Sem evidência nenhuma: papel + forma dos filhos + índice do
-  // grupo, com a limitação declarada em vez de fingir identidade.
-  const childRoles = [...new Set(node.filhos.map(roleSuffix))]
+  // grupo, com a limitação declared em vez de fingir identidade.
+  const childRoles = [...new Set(node.children.map(roleSuffix))]
     .slice(0, 2)
     .join("");
   return {
     name: `${suffix}${childRoles ? `Com${childRoles}` : ""}${index + 1}`,
     provenance:
-      "fallback descritivo: captura sem data-component/aria-label/classe semântica/heading/seção rotulada",
+      "fallback descritivo: captureMode sem data-component/aria-label/classe semântica/heading/seção rotulada",
   };
 }
 
@@ -594,20 +594,20 @@ export function applyComponents(
   const cache: SignatureCache = new Map();
   const idBySignature = new Map<string, string>();
   for (const component of components) {
-    idBySignature.set(signature(component.modelo, cache), component.id);
+    idBySignature.set(signature(component.model, cache), component.id);
   }
   const visit = (node: CaptureNode): void => {
     const id = idBySignature.get(signature(node, cache));
-    if (id && !node.componente) node.componente = id;
-    for (const child of node.filhos) visit(child);
+    if (id && !node.component) node.component = id;
+    for (const child of node.children) visit(child);
   };
-  for (const screen of screens) visit(screen.raiz);
+  for (const screen of screens) visit(screen.root);
 }
 
 interface Occurrence {
   node: CaptureNode;
   ancestors: CaptureNode[];
-  theme?: "claro" | "escuro";
+  theme?: "light" | "dark";
 }
 
 const COLOR_PROPERTIES = [
@@ -619,20 +619,20 @@ const COLOR_PROPERTIES = [
 ];
 
 // Cor com o mesmo valor literal nos dois temas é cor constante,
-// não token: ligar num token inverteria no outro modo (fundo
+// não token: ligar num token inverteria no outro mode (fundo
 // branco de textarea/input é o caso clássico). Anota no mestre
 // comparando com a ocorrência do outro tema, filho a filho.
 function markConstantColors(master: CaptureNode, other: CaptureNode): void {
-  const constant = new Set(master.coresConstantes ?? []);
+  const constant = new Set(master.constantColors ?? []);
   for (const property of COLOR_PROPERTIES) {
-    const mine = master.estilos[property];
-    if (mine && mine === other.estilos[property] && !mine.includes("var(")) {
+    const mine = master.styles[property];
+    if (mine && mine === other.styles[property] && !mine.includes("var(")) {
       constant.add(property);
     }
   }
-  if (constant.size > 0) master.coresConstantes = [...constant];
-  master.filhos.forEach((child, i) => {
-    const counterpart = other.filhos[i];
+  if (constant.size > 0) master.constantColors = [...constant];
+  master.children.forEach((child, i) => {
+    const counterpart = other.children[i];
     if (counterpart) markConstantColors(child, counterpart);
   });
 }
@@ -659,17 +659,19 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       group.push({ node, ancestors, ...(theme ? { theme } : {}) });
       groups.set(key, group);
     }
-    for (const child of node.filhos) {
+    for (const child of node.children) {
       visit(child, [...ancestors, node], theme);
     }
   };
   for (const screen of screens) {
     visit(
-      screen.raiz,
+      screen.root,
       [],
-      screen.tema === "claro" || screen.tema === "escuro"
-        ? screen.tema
-        : undefined,
+      screen.themeName === "light" || screen.themeName === "claro"
+        ? "light"
+        : screen.themeName === "dark" || screen.themeName === "escuro"
+          ? "dark"
+          : undefined,
     );
   }
 
@@ -686,17 +688,17 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
   const insideAccepted = new Set<CaptureNode>();
   const markInside = (node: CaptureNode): void => {
     insideAccepted.add(node);
-    for (const child of node.filhos) markInside(child);
+    for (const child of node.children) markInside(child);
   };
 
   const components: ComponentModel[] = [];
   for (const group of candidates) {
     if (group.some(({ node }) => insideAccepted.has(node))) continue;
 
-    const id = `componente-${components.length + 1}`;
+    const id = `component-${components.length + 1}`;
     for (const { node } of group) {
-      node.componente = id;
-      for (const child of node.filhos) markInside(child);
+      node.component = id;
+      for (const child of node.children) markInside(child);
     }
 
     // Mestre na mediana das larguras reais: a primeira ocorrência
@@ -704,7 +706,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     // outras instâncias não têm.
     const byWidth = [...group].sort(
       (a, b) =>
-        (a.node.retangulo?.largura ?? 0) - (b.node.retangulo?.largura ?? 0),
+        (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
     );
     const master = byWidth[Math.floor(byWidth.length / 2)] as Occurrence;
 
@@ -715,15 +717,15 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       components.length,
     );
     let name = named.name;
-    if (components.some((component) => component.nome === name)) {
+    if (components.some((component) => component.name === name)) {
       const alreadyUsed = components.filter((component) =>
-        component.nome.startsWith(named.name),
+        component.name.startsWith(named.name),
       ).length;
       name = `${named.name}${alreadyUsed + 1}`;
     }
 
     // Classe que aparece numa ocorrência e não no mestre é variante
-    // declarada do componente, não ruído.
+    // declared do componente, não ruído.
     const masterClasses = collectClasses(master.node);
     const variants = new Set<string>();
     for (const { node } of group) {
@@ -740,12 +742,12 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
 
     components.push({
       id,
-      nome: name,
-      nomeProveniencia: named.provenance,
-      ocorrencias: group.length,
-      ...(master.theme ? { temaModelo: master.theme } : {}),
-      ...(variants.size > 0 ? { variantes: [...variants].sort() } : {}),
-      modelo: master.node,
+      name: name,
+      nameProvenance: named.provenance,
+      occurrences: group.length,
+      ...(master.theme ? { modelTheme: master.theme } : {}),
+      ...(variants.size > 0 ? { variants: [...variants].sort() } : {}),
+      model: master.node,
     });
   }
   return components;

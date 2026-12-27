@@ -2,9 +2,9 @@
 // (HTML/CSS/JS vanilla, Vite+TanStack+Nitro, qualquer motor)
 // acontece de fato e o artefato dele é saída preservada — o
 // briefingjs não substitui, desvia nem quebra esse build; ele
-// emite, ao lado, os artefatos Figma (.fig, bundle-grafo, gabarito
+// emite, ao lado, os artifacts Figma (.fig, bundle-graph, gabarito
 // separado, prova, paleta, relatório) e um manifesto que registra
-// os dois lados: artefato do motor + artefatos Figma.
+// os dois lados: artefato do motor + artifacts Figma.
 // A emissão mora no próprio src (fig-bundle, fig-file, proof,
 // colors, report), refazendo o comportamento da base antiga.
 
@@ -85,12 +85,12 @@ export interface EmitOptions {
   assetDeclarations?: AssetDeclaration[];
   /** Raiz do site (evidência project-file de asset local). */
   siteRoot?: string;
-  /** URL base servida (src same-origin vira caminho do artefato). */
+  /** URL base servida (src same-origin vira path do artefato). */
   baseUrl?: string;
   fonte?: string;
   /**
    * Achado bloqueante (segredo ou licença) falha a emissão e nada
-   * é promovido da quarentena pro destino. Padrão: true — desligar
+   * é promovido da quarantine pro destino. Padrão: true — desligar
    * é decisão explícita de quem chama, registrada no manifesto.
    */
   failOnSecret?: boolean;
@@ -102,11 +102,11 @@ export interface EmitOptions {
   /** PNGs de screenshot pra gravar como artefato (screenshots/...). */
   screenshotArtifacts?: { path: string; png: Uint8Array }[];
   /** Artefatos extras da rodada (bundle.json, bundle-graph.json...),
-   * emitidos e varridos junto, na mesma quarentena. */
+   * emitidos e varridos junto, na mesma quarantine. */
   extraArtifacts?: { path: string; content: string | Uint8Array }[];
   /** Avisos/limitações da rodada, propagados pro manifesto (redigidos). */
   limitations?: string[];
-  /** Rodar o comparador dentro da emissão (padrão: com gabarito). */
+  /** Rodar o comparador dentro da emissão (padrão: com reference). */
   compare?: boolean;
   /**
    * Registro extra da rodada (run: site/captura/hash...) mesclado
@@ -121,7 +121,7 @@ export class SecurityBlockedError extends Error {
   readonly security: SecurityReport;
   constructor(security: SecurityReport) {
     super(
-      "emissão bloqueada por segurança (quarentena descartada, destino intacto): " +
+      "emissão bloqueada por segurança (quarantine descartada, destination intacto): " +
         security.findings
           .filter((f) => f.severity === "blocking")
           .map((f) => f.message)
@@ -158,10 +158,10 @@ export interface PaintInspection {
   gradient: number;
   boundToVariable: number;
   literal: number;
-  /** Nós VARIABLE e modos da coleção relidos do .fig. */
+  /** Nós VARIABLE e modes da coleção relidos do .fig. */
   variables: number;
   modes: string[];
-  /** Texto invisível por modo (contraste < 1,5 contra o fundo do pai). */
+  /** Texto invisível por mode (contraste < 1,5 contra o fundo do pai). */
   contrastFailures: ContrastFailure[];
   note: string;
   error: string | null;
@@ -177,7 +177,7 @@ export interface EmitManifest {
   /** Esta emissão, especificamente, não foi reimportada. */
   thisEmissionReimported: false;
   limitations: string[];
-  avisos: string[];
+  warnings: string[];
   palette: { jpgOptIn: boolean; jpgGenerated: boolean };
   screenshots: {
     pairs: {
@@ -209,8 +209,8 @@ export interface EmitManifest {
   paints: PaintInspection;
   theme: { counts: ThemeEntity["counts"]; sanity: ThemeEntity["sanity"] };
   security: SecurityReport;
-  gabarito: { present: boolean; note: string };
-  counts: { telas: number; componentes: number };
+  reference: { present: boolean; note: string };
+  counts: { screens: number; components: number };
 }
 
 export interface EmitResult {
@@ -220,13 +220,13 @@ export interface EmitResult {
   report: CompareReport | null;
   figNodeMap: FigNodeMap;
   limitations: string[];
-  avisos: string[];
+  warnings: string[];
 }
 
 /**
  * Decodifica o .fig (readFig) e conta paints ligados a variável
  * (Paint.colorVar/stopsVar com alias pro nó VARIABLE) vs cor
- * literal sem vínculo. Relê também variáveis e modos da coleção:
+ * literal sem vínculo. Relê também variáveis e modes da coleção:
  * a prova é o .fig emitido, não a intenção do emissor.
  */
 export async function inspectFigPaints(
@@ -243,7 +243,7 @@ export async function inspectFigPaints(
     variables: 0,
     modes: [],
     contrastFailures: [],
-    note: "paint ligado via colorVar recolore ao trocar o modo; literal sem vínculo é cor sem token ou casamento ambíguo",
+    note: "paint ligado via colorVar recolore ao trocar o mode; literal sem vínculo é color sem token ou casamento ambíguo",
     error: null,
   };
   try {
@@ -284,7 +284,7 @@ export async function inspectFigPaints(
       }
     }
     // Contraste texto × fundo do pai, resolvido POR MODO: paint
-    // ligado resolve no valor da variável naquele modo, literal é
+    // ligado resolve no valor da variável naquele mode, literal é
     // o mesmo nos dois. Título ligado em token de fundo passa no
     // round-trip e some na tela (branco no claro, preto no
     // escuro — Figma real 2026-12-26); aqui vira falha nomeada.
@@ -317,31 +317,31 @@ export async function inspectFigPaints(
     for (const node of nodes)
       if (isObj(node) && node.guid)
         porGuid.set(JSON.stringify(node.guid), node);
-    const modosPorId = new Map<string, string>();
+    const modesPorId = new Map<string, string>();
     for (const node of nodes)
       if (
         isObj(node) &&
         node.type === "VARIABLE_SET" &&
         Array.isArray(node.variableSetModes)
       )
-        for (const modo of node.variableSetModes)
-          if (isObj(modo) && modo.id && typeof modo.name === "string")
-            modosPorId.set(JSON.stringify(modo.id), modo.name);
-    const valorVariavel = (variavel: Obj, modo: string): Cor | null => {
+        for (const mode of node.variableSetModes)
+          if (isObj(mode) && mode.id && typeof mode.name === "string")
+            modesPorId.set(JSON.stringify(mode.id), mode.name);
+    const valorVariavel = (variavel: Obj, mode: string): Cor | null => {
       const valores =
         isObj(variavel.variableDataValues) &&
         Array.isArray(variavel.variableDataValues.entries)
           ? variavel.variableDataValues.entries
           : [];
-      for (const entrada of valores) {
+      for (const input of valores) {
         if (
-          !isObj(entrada) ||
-          modosPorId.get(JSON.stringify(entrada.modeID)) !== modo
+          !isObj(input) ||
+          modesPorId.get(JSON.stringify(input.modeID)) !== mode
         )
           continue;
         const dado =
-          isObj(entrada.variableData) && isObj(entrada.variableData.value)
-            ? entrada.variableData.value.colorValue
+          isObj(input.variableData) && isObj(input.variableData.value)
+            ? input.variableData.value.colorValue
             : null;
         if (ehCor(dado)) return dado;
       }
@@ -356,10 +356,10 @@ export async function inspectFigPaints(
           : null;
       return alias ? (porGuid.get(JSON.stringify(alias)) ?? null) : null;
     };
-    const corDoPaint = (paint: Obj, modo: string): Cor | null => {
+    const corDoPaint = (paint: Obj, mode: string): Cor | null => {
       const variavel = variavelDoPaint(paint);
       const base = variavel
-        ? (valorVariavel(variavel, modo) ??
+        ? (valorVariavel(variavel, mode) ??
           (ehCor(paint.color) ? paint.color : null))
         : ehCor(paint.color)
           ? paint.color
@@ -374,7 +374,7 @@ export async function inspectFigPaints(
     const pagina = nodes.find(
       (n) => isObj(n) && n.type === "VARIABLE" && n.name === "page",
     );
-    const fundoDoPai = (node: Obj, modo: string): Cor | null => {
+    const fundoDoPai = (node: Obj, mode: string): Cor | null => {
       let atual: Obj | undefined = node;
       for (let i = 0; i < 40 && atual; i++) {
         const pai: Obj | undefined = isObj(atual.parentIndex)
@@ -393,14 +393,14 @@ export async function inspectFigPaints(
           const solido = visiveis.find((p) => p.type === "SOLID");
           // Fundo imagem/gradiente: contraste não é decidível aqui.
           if (!solido) return null;
-          const cor = corDoPaint(solido, modo);
-          if (cor && (cor.a ?? 1) > 0.5) return cor;
+          const color = corDoPaint(solido, mode);
+          if (color && (color.a ?? 1) > 0.5) return color;
         }
         atual = pai;
       }
-      return isObj(pagina) ? valorVariavel(pagina, modo) : null;
+      return isObj(pagina) ? valorVariavel(pagina, mode) : null;
     };
-    const modos = base.modes.length ? base.modes : ["(sem modo)"];
+    const modes = base.modes.length ? base.modes : ["(sem mode)"];
     // A themed screen is a theme variant with a literal
     // background stack: its text is judged in that screen's
     // mode only (judging a light variant in Escuro against its
@@ -417,8 +417,8 @@ export async function inspectFigPaints(
         if (!pai) break;
         if (pai.type === "SYMBOL") return null;
         if (pai.type === "FRAME" && typeof pai.name === "string") {
-          if (/claro/.test(pai.name)) return "Claro";
-          if (/escuro/.test(pai.name)) return "Escuro";
+          if (/light/.test(pai.name)) return "Claro";
+          if (/dark/.test(pai.name)) return "Escuro";
         }
         atual = pai;
       }
@@ -448,25 +448,25 @@ export async function inspectFigPaints(
       );
       if (!solido) continue;
       const screenMode = screenModeOf(node);
-      for (const modo of screenMode ? [screenMode] : modos) {
-        const corTexto = corDoPaint(solido, modo);
-        const fundo = fundoDoPai(node, modo);
-        if (!corTexto || !fundo || (corTexto.a ?? 1) <= 0.5) continue;
-        const ratio = contraste(corTexto, fundo);
-        const chaveFalha = `${caracteres}|${modo}|${hex(corTexto)}|${hex(fundo)}`;
+      for (const mode of screenMode ? [screenMode] : modes) {
+        const corTexto = corDoPaint(solido, mode);
+        const background = fundoDoPai(node, mode);
+        if (!corTexto || !background || (corTexto.a ?? 1) <= 0.5) continue;
+        const ratio = contraste(corTexto, background);
+        const chaveFalha = `${caracteres}|${mode}|${hex(corTexto)}|${hex(background)}`;
         if (ratio < 1.5 && !falhasVistas.has(chaveFalha)) {
           falhasVistas.add(chaveFalha);
           base.contrastFailures.push({
             // Texto do nó pode ser o próprio segredo: relatório
             // aponta o nó sem republicar o valor.
             nodeName: redactSecrets(
-              typeof node.name === "string" ? node.name : "(texto)",
+              typeof node.name === "string" ? node.name : "(text)",
             ),
             text: redactSecrets(caracteres.slice(0, 60)),
-            mode: modo,
+            mode: mode,
             ratio: Math.round(ratio * 100) / 100,
             textColor: hex(corTexto),
-            background: hex(fundo),
+            background: hex(background),
             textVariable: (() => {
               const v = variavelDoPaint(solido);
               return v && typeof v.name === "string" ? v.name : null;
@@ -495,9 +495,9 @@ export async function decodeFigNodes(figBytes: Uint8Array): Promise<FigNode[]> {
 export async function decodeFigImageFormats(
   figBytes: Uint8Array,
 ): Promise<Map<string, string>> {
-  const { entradas } = readFig(figBytes, "Message");
+  const { entries } = readFig(figBytes, "Message");
   const formats = new Map<string, string>();
-  for (const [name, bytes] of entradas ?? []) {
+  for (const [name, bytes] of entries ?? []) {
     if (!name.startsWith("images/")) continue;
     const hash = name.slice("images/".length);
     const head = bytes.subarray(0, 16);
@@ -530,13 +530,13 @@ export async function decodeFigStrings(
 // --- adaptação grafo -> bundle antigo (quando não vem bundle) ------
 
 function isOldBundle(v: unknown): v is Obj {
-  return isObj(v) && Array.isArray(v.telas) && isObj(v.theme);
+  return isObj(v) && Array.isArray(v.screens) && isObj(v.theme);
 }
 
 /** Bundle antigo mínimo a partir do grafo, pra emissão não travar
  * quando o builder novo entrega só o grafo. Geometria/texto/estilo
  * vêm dos nós; o que não existe não é inventado. */
-export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
+export function graphToOldBundle(graph: unknown, name = "briefing"): Obj {
   const root = isObj(graph) ? graph : {};
   const list = Array.isArray(root.nodes)
     ? root.nodes
@@ -564,8 +564,8 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
   const toNo = (v: Obj): Obj => {
     const rect = isObj(v.rect)
       ? v.rect
-      : isObj(v.retangulo)
-        ? v.retangulo
+      : isObj(v.rect)
+        ? v.rect
         : null;
     const kids = [
       ...(Array.isArray(v.children) ? v.children.filter(isObj) : []),
@@ -583,84 +583,84 @@ export function graphToOldBundle(graph: unknown, nome = "briefing"): Obj {
         ? v.classes.filter((c) => typeof c === "string")
         : [],
       ...(typeof v.text === "string"
-        ? { texto: v.text }
-        : typeof v.texto === "string"
-          ? { texto: v.texto }
+        ? { text: v.text }
+        : typeof v.text === "string"
+          ? { text: v.text }
           : {}),
-      estilos: isObj(v.styles)
+      styles: isObj(v.styles)
         ? v.styles
         : isObj(v.style)
           ? v.style
-          : isObj(v.estilos)
-            ? v.estilos
+          : isObj(v.styles)
+            ? v.styles
             : {},
-      ...(isObj(payload.atributos) ? { atributos: payload.atributos } : {}),
+      ...(isObj(payload.attributes) ? { attributes: payload.attributes } : {}),
       ...(rect
         ? {
-            retangulo: {
+            rect: {
               x: Number(rect.x ?? 0),
               y: Number(rect.y ?? 0),
-              largura: Number(rect.width ?? rect.largura ?? 0),
-              altura: Number(rect.height ?? rect.altura ?? 0),
+              width: Number(rect.width ?? rect.width ?? 0),
+              height: Number(rect.height ?? rect.height ?? 0),
             },
           }
         : {}),
-      filhos: kids.map(toNo),
+      children: kids.map(toNo),
     };
   };
   const theme = isObj(root.theme) ? root.theme : {};
-  const claro: Record<string, string> = {};
-  const escuro: Record<string, string> = {};
+  const light: Record<string, string> = {};
+  const dark: Record<string, string> = {};
   if (Array.isArray(theme.tokens))
     for (const t of theme.tokens)
       if (isObj(t) && typeof t.name === "string") {
-        if (typeof t.valueLight === "string") claro[t.name] = t.valueLight;
-        if (typeof t.valueDark === "string") escuro[t.name] = t.valueDark;
+        if (typeof t.valueLight === "string") light[t.name] = t.valueLight;
+        if (typeof t.valueDark === "string") dark[t.name] = t.valueDark;
       }
   return {
-    versao: 1,
-    geradoEm: new Date().toISOString(),
-    projeto: {
-      pasta: ".",
-      nome,
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    project: {
+      folder: ".",
+      name,
       framework: "html",
-      gerenciador: null,
-      scriptDev: null,
+      packageManager: null,
+      devScript: null,
     },
-    captura: "navegador",
+    captureMode: "browser",
     theme: {
-      claro: isObj(theme.claro) ? theme.claro : claro,
-      escuro: isObj(theme.escuro) ? theme.escuro : escuro,
-      ...(typeof theme.padrao === "string" ? { padrao: theme.padrao } : {}),
-      ...(isObj(theme.origens) ? { origens: theme.origens } : {}),
-      ...(Array.isArray(theme.bibliotecaVars)
-        ? { bibliotecaVars: theme.bibliotecaVars }
+      light: isObj(theme.light) ? theme.light : light,
+      dark: isObj(theme.dark) ? theme.dark : dark,
+      ...(typeof theme.defaultMode === "string" ? { defaultMode: theme.defaultMode } : {}),
+      ...(isObj(theme.origins) ? { origins: theme.origins } : {}),
+      ...(Array.isArray(theme.libraryVars)
+        ? { libraryVars: theme.libraryVars }
         : {}),
     },
-    componentes: [],
-    biblioteca: [],
-    telas: [
+    components: [],
+    library: [],
+    screens: [
       {
-        rota: typeof root.route === "string" ? root.route : "/",
-        titulo: nome,
-        tamanho: { nome: "wide", largura: 1366, altura: 768 },
-        raiz:
+        route: typeof root.route === "string" ? root.route : "/",
+        title: name,
+        size: { name: "wide", width: 1366, height: 768 },
+        root:
           roots.length === 1 && roots[0]
             ? toNo(roots[0])
             : {
                 tag: "body",
                 classes: [],
-                estilos: {},
-                retangulo: { x: 0, y: 0, largura: 1366, altura: 768 },
-                filhos: roots.map(toNo),
+                styles: {},
+                rect: { x: 0, y: 0, width: 1366, height: 768 },
+                children: roots.map(toNo),
               },
       },
     ],
-    avisos: ["bundle adaptado do grafo para emissão (sem captura antiga)"],
+    warnings: ["bundle adaptado do grafo para emissão (sem captureMode antiga)"],
   };
 }
 
-// --- manifesto / artefatos ------------------------------------------
+// --- manifesto / artifacts ------------------------------------------
 
 const sha256 = (data: string | Uint8Array) =>
   createHash("sha256").update(data).digest("hex");
@@ -698,39 +698,39 @@ function recordEngineArtifacts(engine: EngineArtifact): ArtifactRecord[] {
  * remove resíduo de emissão anterior (ex.: palette.jpg de quando
  * o opt-in estava ligado) sem tocar em arquivo alheio do destino. */
 const KNOWN_ARTIFACTS = [
-  "bundle-grafo.json",
+  "bundle-graph.json",
   "bundle-graph.json",
   "bundle.json",
-  "gabarito.json",
+  "reference.json",
   "theme.json",
-  "prova.txt",
+  "proof.txt",
   "briefing.fig",
   "fig-node-map.json",
   "compare-report.json",
   "compare-report.md",
-  "relatorio.md",
-  "relatorio.pdf",
+  "report.md",
+  "report.pdf",
   "briefingjs-manifest.json",
-  "paleta",
+  "palette",
   "screenshots",
 ];
 
 /**
  * Emite tudo, lado a lado com o build normal, em QUARENTENA:
- * bundle-grafo.json, gabarito.json (separado, quando fornecido),
- * theme.json, prova.txt, briefing.fig, fig-node-map.json, paleta/,
- * screenshots/, relatorio.md/pdf, compare-report.json/md (com
+ * bundle-graph.json, reference.json (separado, quando fornecido),
+ * theme.json, proof.txt, briefing.fig, fig-node-map.json, palette/,
+ * screenshots/, report.md/pdf, compare-report.json/md (com
  * gabarito) e briefingjs-manifest.json. A varredura de segurança
  * cobre o conjunto completo emitido — manifesto, bundle, gabarito
  * e compare-report inclusos, binário decodificado (.fig via
  * readFig, .aco UTF-16BE, PDF Tj, JPG fonte+metadado) — e achado
- * bloqueante (padrão) descarta a quarentena sem deixar artefato
+ * bloqueante (padrão) descarta a quarantine sem deixar artefato
  * novo no destino. Nunca escreve dentro da saída do motor.
  */
 export async function emitAll(
   bundle: unknown,
   graph: unknown,
-  gabarito: unknown,
+  reference: unknown,
   outDir: string,
   opts: EmitOptions = {},
 ): Promise<EmitResult> {
@@ -742,10 +742,10 @@ export async function emitAll(
         `outDir (${target}) dentro da saída do build normal (${engineDir}): briefingjs builda junto, sem substituir/desviar o artefato do motor`,
       );
   }
-  const destino = resolve(outDir);
-  mkdirSync(dirname(destino), { recursive: true });
-  const quarentena = mkdtempSync(
-    join(dirname(destino), ".briefingjs-quarentena-"),
+  const destination = resolve(outDir);
+  mkdirSync(dirname(destination), { recursive: true });
+  const quarantine = mkdtempSync(
+    join(dirname(destination), ".briefingjs-quarantine-"),
   );
   try {
     const captureBundle = (
@@ -762,7 +762,7 @@ export async function emitAll(
       data: string | Uint8Array,
       extra?: Partial<ArtifactInput>,
     ) => {
-      const full = join(quarentena, name);
+      const full = join(quarantine, name);
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, data);
       written.push({ path: name, content: data, ...extra });
@@ -770,12 +770,12 @@ export async function emitAll(
 
     for (const extra of opts.extraArtifacts ?? [])
       write(extra.path, extra.content);
-    write("bundle-grafo.json", `${JSON.stringify(graph ?? bundle, null, 2)}\n`);
-    if (gabarito != null)
-      write("gabarito.json", `${JSON.stringify(gabarito, null, 2)}\n`);
+    write("bundle-graph.json", `${JSON.stringify(graph ?? bundle, null, 2)}\n`);
+    if (reference != null)
+      write("reference.json", `${JSON.stringify(reference, null, 2)}\n`);
     write("theme.json", `${JSON.stringify(theme, null, 2)}\n`);
     const prova = generateProof(captureBundle);
-    write("prova.txt", prova);
+    write("proof.txt", prova);
     const figBytes = generateFig(captureBundle);
     const figStrings = await decodeFigStrings(figBytes).catch(
       () => [] as string[],
@@ -784,45 +784,45 @@ export async function emitAll(
     const figNodes = await decodeFigNodes(figBytes).catch(
       () => [] as FigNode[],
     );
-    const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, gabarito);
+    const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, reference);
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
     const paleta = await exportPalette(
       captureBundle,
-      join(quarentena, "paleta"),
+      join(quarantine, "palette"),
       fonte,
       { jpg: paletteJpg },
     );
-    const avisos: string[] = [...paleta.warnings];
+    const warnings: string[] = [...paleta.warnings];
     if (!paletteJpg)
-      avisos.push(
-        "palette.jpg fora da emissão (opt-in fora do núcleo: paletteJpg/--paleta-jpg pra gerar)",
+      warnings.push(
+        "palette.jpg fora da emissão (opt-in fora do núcleo: paletteJpg/--palette-jpg pra gerar)",
       );
-    const svgPaleta = existsSync(join(quarentena, "paleta", "palette.svg"))
-      ? readFileSync(join(quarentena, "paleta", "palette.svg"), "utf8")
+    const paletteSvg = existsSync(join(quarantine, "palette", "palette.svg"))
+      ? readFileSync(join(quarantine, "palette", "palette.svg"), "utf8")
       : null;
-    for (const nome of paleta.files) {
-      const full = join(quarentena, "paleta", nome);
+    for (const name of paleta.files) {
+      const full = join(quarantine, "palette", name);
       if (!existsSync(full)) continue;
       written.push({
-        path: `paleta/${nome}`,
+        path: `palette/${name}`,
         content: readFileSync(full),
         // JPG: varre a fonte (SVG) antes da rasterização junto —
         // metadado do JPG a varredura decodifica sozinha.
-        ...(nome.endsWith(".jpg") && svgPaleta
-          ? { sourceText: svgPaleta }
+        ...(name.endsWith(".jpg") && paletteSvg
+          ? { sourceText: paletteSvg }
           : {}),
       });
     }
     for (const shot of opts.screenshotArtifacts ?? [])
       write(shot.path, shot.png);
-    write("relatorio.md", generateReport(captureBundle, fonte));
-    write("relatorio.pdf", generateReportPdf(captureBundle, fonte));
+    write("report.md", generateReport(captureBundle, fonte));
+    write("report.pdf", generateReportPdf(captureBundle, fonte));
 
     const paints = await inspectFigPaints(figBytes);
     const report =
-      gabarito != null && opts.compare !== false
-        ? await compareAll(gabarito, graph, figBytes, {
+      reference != null && opts.compare !== false
+        ? await compareAll(reference, graph, figBytes, {
             provaTxt: prova,
             figNodeMap,
             ...(opts.screenshots?.length
@@ -856,8 +856,8 @@ export async function emitAll(
     ];
     const limitations = [
       ...(opts.limitations ?? []),
-      ...(Array.isArray(captureBundle.avisos)
-        ? (captureBundle.avisos as unknown[]).filter(
+      ...(Array.isArray(captureBundle.warnings)
+        ? (captureBundle.warnings as unknown[]).filter(
             (a): a is string => typeof a === "string",
           )
         : []),
@@ -866,10 +866,10 @@ export async function emitAll(
             .filter((f) => f.severity === "limitation")
             .map((f) => `${f.comparator}: ${f.message}`)
         : [
-            "comparador não rodou nesta emissão (sem gabarito ou compare: false)",
+            "comparador não rodou nesta emissão (sem reference ou compare: false)",
           ]),
     ].map(redactSecrets);
-    const avisosRedigidos = avisos.map(redactSecrets);
+    const avisosRedigidos = warnings.map(redactSecrets);
 
     const montarManifest = (security: SecurityReport): EmitManifest => ({
       version: 1,
@@ -879,7 +879,7 @@ export async function emitAll(
       figmaRealEvidence: FIGMA_REAL_EVIDENCE,
       thisEmissionReimported: false,
       limitations,
-      avisos: avisosRedigidos,
+      warnings: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,
         jpgGenerated: paleta.files.includes("palette.jpg"),
@@ -889,7 +889,7 @@ export async function emitAll(
           label:
             pair.label ??
             (pair.expected.origin === "determinism"
-              ? "determinismo da captura (mesma tela, duas capturas — não é site × export)"
+              ? "determinismo da captureMode (mesma screen, duas capturas — não é site × export)"
               : "site × export"),
           route: pair.obtained.route,
           breakpoint: pair.obtained.breakpoint,
@@ -917,7 +917,7 @@ export async function emitAll(
             outputDir: opts.engine.outputDir ?? null,
             preserved: true,
             artifacts: recordEngineArtifacts(opts.engine),
-            note: "artefato do build normal preservado como saída; artefatos Figma emitidos ao lado, sem substituir/desviar/quebrar o build original",
+            note: "artefato do build normal preservado como saída; artifacts Figma emitidos ao lado, sem substituir/desviar/quebrar o build original",
           }
         : null,
       // O próprio manifesto fica fora da lista (hash de si mesmo
@@ -936,17 +936,17 @@ export async function emitAll(
       paints,
       theme: { counts: theme.counts, sanity: theme.sanity },
       security,
-      gabarito: {
-        present: gabarito != null,
+      reference: {
+        present: reference != null,
         note:
-          gabarito != null
-            ? "gabarito.json separado: captura do site buildado de verdade, nunca o bundle validando a si mesmo"
-            : "gabarito ausente nesta emissão: comparação fica sem verdade renderizada do build",
+          reference != null
+            ? "reference.json separado: captureMode do site buildado de verdade, nunca o bundle validando a si mesmo"
+            : "reference ausente nesta emissão: comparação fica sem verdade renderizada do build",
       },
       counts: {
-        telas: Array.isArray(captureBundle.telas) ? captureBundle.telas.length : 0,
-        componentes: Array.isArray(captureBundle.componentes)
-          ? captureBundle.componentes.length
+        screens: Array.isArray(captureBundle.screens) ? captureBundle.screens.length : 0,
+        components: Array.isArray(captureBundle.components)
+          ? captureBundle.components.length
           : 0,
       },
     });
@@ -971,7 +971,7 @@ export async function emitAll(
     );
     const manifest = montarManifest(security);
     const manifestoFinal = `${JSON.stringify(manifest, null, 2)}\n`;
-    writeFileSync(join(quarentena, "briefingjs-manifest.json"), manifestoFinal);
+    writeFileSync(join(quarantine, "briefingjs-manifest.json"), manifestoFinal);
     const entradaManifesto = written.find(
       (w) => w.path === "briefingjs-manifest.json",
     );
@@ -999,11 +999,11 @@ export async function emitAll(
       ];
 
     // Promoção: destino só recebe o conjunto varrido e aprovado.
-    mkdirSync(destino, { recursive: true });
+    mkdirSync(destination, { recursive: true });
     for (const conhecido of KNOWN_ARTIFACTS)
-      rmSync(join(destino, conhecido), { recursive: true, force: true });
-    for (const entrada of readdirSync(quarentena))
-      cpSync(join(quarentena, entrada), join(destino, entrada), {
+      rmSync(join(destination, conhecido), { recursive: true, force: true });
+    for (const input of readdirSync(quarantine))
+      cpSync(join(quarantine, input), join(destination, input), {
         recursive: true,
       });
     return {
@@ -1013,10 +1013,10 @@ export async function emitAll(
       report,
       figNodeMap,
       limitations: manifest.limitations,
-      avisos: avisosRedigidos,
+      warnings: avisosRedigidos,
     };
   } finally {
-    rmSync(quarentena, { recursive: true, force: true });
+    rmSync(quarantine, { recursive: true, force: true });
   }
 }
 

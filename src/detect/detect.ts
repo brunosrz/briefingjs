@@ -30,7 +30,7 @@ export const DEFAULT_OUTPUT = "export";
 
 // ---------------------------------------------------------------------------
 // Captura (issue #4): descoberta de rotas pelo motor, multi-tema,
-// multi-idioma, estados declarados, estabilidade e determinismo.
+// multi-idioma, estados declareds, estabilidade e determinismo.
 //
 // A config declara no bloco `capture` (topo ou por site); os campos
 // antigos `themes`/`locales` (lista de strings) continuam valendo
@@ -102,7 +102,7 @@ export interface StateAction {
   ms?: number;
 }
 
-/** Estado declarado (menu aberto, modal, aba ativa...). */
+/** Estado declared (menu aberto, modal, aba ativa...). */
 export interface CaptureState {
   name: string;
   /** Rotas onde o estado vale. Omitido = todas as rotas capturadas. */
@@ -110,10 +110,10 @@ export interface CaptureState {
   /**
    * Filtros de eixo do estado: sem filtro, o estado multiplica por
    * todos os breakpoints/temas/idiomas (combinatória completa).
-   * Com filtro, só nas combinações declaradas — é como aba/painel
+   * Com filtro, só nas combinações declareds — é como aba/painel
    * oculto entra na captura sem explodir tela por tema×idioma: o
    * conteúdo do painel é capturado visível no estado, nas telas
-   * declaradas, e a equivalência entre stacks compara por
+   * declareds, e a equivalência entre stacks compara por
    * tela/estado o que está visível em cada uma.
    */
   breakpoints?: string[];
@@ -127,7 +127,7 @@ export interface CaptureConfigInput {
   routes?: {
     /** Descobrir rotas do motor/servido. Padrão: true. */
     discover?: boolean;
-    /** Teto de rotas descobertas (corte declarado). Padrão: 50. */
+    /** Teto de rotas descobertas (corte declared). Padrão: 50. */
     maxRoutes?: number;
     /** Profundidade do crawl de links internos. Padrão: 3. */
     maxDepth?: number;
@@ -150,7 +150,7 @@ export interface CaptureConfigInput {
     timeoutMs?: number;
     /** Tolerância de movimento de retângulo, em px. Padrão: 0.5. */
     tolerancePx?: number;
-    /** true = não assentar falha a captura. Padrão: limitação declarada. */
+    /** true = não assentar falha a captura. Padrão: limitação declared. */
     strict?: boolean;
   };
   /**
@@ -180,7 +180,7 @@ export interface CaptureConfigInput {
   interactionGraph?: boolean;
   /**
    * Determinismo da captura. `false` desliga tudo; campo `null`
-   * desliga só ele. Padrões fixos declarados no manifesto.
+   * desliga só ele. Padrões fixos declareds no manifesto.
    */
   determinism?:
     | false
@@ -190,7 +190,7 @@ export interface CaptureConfigInput {
         timezone?: string | null;
         seed?: number | null;
         reducedMotion?: boolean;
-        /** Opt-in: captura cada tela 2x e compara a assinatura. */
+        /** Opt-in: captura cada tela 2x e compara a signature. */
         repeat?: boolean;
       };
 }
@@ -233,7 +233,7 @@ export interface ResolvedCapture {
 }
 
 /** ResolvedSite + captura resolvida (contrato aditivo, sem quebrar quem só lê ResolvedSite). */
-export type ResolvedSiteComCaptura = ResolvedSite & {
+export type ResolvedSiteWithCapture = ResolvedSite & {
   capture: ResolvedCapture;
 };
 
@@ -244,7 +244,7 @@ export const CAPTURE_DEFAULTS = {
   stabilityWindowMs: 400,
   stabilityTimeoutMs: 10_000,
   stabilityTolerancePx: 0.5,
-  // Instante fixo declarado: captura repetida gera o mesmo texto
+  // Instante fixo declared: captura repetida gera o mesmo texto
   // de data/hora. Quem quer o relógio real declara determinism.now null.
   now: "2026-01-01T12:00:00.000Z",
   locale: "pt-BR",
@@ -252,32 +252,32 @@ export const CAPTURE_DEFAULTS = {
   seed: 42,
 } as const;
 
-const ESCURO_RE = /^(escuro|dark|preto|black)$/i;
-const CLARO_RE = /^(claro|light|branco|white)$/i;
+const DARK_NAME_RE = /^(escuro|dark|preto|black)$/i;
+const LIGHT_NAME_RE = /^(claro|light|branco|white)$/i;
 
 /** Normaliza tema string/objeto; infere colorScheme e vocabulário. */
 export function normalizeThemeAxis(
-  tema: string | ThemeAxis,
-  marcador?: { atributo: string; claro: string; escuro: string },
+  themeName: string | ThemeAxis,
+  marcador?: { atributo: string; light: string; dark: string },
 ): ThemeAxis {
   const eixo: ThemeAxis =
-    typeof tema === "string" ? { name: tema } : { ...tema };
+    typeof themeName === "string" ? { name: themeName } : { ...themeName };
   if (!eixo.colorScheme) {
-    if (ESCURO_RE.test(eixo.name)) eixo.colorScheme = "dark";
-    else if (CLARO_RE.test(eixo.name)) eixo.colorScheme = "light";
+    if (DARK_NAME_RE.test(eixo.name)) eixo.colorScheme = "dark";
+    else if (LIGHT_NAME_RE.test(eixo.name)) eixo.colorScheme = "light";
   }
   if (!eixo.attributes && !eixo.classes && marcador && eixo.colorScheme) {
     eixo.attributes = {
       [marcador.atributo]:
-        eixo.colorScheme === "dark" ? marcador.escuro : marcador.claro,
+        eixo.colorScheme === "dark" ? marcador.dark : marcador.light,
     };
   }
   return eixo;
 }
 
 /** Normaliza idioma string/objeto (nome = BCP 47). */
-export function normalizeLocaleAxis(idioma: string | LocaleAxis): LocaleAxis {
-  return typeof idioma === "string" ? { name: idioma } : { ...idioma };
+export function normalizeLocaleAxis(language: string | LocaleAxis): LocaleAxis {
+  return typeof language === "string" ? { name: language } : { ...language };
 }
 
 export interface PackageJson {
@@ -289,10 +289,10 @@ export interface PackageJson {
 }
 
 export function readPackageJson(root: string): PackageJson | null {
-  const caminho = join(root, "package.json");
-  if (!existsSync(caminho)) return null;
+  const path = join(root, "package.json");
+  if (!existsSync(path)) return null;
   try {
-    return JSON.parse(readFileSync(caminho, "utf8")) as PackageJson;
+    return JSON.parse(readFileSync(path, "utf8")) as PackageJson;
   } catch {
     return null;
   }
@@ -313,8 +313,8 @@ const CONFIG_EXTS = ["ts", "mts", "js", "mjs", "cjs"];
 
 function hasConfig(root: string, base: string): string | null {
   for (const ext of CONFIG_EXTS) {
-    const nome = `${base}.${ext}`;
-    if (existsSync(join(root, nome))) return nome;
+    const name = `${base}.${ext}`;
+    if (existsSync(join(root, name))) return name;
   }
   return null;
 }
@@ -441,38 +441,38 @@ const PASTAS_IGNORADAS = new Set([
  * senão os filhos imediatos (e netos de apps/, packages/, sites/)
  * que são sites — o caso monorepo. Determinístico e ordenado.
  */
-export function discoverSites(root: string): SiteConfig[] {
-  const raiz = resolve(root);
-  const daRaiz = detectSite(raiz);
-  if (daRaiz.builder !== "unknown") {
-    return [{ name: nomeDoSite(raiz), root: ".", builder: daRaiz.builder }];
+export function discoverSites(folder: string): SiteConfig[] {
+  const root = resolve(folder);
+  const atRoot = detectSite(root);
+  if (atRoot.builder !== "unknown") {
+    return [{ name: siteName(root), root: ".", builder: atRoot.builder }];
   }
-  const candidatos: string[] = [];
-  const varrer = (pasta: string, prefixo: string): void => {
-    let entradas: string[];
+  const candidates: string[] = [];
+  const scan = (folder: string, prefix: string): void => {
+    let entries: string[];
     try {
-      entradas = readdirSync(pasta).sort();
+      entries = readdirSync(folder).sort();
     } catch {
       return;
     }
-    for (const entrada of entradas) {
-      if (entrada.startsWith(".") || PASTAS_IGNORADAS.has(entrada)) continue;
-      candidatos.push(prefixo ? `${prefixo}/${entrada}` : entrada);
+    for (const input of entries) {
+      if (input.startsWith(".") || PASTAS_IGNORADAS.has(input)) continue;
+      candidates.push(prefix ? `${prefix}/${input}` : input);
     }
   };
-  varrer(raiz, "");
-  for (const grupo of ["apps", "packages", "sites"]) {
-    if (existsSync(join(raiz, grupo))) varrer(join(raiz, grupo), grupo);
+  scan(root, "");
+  for (const group of ["apps", "packages", "sites"]) {
+    if (existsSync(join(root, group))) scan(join(root, group), group);
   }
   const sites: SiteConfig[] = [];
-  for (const relativo of candidatos) {
-    const absoluto = join(raiz, relativo);
+  for (const relativo of candidates) {
+    const absoluto = join(root, relativo);
     const deteccao = detectSite(absoluto);
     if (deteccao.builder === "unknown") continue;
     // Filho que só contém outros sites (apps/) não é site ele mesmo
     // a menos que tenha config própria — detectSite já decidiu.
     sites.push({
-      name: nomeDoSite(absoluto),
+      name: siteName(absoluto),
       root: relativo,
       builder: deteccao.builder,
     });
@@ -480,15 +480,15 @@ export function discoverSites(root: string): SiteConfig[] {
   // Nome duplicado em monorepo: desambigua com a pasta pai.
   const vistos = new Map<string, number>();
   for (const site of sites) {
-    const nome = site.name ?? "site";
-    const total = (vistos.get(nome) ?? 0) + 1;
-    vistos.set(nome, total);
-    if (total > 1) site.name = `${nome}-${total}`;
+    const name = site.name ?? "site";
+    const total = (vistos.get(name) ?? 0) + 1;
+    vistos.set(name, total);
+    if (total > 1) site.name = `${name}-${total}`;
   }
   return sites;
 }
 
-function nomeDoSite(root: string): string {
+function siteName(root: string): string {
   const pkg = readPackageJson(root);
   const bruto = pkg?.name?.split("/").pop() ?? basename(root);
   return (
@@ -508,7 +508,7 @@ export function discoverConfig(root: string): BriefingConfig {
       `nenhum site reconhecido em ${resolve(root)} ` +
         "(sem vite/next/nuxt/astro/svelte/angular/nitro config nem index.html)",
       {
-        hint: "rode na raiz do projeto ou crie briefingjs.json na mão apontando sites[].root e sites[].builder",
+        hint: "rode na root do project ou crie briefingjs.json na mão apontando sites[].root e sites[].builder",
       },
     );
   }
@@ -526,13 +526,13 @@ export interface DetectedAxes {
   locales: LocaleAxis[];
   evidence: string[];
   /** Marcador de tema do site (atributo + vocabulário), se achado. */
-  themeMarker?: { atributo: string; claro: string; escuro: string };
+  themeMarker?: { atributo: string; light: string; dark: string };
 }
 
-function lerTexto(caminho: string, limite = 2_000_000): string | null {
+function lerTexto(path: string, limite = 2_000_000): string | null {
   try {
-    if (!existsSync(caminho)) return null;
-    return readFileSync(caminho, "utf8").slice(0, limite);
+    if (!existsSync(path)) return null;
+    return readFileSync(path, "utf8").slice(0, limite);
   } catch {
     return null;
   }
@@ -555,38 +555,38 @@ function fontesDoSite(root: string): { css: string; html: string } {
   let css = "";
   let html = "";
   let arquivos = 0;
-  const varrer = (pasta: string, profundidade: number): void => {
+  const scan = (folder: string, profundidade: number): void => {
     if (profundidade > 4 || arquivos >= 120) return;
-    let entradas: string[];
+    let entries: string[];
     try {
-      entradas = readdirSync(pasta).sort();
+      entries = readdirSync(folder).sort();
     } catch {
       return;
     }
-    for (const entrada of entradas) {
-      if (ignorar.has(entrada) || entrada.startsWith(".")) continue;
-      const caminho = join(pasta, entrada);
+    for (const input of entries) {
+      if (ignorar.has(input) || input.startsWith(".")) continue;
+      const path = join(folder, input);
       let info;
       try {
-        info = statSync(caminho);
+        info = statSync(path);
       } catch {
         continue;
       }
-      if (info.isDirectory()) varrer(caminho, profundidade + 1);
-      else if (entrada.endsWith(".css") && info.size <= 2_000_000) {
+      if (info.isDirectory()) scan(path, profundidade + 1);
+      else if (input.endsWith(".css") && info.size <= 2_000_000) {
         arquivos++;
-        css += `\n${lerTexto(caminho) ?? ""}`;
+        css += `\n${lerTexto(path) ?? ""}`;
       } else if (
-        (entrada.endsWith(".html") || entrada === "__root.tsx") &&
+        (input.endsWith(".html") || input === "__root.tsx") &&
         info.size <= 2_000_000
       ) {
         arquivos++;
-        html += `\n${lerTexto(caminho) ?? ""}`;
+        html += `\n${lerTexto(path) ?? ""}`;
       }
       if (arquivos >= 120) return;
     }
   };
-  varrer(root, 0);
+  scan(root, 0);
   return { css, html };
 }
 
@@ -595,7 +595,7 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   const { css, html } = fontesDoSite(root);
   const fonte = `${css}\n${html}`;
 
-  // Tema: só vira eixo multi-tema se os DOIS lados estão declarados.
+  // Tema: só vira eixo multi-tema se os DOIS lados estão declareds.
   let themeMarker: DetectedAxes["themeMarker"];
   for (const atributo of [
     "data-tema",
@@ -610,28 +610,28 @@ export function detectCaptureAxes(root: string): DetectedAxes {
     const valores = new Set<string>();
     for (const m of fonte.matchAll(re))
       valores.add((m[1] ?? m[2] ?? "").toLowerCase());
-    const claro = valores.has("claro")
+    const light = valores.has("claro")
       ? "claro"
       : valores.has("light")
         ? "light"
         : null;
-    const escuro = valores.has("escuro")
+    const dark = valores.has("escuro")
       ? "escuro"
       : valores.has("dark")
         ? "dark"
         : null;
-    if (claro && escuro) {
-      themeMarker = { atributo, claro, escuro };
-      evidence.push(`tema ${claro}/${escuro} via [${atributo}] no CSS/HTML`);
+    if (light && dark) {
+      themeMarker = { atributo, light, dark };
+      evidence.push(`themeName ${light}/${dark} via [${atributo}] no CSS/HTML`);
       break;
     }
-    if ((claro || escuro) && !themeMarker) {
+    if ((light || dark) && !themeMarker) {
       // Um lado só no atributo: o outro pode ser o padrão sem
       // marcador. Registra o vocabulário, mas não inventa eixo.
       themeMarker = {
         atributo,
-        claro: claro ?? (escuro === "escuro" ? "claro" : "light"),
-        escuro: escuro ?? (claro === "claro" ? "escuro" : "dark"),
+        light: light ?? (dark === "escuro" ? "claro" : "light"),
+        dark: dark ?? (light === "claro" ? "escuro" : "dark"),
       };
     }
   }
@@ -639,23 +639,26 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   const temMediaDark = /prefers-color-scheme\s*:\s*dark/.test(css);
   const temMediaLight = /prefers-color-scheme\s*:\s*light/.test(css);
   let themes: ThemeAxis[] = [];
-  if (themeMarker && evidence.some((e) => e.startsWith("tema "))) {
+  if (themeMarker && evidence.some((e) => e.startsWith("themeName "))) {
     themes = [
-      normalizeThemeAxis(themeMarker.claro, themeMarker),
-      normalizeThemeAxis(themeMarker.escuro, themeMarker),
+      normalizeThemeAxis(
+        { name: "light", colorScheme: "light" },
+        themeMarker,
+      ),
+      normalizeThemeAxis({ name: "dark", colorScheme: "dark" }, themeMarker),
     ];
   } else if (temClasseDark) {
     themes = [
-      { name: "claro", colorScheme: "light", classes: { remove: ["dark"] } },
-      { name: "escuro", colorScheme: "dark", classes: { add: ["dark"] } },
+      { name: "light", colorScheme: "light", classes: { remove: ["dark"] } },
+      { name: "dark", colorScheme: "dark", classes: { add: ["dark"] } },
     ];
-    evidence.push("tema claro/escuro via classe .dark no CSS");
+    evidence.push("themeName light/dark via classe .dark no CSS");
   } else if (temMediaDark && temMediaLight) {
     themes = [
-      { name: "claro", colorScheme: "light" },
-      { name: "escuro", colorScheme: "dark" },
+      { name: "light", colorScheme: "light" },
+      { name: "dark", colorScheme: "dark" },
     ];
-    evidence.push("tema claro/escuro via prefers-color-scheme no CSS");
+    evidence.push("themeName light/dark via prefers-color-scheme no CSS");
   }
 
   // Idiomas: inlang primeiro (declaração do motor), depois
@@ -664,22 +667,22 @@ export function detectCaptureAxes(root: string): DetectedAxes {
   const inlang = lerTexto(join(root, "project.inlang", "settings.json"));
   if (inlang) {
     try {
-      const dados = JSON.parse(inlang) as {
+      const data = JSON.parse(inlang) as {
         locales?: unknown;
         baseLocale?: unknown;
       };
-      if (Array.isArray(dados.locales) && dados.locales.length > 1) {
-        const lista = dados.locales.filter(
+      if (Array.isArray(data.locales) && data.locales.length > 1) {
+        const lista = data.locales.filter(
           (l): l is string => typeof l === "string",
         );
         const base =
-          typeof dados.baseLocale === "string" ? dados.baseLocale : lista[0];
+          typeof data.baseLocale === "string" ? data.baseLocale : lista[0];
         const ordenados = [...lista].sort((a, b) =>
           a === base ? -1 : b === base ? 1 : a.localeCompare(b),
         );
         locales = ordenados.map(normalizeLocaleAxis);
         evidence.push(
-          `idiomas ${ordenados.join("/")} via project.inlang/settings.json`,
+          `languages ${ordenados.join("/")} via project.inlang/settings.json`,
         );
       }
     } catch {
@@ -687,25 +690,25 @@ export function detectCaptureAxes(root: string): DetectedAxes {
     }
   }
   if (locales.length === 0) {
-    for (const pasta of [
+    for (const folder of [
       "messages",
       "src/messages",
       "locales",
       "src/locales",
     ]) {
-      let entradas: string[] = [];
+      let entries: string[] = [];
       try {
-        entradas = readdirSync(join(root, pasta)).sort();
+        entries = readdirSync(join(root, folder)).sort();
       } catch {
         continue;
       }
-      const codigos = entradas
+      const codigos = entries
         .filter((e) => e.endsWith(".json"))
         .map((e) => e.replace(/\.json$/, ""))
         .filter((e) => /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(e));
       if (codigos.length > 1) {
         locales = codigos.map(normalizeLocaleAxis);
-        evidence.push(`idiomas ${codigos.join("/")} via ${pasta}/*.json`);
+        evidence.push(`languages ${codigos.join("/")} via ${folder}/*.json`);
         break;
       }
     }
@@ -722,7 +725,7 @@ export function detectCaptureAxes(root: string): DetectedAxes {
     ].filter(Boolean);
     if (hreflangs.length > 1) {
       locales = hreflangs.map(normalizeLocaleAxis);
-      evidence.push(`idiomas ${hreflangs.join("/")} via hreflang no HTML`);
+      evidence.push(`languages ${hreflangs.join("/")} via hreflang no HTML`);
     }
   }
 
@@ -735,13 +738,13 @@ export function detectCaptureAxes(root: string): DetectedAxes {
  */
 export function resolveCapture(
   root: string,
-  entrada: {
+  input: {
     capture?: CaptureConfigInput | undefined;
     themes?: string[] | undefined;
     locales?: string[] | undefined;
   } = {},
 ): ResolvedCapture {
-  const cfg = entrada.capture ?? {};
+  const cfg = input.capture ?? {};
   const axesSource: string[] = [];
   let detectados: DetectedAxes | null = null;
   const detectar = (): DetectedAxes => (detectados ??= detectCaptureAxes(root));
@@ -752,20 +755,20 @@ export function resolveCapture(
       normalizeThemeAxis(t, detectar().themeMarker),
     );
     axesSource.push(
-      `temas da config: ${themes.map((t) => t.name).join(", ") || "(nenhum)"}`,
+      `themes da config: ${themes.map((t) => t.name).join(", ") || "(nenhum)"}`,
     );
-  } else if (entrada.themes && entrada.themes.length > 0) {
-    themes = entrada.themes.map((t) =>
+  } else if (input.themes && input.themes.length > 0) {
+    themes = input.themes.map((t) =>
       normalizeThemeAxis(t, detectar().themeMarker),
     );
     axesSource.push(
-      `temas do atalho themes: ${themes.map((t) => t.name).join(", ")}`,
+      `themes do atalho themes: ${themes.map((t) => t.name).join(", ")}`,
     );
   } else {
     themes = detectar().themes;
     if (themes.length > 0)
       axesSource.push(
-        `temas detectados do site: ${themes.map((t) => t.name).join(", ")} (${detectar().evidence.find((e) => e.startsWith("tema")) ?? "CSS/HTML"})`,
+        `themes detectados do site: ${themes.map((t) => t.name).join(", ")} (${detectar().evidence.find((e) => e.startsWith("themeName")) ?? "CSS/HTML"})`,
       );
   }
 
@@ -773,18 +776,18 @@ export function resolveCapture(
   if (cfg.locales !== undefined) {
     locales = cfg.locales.map(normalizeLocaleAxis);
     axesSource.push(
-      `idiomas da config: ${locales.map((l) => l.name).join(", ") || "(nenhum)"}`,
+      `languages da config: ${locales.map((l) => l.name).join(", ") || "(nenhum)"}`,
     );
-  } else if (entrada.locales && entrada.locales.length > 0) {
-    locales = entrada.locales.map(normalizeLocaleAxis);
+  } else if (input.locales && input.locales.length > 0) {
+    locales = input.locales.map(normalizeLocaleAxis);
     axesSource.push(
-      `idiomas do atalho locales: ${locales.map((l) => l.name).join(", ")}`,
+      `languages do atalho locales: ${locales.map((l) => l.name).join(", ")}`,
     );
   } else {
     locales = detectar().locales;
     if (locales.length > 0)
       axesSource.push(
-        `idiomas detectados do site: ${locales.map((l) => l.name).join(", ")} (${detectar().evidence.find((e) => e.startsWith("idiomas")) ?? "declaração do site"})`,
+        `languages detectados do site: ${locales.map((l) => l.name).join(", ")} (${detectar().evidence.find((e) => e.startsWith("languages")) ?? "declaração do site"})`,
       );
   }
 
@@ -845,7 +848,7 @@ export function resolveCapture(
 
 /** Captura de um site já resolvido (ou padrões, pra site montado à mão). */
 export function captureDoSite(site: ResolvedSite): ResolvedCapture {
-  const comCaptura = site as Partial<ResolvedSiteComCaptura>;
+  const comCaptura = site as Partial<ResolvedSiteWithCapture>;
   if (comCaptura.capture) return comCaptura.capture;
   return resolveCapture(site.root, {
     themes: site.themes,
@@ -891,19 +894,19 @@ const CHAVES_SITE = new Set([
 
 /** Valida sites[].assets[] (declaração de procedência) e afins. */
 function validarAssetsEScreenshot(
-  valor: Record<string, unknown>,
+  value: Record<string, unknown>,
   onde: string,
   problemas: string[],
 ): void {
-  if (valor.paletteJpg !== undefined && typeof valor.paletteJpg !== "boolean")
+  if (value.paletteJpg !== undefined && typeof value.paletteJpg !== "boolean")
     problemas.push(
       `${onde}: paletteJpg precisa ser boolean (opt-in, padrão false)`,
     );
-  if (valor.assets !== undefined) {
-    if (!Array.isArray(valor.assets)) {
+  if (value.assets !== undefined) {
+    if (!Array.isArray(value.assets)) {
       problemas.push(`${onde}: assets precisa ser lista de declarações`);
     } else {
-      valor.assets.forEach((asset, i) => {
+      value.assets.forEach((asset, i) => {
         const ondeAsset = `${onde}: assets[${i}]`;
         if (
           !ehObjeto(asset) ||
@@ -911,7 +914,7 @@ function validarAssetsEScreenshot(
           !asset.match
         ) {
           problemas.push(
-            `${ondeAsset}: precisa de match (src/path/nome ou glob com *)`,
+            `${ondeAsset}: precisa de match (src/path/name ou glob com *)`,
           );
           return;
         }
@@ -928,9 +931,9 @@ function validarAssetsEScreenshot(
           )
             problemas.push(`${ondeAsset}: chave desconhecida "${chave}"`);
         }
-        for (const campo of ["kind", "origin", "license", "source"] as const) {
-          if (asset[campo] !== undefined && typeof asset[campo] !== "string")
-            problemas.push(`${ondeAsset}: ${campo} precisa ser string`);
+        for (const field of ["kind", "origin", "license", "source"] as const) {
+          if (asset[field] !== undefined && typeof asset[field] !== "string")
+            problemas.push(`${ondeAsset}: ${field} precisa ser string`);
         }
         if (
           asset.redistributable !== undefined &&
@@ -949,13 +952,13 @@ function validarAssetsEScreenshot(
       });
     }
   }
-  if (valor.screenshotRenders !== undefined) {
-    if (!Array.isArray(valor.screenshotRenders)) {
+  if (value.screenshotRenders !== undefined) {
+    if (!Array.isArray(value.screenshotRenders)) {
       problemas.push(
         `${onde}: screenshotRenders precisa ser lista de pares PNG`,
       );
     } else {
-      valor.screenshotRenders.forEach((par, i) => {
+      value.screenshotRenders.forEach((par, i) => {
         const ondePar = `${onde}: screenshotRenders[${i}]`;
         if (
           !ehObjeto(par) ||
@@ -982,14 +985,14 @@ function validarAssetsEScreenshot(
           )
             problemas.push(`${ondePar}: chave desconhecida "${chave}"`);
         }
-        for (const campo of [
+        for (const field of [
           "route",
           "breakpoint",
           "section",
           "label",
         ] as const) {
-          if (par[campo] !== undefined && typeof par[campo] !== "string")
-            problemas.push(`${ondePar}: ${campo} precisa ser string`);
+          if (par[field] !== undefined && typeof par[field] !== "string")
+            problemas.push(`${ondePar}: ${field} precisa ser string`);
         }
       });
     }
@@ -1008,39 +1011,39 @@ const ACOES_ESTADO = new Set([
   "wait",
 ]);
 
-function ehObjeto(valor: unknown): valor is Record<string, unknown> {
-  return !!valor && typeof valor === "object" && !Array.isArray(valor);
+function ehObjeto(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function validarMapaStrings(
-  valor: unknown,
+  value: unknown,
   onde: string,
   problemas: string[],
 ): void {
-  if (valor === undefined) return;
+  if (value === undefined) return;
   if (
-    !ehObjeto(valor) ||
-    Object.values(valor).some((v) => typeof v !== "string")
+    !ehObjeto(value) ||
+    Object.values(value).some((v) => typeof v !== "string")
   )
     problemas.push(`${onde}: precisa ser objeto de strings`);
 }
 
 function validarEixos(
-  valor: unknown,
+  value: unknown,
   onde: string,
-  campo: "themes" | "locales",
+  field: "themes" | "locales",
   problemas: string[],
 ): void {
-  if (valor === undefined) return;
-  if (!Array.isArray(valor)) {
-    problemas.push(`${onde}: capture.${campo} precisa ser lista`);
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    problemas.push(`${onde}: capture.${field} precisa ser lista`);
     return;
   }
   const nomes = new Set<string>();
-  valor.forEach((item, i) => {
-    const ondeItem = `${onde}: capture.${campo}[${i}]`;
+  value.forEach((item, i) => {
+    const ondeItem = `${onde}: capture.${field}[${i}]`;
     if (typeof item === "string") {
-      if (!item) problemas.push(`${ondeItem}: nome vazio`);
+      if (!item) problemas.push(`${ondeItem}: name vazio`);
       else if (nomes.has(item))
         problemas.push(`${ondeItem}: "${item}" duplicado`);
       else nomes.add(item);
@@ -1054,7 +1057,7 @@ function validarEixos(
       problemas.push(`${ondeItem}: "${item.name}" duplicado`);
     nomes.add(item.name);
     const permitidas =
-      campo === "themes"
+      field === "themes"
         ? new Set([
             "name",
             "colorScheme",
@@ -1094,17 +1097,17 @@ function validarEixos(
 }
 
 function validarNumeroPositivo(
-  valor: unknown,
+  value: unknown,
   onde: string,
   problemas: string[],
   inteiro = false,
 ): void {
-  if (valor === undefined) return;
+  if (value === undefined) return;
   if (
-    typeof valor !== "number" ||
-    !Number.isFinite(valor) ||
-    valor <= 0 ||
-    (inteiro && !Number.isInteger(valor))
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value <= 0 ||
+    (inteiro && !Number.isInteger(value))
   )
     problemas.push(
       `${onde}: precisa ser número ${inteiro ? "inteiro " : ""}positivo`,
@@ -1113,12 +1116,12 @@ function validarNumeroPositivo(
 
 /** Valida o bloco capture (topo ou site), acumulando problemas. */
 function validarCapture(
-  valor: unknown,
+  value: unknown,
   onde: string,
   problemas: string[],
 ): void {
-  if (valor === undefined) return;
-  if (!ehObjeto(valor)) {
+  if (value === undefined) return;
+  if (!ehObjeto(value)) {
     problemas.push(`${onde}: capture precisa ser objeto`);
     return;
   }
@@ -1138,15 +1141,15 @@ function validarCapture(
     "devReload",
     "interactionGraph",
   ]);
-  for (const chave of Object.keys(valor)) {
+  for (const chave of Object.keys(value)) {
     if (!permitidas.has(chave))
       problemas.push(`${onde}: capture chave desconhecida "${chave}"`);
   }
-  if (valor.routes !== undefined) {
-    if (!ehObjeto(valor.routes)) {
+  if (value.routes !== undefined) {
+    if (!ehObjeto(value.routes)) {
       problemas.push(`${onde}: capture.routes precisa ser objeto`);
     } else {
-      const r = valor.routes;
+      const r = value.routes;
       for (const chave of Object.keys(r)) {
         if (
           ![
@@ -1164,10 +1167,10 @@ function validarCapture(
       }
       if (r.discover !== undefined && typeof r.discover !== "boolean")
         problemas.push(`${onde}: capture.routes.discover precisa ser boolean`);
-      for (const campo of ["sitemap", "renderedCrawl"] as const)
-        if (r[campo] !== undefined && typeof r[campo] !== "boolean")
+      for (const field of ["sitemap", "renderedCrawl"] as const)
+        if (r[field] !== undefined && typeof r[field] !== "boolean")
           problemas.push(
-            `${onde}: capture.routes.${campo} precisa ser boolean`,
+            `${onde}: capture.routes.${field} precisa ser boolean`,
           );
       validarNumeroPositivo(
         r.maxRoutes,
@@ -1184,33 +1187,33 @@ function validarCapture(
       validarStrings(r.exclude, onde, "capture.routes.exclude", problemas);
     }
   }
-  validarEixos(valor.themes, onde, "themes", problemas);
-  validarEixos(valor.locales, onde, "locales", problemas);
+  validarEixos(value.themes, onde, "themes", problemas);
+  validarEixos(value.locales, onde, "locales", problemas);
   validarNumeroPositivo(
-    valor.maxScreens,
+    value.maxScreens,
     `${onde}: capture.maxScreens`,
     problemas,
     true,
   );
-  if (valor.states !== undefined) {
-    if (!Array.isArray(valor.states)) {
+  if (value.states !== undefined) {
+    if (!Array.isArray(value.states)) {
       problemas.push(`${onde}: capture.states precisa ser lista`);
     } else {
       const nomes = new Set<string>();
-      valor.states.forEach((estado, i) => {
+      value.states.forEach((state, i) => {
         const ondeEstado = `${onde}: capture.states[${i}]`;
         if (
-          !ehObjeto(estado) ||
-          typeof estado.name !== "string" ||
-          !estado.name
+          !ehObjeto(state) ||
+          typeof state.name !== "string" ||
+          !state.name
         ) {
           problemas.push(`${ondeEstado}: precisa de name`);
           return;
         }
-        if (nomes.has(estado.name))
-          problemas.push(`${ondeEstado}: estado "${estado.name}" duplicado`);
-        nomes.add(estado.name);
-        for (const chave of Object.keys(estado)) {
+        if (nomes.has(state.name))
+          problemas.push(`${ondeEstado}: state "${state.name}" duplicado`);
+        nomes.add(state.name);
+        for (const chave of Object.keys(state)) {
           if (
             ![
               "name",
@@ -1223,14 +1226,14 @@ function validarCapture(
           )
             problemas.push(`${ondeEstado}: chave desconhecida "${chave}"`);
         }
-        validarRotas(estado.routes, ondeEstado, problemas);
+        validarRotas(state.routes, ondeEstado, problemas);
         for (const eixo of ["breakpoints", "themes", "locales"] as const)
-          validarStrings(estado[eixo], ondeEstado, eixo, problemas);
-        if (!Array.isArray(estado.actions) || estado.actions.length === 0) {
+          validarStrings(state[eixo], ondeEstado, eixo, problemas);
+        if (!Array.isArray(state.actions) || state.actions.length === 0) {
           problemas.push(`${ondeEstado}: actions precisa ser lista não vazia`);
           return;
         }
-        estado.actions.forEach((acao, j) => {
+        state.actions.forEach((acao, j) => {
           const ondeAcao = `${ondeEstado}.actions[${j}]`;
           if (
             !ehObjeto(acao) ||
@@ -1271,11 +1274,11 @@ function validarCapture(
       });
     }
   }
-  if (valor.stability !== undefined) {
-    if (!ehObjeto(valor.stability)) {
+  if (value.stability !== undefined) {
+    if (!ehObjeto(value.stability)) {
       problemas.push(`${onde}: capture.stability precisa ser objeto`);
     } else {
-      const s = valor.stability;
+      const s = value.stability;
       for (const chave of Object.keys(s)) {
         if (!["windowMs", "timeoutMs", "tolerancePx", "strict"].includes(chave))
           problemas.push(
@@ -1302,49 +1305,49 @@ function validarCapture(
     }
   }
   if (
-    valor.animation !== undefined &&
-    !["freeze", "sample", "end", "live"].includes(valor.animation as string)
+    value.animation !== undefined &&
+    !["freeze", "sample", "end", "live"].includes(value.animation as string)
   )
     problemas.push(
       `${onde}: capture.animation precisa ser "freeze", "sample", "end" ou "live"`,
     );
-  if (valor.resources !== undefined) {
-    if (!ehObjeto(valor.resources)) {
+  if (value.resources !== undefined) {
+    if (!ehObjeto(value.resources)) {
       problemas.push(`${onde}: capture.resources precisa ser objeto`);
     } else {
-      for (const chave of Object.keys(valor.resources)) {
+      for (const chave of Object.keys(value.resources)) {
         if (chave !== "strict")
           problemas.push(
             `${onde}: capture.resources chave desconhecida "${chave}"`,
           );
       }
       if (
-        valor.resources.strict !== undefined &&
-        typeof valor.resources.strict !== "boolean"
+        value.resources.strict !== undefined &&
+        typeof value.resources.strict !== "boolean"
       )
         problemas.push(`${onde}: capture.resources.strict precisa ser boolean`);
     }
   }
-  for (const campo of [
+  for (const field of [
     "inventory",
     "outputFigma",
     "devReload",
     "interactionGraph",
   ] as const)
-    if (valor[campo] !== undefined && typeof valor[campo] !== "boolean")
-      problemas.push(`${onde}: capture.${campo} precisa ser boolean`);
+    if (value[field] !== undefined && typeof value[field] !== "boolean")
+      problemas.push(`${onde}: capture.${field} precisa ser boolean`);
   validarNumeroPositivo(
-    valor.animationSampleMs,
+    value.animationSampleMs,
     `${onde}: capture.animationSampleMs`,
     problemas,
   );
-  if (valor.determinism !== undefined && valor.determinism !== false) {
-    if (!ehObjeto(valor.determinism)) {
+  if (value.determinism !== undefined && value.determinism !== false) {
+    if (!ehObjeto(value.determinism)) {
       problemas.push(
         `${onde}: capture.determinism precisa ser objeto ou false`,
       );
     } else {
-      const d = valor.determinism;
+      const d = value.determinism;
       for (const chave of Object.keys(d)) {
         if (
           ![
@@ -1360,14 +1363,14 @@ function validarCapture(
             `${onde}: capture.determinism chave desconhecida "${chave}"`,
           );
       }
-      for (const campo of ["now", "locale", "timezone"] as const) {
+      for (const field of ["now", "locale", "timezone"] as const) {
         if (
-          d[campo] !== undefined &&
-          d[campo] !== null &&
-          typeof d[campo] !== "string"
+          d[field] !== undefined &&
+          d[field] !== null &&
+          typeof d[field] !== "string"
         )
           problemas.push(
-            `${onde}: capture.determinism.${campo} precisa ser string ou null`,
+            `${onde}: capture.determinism.${field} precisa ser string ou null`,
           );
       }
       if (typeof d.now === "string" && Number.isNaN(Date.parse(d.now)))
@@ -1390,29 +1393,29 @@ function validarCapture(
   }
 }
 
-function validarRotas(valor: unknown, onde: string, problemas: string[]): void {
-  if (valor === undefined) return;
-  if (!Array.isArray(valor) || valor.some((r) => typeof r !== "string")) {
+function validarRotas(value: unknown, onde: string, problemas: string[]): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.some((r) => typeof r !== "string")) {
     problemas.push(`${onde}: routes precisa ser lista de strings`);
     return;
   }
-  for (const rota of valor as string[]) {
-    if (!rota.startsWith("/"))
-      problemas.push(`${onde}: rota "${rota}" precisa começar com /`);
+  for (const route of value as string[]) {
+    if (!route.startsWith("/"))
+      problemas.push(`${onde}: route "${route}" precisa começar com /`);
   }
 }
 
 function validarBreakpoints(
-  valor: unknown,
+  value: unknown,
   onde: string,
   problemas: string[],
 ): void {
-  if (valor === undefined) return;
-  if (!Array.isArray(valor) || valor.length === 0) {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) {
     problemas.push(`${onde}: breakpoints precisa ser lista não vazia`);
     return;
   }
-  valor.forEach((bp, i) => {
+  value.forEach((bp, i) => {
     const b = bp as Partial<Breakpoint> | null;
     if (
       !b ||
@@ -1430,56 +1433,56 @@ function validarBreakpoints(
 }
 
 function validarStrings(
-  valor: unknown,
+  value: unknown,
   onde: string,
-  campo: string,
+  field: string,
   problemas: string[],
 ): void {
-  if (valor === undefined) return;
-  if (!Array.isArray(valor) || valor.some((v) => typeof v !== "string"))
-    problemas.push(`${onde}: ${campo} precisa ser lista de strings`);
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string"))
+    problemas.push(`${onde}: ${field} precisa ser lista de strings`);
 }
 
 /** Valida um objeto qualquer como BriefingConfig. Lança BriefingError. */
 export function validateConfig(
-  dados: unknown,
-  origem = "briefingjs.json",
+  data: unknown,
+  origin = "briefingjs.json",
 ): BriefingConfig {
   const problemas: string[] = [];
-  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new BriefingError(
       "CONFIG_INVALID",
-      `${origem}: precisa ser um objeto JSON`,
+      `${origin}: precisa ser um objeto JSON`,
     );
   }
-  const config = dados as Record<string, unknown>;
+  const config = data as Record<string, unknown>;
   for (const chave of Object.keys(config)) {
     if (!CHAVES_TOPO.has(chave))
-      problemas.push(`${origem}: chave desconhecida "${chave}"`);
+      problemas.push(`${origin}: chave desconhecida "${chave}"`);
   }
   if (config.version !== undefined && config.version !== 1)
     problemas.push(
-      `${origem}: version ${String(config.version)} não suportada (esperado 1)`,
+      `${origin}: version ${String(config.version)} não suportada (expected 1)`,
     );
   if (config.output !== undefined && typeof config.output !== "string")
-    problemas.push(`${origem}: output precisa ser string`);
+    problemas.push(`${origin}: output precisa ser string`);
   if (config.builder !== undefined && !isBuilderId(config.builder))
     problemas.push(
-      `${origem}: builder "${String(config.builder)}" desconhecido ` +
+      `${origin}: builder "${String(config.builder)}" desconhecido ` +
         "(nitro, vite, next, nuxt, astro, sveltekit, angular, remix, solid, qwik, vinext, html)",
     );
-  validarRotas(config.routes, origem, problemas);
-  validarBreakpoints(config.breakpoints, origem, problemas);
-  validarStrings(config.themes, origem, "themes", problemas);
-  validarStrings(config.locales, origem, "locales", problemas);
-  validarCapture(config.capture, origem, problemas);
-  validarAssetsEScreenshot(config, origem, problemas);
+  validarRotas(config.routes, origin, problemas);
+  validarBreakpoints(config.breakpoints, origin, problemas);
+  validarStrings(config.themes, origin, "themes", problemas);
+  validarStrings(config.locales, origin, "locales", problemas);
+  validarCapture(config.capture, origin, problemas);
+  validarAssetsEScreenshot(config, origin, problemas);
 
   if (!Array.isArray(config.sites) || config.sites.length === 0) {
-    problemas.push(`${origem}: sites precisa ser lista com pelo menos um site`);
+    problemas.push(`${origin}: sites precisa ser lista com pelo menos um site`);
   } else {
     config.sites.forEach((siteBruto, i) => {
-      const onde = `${origem}: sites[${i}]`;
+      const onde = `${origin}: sites[${i}]`;
       if (!siteBruto || typeof siteBruto !== "object") {
         problemas.push(`${onde} precisa ser objeto`);
         return;
@@ -1491,7 +1494,7 @@ export function validateConfig(
       }
       if (typeof site.root !== "string" || site.root === "")
         problemas.push(
-          `${onde}: root é obrigatório (pasta do site, "." pra raiz)`,
+          `${onde}: root é obrigatório (folder do site, "." pra root)`,
         );
       if (site.name !== undefined && typeof site.name !== "string")
         problemas.push(`${onde}: name precisa ser string`);
@@ -1499,13 +1502,13 @@ export function validateConfig(
         problemas.push(
           `${onde}: builder "${String(site.builder)}" desconhecido`,
         );
-      for (const campo of [
+      for (const field of [
         "buildCommand",
         "startCommand",
         "outputDir",
       ] as const) {
-        if (site[campo] !== undefined && typeof site[campo] !== "string")
-          problemas.push(`${onde}: ${campo} precisa ser string`);
+        if (site[field] !== undefined && typeof site[field] !== "string")
+          problemas.push(`${onde}: ${field} precisa ser string`);
       }
       validarRotas(site.routes, onde, problemas);
       validarBreakpoints(site.breakpoints, onde, problemas);
@@ -1522,23 +1525,23 @@ export function validateConfig(
       { hint: "corrija o briefingjs.json ou apague pra redescobrir" },
     );
   }
-  return dados as BriefingConfig;
+  return data as BriefingConfig;
 }
 
 /** Lê e valida o briefingjs.json se existir; null se não existir. */
 export function loadConfig(root: string): BriefingConfig | null {
-  const caminho = join(resolve(root), CONFIG_FILE);
-  if (!existsSync(caminho)) return null;
-  let dados: unknown;
+  const path = join(resolve(root), CONFIG_FILE);
+  if (!existsSync(path)) return null;
+  let data: unknown;
   try {
-    dados = JSON.parse(readFileSync(caminho, "utf8"));
+    data = JSON.parse(readFileSync(path, "utf8"));
   } catch (erro) {
     throw new BriefingError(
       "CONFIG_INVALID",
-      `${caminho}: JSON inválido (${erro instanceof Error ? erro.message : String(erro)})`,
+      `${path}: JSON inválido (${erro instanceof Error ? erro.message : String(erro)})`,
     );
   }
-  return validateConfig(dados, caminho);
+  return validateConfig(data, path);
 }
 
 export interface LoadOrDiscoverResult {
@@ -1554,22 +1557,22 @@ export interface LoadOrDiscoverResult {
  * manual quando a descoberta errar).
  */
 export function loadOrDiscoverInfo(
-  root: string,
+  folder: string,
   options: { write?: boolean } = {},
 ): LoadOrDiscoverResult {
-  const raiz = resolve(root);
-  const caminho = join(raiz, CONFIG_FILE);
-  const existente = loadConfig(raiz);
-  if (existente) return { config: existente, created: false, path: caminho };
-  const config = discoverConfig(raiz);
+  const root = resolve(folder);
+  const path = join(root, CONFIG_FILE);
+  const existing = loadConfig(root);
+  if (existing) return { config: existing, created: false, path: path };
+  const config = discoverConfig(root);
   if (options.write !== false) {
-    writeFileSync(caminho, `${JSON.stringify(config, null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
   }
-  return { config, created: true, path: caminho };
+  return { config, created: true, path: path };
 }
 
-export function loadOrDiscover(root: string): BriefingConfig {
-  return loadOrDiscoverInfo(root).config;
+export function loadOrDiscover(folder: string): BriefingConfig {
+  return loadOrDiscoverInfo(folder).config;
 }
 
 /**
@@ -1579,31 +1582,31 @@ export function loadOrDiscover(root: string): BriefingConfig {
  * pasta de origem do site.
  */
 export function resolveSites(
-  root: string,
+  folder: string,
   config: BriefingConfig,
-): ResolvedSiteComCaptura[] {
-  const raiz = resolve(root);
-  const output = resolve(raiz, config.output ?? DEFAULT_OUTPUT);
+): ResolvedSiteWithCapture[] {
+  const root = resolve(folder);
+  const output = resolve(root, config.output ?? DEFAULT_OUTPUT);
   // `capture` vive fora do contrato mínimo (contracts.ts): a config
   // o carrega e detect resolve; quem só conhece ResolvedSite ignora.
-  const configComCaptura = config as BriefingConfig & {
+  const configWithCapture = config as BriefingConfig & {
     capture?: CaptureConfigInput;
   };
   return config.sites.map((site) => {
-    const siteRoot = resolve(raiz, site.root);
-    const name = site.name ?? nomeDoSite(siteRoot);
+    const siteRoot = resolve(root, site.root);
+    const name = site.name ?? siteName(siteRoot);
     const builder = site.builder ?? config.builder ?? detectBuilder(siteRoot);
     const siteComCaptura = site as typeof site & {
       capture?: CaptureConfigInput;
     };
     const capture = resolveCapture(siteRoot, {
-      capture: siteComCaptura.capture ?? configComCaptura.capture,
+      capture: siteComCaptura.capture ?? configWithCapture.capture,
       themes: site.themes ?? config.themes,
       locales: site.locales ?? config.locales,
     });
     return {
       name,
-      projectRoot: raiz,
+      projectRoot: root,
       root: siteRoot,
       builder,
       routes: site.routes ?? config.routes ?? [],
