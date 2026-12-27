@@ -30,7 +30,9 @@
   font-weight: 500;
   letter-spacing: -0.01em;
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
 }
 .playground .tabs button:hover {
   color: var(--text);
@@ -38,7 +40,9 @@
 .playground .tabs button[aria-selected="true"] {
   background: #232329;
   color: #8fc7ff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
 }
 .playground .tabs button:focus-visible {
   outline: 2px solid var(--blue);
@@ -48,7 +52,9 @@
   background: #151518;
   border: 1px solid #2b2b31;
   border-radius: 16px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.015) inset;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.015) inset;
   padding: 0;
   overflow: hidden;
   color: #fafafa;
@@ -67,7 +73,10 @@
   flex: 0 0 auto;
   width: 44px;
   height: 10px;
-  background: radial-gradient(circle at 5px 50%, #f87171 5px, transparent 5.5px), radial-gradient(circle at 22px 50%, #fbbf24 5px, transparent 5.5px), radial-gradient(circle at 39px 50%, #4ade80 5px, transparent 5.5px);
+  background:
+    radial-gradient(circle at 5px 50%, #f87171 5px, transparent 5.5px),
+    radial-gradient(circle at 22px 50%, #fbbf24 5px, transparent 5.5px),
+    radial-gradient(circle at 39px 50%, #4ade80 5px, transparent 5.5px);
 }
 .playground .pg-titulo {
   min-width: 0;
@@ -101,7 +110,9 @@
   font-size: 0.76rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease;
 }
 .playground .pg-acao::before {
   content: "▶";
@@ -258,7 +269,13 @@
 .playground #xterm {
   height: 380px;
   padding: 18px 20px;
-  background: radial-gradient(120% 140% at 85% 0%, rgba(51, 153, 255, 0.07), transparent 55%), rgba(13, 13, 16, 0.82);
+  background:
+    radial-gradient(
+      120% 140% at 85% 0%,
+      rgba(51, 153, 255, 0.07),
+      transparent 55%
+    ),
+    rgba(13, 13, 16, 0.82);
   border: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -359,7 +376,8 @@
   width: 100%;
   height: 100%;
   min-height: 560px;
-  background: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1.2px), #101013;
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1.2px), #101013;
   background-size: 22px 22px;
   cursor: grab;
   touch-action: none;
@@ -414,7 +432,10 @@
   stroke: var(--cor-no, #3399ff);
   stroke-width: var(--grafo-linha, 1.1px);
   opacity: 0.88;
-  transition: stroke 0.18s ease, fill 0.18s ease, opacity 0.18s ease;
+  transition:
+    stroke 0.18s ease,
+    fill 0.18s ease,
+    opacity 0.18s ease;
 }
 .playground #grafo-svg .no text {
   fill: #e4e4e7;
@@ -741,7 +762,9 @@
   opacity: 0;
   pointer-events: none;
   transform: translate(-50%, 10px);
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
 }
 .playground .pdf-controles button {
   padding: 5px 10px;
@@ -779,7 +802,8 @@
   position: relative;
   height: 560px;
   overflow: hidden;
-  background: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.2px), #101013;
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1.2px), #101013;
   background-size: 22px 22px;
   cursor: grab;
   touch-action: none;

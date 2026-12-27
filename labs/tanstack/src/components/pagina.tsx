@@ -23,6 +23,97 @@ export function Pagina() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [emblaRef, embla] = useEmblaCarousel({ loop: true, align: "start" });
 
+  // Status do rodapé (Lit): mesmo componente web do lab html —
+  // sem registrar, o tanstack mostrava só o texto de reserva e o
+  // front divergia do html com o Lit local carregado.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const { LitElement, html, css } = await import("lit");
+        class BrunoStatus extends LitElement {
+          static properties = {
+            hora: { state: true },
+            emIngles: { state: true },
+          };
+          static styles = css`
+            :host { display: block; }
+            .status {
+              display: inline-flex;
+              align-items: center;
+              gap: 0.45rem;
+              white-space: nowrap;
+            }
+            .ponto {
+              width: 7px;
+              height: 7px;
+              flex: none;
+              border-radius: 50%;
+              background: var(--green);
+              box-shadow: 0 0 0 3px
+                color-mix(in srgb, var(--green) 18%, transparent);
+            }
+            time {
+              color: var(--muted);
+              font-family: var(--font-mono);
+            }
+          `;
+          hora = "";
+          emIngles = false;
+          private relogio: ReturnType<typeof setInterval> | null = null;
+          private observadorIdioma: MutationObserver | null = null;
+          connectedCallback() {
+            super.connectedCallback();
+            this.atualizar();
+            this.relogio = setInterval(() => this.atualizar(), 30_000);
+            this.observadorIdioma = new MutationObserver(() =>
+              this.atualizar(),
+            );
+            this.observadorIdioma.observe(document.documentElement, {
+              attributes: true,
+              attributeFilter: ["lang"],
+            });
+          }
+          disconnectedCallback() {
+            if (this.relogio) clearInterval(this.relogio);
+            this.observadorIdioma?.disconnect();
+            super.disconnectedCallback();
+          }
+          atualizar() {
+            this.emIngles = document.documentElement.lang.startsWith("en");
+            this.hora = new Intl.DateTimeFormat(
+              this.emIngles ? "en-US" : "pt-BR",
+              {
+                hour: "2-digit",
+                minute: "2-digit",
+                hourCycle: "h23",
+                timeZone: "America/Sao_Paulo",
+              },
+            ).format(new Date());
+          }
+          render() {
+            return html`
+              <span class="status">
+                <span class="ponto" aria-hidden="true"></span>
+                <span>
+                  ${this.emIngles
+                    ? "Open to new challenges"
+                    : "Aberto a novos desafios"}
+                </span>
+                <span aria-hidden="true">·</span>
+                <time>${this.hora} (GMT-3)</time>
+              </span>
+            `;
+          }
+        }
+        if (!customElements.get("bruno-status")) {
+          customElements.define("bruno-status", BrunoStatus);
+        }
+      } catch {
+        // Sem Lit, fica o texto de reserva do rodapé.
+      }
+    })();
+  }, []);
+
   useEffect(() => { document.documentElement.dataset.tema = tema; }, [tema]);
   useEffect(() => { document.documentElement.lang = idioma === "en" ? "en" : "pt-BR"; }, [idioma]);
 
@@ -73,7 +164,7 @@ export function Pagina() {
                 <DropdownMenu.Content className="labs-menu" id="labs-menu" sideOffset={8} align="start">
                   {["TanStack", "HTML", "vinext", "Remix", "Vue + Nuxt", "Svelte", "Angular", "Astro", "Solid", "Qwik"].map((lab) => (
                     <DropdownMenu.Item key={lab} asChild>
-                      <a className={`labs-item${lab === "TanStack" ? " atual" : ""}`} href="#playground">{lab}</a>
+                      <a className={`labs-item${lab === "TanStack" ? " atual" : ""}`} aria-current={lab === "TanStack" ? "page" : undefined} href="#playground">{lab}</a>
                     </DropdownMenu.Item>
                   ))}
                 </DropdownMenu.Content>

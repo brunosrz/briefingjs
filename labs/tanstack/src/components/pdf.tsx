@@ -939,8 +939,8 @@ export function Pdf(props: HTMLAttributes<HTMLDivElement>) {
   const textoAviso =
     aviso.tipo === "erro"
       ? idioma === "en"
-        ? `PDF failed to load (network/CDN): ${aviso.mensagem}`
-        : `PDF não carregou (rede/CDN): ${aviso.mensagem}`
+        ? `PDF failed to load (local package): ${aviso.mensagem}`
+        : `PDF não carregou (pacote local): ${aviso.mensagem}`
       : t(
           idioma,
           aviso.tipo === "pronto"

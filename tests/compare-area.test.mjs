@@ -241,6 +241,16 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(chave).toContain("oculto");
   });
 
+  test("instância sem tag/classe/texto tem identidade (não some da equivalência)", () => {
+    const g = normalizeGraph(grafo({
+      id: "card-1", kind: "instance", route: "/", breakpoint: "laptop",
+      rect: { x: 40, y: 40, width: 320, height: 200 },
+      token: "--token-0",
+      component: { name: "ProductCard", masterId: "card-master" },
+    }));
+    expect(semanticKey(g.byId.get("card-1"))).toContain("ProductCard");
+  });
+
   test("token #3399ff × #39f passa (normalizeColor); token trocado reprova", () => {
     expect(normalizeTokenValue("#3399ff")).toBe(normalizeTokenValue("#39f"));
     expect(normalizeTokenValue("var(--blue)")).toBe("--blue");
@@ -405,6 +415,39 @@ describe("identidade semântica: normalize/semanticKey/compareStacks", () => {
     expect(compareStacks(dois([560]), dois([560, 320])).ok).toBe(false);
   });
 
+  test("item atual do menu Labs: equivalência intencional com evidência, sem tolerância cega", () => {
+    const item = (texto, atual, x) => noBase({
+      id: `${texto}-${atual ? "atual" : "normal"}`,
+      tag: "a", classes: ["labs-item"], texto, section: "navegacao",
+      estado: "menu-labs",
+      atributos: atual ? { "aria-current": "page", href: "#playground" } : { href: "#playground" },
+      rect: { x, y: 40, width: 160, height: 36 },
+      style: { display: "block", color: atual ? "#3399ff" : "#a1a1aa" },
+    });
+    // html marca HTML, tanstack marca TanStack: cor do indicador
+    // difere nos dois itens, declarado como limitação com evidência.
+    const ok = compareStacks(
+      grafo(item("TanStack", false, 0), item("HTML", true, 0)),
+      grafo(item("TanStack", true, 0), item("HTML", false, 0)),
+    );
+    expect(ok.ok).toBe(true);
+    const declaradas = ok.findings.filter((f) => f.severity === "limitation" && f.field === "style.color");
+    expect(declaradas).toHaveLength(2);
+    expect(declaradas[0].message).toContain("aria-current único");
+    // Sem aria-current, a mesma cor divergente reprova.
+    const semEvidencia = compareStacks(
+      grafo(item("TanStack", false, 0), { ...item("HTML", true, 0), atributos: { href: "#playground" } }),
+      grafo(item("TanStack", false, 0), item("HTML", false, 0)),
+    );
+    expect(semEvidencia.ok).toBe(false);
+    // Dois atuais num lado também reprova (evidência quebrada).
+    const doisAtuais = compareStacks(
+      grafo(item("TanStack", true, 0), item("HTML", true, 0)),
+      grafo(item("TanStack", true, 0), item("HTML", false, 0)),
+    );
+    expect(doisAtuais.ok).toBe(false);
+  });
+
   test("duplicados desempatam por proximidade, não pela ordem da lista", () => {
     const botao = (id, x, width) => noBase({
       id, tag: "button", classes: ["btn"], texto: "Abrir",
@@ -459,6 +502,37 @@ describe("labs: contraste da janela, reset único e locale", () => {
     expect(styles).toContain('tailwindcss/utilities.css');
     expect(ler("../labs/tanstack/src/geral.css"))
       .toBe(ler("../labs/html/css/geral.css"));
+  });
+
+  test("lab html sem CDN: playground local, versões iguais às do tanstack", () => {
+    const index = ler("../labs/html/index.html");
+    const main = ler("../labs/html/js/main.js");
+    for (const fonte of [index, main]) {
+      expect(fonte).not.toContain("cdn.jsdelivr.net");
+      expect(fonte).not.toContain("https://cdn.");
+    }
+    for (const caminho of [
+      "node_modules/@xterm/xterm/css/xterm.css",
+      "node_modules/@xterm/xterm/lib/xterm.js",
+      "node_modules/@xterm/addon-fit/lib/addon-fit.js",
+      "node_modules/mathjs/lib/browser/math.js",
+      "node_modules/monaco-editor/min/vs/loader.js",
+    ]) expect(index).toContain(caminho);
+    for (const caminho of [
+      "../node_modules/pdfjs-dist/build/pdf.min.mjs",
+      "../node_modules/pdfjs-dist/build/pdf.worker.min.mjs",
+      "../node_modules/monaco-editor/min/",
+      "../node_modules/web-tree-sitter",
+      'await import("lit")',
+    ]) expect(main).toContain(caminho);
+    const htmlDeps = JSON.parse(ler("../labs/html/package.json")).dependencies;
+    const tanstackDeps = JSON.parse(ler("../labs/tanstack/package.json")).dependencies;
+    for (const nome of [
+      "@gdscript-analyzer/wasm", "@xterm/addon-fit", "@xterm/xterm",
+      "mathjs", "monaco-editor", "pdfjs-dist",
+      "tree-sitter-wasms", "web-tree-sitter",
+    ]) expect(htmlDeps[nome]).toBe(tanstackDeps[nome]);
+    expect(htmlDeps.lit).toBeDefined();
   });
 
   test("locale tanstack aceita ?lang=en sem quebrar pt-BR", () => {

@@ -28,10 +28,7 @@ function opcao(nome, padrao) {
 }
 
 const saidaHtml = opcao("--saida-html", join(PADRAO, "eq-html"));
-const saidaTanstack = opcao(
-  "--saida-tanstack",
-  join(PADRAO, "eq-tanstack"),
-);
+const saidaTanstack = opcao("--saida-tanstack", join(PADRAO, "eq-tanstack"));
 const pastaRelatorio = opcao("--relatorio", PADRAO);
 const semBuild = process.argv.includes("--sem-build");
 
@@ -75,9 +72,7 @@ function agrupar(findings, chave) {
     const k = chave(f) ?? "-";
     mapa[k] = (mapa[k] ?? 0) + 1;
   }
-  return Object.fromEntries(
-    Object.entries(mapa).sort((a, b) => b[1] - a[1]),
-  );
+  return Object.fromEntries(Object.entries(mapa).sort((a, b) => b[1] - a[1]));
 }
 
 async function main() {
@@ -95,9 +90,7 @@ async function main() {
     { leftLabel: "html", rightLabel: "tanstack" },
   );
   const falhas = report.findings.filter((f) => f.severity === "fail");
-  const limitacoes = report.findings.filter(
-    (f) => f.severity === "limitation",
-  );
+  const limitacoes = report.findings.filter((f) => f.severity === "limitation");
   const resumo = {
     telas: report.screens,
     paresVisiveisCasados: report.matchedNodes,

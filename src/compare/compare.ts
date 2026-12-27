@@ -951,6 +951,44 @@ function compareNode(
       );
   }
 
+  // Item atual intencional por stack (menu Labs: HTML marca HTML,
+  // TanStack marca TanStack): cor/fundo do indicador difere porque
+  // o item atual é outro — equivalência declarada com evidência,
+  // não tolerância cega. Evidência exigida: exatamente um lado do
+  // par com aria-current, exatamente um atual por tela/seção em
+  // cada grafo, textos dos atuais diferentes entre os grafos e o
+  // par é um dos atuais. Sem isso, cor divergente reprova igual.
+  const atualDe = (g: NormalizedGraph, ref: GraphNode) =>
+    g.nodes.filter(
+      (n) =>
+        !n.hidden &&
+        n.attributes["aria-current"] &&
+        n.route === ref.route &&
+        n.breakpoint === ref.breakpoint &&
+        n.state === ref.state &&
+        n.section === ref.section,
+    );
+  const expAtual = Boolean(exp.attributes["aria-current"]);
+  const gotAtual = Boolean(got.attributes["aria-current"]);
+  let evidenciaAtual: string | null = null;
+  if (expAtual !== gotAtual && exp.text && normText(exp.text) === normText(got.text ?? "")) {
+    const atuaisExp = atualDe(expected, exp);
+    const atuaisGot = atualDe(obtained, got);
+    const textoExp = atuaisExp[0]?.text ? normText(atuaisExp[0].text) : "";
+    const textoGot = atuaisGot[0]?.text ? normText(atuaisGot[0].text) : "";
+    if (
+      atuaisExp.length === 1 &&
+      atuaisGot.length === 1 &&
+      textoExp &&
+      textoGot &&
+      textoExp !== textoGot &&
+      (normText(exp.text) === textoExp || normText(exp.text) === textoGot)
+    )
+      evidenciaAtual =
+        `aria-current único por tela/seção: "${textoExp}" × "${textoGot}" ` +
+        `(item atual intencional de cada stack)`;
+  }
+
   // Estilo normalizado (subconjunto que a emissão promete).
   for (const prop of papel ? [] : STYLE_SUBSET) {
     const e = exp.style[prop],
@@ -969,19 +1007,27 @@ function compareNode(
         ),
       );
     if (e === undefined || g === undefined) continue;
-    if (normalizeStyleValue(prop, e) !== normalizeStyleValue(prop, g))
+    if (normalizeStyleValue(prop, e) !== normalizeStyleValue(prop, g)) {
+      const indicadorAtual =
+        evidenciaAtual !== null &&
+        (prop === "color" || prop === "background-color");
       findings.push(
         finding(
           "estilo",
-          "fail",
+          indicadorAtual ? "limitation" : "fail",
           got,
           `style.${prop}`,
           e,
           g,
-          `${prop} divergente em ${got.name}`,
-          "mapeamento de estilo do emissor",
+          indicadorAtual
+            ? `${prop} do item atual divergente em ${got.name}: equivalência intencional declarada — ${evidenciaAtual}`
+            : `${prop} divergente em ${got.name}`,
+          indicadorAtual
+            ? "nenhuma: indicador do item atual de cada stack (aria-current)"
+            : "mapeamento de estilo do emissor",
         ),
       );
+    }
   }
 
   // Cor/token do nó.
@@ -2474,10 +2520,14 @@ export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
   const category = nodeCategory(node);
   const classes = semanticClasses(node.classes);
   const attrs = identityAttributes(node);
+  // Instância de componente é front visível mesmo sem tag/classe/
+  // texto próprios (fixture card-1): sem isso ela caía fora da
+  // equivalência e geometria/token divergentes passavam batido.
   const meaningful =
     category !== "semantic" ||
     classes.length > 0 ||
-    Object.keys(attrs).length > 0;
+    Object.keys(attrs).length > 0 ||
+    node.component !== null;
   if (!meaningful) return null;
   const base: unknown[] = [
     category,

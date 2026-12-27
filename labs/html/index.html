@@ -104,10 +104,10 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap"
     />
     <link rel="stylesheet" href="css/geral.css?v=idioma-ativo" />
-    <link
-      rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"
-    />
+    <!-- Dependências do playground servidas local, das mesmas
+         versões do lab tanstack (package.json + bun install na
+         raiz): captura/equivalência não pode depender de CDN. -->
+    <link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css" />
     <!-- playground.css é compilado de playground.less (sem CDN:
          captura/gabarito não pode depender de rede pra ter CSS) -->
     <link rel="stylesheet" href="css/playground.css?v=pdf-zoom-interno" />
@@ -184,7 +184,9 @@
             </button>
             <div class="labs-menu" id="labs-menu" hidden>
               <a class="labs-item" href="#playground">TanStack</a>
-              <a class="labs-item atual" href="#playground">HTML</a>
+              <a class="labs-item atual" aria-current="page" href="#playground"
+                >HTML</a
+              >
               <a class="labs-item" href="#playground">vinext</a>
               <a class="labs-item" href="#playground">Remix</a>
               <a class="labs-item" href="#playground">Vue + Nuxt</a>
@@ -1407,10 +1409,25 @@
       </div>
     </dialog>
 
-    <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjs@14/lib/browser/math.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+    <script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+    <script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+    <script src="node_modules/mathjs/lib/browser/math.js"></script>
+    <script src="node_modules/monaco-editor/min/vs/loader.js"></script>
+    <!-- Lit sem bundler: importmap resolve os bare specifiers
+         pros arquivos locais do node_modules deste lab. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "lit": "./node_modules/lit/index.js",
+          "lit-element": "./node_modules/lit-element/index.js",
+          "lit-element/": "./node_modules/lit-element/",
+          "lit-html": "./node_modules/lit-html/lit-html.js",
+          "lit-html/": "./node_modules/lit-html/",
+          "@lit/reactive-element": "./node_modules/@lit/reactive-element/reactive-element.js",
+          "@lit/reactive-element/": "./node_modules/@lit/reactive-element/"
+        }
+      }
+    </script>
     <!-- ?v= quebra o cache do navegador local quando o JS muda -->
     <script type="module" src="js/main.js?v=dist-raiz"></script>
   </body>

@@ -1569,7 +1569,7 @@ function scriptExtrator(): string {
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","role","name"];
+    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
     const limitacoes = [];
     const MAX_LIMITACOES = 1000;

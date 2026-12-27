@@ -11,9 +11,9 @@ Bancada sem motor: HTML puro não tem sistema de build pra encaixar — é o ch�
 - JS vanilla
 - Lit (status de disponibilidade no rodapé)
 - SVG inline
-- Monaco via CDN
-- xterm via CDN
-- pdfjs via CDN
+- Monaco, xterm, pdfjs, mathjs e Lit locais, das dependências do lab
+  (`package.json`, mesmas versões do lab tanstack; `bun install` na raiz
+  e o `node_modules` deste lab é servido junto — sem CDN)
 
 ## SEO
 
@@ -68,7 +68,7 @@ Exemplos em TypeScript, Rust, Python, Go e GDScript no Monaco,
 com saída em xterm só leitura. Rust, Python, Go e GDScript não
 rodam no navegador, então a saída é simulada — mas não finge
 sucesso: antes de rodar, o código é parseado de verdade por
-parser via CDN, carregado preguiçoso no primeiro clique em
+parser dos pacotes do lab, carregado preguiçoso no primeiro clique em
 Rodar — tree-sitter WASM (`web-tree-sitter` + gramáticas do
 `tree-sitter-wasms`) pra TypeScript, Rust, Go e Python, e o
 analisador GDScript em WASM (`@gdscript-analyzer/wasm`,
@@ -81,7 +81,7 @@ GDScript) — texto solto tipo `aa` parseia como expressão em
 Python/GDScript, mas não é o programa do exemplo. Código vazio,
 texto aleatório ou sintaxe quebrada devolve erro no formato da
 linguagem, com linha/coluna, em vermelho; edição válida
-continua rodando. Se o CDN do parser falhar, a saída avisa que
+continua rodando. Se o pacote do parser falhar, a saída avisa que
 foi só a validação estrutural de reserva, sem fingir parse.
 
 O exemplo GDScript é o `player_fighter.gd`, recorte do
@@ -144,7 +144,7 @@ Matemática calcula direto no shell, sem prefixo: `2+10`, `2x10`
 em graus, `5!`, `15% de 200`, regra de três (`regra 3 9 5`,
 `3 está para 9 assim como 5 está para x`, `3/9 = 5/x`) e
 equação de segundo grau (`2x^2+3x-5=0` devolve as raízes).
-math.js via CDN, com parser próprio de reserva se o CDN falhar;
+math.js do pacote, com parser próprio de reserva se ele falhar;
 `help matematica` lista a sintaxe.
 
 `js <código>` roda JavaScript no navegador como o console do
