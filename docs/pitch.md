@@ -34,26 +34,19 @@ relatórios e comparação. Os labs HTML e React/TanStack servem para
 desenvolver e comparar o fluxo. Uma emissão histórica abriu no Figma
 real; isso só comprova que aquela emissão abriu.
 
-**A fidelidade visual ainda não está resolvida.** O manifesto do lab
-TanStack marca a reimportação no Figma como não provada nesta emissão e
-o relatório registra limitações no casamento estrutural do `.fig`.
+**A fidelidade visual ainda não está resolvida.** A importação histórica
+de um `.fig` não prova esta emissão. O estado do produto e os limites
+conhecidos estão documentados em [`briefingjs.md`](briefingjs.md) e
+[`auditoria.md`](auditoria.md).
 
-## Artefatos gerados pelo briefingjs
+## Artefato gerado
 
-Os links abaixo apontam para saídas existentes em `export/tanstack/`:
+Esta paleta foi gerada pelo briefingjs no lab TanStack e copiada para
+`docs/assets/pitch/` para o preview do Markdown. As entradas `NaN`
+visíveis são um defeito da saída atual; a imagem documenta trabalho em
+aberto, não um resultado fiel.
 
-- [Arquivo Figma gerado](../export/tanstack/briefingjs.fig)
-- [Relatório gerado](../export/tanstack/report.md)
-- [Relatório de comparação gerado](../export/tanstack/compare-report.md)
-
-Paleta SVG gerada pelo briefingjs:
-
-![Paleta gerada na exportação TanStack](../export/tanstack/paleta/palette.svg)
-
-A paleta demonstra uma saída gerada, não a fidelidade visual do arquivo
-Figma. Para inspecionar o estado desta emissão, consulte o
-[manifesto](../export/tanstack/briefingjs-manifest.json) e o
-[compare report](../export/tanstack/compare-report.md).
+![Paleta gerada pelo briefingjs no lab TanStack](assets/pitch/palette-tanstack.jpg)
 
 ## Critério e próximos passos
 
