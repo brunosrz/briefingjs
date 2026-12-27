@@ -136,7 +136,7 @@ async function captureFixture() {
     ],
     themes: [],
     locales: [],
-    outputDir: join(root, "briefing"),
+    outputDir: join(root, "briefingjs"),
     capture,
   };
   try {

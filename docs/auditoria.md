@@ -65,7 +65,7 @@ sem fonte mas com uso que sustenta, vira limitação declared.
 
 `emitAll(bundle, graph, gabarito, outDir, opts?)` grava
 `bundle-graph.json`, `reference.json` (separado, quando fornecido),
-`theme.json`, `proof.txt`, `briefing.fig`, `palette/`
+`theme.json`, `proof.txt`, `briefingjs.fig`, `palette/`
 (figma-colors, aco, sketchpalette, svg, pdf, jpg quando dá),
 `report.md`, `report.pdf` e `briefingjs-manifest.json`, tudo
 emitido de `src/emit/` e `src/core/` sem base externa.

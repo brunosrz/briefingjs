@@ -43,6 +43,7 @@ const SKIP_DIRS = new Set([
   "dist",
   "dist-test",
   "briefing",
+  "briefingjs",
   "paraglide",
   "coverage",
   ".git",

@@ -468,7 +468,7 @@ export interface CompareReport {
 
 /**
  * Resultado de emitAll (src/emit/emit.ts, metade B). Os bytes do
- * .fig ficam no arquivo briefing.fig em outDir; quem compara lê
+ * .fig ficam no arquivo briefingjs.fig em outDir; quem compara lê
  * de lá pra passar ao compareAll.
  */
 export interface EmitResult {

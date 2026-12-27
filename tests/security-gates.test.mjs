@@ -163,14 +163,14 @@ describe("varredura enxerga decodificado", () => {
         sourceText: `<svg>${segredo}</svg>`,
       },
       {
-        path: "briefing.fig",
+        path: "briefingjs.fig",
         content: new Uint8Array([1, 2, 3]),
         decodedTexts: [`name ${segredo}`],
       },
     ]);
     expect(report.ok).toBe(false);
     expect(report.scannedPaths).toEqual([
-      "briefing.fig",
+      "briefingjs.fig",
       "palette/adobe-swatch.aco",
       "palette/palette.jpg",
       "report.pdf",
@@ -178,7 +178,7 @@ describe("varredura enxerga decodificado", () => {
     const vias = new Set(report.findings.map((f) => f.via));
     expect(vias.has("decoded")).toBe(true);
     expect(JSON.stringify(report)).not.toContain(segredo);
-    expect(() => assertScannedPaths(report, ["briefing.fig"])).toThrow(
+    expect(() => assertScannedPaths(report, ["briefingjs.fig"])).toThrow(
       "varrido sem emitir",
     );
     expect(() =>
@@ -345,7 +345,7 @@ describe("emissão em quarantine + conjunto completo", () => {
       "reference.json",
       "compare-report.json",
       "fig-node-map.json",
-      "briefing.fig",
+      "briefingjs.fig",
       "palette/adobe-swatch.aco",
       "palette/palette.pdf",
       "proof.txt",
@@ -481,14 +481,14 @@ describe("CLI validate sai 1 por segurança", () => {
       join(dir, "briefingjs.json"),
       JSON.stringify({
         version: 1,
-        output: "briefing",
+        output: "briefingjs",
         sites: [{ root: ".", builder: "html" }],
       }),
     );
-    await emitAll(bundle, graph, reference, join(dir, "briefing"));
+    await emitAll(bundle, graph, reference, join(dir, "briefingjs"));
     writeFileSync(
-      join(dir, "briefing", "proof.txt"),
-      `${readFileSync(join(dir, "briefing", "proof.txt"), "utf8")}\n${`ghp_${"c".repeat(36)}`}\n`,
+      join(dir, "briefingjs", "proof.txt"),
+      `${readFileSync(join(dir, "briefingjs", "proof.txt"), "utf8")}\n${`ghp_${"c".repeat(36)}`}\n`,
     );
     expect(await main(["validate", dir])).toBe(1);
   });

@@ -9,7 +9,7 @@
 //   (dist/src/cli/index.js build labs/<lab>) e valida os
 //   artifacts onde o briefingjs emite: a pasta `output` do
 //   briefingjs.json do lab (export/<lab>/ na raiz), com proof.txt,
-//   briefing.fig, report.md/.pdf e palette/. --sem-build
+//   briefingjs.fig, report.md/.pdf e palette/. --sem-build
 //   valida os artifacts já gerados nessa pasta.
 
 import { execFileSync } from "node:child_process";
@@ -244,7 +244,7 @@ async function main() {
   };
   const txt = readFileSync(artifact("proof.txt"), "utf8");
   const falhas = validateProof(txt, lab);
-  const fig = await validarFig(artifact("briefing.fig"));
+  const fig = await validarFig(artifact("briefingjs.fig"));
   falhas.push(...fig.falhas);
   // Relatório de análise + paleta nos formatos do mercado.
   const report = readFileSync(artifact("report.md"), "utf8");

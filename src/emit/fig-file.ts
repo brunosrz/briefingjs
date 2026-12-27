@@ -295,7 +295,7 @@ export function writeFig(
   message: KiwiValue,
   version = 101,
   extras?: Map<string, Uint8Array>,
-  fileName = "briefing",
+  fileName = "briefingjs",
 ): Uint8Array {
   const canvas = buildCanvas(
     zlib.deflateRawSync(encodeSchema(schema)),

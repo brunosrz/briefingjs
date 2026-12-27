@@ -4344,7 +4344,7 @@ export async function buildFigmaArtifacts(
   if (captureDoSite(site).outputFigma) {
     const pastaFigma = join(engineOutputDir(servidor.artifact), "figma");
     mkdirSync(pastaFigma, { recursive: true });
-    for (const name of ["briefing.fig", "briefingjs-manifest.json"]) {
+    for (const name of ["briefingjs.fig", "briefingjs-manifest.json"]) {
       const origin = join(outDir, name);
       if (existsSync(origin)) {
         copyFileSync(origin, join(pastaFigma, name));

@@ -160,7 +160,7 @@ describe("segurança: segredo em artefato e licença de asset", () => {
     const figBytes = new TextEncoder().encode(`binario${stripe}resto`);
     const report = scanArtifacts([
       { path: "bundle.json", content: JSON.stringify({ jwt }) },
-      { path: "briefing.fig", content: figBytes },
+      { path: "briefingjs.fig", content: figBytes },
       // biome-ignore lint/suspicious/noTemplateCurlyInString: fixture de segredo redigido
       { path: "limpo.md", content: 'token: <seu-token> api_key: "${API_KEY}"' },
     ]);

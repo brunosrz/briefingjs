@@ -213,7 +213,7 @@ describe("emit", () => {
       "reference.json",
       "theme.json",
       "proof.txt",
-      "briefing.fig",
+      "briefingjs.fig",
       "report.md",
       "report.pdf",
       "briefingjs-manifest.json",
@@ -235,7 +235,7 @@ describe("emit", () => {
     expect(manifest.paints.total).toBeGreaterThan(0);
     expect(manifest.paints.boundToVariable).toBeGreaterThan(0);
     expect(manifest.paints.literal).toBeGreaterThan(0);
-    expect(result.files).toContain("briefing.fig");
+    expect(result.files).toContain("briefingjs.fig");
     // Build normal intacto.
     expect(readFileSync(join(engineOut, "index.html"), "utf8")).toContain(
       "site buildado",
@@ -268,7 +268,7 @@ describe("emit", () => {
       null,
       dir,
     );
-    const bytes = readFileSync(join(dir, "briefing.fig"));
+    const bytes = readFileSync(join(dir, "briefingjs.fig"));
     const paints = await inspectFigPaints(bytes);
     expect(paints.error).toBeNull();
     expect(paints.nodes).toBe(manifest.paints.nodes);
@@ -320,7 +320,7 @@ describe("compare + mutações", () => {
       null,
       dir,
     );
-    const figBytes = readFileSync(join(dir, "briefing.fig"));
+    const figBytes = readFileSync(join(dir, "briefingjs.fig"));
     const [fixture] = mutations();
     const report = await compareAll(
       fixture.reference,

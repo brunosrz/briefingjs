@@ -555,7 +555,7 @@ function isOldBundle(v: unknown): v is RawCaptureBundle {
  * vêm dos nós; o que não existe não é inventado. */
 export function graphToOldBundle(
   graph: unknown,
-  name = "briefing",
+  name = "briefingjs",
 ): RawCaptureBundle {
   const root = isObj(graph) ? graph : {};
   const list = Array.isArray(root.nodes)
@@ -733,7 +733,7 @@ const KNOWN_ARTIFACTS = [
   "reference.json",
   "theme.json",
   "proof.txt",
-  "briefing.fig",
+  "briefingjs.fig",
   "fig-node-map.json",
   "compare-report.json",
   "compare-report.md",
@@ -747,7 +747,7 @@ const KNOWN_ARTIFACTS = [
 /**
  * Emite tudo, lado a lado com o build normal, em QUARENTENA:
  * bundle-graph.json, reference.json (separado, quando fornecido),
- * theme.json, proof.txt, briefing.fig, fig-node-map.json, palette/,
+ * theme.json, proof.txt, briefingjs.fig, fig-node-map.json, palette/,
  * screenshots/, report.md/pdf, compare-report.json/md (com
  * gabarito) e briefingjs-manifest.json. A varredura de segurança
  * cobre o conjunto completo emitido — manifesto, bundle, gabarito
@@ -809,7 +809,7 @@ export async function emitAll(
     const figStrings = await decodeFigStrings(figBytes).catch(
       () => [] as string[],
     );
-    write("briefing.fig", figBytes, { decodedTexts: figStrings });
+    write("briefingjs.fig", figBytes, { decodedTexts: figStrings });
     const figNodes = await decodeFigNodes(figBytes).catch(
       () => [] as FigNode[],
     );

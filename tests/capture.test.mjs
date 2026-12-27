@@ -57,7 +57,7 @@ function siteFalso(root, extra = {}) {
     breakpoints: [bp("wide")],
     themes: [],
     locales: [],
-    outputDir: join(root, "briefing"),
+    outputDir: join(root, "briefingjs"),
     ...extra,
   };
 }
@@ -928,9 +928,9 @@ describe("captureMode real: .output/figma opt-in", () => {
         const resultado = await buildFigmaArtifacts(
           site,
           { ...servidor, builder: "html", artifact: root, limitations: [] },
-          { outDir: join(root, "briefing") },
+          { outDir: join(root, "briefingjs") },
         );
-        const espelho = join(root, "figma", "briefing.fig");
+        const espelho = join(root, "figma", "briefingjs.fig");
         // engineOutputDir(root) = root (vanilla): espelho em figma/
         expect(existsSync(espelho)).toBe(outputFigma);
         const manifesto = JSON.parse(
