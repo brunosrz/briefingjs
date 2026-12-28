@@ -36,6 +36,7 @@ import {
   routesFromEngineOutput,
   screenSignature,
   serveStaticDir,
+  signatureDivergence,
   variantUrl,
 } from "../src/builders/nitro.ts";
 import {
@@ -530,6 +531,40 @@ describe("determinismo (canonicalização/hash/signature)", () => {
     expect(signature.canvas).toEqual(["canvas:1:10x20"]);
     expect(signature.animations).toEqual(["CSSAnimation:girar:iter=infinita"]);
     expect(screenSignature(root).hash).toBe(signature.hash);
+    expect(signature.partes.arvore).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("divergência de signature nomeia a parte que mudou", () => {
+    const base = {
+      tag: "body",
+      classes: [],
+      styles: {},
+      children: [
+        { tag: "h1", classes: [], styles: {}, text: "Título", children: [] },
+        {
+          tag: "canvas",
+          classes: [],
+          styles: {},
+          image: { src: "canvas:1", data: "QUJD", width: 10, height: 20 },
+          children: [],
+        },
+      ],
+    };
+    const canvasMudou = structuredClone(base);
+    canvasMudou.children[1].image.data = "REVG";
+    // Canvas redesenhado (fonte fallback × real): diverge
+    // imagens+arvore, texto/fontes intactos — causa nomeada.
+    expect(
+      signatureDivergence(screenSignature(base), screenSignature(canvasMudou)),
+    ).toEqual(["imagens", "arvore"]);
+    const textoMudou = structuredClone(base);
+    textoMudou.children[0].text = "Outro";
+    expect(
+      signatureDivergence(screenSignature(base), screenSignature(textoMudou)),
+    ).toEqual(["texts", "arvore"]);
+    expect(
+      signatureDivergence(screenSignature(base), screenSignature(base)),
+    ).toEqual([]);
   });
 
   test("grafo de interação como dado (links + states)", () => {

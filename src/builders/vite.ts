@@ -48,6 +48,7 @@ export {
   planScreens,
   routesFromEngineOutput,
   screenSignature,
+  signatureDivergence,
   variantUrl,
 } from "./nitro.js";
 

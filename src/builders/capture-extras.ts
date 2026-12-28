@@ -206,6 +206,15 @@ export interface ScreenSignature {
   fontes: string[];
   animations: string[];
   canvas: string[];
+  /** Hash por parte: divergência nomeia o que mudou, não só o total. */
+  partes: {
+    texts: string;
+    imagens: string;
+    fontes: string;
+    animations: string;
+    canvas: string;
+    arvore: string;
+  };
 }
 
 interface SignatureNode {
@@ -263,7 +272,39 @@ export function screenSignature(root: unknown): ScreenSignature {
     fontes: partes.fontes,
     animations: partes.animations,
     canvas: partes.canvas,
+    partes: {
+      texts: captureHash(partes.texts),
+      imagens: captureHash(partes.imagens),
+      fontes: captureHash(partes.fontes),
+      animations: captureHash(partes.animations),
+      canvas: captureHash(partes.canvas),
+      arvore: partes.arvore,
+    },
   };
+}
+
+/**
+ * Partes da assinatura que divergem entre original e repetida.
+ * Sem isto a falha de determinismo era dois hashes sem causa
+ * (playground-jogo mobile, CI do PR #33): ninguém sabia se mudou
+ * texto, canvas ou só a árvore.
+ */
+export function signatureDivergence(
+  original: ScreenSignature,
+  repetida: ScreenSignature,
+): string[] {
+  const divergentes: string[] = [];
+  for (const parte of [
+    "texts",
+    "imagens",
+    "fontes",
+    "animations",
+    "canvas",
+    "arvore",
+  ] as const)
+    if (original.partes[parte] !== repetida.partes[parte])
+      divergentes.push(parte);
+  return divergentes;
 }
 
 // ---------------------------------------------------------------------------
