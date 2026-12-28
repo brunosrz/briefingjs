@@ -407,12 +407,47 @@ describe("defeitos reimportacao hero", () => {
         ],
       }),
     ];
-    const nodes = bundleToMessage(b).nodeChanges;
+    const message = bundleToMessage(b);
+    const nodes = message.nodeChanges;
     const vectors = nodes.filter((e) => e.type === "VECTOR");
     expect(vectors.length).toBe(2);
     for (const v of vectors) {
       expect(v.visible).not.toBe(false);
       expect((v.fillGeometry ?? []).length).toBeGreaterThan(0);
+      // VECTOR real sempre carrega vectorData (a fonte da
+      // geometria); fillGeometry e cache derivado. Inline o
+      // Figma renderiza o cache (sol visivel no tablet), mas a
+      // instancia deriva o conteudo do simbolo da fonte: sem
+      // vectorData o sol nascia vazio no pc, com nos identicos
+      // aos do tablet. Rede valida: cabecalho contando
+      // vertices/segmentos/regioes e normalizedSize = size.
+      expect(v.vectorData).toBeDefined();
+      expect(v.vectorData.normalizedSize.x).toBeCloseTo(v.size.x, 3);
+      expect(v.vectorData.normalizedSize.y).toBeCloseTo(v.size.y, 3);
+      const blob = message.blobs[v.vectorData.vectorNetworkBlob];
+      const bytes = Uint8Array.from(Object.values(blob.bytes));
+      const view = new DataView(bytes.buffer);
+      const vertices = view.getUint32(0, true);
+      const segments = view.getUint32(4, true);
+      const regions = view.getUint32(8, true);
+      expect(vertices).toBeGreaterThan(2);
+      expect(segments).toBeGreaterThan(2);
+      expect(regions).toBeGreaterThan(0);
+      let offset = 12 + vertices * 12 + segments * 28;
+      for (let r = 0; r < regions; r++) {
+        const loops = view.getUint32(offset + 4, true);
+        offset += 8;
+        for (let l = 0; l < loops; l++) {
+          const count = view.getUint32(offset, true);
+          offset += 4;
+          for (let s = 0; s < count; s++) {
+            const index = view.getInt32(offset, true);
+            offset += 4;
+            expect(Math.abs(index)).toBeLessThan(segments);
+          }
+        }
+      }
+      expect(offset).toBe(bytes.length);
       expect(
         (v.fillPaints ?? []).some((p) => p.type === "SOLID" && p.color.r > 0.9),
       ).toBe(true);
@@ -479,6 +514,15 @@ describe("defeitos reimportacao hero", () => {
     // mais larga que a estimativa. Margem de 8% (alvo 92%).
     expect(hero.fontSize).toBeLessThan(66);
     expect(hero.fontSize).toBeGreaterThan(63);
+    // O encolhimento tem que alcancar os runs: characterStyleIDs
+    // apontam pra styleOverrideTable e o Figma renderiza o
+    // fontSize do override, nao o do no. Override sem encolher
+    // (70,06 com no em 65,10) requebrava "util." pra 4a linha
+    // sobre o paragrafo mesmo com a margem de 8%.
+    const table = hero.textData.styleOverrideTable ?? [];
+    expect(table.length).toBeGreaterThan(0);
+    for (const entry of table)
+      expect(entry.fontSize).toBeCloseTo(hero.fontSize, 3);
   });
 });
 

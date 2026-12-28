@@ -257,6 +257,19 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   `commandsBlob` é índice em `blobs` e o blob é uma sequência de
   comandos (0 fecha, 1 move, 2 linha, 3 quadrática, 4 cúbica)
   seguidos de pontos f32 little-endian.
+- VECTOR carrega também a fonte da geometria:
+  `vectorData{vectorNetworkBlob, normalizedSize}` (campo 48).
+  `fillGeometry` é cache derivado — inline o Figma renderiza o
+  cache, mas a instância deriva o conteúdo do símbolo da rede
+  vetorial; sem `vectorData` o ícone nascia vazio na instância
+  (sol do header no pc) e visível inline (tablet), com nós
+  idênticos. A rede sai dos mesmos comandos finais do
+  `fillGeometry`: cabeçalho u32 vértices/segmentos/regiões,
+  vértice `styleID u32 + x/y f32`, segmento `styleID u32 +
+vértice inicial u32 + handle f32×2 + vértice final u32 +
+handle f32×2` (handle relativo ao vértice), região palavra
+  `(styleID<<1 | nonzero) u32` + loops de índices de segmento.
+  Conferido contra `.fig` real: todo VECTOR tem `vectorData`.
 
 ## Onde o nosso divergia (o erro de import)
 

@@ -233,6 +233,14 @@ export const FIG_SCHEMA: KiwiSchema = {
       "Path",
       "windingRule:WindingRule=1 commandsBlob:uint=2 styleID:uint=3",
     ),
+    // VectorData (vectorData=48 no NodeChange): a fonte da
+    // geometria do VECTOR, ids do schema kiwi real (grida
+    // fig.kiwi). fillGeometry e cache derivado; sem a fonte a
+    // instancia deriva conteudo vazio do simbolo.
+    messageDefinition(
+      "VectorData",
+      "vectorNetworkBlob:uint=1 normalizedSize:Vector=2 styleOverrideTable:NodeChange[]=3",
+    ),
     messageDefinition(
       "TextLineData",
       "lineType:LineType=1 styleId:int=10 indentationLevel:int=2 sourceDirectionality:SourceDirectionality=9 listStartOffset:int=7 isFirstLineOfList:bool=8",
@@ -355,7 +363,7 @@ export const FIG_SCHEMA: KiwiSchema = {
         "strokePaints:Paint[]=39 lineHeight:Number=40",
         "fontName:FontName=41 textData:TextData=42 effects:Effect[]=43",
         "textAutoResize:TextAutoResize=46 backgroundColor:Color=50",
-        "fillGeometry:Path[]=51 strokeGeometry:Path[]=52",
+        "fillGeometry:Path[]=51 strokeGeometry:Path[]=52 vectorData:VectorData=48",
         "stackMode:StackMode=105 stackSpacing:float=107",
         "symbolData:SymbolData=113 frameMaskDisabled:bool=115",
         "fontVariantCommonLigatures:bool=127",
@@ -1638,6 +1646,143 @@ function commandsBlob(commands: PathCommand[], scale: number): Uint8Array {
     }
   }
   return Uint8Array.from(bytes);
+}
+
+// Rede vetorial (vectorNetworkBlob): cabecalho u32
+// vertices/segmentos/regioes; vertice styleID u32 + x/y f32;
+// segmento styleID u32 + vertice inicial u32 + handle f32x2 +
+// vertice final u32 + handle f32x2 (handle relativo ao vertice);
+// regiao palavra (styleID<<1 | nonzero) u32 + loops, cada loop
+// contagem u32 + indices de segmento i32. Formato conferido
+// contra .fig real: todo VECTOR carrega vectorData, e e dele
+// que a instancia deriva o conteudo do simbolo — so com o
+// cache fillGeometry o inline renderiza (sol no tablet) e a
+// instancia nasce vazia (sol no pc). A rede sai dos mesmos
+// comandos finais do fillGeometry, uma regiao com um loop por
+// subcaminho.
+function vectorNetworkBlob(
+  commands: PathCommand[],
+  windingRule: "NONZERO" | "ODD",
+): Uint8Array {
+  const vertices: Point[] = [];
+  const segments: {
+    start: number;
+    startHandle: Point;
+    end: number;
+    endHandle: Point;
+  }[] = [];
+  const loops: number[][] = [];
+  let loop: number[] = [];
+  let loopStart = -1;
+  let current = -1;
+  const samePoint = (a: Point, b: Point): boolean =>
+    Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+  const addVertex = (point: Point): number => {
+    vertices.push([clampFinite(point[0]), clampFinite(point[1])]);
+    return vertices.length - 1;
+  };
+  const addSegment = (
+    start: number,
+    startHandle: Point,
+    end: number,
+    endHandle: Point,
+  ): void => {
+    loop.push(segments.length);
+    segments.push({ start, startHandle, end, endHandle });
+  };
+  const finishLoop = (): void => {
+    if (loop.length) loops.push(loop);
+    loop = [];
+    loopStart = -1;
+    current = -1;
+  };
+  for (const [command, points] of commands) {
+    if (command === 1) {
+      finishLoop();
+      const point = points[0];
+      if (!point) continue;
+      current = addVertex(point);
+      loopStart = current;
+    } else if (command === 2 || command === 3 || command === 4) {
+      const end = points.at(-1);
+      if (!end || current < 0) continue;
+      const from = vertices[current] ?? [0, 0];
+      if (samePoint(from, end) && command === 2) continue;
+      const endIndex = addVertex(end);
+      let startHandle: Point = [0, 0];
+      let endHandle: Point = [0, 0];
+      if (command === 3 && points[0]) {
+        const control = points[0];
+        startHandle = [
+          ((control[0] - from[0]) * 2) / 3,
+          ((control[1] - from[1]) * 2) / 3,
+        ];
+        endHandle = [
+          ((control[0] - end[0]) * 2) / 3,
+          ((control[1] - end[1]) * 2) / 3,
+        ];
+      } else if (command === 4 && points[0] && points[1]) {
+        startHandle = [points[0][0] - from[0], points[0][1] - from[1]];
+        endHandle = [points[1][0] - end[0], points[1][1] - end[1]];
+      }
+      addSegment(current, startHandle, endIndex, endHandle);
+      current = endIndex;
+    } else if (command === 0) {
+      if (current >= 0 && loopStart >= 0 && current !== loopStart) {
+        const from = vertices[current] ?? [0, 0];
+        const to = vertices[loopStart] ?? [0, 0];
+        if (!samePoint(from, to))
+          addSegment(current, [0, 0], loopStart, [0, 0]);
+      }
+      finishLoop();
+    }
+  }
+  finishLoop();
+  const regionCount = loops.length ? 1 : 0;
+  const size =
+    12 +
+    vertices.length * 12 +
+    segments.length * 28 +
+    (regionCount
+      ? 8 + loops.reduce((sum, entry) => sum + 4 + entry.length * 4, 0)
+      : 0);
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  let offset = 0;
+  const putU32 = (value: number): void => {
+    view.setUint32(offset, value, true);
+    offset += 4;
+  };
+  const putF32 = (value: number): void => {
+    view.setFloat32(offset, clampFinite(value), true);
+    offset += 4;
+  };
+  putU32(vertices.length);
+  putU32(segments.length);
+  putU32(regionCount);
+  for (const [x, y] of vertices) {
+    putU32(0);
+    putF32(x);
+    putF32(y);
+  }
+  for (const segment of segments) {
+    putU32(0);
+    putU32(segment.start);
+    putF32(segment.startHandle[0]);
+    putF32(segment.startHandle[1]);
+    putU32(segment.end);
+    putF32(segment.endHandle[0]);
+    putF32(segment.endHandle[1]);
+  }
+  if (regionCount) {
+    putU32(windingRule === "NONZERO" ? 1 : 0);
+    putU32(loops.length);
+    for (const entry of loops) {
+      putU32(entry.length);
+      for (const index of entry) putU32(index);
+    }
+  }
+  return bytes;
 }
 
 function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
@@ -3928,6 +4073,26 @@ function registerBlob(ctx: EmitContext, bytes: Uint8Array): number {
   return index;
 }
 
+// Todo VECTOR nasce com vectorData da geometria final que o
+// fillGeometry cacheia: e a fonte da qual a instancia deriva o
+// conteudo do simbolo (sem ela, sol vazio no pc e visivel no
+// tablet inline, com nos identicos).
+function attachVectorData(
+  ctx: EmitContext,
+  fields: FigNodeChange,
+  commands: PathCommand[],
+  windingRule: "NONZERO" | "ODD",
+): void {
+  const size = fields.size as { x: number; y: number };
+  fields.vectorData = {
+    vectorNetworkBlob: registerBlob(
+      ctx,
+      vectorNetworkBlob(commands, windingRule),
+    ),
+    normalizedSize: { x: size.x, y: size.y },
+  };
+}
+
 function rectangleBlob(
   width: number,
   height: number,
@@ -5133,6 +5298,7 @@ function emitTextFields(
   // inicial quebra no import (WIDTH_AND_HEIGHT nao resgata caixa
   // estreita). Encolhe a fonte o minimo pra caber, sem mover a
   // caixa (posicao capturada manda).
+  let labelShrink = 1;
   if (metrics.autoWidth && !characters.includes("\n")) {
     const tracking =
       (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
@@ -5147,6 +5313,7 @@ function emitTextFields(
     const sizeField = fields.size as { x: number; y: number } | undefined;
     if (sizeField && glyph > sizeField.x + 4) {
       const shrink = sizeField.x / glyph;
+      labelShrink = shrink;
       font.size *= shrink;
       fields.fontSize = font.size;
       const spacing = fields.letterSpacing as { value: number };
@@ -5190,6 +5357,12 @@ function emitTextFields(
   if (joined && joined.ranges.length > 1) {
     // Runs coloridos: characterStyleIDs por unidade UTF-16, 0 =
     // estilo da camada, N = entrada N da tabela de overrides.
+    // O fontSize do override e o que o Figma renderiza no run:
+    // a escala efetiva do no (fontScale x margem de glifo x
+    // encolhimento de rotulo) vale pros runs tambem. Override
+    // so com fontScale deixava o titulo tablet em 70,06 com o
+    // no em 65,10 e "util." requebrava sobre o paragrafo.
+    const runScale = metrics.fontScale * glyphShrink * labelShrink;
     const ids = new Array<number>(characters.length).fill(0);
     const table: FigNodeChange[] = [];
     const seen = new Map<string, number>();
@@ -5207,7 +5380,7 @@ function emitTextFields(
         colorKey(runColor ?? {}) === colorKey(paints.currentColor ?? {}) &&
         runFont.family === font.family &&
         runFont.style === font.style &&
-        runFont.size * metrics.fontScale === font.size;
+        runFont.size * runScale === font.size;
       if (sameAsBase) continue;
       const key = `${colorKey(runColor ?? {})}|${runFont.family}|${runFont.style}|${runFont.size}`;
       let styleId = seen.get(key);
@@ -5222,7 +5395,7 @@ function emitTextFields(
             style: runFont.style,
             postscript: "",
           },
-          fontSize: runFont.size * metrics.fontScale,
+          fontSize: runFont.size * runScale,
         });
       }
       for (let i = start; i < end; i++) ids[i] = styleId;
@@ -5396,26 +5569,17 @@ function emitBackgroundPattern(
       ]
     : [solidPaint(pattern.color)];
   fields.strokePaints = [];
+  const dotCommands = centers.flatMap((center) =>
+    ellipseCommands(center.x, center.y, pattern.dotRadius, pattern.dotRadius),
+  );
   fields.fillGeometry = [
     {
       windingRule: "NONZERO",
-      commandsBlob: registerBlob(
-        ctx,
-        commandsBlob(
-          centers.flatMap((center) =>
-            ellipseCommands(
-              center.x,
-              center.y,
-              pattern.dotRadius,
-              pattern.dotRadius,
-            ),
-          ),
-          1,
-        ),
-      ),
+      commandsBlob: registerBlob(ctx, commandsBlob(dotCommands, 1)),
       styleID: 0,
     },
   ];
+  attachVectorData(ctx, fields, dotCommands, "NONZERO");
   ctx.nodes.push(fields);
 }
 
@@ -5478,27 +5642,23 @@ function emitBorderSides(
       for (let at = 0; at < length; at += dash.on + dash.off)
         segments.push({ start: at, length: Math.min(dash.on, length - at) });
     } else segments.push({ start: 0, length });
+    const stripCommands = segments.flatMap((segment) =>
+      roundedRectCommands(
+        horizontal ? segment.start : 0,
+        horizontal ? 0 : segment.start,
+        horizontal ? segment.length : side.width,
+        horizontal ? side.width : segment.length,
+        side.style === "dotted" ? side.width / 2 : 0,
+      ),
+    );
     fields.fillGeometry = [
       {
         windingRule: "NONZERO",
-        commandsBlob: registerBlob(
-          ctx,
-          commandsBlob(
-            segments.flatMap((segment) =>
-              roundedRectCommands(
-                horizontal ? segment.start : 0,
-                horizontal ? 0 : segment.start,
-                horizontal ? segment.length : side.width,
-                horizontal ? side.width : segment.length,
-                side.style === "dotted" ? side.width / 2 : 0,
-              ),
-            ),
-            1,
-          ),
-        ),
+        commandsBlob: registerBlob(ctx, commandsBlob(stripCommands, 1)),
         styleID: 0,
       },
     ];
+    attachVectorData(ctx, fields, stripCommands, "NONZERO");
     ctx.nodes.push(fields);
   });
 }
@@ -5787,7 +5947,10 @@ function emitSvgGeometry(
           },
         ]
       : [];
-  if (!paints.borderColor || paints.borderWidth <= 0) return;
+  if (!paints.borderColor || paints.borderWidth <= 0) {
+    attachVectorData(ctx, fields, local, windingRule);
+    return;
+  }
   const lineCap =
     node.styles["stroke-linecap"] ??
     node.attributes?.["stroke-linecap"] ??
@@ -5805,13 +5968,13 @@ function emitSvgGeometry(
   const centerline = scaledDash
     ? dashedCenterline(local, scaledDash, dashOffsetOf(node.styles) * scale)
     : local;
-  const outlineBlob = registerBlob(
-    ctx,
-    commandsBlob(
-      strokeOutlineCommands(centerline, paints.borderWidth, lineCap, lineJoin),
-      1,
-    ),
+  const outlineCommands = strokeOutlineCommands(
+    centerline,
+    paints.borderWidth,
+    lineCap,
+    lineJoin,
   );
+  const outlineBlob = registerBlob(ctx, commandsBlob(outlineCommands, 1));
   if (!paints.svgFill && !paints.background) {
     // Ícone só de stroke (lucide sol/lua, logo, chevron): o contorno
     // expandido em strokeGeometry com paint de stroke renderizava
@@ -5825,6 +5988,7 @@ function emitSvgGeometry(
     fields.strokePaints = [];
     fields.strokeWeight = 0;
     delete fields.bordersTakeSpace;
+    attachVectorData(ctx, fields, outlineCommands, "NONZERO");
   } else {
     fields.strokeGeometry = [
       { windingRule: "NONZERO", commandsBlob: outlineBlob, styleID: 0 },
@@ -5833,6 +5997,7 @@ function emitSvgGeometry(
       lineJoin === "miter" ? "MITER" : lineJoin === "bevel" ? "BEVEL" : "ROUND";
     fields.strokeCap =
       lineCap === "square" ? "SQUARE" : lineCap === "butt" ? "NONE" : "ROUND";
+    attachVectorData(ctx, fields, local, windingRule);
   }
 }
 
@@ -7023,7 +7188,8 @@ export function mergeFigPages(
         const output: FigNodeChange = {};
         for (const [key, entry] of Object.entries(value as FigNodeChange))
           output[key] =
-            key === "commandsBlob" && typeof entry === "number"
+            (key === "commandsBlob" || key === "vectorNetworkBlob") &&
+            typeof entry === "number"
               ? entry + blobOffset
               : cloneValue(entry);
         return output;
