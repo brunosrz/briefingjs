@@ -75,8 +75,21 @@ descoberta. Correção na raiz, em três peças:
   reaction de troca de variante no nó da aba alvo, controles
   separados de tema/idioma com uma action cada e altura do frame
   nascendo do conteúdo; regressão coberta em
-  `tests/plan-fig.test.mjs`. Reimportar e clicar é a prova que
-  decide, não o round-trip. Corroboração independente: o FigCraft
+  `tests/plan-fig.test.mjs`. A segunda prova real (2026-12-28)
+  melhorou a renderização e a primeira troca de aba funcionou, mas
+  expôs três defeitos: só a variante de origem tinha reaction
+  (a partir da terminal, graph/game não trocavam), controles de
+  tema/idioma clicáveis sem efeito visível (superfícies renderizadas
+  com paint literal sem `colorVar` e sem âncora de mode) e abas
+  cortando no mobile (variante de 640px instanciada em 358px).
+  Correção na raiz: a animação do código expande pro grafo completo
+  de pares ordenados entre variantes (gate `interaction.graph`
+  reprova grafo parcial), toda superfície/texto renderizado nasce
+  com paint ligado via `colorVar` e âncora `variableModeBySetMap`
+  das coleções palette/locale nos nós da página, e a variante nasce
+  na largura útil do mobile com a barra de abas em grade que cabe.
+  Reimportar e clicar é a prova que decide, não o round-trip.
+  Corroboração independente: o FigCraft
   (storytold/figcraft, MIT/Apache-2.0, clean-room declarado) escreve
   `.fig` com os mesmos ids (225/226/238/266/267/268/483).
   Limitações nomeadas, sem chute: a combinação

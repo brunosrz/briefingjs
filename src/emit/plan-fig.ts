@@ -40,6 +40,14 @@ const PAGE_WIDTHS: { [breakpoint: string]: number } = {
   pc: 1440,
 };
 
+// Papeis de superficie do desenho sintetico -> nomes de token que
+// podem carrega-los (plano de fixture usa color/*; bundle real usa
+// custom properties do tema). Sem token do papel, o paint nasce
+// literal nomeado — nunca ligado na variavel errada.
+const BG_TOKENS = ["color/bg", "--page", "--bg", "--background"];
+const TEXT_TOKENS = ["color/text", "--text", "--foreground"];
+const ACCENT_TOKENS = ["color/accent", "--accent", "--primary"];
+
 function guid(sessionID: number, localID: number): Guid {
   return { sessionID, localID };
 }
@@ -153,6 +161,8 @@ interface ComponentRefs {
   propDefId?: Guid;
   propertyName?: string;
   defaultVariant: string;
+  /** Largura desenhada da variante; instancia nasce nesse tamanho. */
+  width: number;
 }
 
 class PlanEmitter {
@@ -216,12 +226,12 @@ class PlanEmitter {
     node: FigNodeChange,
     width: number,
     height: number,
-    fill: Rgba,
+    fill: FigNodeChange,
   ): FigNodeChange {
     return {
       ...node,
       size: { x: Math.max(1, width), y: Math.max(1, height) },
-      fillPaints: [solid(fill)],
+      fillPaints: [fill],
       strokePaints: [],
       frameMaskDisabled: false,
       fillGeometry: [
@@ -234,15 +244,64 @@ class PlanEmitter {
     };
   }
 
-  private tokenColor(name: string, fallback: Rgba): Rgba {
+  private paletteVariable(
+    candidates: string[],
+  ): { name: string; guid: Guid; color: Rgba } | null {
     const palette = this.plan?.variables.find(
       (collection) => collection.name === "palette",
     );
-    const variable = palette?.variables.find((entry) => entry.name === name);
-    const raw =
-      variable?.values[palette?.modes[0] ?? ""] ??
-      Object.values(variable?.values ?? {})[0];
-    return (raw ? parseHexColor(raw) : null) ?? fallback;
+    for (const name of candidates) {
+      const variable = palette?.variables.find((entry) => entry.name === name);
+      const guid = this.collections.get("palette")?.variableGuids.get(name);
+      if (!variable || !guid) continue;
+      const raw =
+        variable.values[palette?.modes[0] ?? ""] ??
+        Object.values(variable.values)[0];
+      const color = raw ? parseHexColor(raw) : null;
+      if (color) return { name, guid, color };
+    }
+    return null;
+  }
+
+  private tokenColor(candidates: string[], fallback: Rgba): Rgba {
+    return this.paletteVariable(candidates)?.color ?? fallback;
+  }
+
+  // Paint ligado de verdade: colorVar alias pro VARIABLE da paleta
+  // + literal do primeiro mode como fallback visivel. Superficie
+  // renderizada com paint literal solto nao recolore no clique de
+  // set-variable-mode (segunda prova Figma real, 2026-12-28).
+  private boundPaint(candidates: string[], fallback: Rgba): FigNodeChange {
+    const variable = this.paletteVariable(candidates);
+    if (!variable) return solid(fallback);
+    return {
+      ...solid(variable.color),
+      colorVar: {
+        value: { alias: { guid: variable.guid } },
+        dataType: "ALIAS",
+        resolvedDataType: "COLOR",
+      },
+    };
+  }
+
+  // Ancora de mode das duas colecoes no no da pagina: heranca de
+  // mode do ancestral nao e honrada na importacao (licao da
+  // emissao antiga), e sem ancora o set-variable-mode nao tem
+  // escopo pra recolorir/trocar o texto renderizado.
+  private modeMap(): FigNodeChange {
+    const entries: FigNodeChange[] = [];
+    for (const collection of this.plan?.variables ?? []) {
+      const refs = this.collections.get(collection.name);
+      const firstMode = collection.modes[0];
+      const modeGuid =
+        firstMode !== undefined ? refs?.modeGuids.get(firstMode) : undefined;
+      if (!refs || !modeGuid) continue;
+      entries.push({
+        variableSetID: { guid: refs.setGuid },
+        variableModeID: modeGuid,
+      });
+    }
+    return { entries };
   }
 
   private textNode(
@@ -254,16 +313,36 @@ class PlanEmitter {
     y: number,
     width: number,
     fontSize = 16,
+    options: { stringKey?: string; anchorModes?: boolean } = {},
   ): Guid {
+    const localeGuid = options.stringKey
+      ? this.collections.get("locale")?.variableGuids.get(options.stringKey)
+      : undefined;
     return this.push({
       ...this.base(name, "TEXT", parent, index),
       size: { x: Math.max(1, width), y: fontSize + 8 },
       transform: translation(x, y),
       fillPaints: [
-        solid(
-          this.tokenColor("color/text", { r: 0.06, g: 0.08, b: 0.09, a: 1 }),
-        ),
+        this.boundPaint(TEXT_TOKENS, { r: 0.06, g: 0.08, b: 0.09, a: 1 }),
       ],
+      ...(options.anchorModes ? { variableModeBySetMap: this.modeMap() } : {}),
+      ...(localeGuid
+        ? {
+            variableConsumptionMap: {
+              entries: [
+                {
+                  nodeField: 0,
+                  variableField: "TEXT_DATA",
+                  variableData: {
+                    value: { alias: { guid: localeGuid } },
+                    dataType: "ALIAS",
+                    resolvedDataType: "STRING",
+                  },
+                },
+              ],
+            },
+          }
+        : {}),
       strokePaints: [],
       fontSize,
       fontName: { family: "Inter", style: "Regular", postscript: "" },
@@ -423,18 +502,32 @@ class PlanEmitter {
   ): void {
     const property = component.properties[0];
     const isSet = property !== undefined && component.variants.length > 1;
+    // Variante nasce na largura util do menor breakpoint: instancia
+    // nao encolhe filho absoluto, entao variante de 640px instanciada
+    // no mobile (358px uteis) cortava markdown/pdf/game (segunda
+    // prova Figma real, 2026-12-28). Mobile-first e a mesma largura
+    // em toda pagina, sem variante por breakpoint.
+    const variantWidth = Math.min(
+      640,
+      Math.min(
+        ...(this.plan?.pages ?? []).map(
+          (page) => (PAGE_WIDTHS[page.breakpoint] ?? 640) - 32,
+        ),
+        640,
+      ),
+    );
     const refs: ComponentRefs = {
       defaultSymbol: guid(1, 0),
       variantSymbols: new Map(),
       defaultVariant: component.variants[0]?.name ?? "default",
+      width: variantWidth,
     };
-    const variantWidth = 640;
     const variantHeight = Math.max(
       240,
       ...component.variants.map((variant) => variant.height ?? 480),
     );
-    const bg = this.tokenColor("color/bg", { r: 1, g: 1, b: 1, a: 1 });
-    const accent = this.tokenColor("color/accent", {
+    const bg = this.boundPaint(BG_TOKENS, { r: 1, g: 1, b: 1, a: 1 });
+    const accent = this.boundPaint(ACCENT_TOKENS, {
       r: 0,
       g: 0.34,
       b: 1,
@@ -517,11 +610,24 @@ class PlanEmitter {
       // camada vazia importava invisivel e aba sem filho nao e
       // clicavel nem anima.
       const tabNames = component.variants.map((entry) => entry.name);
+      // Barra de abas quebra em grade que cabe na largura da
+      // variante (3 colunas no mobile): uma linha so espremia o
+      // rotulo e cortava as ultimas abas.
+      const tabColumns = Math.min(3, Math.max(1, tabNames.length));
+      const tabRows = Math.ceil(tabNames.length / tabColumns);
+      const tabWidth = Math.floor(
+        (variantWidth - 16 - (tabColumns - 1) * 8) / tabColumns,
+      );
+      const tabsHeight = tabRows * 48 + 8;
       variant.layers.forEach((layer, layerIndex) => {
         const isTabs = layer.endsWith("/tabs");
         const isPanel = layer.endsWith("/panel");
-        const layerHeight = isTabs ? 56 : isPanel ? height - 72 : height;
-        const layerY = isTabs ? 0 : isPanel ? 64 : 0;
+        const layerHeight = isTabs
+          ? tabsHeight
+          : isPanel
+            ? height - tabsHeight - 8
+            : height;
+        const layerY = isTabs ? 0 : isPanel ? tabsHeight + 8 : 0;
         const layerGuid = this.push(
           this.drawable(
             {
@@ -534,18 +640,22 @@ class PlanEmitter {
           ),
         );
         if (isTabs && isSet) {
-          const tabWidth = Math.floor((variantWidth - 16) / tabNames.length);
           tabNames.forEach((tab, tabIndex) => {
             const active = tab === variant.name;
             const reaction = this.tabReaction(component, variant.name, tab);
+            const column = tabIndex % tabColumns;
+            const row = Math.floor(tabIndex / tabColumns);
             const tabGuid = this.push(
               this.drawable(
                 {
                   ...this.base(`tab/${tab}`, "FRAME", layerGuid, tabIndex),
-                  transform: translation(8 + tabIndex * tabWidth, 8),
+                  transform: translation(
+                    8 + column * (tabWidth + 8),
+                    8 + row * 48,
+                  ),
                   ...(reaction ? { prototypeInteractions: [reaction] } : {}),
                 },
-                tabWidth - 8,
+                tabWidth,
                 40,
                 active ? accent : bg,
               ),
@@ -557,7 +667,7 @@ class PlanEmitter {
               tab,
               8,
               8,
-              tabWidth - 24,
+              tabWidth - 16,
               14,
             );
           });
@@ -705,8 +815,8 @@ class PlanEmitter {
     instances: { component: string }[],
   ): void {
     const width = PAGE_WIDTHS[breakpoint] ?? 1440;
-    const bg = this.tokenColor("color/bg", { r: 1, g: 1, b: 1, a: 1 });
-    const accent = this.tokenColor("color/accent", {
+    const bg = this.boundPaint(BG_TOKENS, { r: 1, g: 1, b: 1, a: 1 });
+    const accent = this.boundPaint(ACCENT_TOKENS, {
       r: 0,
       g: 0.34,
       b: 1,
@@ -739,7 +849,10 @@ class PlanEmitter {
 
     const frame = this.push(
       this.drawable(
-        { ...this.base(plan.route, "FRAME", canvas, 0) },
+        {
+          ...this.base(plan.route, "FRAME", canvas, 0),
+          variableModeBySetMap: this.modeMap(),
+        },
         width,
         frameHeight,
         bg,
@@ -757,6 +870,7 @@ class PlanEmitter {
           {
             ...this.base(control.name, "FRAME", frame, index),
             transform: translation(x, y),
+            variableModeBySetMap: this.modeMap(),
             prototypeInteractions: [control.action],
           },
           controlWidth,
@@ -773,45 +887,14 @@ class PlanEmitter {
         12,
         controlWidth - 24,
         14,
+        { anchorModes: true },
       );
     });
 
+    // Conteudo do plano antes das instancias: texto ligado ao
+    // locale e fill ligado a paleta visiveis no topo da pagina,
+    // nao escondidos abaixo do Playground na prova de clique.
     let y = controlsHeight + 16;
-    instances.forEach((instance, index) => {
-      const refs = this.components.get(instance.component);
-      if (!refs) return;
-      this.push(
-        this.drawable(
-          {
-            ...this.base(
-              instance.component,
-              "INSTANCE",
-              frame,
-              controls.length + index,
-            ),
-            transform: translation(16, y),
-            symbolData: { symbolID: refs.defaultSymbol },
-            ...(refs.propDefId
-              ? {
-                  componentPropAssignments: [
-                    {
-                      defID: refs.propDefId,
-                      value: {
-                        textValue: { characters: refs.defaultVariant },
-                      },
-                    },
-                  ],
-                }
-              : {}),
-          },
-          Math.min(contentWidth, 640),
-          480,
-          bg,
-        ),
-      );
-      y += 496;
-    });
-
     plan.nodes.forEach((node, index) => {
       const fills = (node.fills ?? []).flatMap((fill) => {
         const variableGuid = fill.variable
@@ -821,7 +904,15 @@ class PlanEmitter {
           return [
             {
               type: "SOLID",
-              color: { r: 1, g: 1, b: 1, a: 1 },
+              color: {
+                ...this.tokenColor([fill.variable as string], {
+                  r: 1,
+                  g: 1,
+                  b: 1,
+                  a: 1,
+                }),
+                a: 1,
+              },
               opacity: fill.opacity ?? 1,
               visible: true,
               blendMode: "NORMAL",
@@ -847,13 +938,9 @@ class PlanEmitter {
       const nodeGuid = this.push({
         ...this.drawable(
           {
-            ...this.base(
-              node.name,
-              "FRAME",
-              frame,
-              controls.length + instances.length + index,
-            ),
+            ...this.base(node.name, "FRAME", frame, controls.length + index),
             transform: translation(16, y),
+            variableModeBySetMap: this.modeMap(),
           },
           contentWidth,
           120,
@@ -877,7 +964,7 @@ class PlanEmitter {
                 ?.modes[0] ?? ""
             ] ?? node.name)
           : node.name);
-      const textGuid = this.textNode(
+      this.textNode(
         nodeGuid,
         0,
         `${node.name}/text`,
@@ -886,28 +973,46 @@ class PlanEmitter {
         16,
         contentWidth - 32,
         18,
+        {
+          anchorModes: true,
+          ...(node.text?.stringKey ? { stringKey: node.text.stringKey } : {}),
+        },
       );
-      if (node.text?.stringKey) {
-        const variableGuid = this.collections
-          .get("locale")
-          ?.variableGuids.get(node.text.stringKey);
-        const textNode = this.nodes.find((entry) => entry.guid === textGuid);
-        if (variableGuid && textNode) {
-          textNode.variableConsumptionMap = {
-            entries: [
-              {
-                nodeField: 0,
-                variableField: "TEXT_DATA",
-                variableData: {
-                  value: { alias: { guid: variableGuid } },
-                  dataType: "ALIAS",
-                  resolvedDataType: "STRING",
-                },
-              },
-            ],
-          };
-        }
-      }
+    });
+    instances.forEach((instance, index) => {
+      const refs = this.components.get(instance.component);
+      if (!refs) return;
+      this.push(
+        this.drawable(
+          {
+            ...this.base(
+              instance.component,
+              "INSTANCE",
+              frame,
+              controls.length + plan.nodes.length + index,
+            ),
+            transform: translation(16, y),
+            variableModeBySetMap: this.modeMap(),
+            symbolData: { symbolID: refs.defaultSymbol },
+            ...(refs.propDefId
+              ? {
+                  componentPropAssignments: [
+                    {
+                      defID: refs.propDefId,
+                      value: {
+                        textValue: { characters: refs.defaultVariant },
+                      },
+                    },
+                  ],
+                }
+              : {}),
+          },
+          Math.min(contentWidth, refs.width),
+          480,
+          bg,
+        ),
+      );
+      y += 496;
     });
   }
 }

@@ -123,25 +123,56 @@ function planComponents(site: SiteInput): PlanComponent[] {
 }
 
 function planInteractions(site: SiteInput): Interaction[] {
-  const interactions: Interaction[] = site.animations.map((animation) => ({
-    type: "change-variant",
-    name: animation.name,
-    trigger: animation.trigger,
-    from: animation.from,
-    to: animation.to,
-    animation: "smart-animate",
-    ...(animation.durationMs !== undefined
-      ? { durationMs: animation.durationMs }
-      : {}),
-    ...(animation.easing !== undefined ? { easing: animation.easing } : {}),
-    ...(animation.easing === "spring"
-      ? {
-          limitation:
-            "spring do codigo aproximado por curva no Smart Animate; " +
-            "fisica da mola nao existe no Figma",
-        }
-      : {}),
-  }));
+  // A animacao do codigo descreve a transicao do componente (ex.:
+  // troca de aba do Playground), nao um unico par de variantes:
+  // ela vale pra toda troca entre variantes dele. Emitir so o par
+  // capturado (editor->terminal) deixava as outras variantes sem
+  // reaction — a partir da terminal, graph/game nao trocavam
+  // (segunda prova Figma real, 2026-12-28). O plano expande pro
+  // grafo completo de pares ordenados com o mesmo timing do codigo.
+  const interactions: Interaction[] = [];
+  const seen = new Set<string>();
+  for (const animation of site.animations) {
+    const component = site.components.find(
+      (entry) =>
+        entry.variants.some((variant) => variant.name === animation.from) &&
+        entry.variants.some((variant) => variant.name === animation.to),
+    );
+    const pairs: [string, string][] = component
+      ? component.variants.flatMap((from) =>
+          component.variants
+            .filter((to) => to.name !== from.name)
+            .map((to): [string, string] => [from.name, to.name]),
+        )
+      : [[animation.from, animation.to]];
+    for (const [from, to] of pairs) {
+      const key = `${component?.name ?? ""}:${from}->${to}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      interactions.push({
+        type: "change-variant",
+        name:
+          from === animation.from && to === animation.to
+            ? animation.name
+            : `${animation.name}:${from}->${to}`,
+        trigger: animation.trigger,
+        from,
+        to,
+        animation: "smart-animate",
+        ...(animation.durationMs !== undefined
+          ? { durationMs: animation.durationMs }
+          : {}),
+        ...(animation.easing !== undefined ? { easing: animation.easing } : {}),
+        ...(animation.easing === "spring"
+          ? {
+              limitation:
+                "spring do codigo aproximado por curva no Smart Animate; " +
+                "fisica da mola nao existe no Figma",
+            }
+          : {}),
+      });
+    }
+  }
   interactions.push(
     {
       type: "set-variable-mode",
@@ -388,6 +419,42 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
         fix: "gerar a interacao a partir da animacao do codigo (duracao/easing capturados)",
       },
     );
+  }
+  // Grafo completo de troca: componente com variantes e alguma
+  // interacao de troca precisa de par ordenado pra toda variante
+  // alvo diferente da ativa; grafo parcial e aba morta na variante
+  // sem reaction de saida (segunda prova Figma real, 2026-12-28).
+  for (const component of variantComponents) {
+    const changes = (plan.interactions ?? []).filter(
+      (interaction) =>
+        interaction.type === "change-variant" &&
+        component.variants.some((variant) => variant.name === interaction.from),
+    );
+    if (changes.length === 0) continue;
+    const pairs = new Set(
+      changes.map((interaction) =>
+        interaction.type === "change-variant"
+          ? `${interaction.from}->${interaction.to}`
+          : "",
+      ),
+    );
+    const missing: string[] = [];
+    for (const from of component.variants)
+      for (const to of component.variants)
+        if (from.name !== to.name && !pairs.has(`${from.name}->${to.name}`))
+          missing.push(`${from.name}->${to.name}`);
+    if (missing.length > 0) {
+      fail(
+        "interaction.graph",
+        `${component.name} sem troca de variante pra ${missing.join(", ")}`,
+        {
+          node: component.name,
+          expected: "grafo completo de pares ordenados entre variantes",
+          actual: `faltam ${missing.length} pares: ${missing.join(", ")}`,
+          fix: "expandir a animacao do codigo pra toda troca entre variantes do componente",
+        },
+      );
+    }
   }
   for (const page of plan.pages ?? []) {
     for (const component of plan.components ?? []) {

@@ -316,6 +316,200 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     expect(ownerGuids.size).toBe(owners.length);
   });
 
+  // Regressao da segunda prova Figma real (2026-12-28): editor->
+  // terminal trocou, mas graph/game a partir da variante terminal
+  // nao, porque so a variante de origem tinha reaction.
+  test("toda variante tem reaction em cada aba alvo diferente da ativa", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const set = nodes.find((node) => node.isStateGroup);
+    const variants = nodes.filter(
+      (node) =>
+        node.type === "SYMBOL" &&
+        node.parentIndex.guid.localID === set.guid.localID,
+    );
+    const symbolByVariant = new Map(
+      variants.map((variant) => [
+        variant.variantPropSpecs[0].value,
+        variant.guid,
+      ]),
+    );
+    for (const variant of variants) {
+      const active = variant.variantPropSpecs[0].value;
+      const tabsLayer = nodes.find(
+        (node) =>
+          node.name === "playground/tabs" &&
+          node.parentIndex.guid.localID === variant.guid.localID,
+      );
+      const tabs = nodes.filter(
+        (node) => node.parentIndex?.guid.localID === tabsLayer.guid.localID,
+      );
+      expect(tabs).toHaveLength(playgroundTabs.length);
+      for (const tab of tabs) {
+        const target = tab.name.replace("tab/", "");
+        if (target === active) {
+          expect(tab.prototypeInteractions ?? []).toHaveLength(0);
+          continue;
+        }
+        expect(tab.prototypeInteractions).toHaveLength(1);
+        const action = tab.prototypeInteractions[0].actions[0];
+        expect(action.navigationType).toBe("SWAP_STATE");
+        expect(action.transitionType).toBe("SMART_ANIMATE");
+        expect(action.transitionShouldSmartAnimate).toBe(true);
+        expect(action.transitionDuration).toBeGreaterThan(0);
+        expect(action.easingType).toBeDefined();
+        expect(action.transitionNodeID).toEqual(symbolByVariant.get(target));
+      }
+    }
+  });
+
+  // Regressao da segunda prova: controles theme/locale clicaveis
+  // sem efeito visivel — colecao/mode existiam, mas as superficies
+  // renderizadas nasciam com paint literal sem colorVar e sem
+  // ancora de mode, entao set-variable-mode nao recoloria nada.
+  test("fills e textos renderizados ligados as variaveis palette/locale", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const variableByName = new Map(
+      nodes
+        .filter((node) => node.type === "VARIABLE")
+        .map((node) => [node.name, node.guid]),
+    );
+    const boundTo = (node, variable) =>
+      node.fillPaints?.some(
+        (paint) =>
+          paint.colorVar?.value?.alias?.guid?.localID ===
+          variableByName.get(variable)?.localID,
+      );
+    // Superficies visiveis: paginas, controles, instancias, set,
+    // variantes, camadas e abas — nenhuma com fill solto.
+    const surfaces = nodes.filter((node) =>
+      ["FRAME", "SYMBOL", "INSTANCE"].includes(node.type),
+    );
+    expect(surfaces.length).toBeGreaterThan(0);
+    for (const surface of surfaces) {
+      expect(
+        surface.fillPaints?.some((paint) => paint.colorVar),
+        `${surface.name} sem colorVar`,
+      ).toBe(true);
+    }
+    for (const frame of nodes.filter((node) => node.name === "/"))
+      expect(boundTo(frame, "color/bg")).toBe(true);
+    for (const control of nodes.filter((node) =>
+      node.name.startsWith("control/"),
+    ))
+      if (!control.name.endsWith("/label"))
+        expect(boundTo(control, "color/accent")).toBe(true);
+    // Texto renderizado: fill ligado a color/text em todo TEXT.
+    const texts = nodes.filter((node) => node.type === "TEXT");
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) expect(boundTo(text, "color/text")).toBe(true);
+    // Texto do plano ligado a variavel locale certa, nao qualquer.
+    const heroTexts = nodes.filter((node) => node.name === "hero/root/text");
+    expect(heroTexts).toHaveLength(3);
+    for (const hero of heroTexts) {
+      const entry = hero.variableConsumptionMap.entries[0];
+      expect(entry.variableField).toBe("TEXT_DATA");
+      expect(entry.variableData.value.alias.guid).toEqual(
+        variableByName.get("hero.title"),
+      );
+    }
+    // Ancora de mode (palette+locale) nos nos da pagina: sem ela a
+    // heranca de mode nao e honrada na importacao e o clique de
+    // set-variable-mode nao tem escopo pra recolorir/trocar texto.
+    const sets = nodes.filter((node) => node.type === "VARIABLE_SET");
+    const pageFrames = nodes.filter((node) => node.name === "/");
+    for (const frame of pageFrames) {
+      const entries = frame.variableModeBySetMap?.entries ?? [];
+      expect(entries.map((e) => e.variableSetID.guid.localID).sort()).toEqual(
+        sets.map((set) => set.guid.localID).sort(),
+      );
+      for (const entry of entries) expect(entry.variableModeID).toBeDefined();
+    }
+    for (const instance of nodes.filter((node) => node.type === "INSTANCE"))
+      expect(instance.variableModeBySetMap?.entries).toHaveLength(2);
+    for (const hero of heroTexts)
+      expect(hero.variableModeBySetMap?.entries).toHaveLength(2);
+  });
+
+  // Regressao da segunda prova: abas estouravam/cortavam no mobile
+  // (variante de 640px instanciada em 358px, markdown/pdf/game fora).
+  test("barra de abas cabe no mobile sem cortar aba nem rotulo", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const mobileCanvas = nodes.find(
+      (node) => node.type === "CANVAS" && node.name === "mobile",
+    );
+    const mobileFrame = nodes.find(
+      (node) =>
+        node.name === "/" &&
+        node.parentIndex.guid.localID === mobileCanvas.guid.localID,
+    );
+    const mobileInstances = nodes.filter(
+      (node) =>
+        node.type === "INSTANCE" &&
+        node.parentIndex.guid.localID === mobileFrame.guid.localID,
+    );
+    expect(mobileInstances.length).toBeGreaterThan(0);
+    for (const instance of mobileInstances)
+      expect(instance.transform.m02 + instance.size.x).toBeLessThanOrEqual(
+        mobileFrame.size.x,
+      );
+    const set = nodes.find((node) => node.isStateGroup);
+    const variants = nodes.filter(
+      (node) =>
+        node.type === "SYMBOL" &&
+        node.parentIndex.guid.localID === set.guid.localID,
+    );
+    for (const variant of variants) {
+      // A variante cabe na largura util do mobile: instancia nao
+      // encolhe filho absoluto, entao o desenho nasce responsivo.
+      expect(variant.size.x).toBeLessThanOrEqual(mobileFrame.size.x - 32);
+      const tabsLayer = nodes.find(
+        (node) =>
+          node.name === "playground/tabs" &&
+          node.parentIndex.guid.localID === variant.guid.localID,
+      );
+      expect(tabsLayer.size.x).toBeLessThanOrEqual(variant.size.x);
+      const tabs = nodes.filter(
+        (node) => node.parentIndex?.guid.localID === tabsLayer.guid.localID,
+      );
+      expect(tabs.map((tab) => tab.name).sort()).toEqual(
+        playgroundTabs.map((tab) => `tab/${tab}`).sort(),
+      );
+      for (const tab of tabs) {
+        expect(tab.transform.m02 + tab.size.x).toBeLessThanOrEqual(
+          tabsLayer.size.x,
+        );
+        expect(tab.transform.m12 + tab.size.y).toBeLessThanOrEqual(
+          tabsLayer.size.y,
+        );
+        const label = nodes.find(
+          (node) => node.parentIndex?.guid.localID === tab.guid.localID,
+        );
+        expect(label.transform.m02 + label.size.x).toBeLessThanOrEqual(
+          tab.size.x,
+        );
+        // Rotulo cabe na aba: largura util compativel com o texto
+        // no tamanho de fonte emitido (sem cortar markdown/game).
+        expect(label.size.x).toBeGreaterThanOrEqual(
+          label.textData.characters.length * label.fontSize * 0.55,
+        );
+      }
+      const panel = nodes.find(
+        (node) =>
+          node.name === "playground/panel" &&
+          node.parentIndex.guid.localID === variant.guid.localID,
+      );
+      expect(panel.transform.m12).toBeGreaterThanOrEqual(
+        tabsLayer.transform.m12 + tabsLayer.size.y,
+      );
+      expect(panel.transform.m12 + panel.size.y).toBeLessThanOrEqual(
+        variant.size.y,
+      );
+    }
+  });
+
   test("negativo: plano invalido nao emite .fig", async () => {
     const generatePlanFig = requireGenerate(await loadPlanFig());
     const plan = planGeneration()(siteFixture());
