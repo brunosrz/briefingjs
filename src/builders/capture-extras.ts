@@ -307,6 +307,36 @@ export function signatureDivergence(
   return divergentes;
 }
 
+/**
+ * Imagens cuja identidade mudou entre original e repetida, pelo
+ * src (canvas:<caminho>, chart:<id>, arquivo): "imagens, arvore"
+ * sozinho não dizia se quem redesenhou foi o canvas do estado ou
+ * o raster do gráfico — o flake do playground-jogo (CI #35/#36,
+ * mesmo par de assinaturas do #22) ficou sem dono por isso.
+ */
+export function imageDivergence(
+  original: ScreenSignature,
+  repetida: ScreenSignature,
+): string[] {
+  const porSrc = (imagens: string[]): Map<string, string> => {
+    const mapa = new Map<string, string>();
+    for (const entrada of imagens) {
+      const corte = entrada.lastIndexOf("#");
+      mapa.set(
+        corte >= 0 ? entrada.slice(0, corte) : entrada,
+        corte >= 0 ? entrada.slice(corte + 1) : "",
+      );
+    }
+    return mapa;
+  };
+  const antes = porSrc(original.imagens);
+  const depois = porSrc(repetida.imagens);
+  const mudaram: string[] = [];
+  for (const src of [...new Set([...antes.keys(), ...depois.keys()])].sort())
+    if (antes.get(src) !== depois.get(src)) mudaram.push(src);
+  return mudaram;
+}
+
 // ---------------------------------------------------------------------------
 // Grafo de interação como dado: rota -> rota (links capturados) e
 // rota -> estado (ações declareds). Não executa nada; é o mapa do

@@ -102,6 +102,7 @@ import {
   describeCaptureEvent,
   type EngineInventory,
   type InteractionGraph,
+  imageDivergence,
   inventoryEngine,
   parseSitemapRoutes,
   type ScreenSignature,
@@ -134,6 +135,7 @@ export {
   type DriverDoctor,
   type EngineInventory,
   type InteractionGraph,
+  imageDivergence,
   inventoryEngine,
   parseSitemapRoutes,
   type ScreenSignature,
@@ -1404,6 +1406,30 @@ export const ESPERAR_FONTES = `(async () => {
       () => {},
     ),
   );
+  // face.load() sozinho não garante o subset que o canvas usa:
+  // fonte com unicode-range (Google Fonts) só baixa o arquivo do
+  // subset quando um texto daquela faixa é pedido, e peso sem
+  // face própria (600 num family 400/500/700) resolve pra face
+  // vizinha — o overlay do jogo desenhava com fallback numa
+  // captura e com a fonte real na repetida (flake bimodal do
+  // playground-jogo, CI #35/#36). fonts.load por família/peso/
+  // estilo com amostra latin+latin-ext força o subset certo.
+  const amostra = "AaBbCcDdEeFfGgHh0123456789 çãõéàüÇÃÕÉÀÜ";
+  const combos = new Set();
+  for (const face of faces) {
+    const combo =
+      (face.style || "normal") + " " + (face.weight || "400") +
+      " 16px " + face.family;
+    if (combos.has(combo)) continue;
+    combos.add(combo);
+    if (typeof document.fonts.load !== "function") continue;
+    cargas.push(
+      document.fonts.load(combo, amostra).then(
+        () => {},
+        () => {},
+      ),
+    );
+  }
   const cargasOk = await Promise.race([
     Promise.allSettled(cargas).then(() => true),
     new Promise((r) => setTimeout(() => r(false), 5000)),
@@ -3714,13 +3740,18 @@ export async function captureProduction(
             await paginaRepetida.evaluate(ASSENTAR_PAGINA);
             await paginaRepetida.evaluate(ESPERAR_FONTES);
             await paginaRepetida.evaluate(scriptAssert(setup));
+            // Espelha a original: RESET antes da ação de estado.
+            // Sem ele, menu/popover/foco residual só existia na
+            // repetida — assimetria que a assinatura cobrava como
+            // não-determinismo do site.
+            await paginaRepetida.evaluate(RESET_BASE_STATE);
             if (screen.state) {
               await paginaRepetida.evaluate(scriptAcoes(screen.state));
               // Espelha a captura original: estado pode remontar
               // tema, e painel preguiçoso (xterm/grafo/pdf/jogo)
               // só fica pronto depois das sondas.
               await paginaRepetida.evaluate(scriptAssert(setup));
-            } else await paginaRepetida.evaluate(RESET_BASE_STATE);
+            }
             await paginaRepetida.evaluate(ESPERAR_LESS);
             await paginaRepetida.evaluate(SONDAS_PRONTIDAO);
             await esperarEstabilidade(paginaRepetida, captureEfetiva);
@@ -3739,7 +3770,8 @@ export async function captureProduction(
               const divergencia =
                 `determinismo: repetição divergiu em ${screen.route} (${screen.variantName}): ` +
                 `signature ${signature.hash.slice(0, 12)} != ${assinaturaRepetida.hash.slice(0, 12)} ` +
-                `(diverge: ${signatureDivergence(signature, assinaturaRepetida).join(", ") || "hash"}) ` +
+                `(diverge: ${signatureDivergence(signature, assinaturaRepetida).join(", ") || "hash"}` +
+                `${imageDivergence(signature, assinaturaRepetida).length ? `; imagens: ${imageDivergence(signature, assinaturaRepetida).join(", ")}` : ""}) ` +
                 "— limitação nomeada";
               repeatDivergencias.push(divergencia);
               warnings.push(divergencia);
