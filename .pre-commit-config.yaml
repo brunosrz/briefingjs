@@ -34,6 +34,9 @@ repos:
         entry: node tools/check-raw-typing.mjs
         language: system
         types_or: [ts, tsx, javascript, jsx]
+        # tests/types/ e o arquivo de testes negativos de tipagem:
+        # as diretivas de erro esperado sao o proprio teste.
+        exclude: ^tests/types/
       - id: ruff
         name: ruff (python + SConstruct)
         entry: bash -c 'uvx ruff check SConstruct && uvx ruff format --check SConstruct && if git ls-files "*.py" | grep -q .; then uvx ruff check . && uvx ruff format --check .; fi'

@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+import { planApi, siteFixture } from "./helpers/contract.mjs";
+
+const { planGeneration, validateGenerationPlan } = await planApi();
+
+describe("interacoes e animacoes do codigo", () => {
+  test("troca de aba vira troca de variante com Smart Animate", () => {
+    const plan = planGeneration()(siteFixture());
+    const action = plan.interactions.find(
+      (i) => i.name === "playground-tab-switch",
+    );
+    expect(action.type).toBe("change-variant");
+    expect(action.animation).toBe("smart-animate");
+    expect(action.durationMs).toBe(240);
+    expect(action.easing).toContain("cubic-bezier");
+  });
+
+  test("action troca mode de tema dentro da mesma pagina", () => {
+    const plan = planGeneration()(siteFixture());
+    expect(plan.interactions).toContainEqual(
+      expect.objectContaining({
+        type: "set-variable-mode",
+        collection: "palette",
+      }),
+    );
+  });
+
+  test("action troca mode de idioma dentro da mesma pagina", () => {
+    const plan = planGeneration()(siteFixture());
+    expect(plan.interactions).toContainEqual(
+      expect.objectContaining({
+        type: "set-variable-mode",
+        collection: "locale",
+      }),
+    );
+  });
+
+  test.each([
+    ["motion", "spring", "curva aproximada nomeada"],
+    ["css-transition", "ease-out", "easing capturado"],
+    ["gsap", "power2.out", "easing capturado"],
+  ])(
+    "animacao %s %s traduz com limitacao declarada quando aproxima",
+    (source, easing) => {
+      const fixture = siteFixture({
+        animations: [
+          {
+            name: "a",
+            trigger: "click",
+            from: "editor",
+            to: "terminal",
+            durationMs: 200,
+            easing,
+            source,
+          },
+        ],
+      });
+      const plan = planGeneration()(fixture);
+      const action = plan.interactions.find((i) => i.name === "a");
+      expect(action.durationMs).toBe(200);
+      if (easing === "spring") expect(action.limitation).toBeTruthy();
+    },
+  );
+
+  test("negativo: animacao sem duracao/easing do codigo reprova, nao inventa", () => {
+    const fixture = siteFixture({
+      animations: [
+        { name: "a", trigger: "click", from: "editor", to: "terminal" },
+      ],
+    });
+    const verdict = validateGenerationPlan()(planGeneration()(fixture));
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.map((f) => f.gate)).toContain("animation.timing");
+  });
+
+  test("negativo: troca de variante sem identidade de camada nao promete Smart Animate", () => {
+    const fixture = siteFixture();
+    fixture.components[0].variants[1].layers = ["outra/arvore"];
+    const verdict = validateGenerationPlan()(planGeneration()(fixture));
+    expect(verdict.failures.map((f) => f.gate)).toContain(
+      "animation.smart-animate",
+    );
+  });
+});
