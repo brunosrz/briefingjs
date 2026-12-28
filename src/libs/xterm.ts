@@ -41,12 +41,17 @@ export const xtermHandler: LibHandler<XtermState> = {
     // Viewport only, same budget the emitter applies to a
     // recognized terminal node (18px lines, 13px mono chars):
     // the whole scrollback in HEIGHT grew over the next panel.
-    const maxLines = node.rect?.height
-      ? Math.max(1, Math.floor(node.rect.height / 18))
-      : state.lines.length;
+    const maxLines =
+      node.rect?.height && node.rect?.width
+        ? Math.max(1, Math.floor(node.rect.height / 18))
+        : node.rect
+          ? 0
+          : state.lines.length;
     const maxChars = node.rect?.width
       ? Math.max(8, Math.floor((node.rect.width - 16) / (13 * 0.62)))
-      : Number.POSITIVE_INFINITY;
+      : node.rect
+        ? 0
+        : Number.POSITIVE_INFINITY;
     const visibleLines = state.lines
       .slice(0, maxLines)
       .map((line) => line.slice(0, maxChars));

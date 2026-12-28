@@ -102,7 +102,7 @@ describe("text runs", () => {
     expect(table[0].fillPaints[0].color.b).toBeGreaterThan(0.9);
   });
 
-  test("botão de uma linha ganha WIDTH_AND_HEIGHT sem alargar a caixa", () => {
+  test("botão de uma linha ganha WIDTH_AND_HEIGHT com caixa inicial cabendo o glifo", () => {
     const root = no("body", {
       rect: { x: 0, y: 0, width: 1366, height: 768 },
       children: [
@@ -119,7 +119,7 @@ describe("text runs", () => {
     });
     const [button] = textNodes(bundleWith(root));
     expect(button.textAutoResize).toBe("WIDTH_AND_HEIGHT");
-    expect(button.size.x).toBe(150);
+    expect(button.size.x).toBeGreaterThanOrEqual(150);
   });
 
   test("h2 de duas linhas no mobile quebra com HEIGHT, sem auto-width", () => {

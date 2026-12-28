@@ -4922,6 +4922,37 @@ export function figLayoutMutations(): FigLayoutMutation[] {
         });
       },
     ),
+    make(
+      "zero-box-editor-text",
+      "modelo Monaco inteiro em caixa zero vazando sobre a página",
+      "fig.zeroBoxText",
+      (nodes, reference) => {
+        const guid = (localID: number) => ({ sessionID: 1, localID });
+        nodes.push({
+          guid: guid(86),
+          type: "TEXT",
+          name: "pre.language-typescript",
+          parentIndex: { guid: guid(3), position: "0086" },
+          transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 560 },
+          size: { x: 0, y: 5382 },
+          visible: true,
+          textData: { characters: "resultado.variaveis.claro" },
+          textAutoResize: "HEIGHT",
+          fontName: { family: "Roboto Mono", style: "Regular", postscript: "" },
+          fontSize: 13,
+          lineHeight: { value: 18, units: "PIXELS" },
+          letterSpacing: { value: 0, units: "PIXELS" },
+        });
+        referenceChildren(reference).push({
+          id: "no:pre.language-typescript",
+          tag: "pre",
+          classes: ["language-typescript"],
+          text: "resultado.variaveis.claro",
+          rect: { x: 0, y: 560, width: 0, height: 0 },
+          children: [],
+        });
+      },
+    ),
   ];
 }
 
