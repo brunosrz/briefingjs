@@ -3059,8 +3059,13 @@ export function compareStacks(
       );
   };
 
-  // 1) Chave exata; duplicados desempatam por similaridade/proximidade
-  //    (não pela ordem de varredura nem pelo caminho DOM).
+  // 1) Chave exata; duplicados casam pela ordem dentro do grupo
+  //    (o n-ésimo repetido de um lado é o n-ésimo do outro:
+  //    paradas, badges, cards). Proximidade absoluta não decide:
+  //    conteúdo mais alto numa stack desloca a seção inteira mais
+  //    que o espaçamento entre repetidos, e parear pelo vizinho
+  //    mais perto cruzava os pares inventando falha de cor/x.
+  //    Similaridade só desempata quando a ordem empata.
   const groupByKey = (entries: Entry[]) => {
     const map = new Map<string, Entry[]>();
     for (const entry of entries) {
@@ -3075,15 +3080,15 @@ export function compareStacks(
   for (const [key, aList] of leftGroups) {
     const bList = rightGroups.get(key) ?? [];
     const candidates = aList
-      .flatMap((a) =>
-        bList.map((b) => ({ a, b, score: similarity(a.node, b.node) })),
+      .flatMap((a, ai) =>
+        bList.map((b, bi) => ({
+          a,
+          b,
+          ordem: Math.abs(ai - bi),
+          score: similarity(a.node, b.node),
+        })),
       )
-      .sort(
-        (x, y) =>
-          y.score - x.score ||
-          Math.abs(x.a.node.order - x.b.node.order) -
-            Math.abs(y.a.node.order - y.b.node.order),
-      );
+      .sort((x, y) => x.ordem - y.ordem || y.score - x.score);
     for (const { a, b } of candidates) {
       if (pairedLeft.has(a.node.id) || pairedRight.has(b.node.id)) continue;
       pair(a, b);

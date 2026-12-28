@@ -172,3 +172,60 @@ describe("equivalencia entre stacks por variante", () => {
     expect(report.screens.matched).toBe(4);
   });
 });
+
+describe("equivalencia: duplicados casam por ordem, nao por proximidade", () => {
+  test("deslocamento sistematico maior que o espacamento nao cruza pares", () => {
+    // Paradas da trajetoria: 5 spans identicos (mesma classe, sem
+    // texto) espacados ~108px; conteudo mais alto numa stack
+    // desloca a secao inteira +162px. Parear por proximidade
+    // absoluta cruzava web x briefingjs e inventava falha de
+    // cor/opacity/x; a ordem no grupo e a identidade do repetido.
+    const trilhas = (dy) => ({
+      screens: [
+        {
+          route: "/",
+          size: { name: "mobile", width: 390, height: 844 },
+          themeName: "light",
+          language: "pt-BR",
+          root: {
+            tag: "body",
+            rect: { x: 0, y: 0, width: 390, height: 5000 },
+            children: [
+              {
+                tag: "section",
+                classes: ["secao"],
+                attributes: { id: "trajetoria" },
+                rect: { x: 0, y: 3000 + dy, width: 390, height: 600 },
+                children: [45, 0, 0, 68, 92].map((inicio, i) => ({
+                  tag: "span",
+                  classes: ["parada-trilha"],
+                  styles: {
+                    color: i === 0 ? "rgb(24, 24, 27)" : "rgb(82, 82, 91)",
+                    opacity: i === 0 ? "1" : "0.55",
+                  },
+                  rect: {
+                    x: 33 + (324 * inicio) / 100,
+                    y: 3100 + dy + i * 108,
+                    width: 324 - (324 * inicio) / 100,
+                    height: 6,
+                  },
+                  children: [],
+                })),
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const report = compareApi.compareStacks(trilhas(162), trilhas(0));
+    const fields = report.findings
+      .filter((f) => f.severity === "fail")
+      .map((f) => f.field);
+    expect(fields).not.toContain("style.color");
+    expect(fields).not.toContain("style.opacity");
+    expect(fields).not.toContain("rect.x");
+    expect(fields).not.toContain("rect.width");
+    // O deslocamento real continua reprovando em rect.y.
+    expect(fields).toContain("rect.y");
+  });
+});

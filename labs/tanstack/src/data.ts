@@ -57,7 +57,7 @@ export const projetos = [
     alt: "Logo do hotel",
     badges: ["hotel", "landing-page"],
     texto:
-      "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.",
+      "Projeto de 2022 para o Casa Grande Hotel: design no Figma, primeira versão em WordPress e agora refeito em HTML/CSS responsivo, com SEO completo.",
     href: "https://github.com/brunosrz/hotel",
     stack: "HTML + CSS",
   },
