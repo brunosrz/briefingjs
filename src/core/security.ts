@@ -6,6 +6,8 @@
 // bloqueante configurável: imagem/SVG/fonte sem procedência não
 // entra no Figma como se fosse do projeto.
 
+import { inflateSync } from "node:zlib";
+
 export type SecretKind =
   | "aws-access-key"
   | "github-token"
@@ -391,6 +393,91 @@ export function decodeJpegMetadata(bytes: Uint8Array): string[] {
   return texts;
 }
 
+/**
+ * Chunks de texto do PNG (screenshot e paleta emitidos): tEXt em
+ * latin1, zTXt comprimido, iTXt em UTF-8 (comprimido ou não) e
+ * eXIf. Sem decodificar, segredo em zTXt/iTXt comprimido não
+ * existe nos bytes crus e a varredura chamava o PNG de limpo.
+ * Chunk truncado ou que não infla é ignorado aqui — os bytes crus
+ * dele continuam varridos pela via raw.
+ */
+export function decodePngText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 8 || signature.some((b, i) => bytes[i] !== b))
+    return texts;
+  const u32 = (i: number): number =>
+    (((bytes[i] ?? 0) << 24) |
+      ((bytes[i + 1] ?? 0) << 16) |
+      ((bytes[i + 2] ?? 0) << 8) |
+      (bytes[i + 3] ?? 0)) >>>
+    0;
+  const latin1 = (data: Uint8Array): string =>
+    new TextDecoder("latin1").decode(data);
+  const inflated = (data: Uint8Array): Uint8Array | null => {
+    try {
+      // Teto contra zip bomb em metadado: texto de chunk legítimo
+      // é pequeno; acima disso o chunk não é decodificado.
+      return inflateSync(data, { maxOutputLength: 8 * 1024 * 1024 });
+    } catch {
+      return null;
+    }
+  };
+  let pos = 8;
+  while (pos + 8 <= bytes.length) {
+    const size = u32(pos);
+    if (pos + 12 + size > bytes.length) break;
+    const kind = latin1(bytes.subarray(pos + 4, pos + 8));
+    const data = bytes.subarray(pos + 8, pos + 8 + size);
+    pos += 12 + size;
+    if (kind === "IEND") break;
+    if (kind === "eXIf") {
+      texts.push(latin1(data));
+      for (const label of ["utf-16le", "utf-16be"] as const) {
+        try {
+          texts.push(new TextDecoder(label).decode(data));
+        } catch {
+          // rótulo não suportado: o latin1 já cobre o ASCII.
+        }
+      }
+      continue;
+    }
+    if (kind !== "tEXt" && kind !== "zTXt" && kind !== "iTXt") continue;
+    const keywordEnd = data.indexOf(0);
+    if (keywordEnd < 0) continue;
+    const keyword = latin1(data.subarray(0, keywordEnd));
+    if (kind === "tEXt") {
+      texts.push(`${keyword}: ${latin1(data.subarray(keywordEnd + 1))}`);
+    } else if (kind === "zTXt") {
+      // keyword\0 + método de compressão (0 = deflate) + texto inflado.
+      if (data[keywordEnd + 1] !== 0) continue;
+      const plain = inflated(data.subarray(keywordEnd + 2));
+      if (plain) texts.push(`${keyword}: ${latin1(plain)}`);
+    } else {
+      // iTXt: keyword\0 + flag/método de compressão + idioma\0 +
+      // keyword traduzida\0 + texto UTF-8.
+      const compressionFlag = data[keywordEnd + 1];
+      if (compressionFlag !== 0 && compressionFlag !== 1) continue;
+      if (data[keywordEnd + 2] !== 0) continue;
+      let cursor = keywordEnd + 3;
+      for (let fields = 0; fields < 2; fields++) {
+        const end = data.indexOf(0, cursor);
+        if (end < 0) {
+          cursor = -1;
+          break;
+        }
+        cursor = end + 1;
+      }
+      if (cursor < 0) continue;
+      const raw = data.subarray(cursor);
+      const plain = compressionFlag === 1 ? inflated(raw) : raw;
+      if (plain)
+        texts.push(`${keyword}: ${new TextDecoder("utf-8").decode(plain)}`);
+    }
+  }
+  return texts;
+}
+
 /** Textos decodificados que a varredura sabe extrair sozinha. */
 export function decodedTextsOf(artifact: ArtifactInput): string[] {
   const texts = [...(artifact.decodedTexts ?? [])];
@@ -401,6 +488,8 @@ export function decodedTextsOf(artifact: ArtifactInput): string[] {
     texts.push(...decodePdfText(artifact.content));
   else if (name.endsWith(".jpg") || name.endsWith(".jpeg"))
     texts.push(...decodeJpegMetadata(artifact.content));
+  else if (name.endsWith(".png"))
+    texts.push(...decodePngText(artifact.content));
   return texts;
 }
 

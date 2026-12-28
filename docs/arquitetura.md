@@ -378,5 +378,9 @@ gerados (incluindo binário `.fig` em `scanArtifacts`) e licença
 de asset bloqueando redistribuição sem origem conhecida são da
 metade B (`src/core/security.ts` + emissão); export não pode vazar
 credencial do projeto nem redistribuir asset sem procedência.
-Limitação conhecida: `emitAll` ainda filtra binários antes de
-varrer — item aberto registrado no checklist.
+O `emitAll` varre o conjunto completo emitido em quarentena
+(`assertScannedPaths` confere varrido = emitido), com binário
+decodificado: `.fig` via `readFig`, `.aco` UTF-16BE, PDF Tj/TJ,
+metadado JPG e chunks de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`,
+comprimidos inclusos) — segredo que só existe depois de
+decodificar também bloqueia a promoção.

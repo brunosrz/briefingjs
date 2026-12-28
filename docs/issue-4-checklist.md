@@ -268,9 +268,10 @@ Critério de pronto do comparador (§10):
       (`src/core/security.ts`): AWS, GitHub, PEM, Bearer, senha em
       URL, `.env` vazado, atribuição de segredo, JWT, Stripe, Slack,
       Google API key, npm token; achado sem expor valor; binário
-      (`.fig`) varrido por `scanArtifacts`. [~] `emitAll` ainda filtra
-      `.fig`/`.pdf`/`.aco`/`.jpg` antes de varrer (fora da área desta
-      rodada) — fechar isso é item aberto do emissor.
+      (`.fig`) varrido por `scanArtifacts`. O `emitAll` varre o
+      conjunto completo em quarentena (`assertScannedPaths`:
+      varrido = emitido), com `.fig`/`.pdf`/`.aco`/`.jpg` e chunks
+      de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`) decodificados.
 - [x] Licença bloqueando redistribuição de asset sem origem:
       `checkAssetLicenses` bloqueante por padrão +
       `redistributionGate()`; origem "unknown"/desconhecida não conta;
