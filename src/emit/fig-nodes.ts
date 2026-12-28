@@ -6,12 +6,16 @@
 // (extra no .fig ou expected ausente) é limitação declared, nunca
 // passe disfarçado: o gate só passa com tudo casado e igual.
 
+import type { CaptureNode, ImageKind } from "../core/model.js";
+import { applyLibHandlers } from "../libs/index.js";
 import {
+  asFigNodeChange,
   type FigGuid,
   type FigNodeChange,
   figGuid,
   isJsonObject,
   type JsonObject,
+  toJsonObject,
 } from "../vtypes/index.js";
 
 const isObj = isJsonObject;
@@ -455,8 +459,12 @@ function selectorOf(no: FigNodeChange): string {
     (idBruto && !/^(no|component|frame|screen|token|asset):/.test(idBruto)
       ? idBruto
       : null);
+  // Classes lib-* são sintéticas dos handlers de biblioteca: o
+  // emissor (nodeName) as tira do nome, o expected tira igual.
   const classes = Array.isArray(no.classes)
-    ? no.classes.filter((c): c is string => typeof c === "string")
+    ? no.classes.filter(
+        (c): c is string => typeof c === "string" && !c.startsWith("lib-"),
+      )
     : [];
   return `${tag}${domId ? `#${domId}` : ""}${classes.length ? `.${classes.join(".")}` : ""}`;
 }
@@ -785,6 +793,25 @@ function expectedFromTree(
   const nativeValueControl =
     str(no.tag) === "input" &&
     ["range", "checkbox", "radio", "file", "color"].includes(inputType ?? "");
+  const recognized =
+    (isObj(no.attributes)
+      ? str(no.attributes["data-briefing-reconhecido"])
+      : null) ??
+    (isObj(no.payload) && isObj(no.payload.attributes)
+      ? str(no.payload.attributes["data-briefing-reconhecido"])
+      : null) ??
+    // Modelo de componente no grafo pode perder attributes:
+    // a classe do editor/terminal é a identidade que sobra.
+    (Array.isArray(no.classes) && no.classes.includes("monaco-editor")
+      ? "monaco"
+      : Array.isArray(no.classes) && no.classes.includes("xterm")
+        ? "xterm"
+        : null);
+  // Gráfico/grafo reconhecido com bitmap: o emissor descarta os
+  // filhos (effectiveChildren) porque o raster já traz barras e
+  // rótulos — filho expected aqui seria ausência inventada.
+  const rasterChart =
+    (recognized === "grafico" || recognized === "grafo") && isObj(no.image);
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
@@ -807,38 +834,106 @@ function expectedFromTree(
       isObj(no.attributes) &&
       no.attributes["data-briefing-clone"] !== undefined,
     componentName,
-    children: children.map((filho, i) =>
-      expectedFromTree(
-        filho,
-        componentNames,
-        `${idPrefix}/${i}`,
-        hidden,
-        insideSvg || str(no.tag) === "svg",
-        childTransform(no, filho, children, transform, frameWidth),
-        frameWidth,
-      ),
-    ),
+    children: rasterChart
+      ? []
+      : children.map((filho, i) =>
+          expectedFromTree(
+            filho,
+            componentNames,
+            `${idPrefix}/${i}`,
+            hidden,
+            insideSvg || str(no.tag) === "svg",
+            childTransform(no, filho, children, transform, frameWidth),
+            frameWidth,
+          ),
+        ),
     collapses: componentName !== null,
     insideSvg,
     explicitZ,
     paintZ: explicitZ ?? 0,
     position: styles ? str(styles.position) : null,
     inputType,
-    recognized:
-      (isObj(no.attributes)
-        ? str(no.attributes["data-briefing-reconhecido"])
-        : null) ??
-      (isObj(no.payload) && isObj(no.payload.attributes)
-        ? str(no.payload.attributes["data-briefing-reconhecido"])
-        : null) ??
-      // Modelo de componente no grafo pode perder attributes:
-      // a classe do editor/terminal é a identidade que sobra.
-      (Array.isArray(no.classes) && no.classes.includes("monaco-editor")
-        ? "monaco"
-        : Array.isArray(no.classes) && no.classes.includes("xterm")
-          ? "xterm"
-          : null),
+    recognized,
   };
+}
+
+const IMAGE_KINDS: ReadonlySet<string> = new Set(["png", "jpeg", "gif", "svg"]);
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (!isObj(value)) return {};
+  const record: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value))
+    if (typeof entry === "string") record[key] = entry;
+  return record;
+}
+
+/**
+ * Reference tree node as the CaptureNode the lib handlers consume.
+ * Extra reference fields (domId, component object, payload) ride
+ * along in the spread so identity survives the handler rewrite,
+ * exactly as they survive in the emitter's bundle tree.
+ */
+function captureView(no: FigNodeChange): CaptureNode {
+  const rect = rectOf(no);
+  const image = isObj(no.image) ? no.image : null;
+  const imageKind = str(image?.kind);
+  return {
+    ...no,
+    tag: str(no.tag) ?? "div",
+    classes: Array.isArray(no.classes)
+      ? no.classes.filter((c): c is string => typeof c === "string")
+      : [],
+    styles: stringRecord(stylesOf(no)),
+    attributes: stringRecord(no.attributes),
+    ...(rect.x !== null &&
+    rect.y !== null &&
+    rect.width !== null &&
+    rect.height !== null
+      ? {
+          rect: {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+          },
+        }
+      : {}),
+    ...(Array.isArray(no.constantColors)
+      ? {
+          constantColors: no.constantColors.filter(
+            (c): c is string => typeof c === "string",
+          ),
+        }
+      : {}),
+    ...(image && str(image.src) && str(image.data) && imageKind
+      ? {
+          image: {
+            src: str(image.src) as string,
+            kind: (IMAGE_KINDS.has(imageKind) ? imageKind : "png") as ImageKind,
+            data: str(image.data) as string,
+            ...(num(image.width) !== null
+              ? { width: num(image.width) as number }
+              : {}),
+            ...(num(image.height) !== null
+              ? { height: num(image.height) as number }
+              : {}),
+          },
+        }
+      : {}),
+    children: childrenOfObj(no).map(captureView),
+  };
+}
+
+/**
+ * The emitter rewrites collapsed lib nodes (Monaco/xterm/PDF/graph/
+ * canvas/carousel) through applyLibHandlers before emitting: the
+ * synthetic children ARE the shipped frame. The expected tree must
+ * run the same rewrite, or every handler child lands unmatched
+ * (350 nodes on the html lab) and the nodeMap limitation hides real
+ * mismatches behind handler structure.
+ */
+function handledTree(no: FigNodeChange): FigNodeChange {
+  return asFigNodeChange(toJsonObject(applyLibHandlers(captureView(no)))) ?? no;
 }
 
 interface ExpectedRoots {
@@ -913,7 +1008,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         children: root
           ? [
               expectedFromTree(
-                root,
+                handledTree(root),
                 componentNames,
                 `frame:${route}@${nomeTamanho}/root`,
                 false,
@@ -1022,7 +1117,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         hidden: model?.hidden === true,
         componentName: name,
         children: model
-          ? childrenOfObj(model).map((filho, i, children) =>
+          ? childrenOfObj(handledTree(model)).map((filho, i, children) =>
               expectedFromTree(
                 filho,
                 componentNames,
@@ -1112,6 +1207,23 @@ export interface FigStructuralFinding {
 }
 
 const normText = (t: string) => t.replace(/\s+/g, " ").trim();
+
+// Mirror of the emitter's INLINE_RUN_TAGS (collectTextRuns): these
+// children ship fused into the parent's single TEXT as styled runs,
+// never as fig nodes of their own.
+const INLINE_RUN_TAGS: ReadonlySet<string> = new Set(
+  "span a strong em code small b i u s mark sub sup time abbr cite label".split(
+    " ",
+  ),
+);
+
+function isInlineRunTree(exp: ExpectedNode): boolean {
+  return (
+    exp.tag !== null &&
+    INLINE_RUN_TAGS.has(exp.tag) &&
+    exp.children.every(isInlineRunTree)
+  );
+}
 
 function isRecognizedEditor(exp: ExpectedNode): boolean {
   return (
@@ -1454,6 +1566,52 @@ export function buildFigNodeMap(
           JSON.stringify(text.text),
           `text do .fig divergente do reference em ${exp.figName}`,
         );
+      return;
+    }
+    // Runs inline fundidos: título/parágrafo com span/strong vira
+    // um TEXT só com characterStyleIDs (collectTextRuns do
+    // emissor) — os filhos inline não são nós do .fig. Contá-los
+    // como expected ausente (428 no lab html) escondia ausência
+    // real atrás da fusão; aqui cada texto inline tem que estar
+    // dentro do TEXT embarcado, senão reprova fig.text.
+    const fusedTextNode =
+      fig.type === "TEXT"
+        ? fig
+        : fig.type === "FRAME" &&
+            restantes.length === 1 &&
+            restantes[0]?.type === "TEXT" &&
+            restantes[0].name === exp.figName
+          ? restantes[0]
+          : null;
+    if (
+      fusedTextNode &&
+      exp.children.length > 0 &&
+      exp.children.every(isInlineRunTree)
+    ) {
+      if (fusedTextNode !== fig) {
+        map[fusedTextNode.guid] = exp.id;
+        casados.add(fusedTextNode.guid);
+      }
+      const shipped = normText(fusedTextNode.text ?? "");
+      const inlineTexts: { node: ExpectedNode; text: string }[] = [];
+      const collectInline = (node: ExpectedNode): void => {
+        if (node.hidden) return;
+        if (node.text?.trim()) inlineTexts.push({ node, text: node.text });
+        for (const child of node.children) collectInline(child);
+      };
+      for (const child of exp.children) collectInline(child);
+      if (fusedTextNode !== fig && exp.text?.trim())
+        inlineTexts.push({ node: exp, text: exp.text });
+      for (const { node, text } of inlineTexts)
+        if (!shipped.includes(normText(text)))
+          divergencia(
+            node,
+            fusedTextNode,
+            "fig.text",
+            JSON.stringify(text),
+            JSON.stringify(fusedTextNode.text),
+            `run inline ${node.figName} ausente do TEXT fundido de ${exp.figName} no .fig`,
+          );
       return;
     }
     // Texto direto de nó que não é TEXT (input/textarea com
