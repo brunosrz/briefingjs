@@ -438,6 +438,16 @@ interface ExpectedNode {
   borderSides: string[];
   /** Uniform border promised as the frame stroke. */
   borderUniform: boolean;
+  /**
+   * Corner radii promised (TL/TR/BR/BL), null = unresolvable.
+   * clampToFig: the expected rect is collapsed/unknown (component
+   * model 0×0), so the promise is unclamped and the gate clamps
+   * it by the emitted box instead of by the missing rect.
+   */
+  cornerRadii: {
+    radii: [number, number, number, number];
+    clampToFig: boolean;
+  } | null;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -693,6 +703,70 @@ function expectedBorder(styles: JsonObject | null): {
   return {
     sides: uniform ? [] : sides.map((side) => side.side),
     uniform,
+  };
+}
+
+// Raio por canto que o estilo capturado promete, na mesma regra
+// do emissor (cornerRadiiOf): shorthand 1-4 valores na ordem
+// topo-esquerda/topo-direita/baixo-direita/baixo-esquerda,
+// longhand vencendo, elíptico pelo horizontal, clamp na metade
+// do menor lado. Sem tamanho conhecido e raio em % não há
+// promessa conferível (null), nunca chute. Rect colapsado 0×0
+// (modelo do componente, painel inativo) não é tamanho: clamp
+// por ele prometia 0 e reprovava o raio real do símbolo (99 nós
+// no lab html, 10 no tanstack); a promessa sai sem clamp e o
+// gate clampa pela caixa emitida (clampToFig).
+function expectedCornerRadii(
+  styles: JsonObject | null,
+  width: number | null,
+  height: number | null,
+): {
+  radii: [number, number, number, number];
+  clampToFig: boolean;
+} | null {
+  if (!styles) return { radii: [0, 0, 0, 0], clampToFig: false };
+  const base =
+    width !== null && height !== null && width > 0 && height > 0
+      ? Math.min(width, height)
+      : null;
+  const radiusValueOf = (token: string | undefined): number | null => {
+    if (!token) return 0;
+    const percent = token.trim().match(/^(-?[\d.]+)%$/);
+    if (percent) {
+      if (base === null) return null;
+      return Math.max(0, (Number(percent[1]) / 100) * base);
+    }
+    const value = pxToken(token);
+    return value === null ? 0 : Math.max(0, value);
+  };
+  const horizontal = (str(styles["border-radius"]) ?? "").split("/")[0] ?? "";
+  const tokens = splitStyleSpaces(horizontal.trim());
+  const expanded: (string | undefined)[] =
+    tokens.length === 1
+      ? [tokens[0], tokens[0], tokens[0], tokens[0]]
+      : tokens.length === 2
+        ? [tokens[0], tokens[1], tokens[0], tokens[1]]
+        : tokens.length === 3
+          ? [tokens[0], tokens[1], tokens[2], tokens[1]]
+          : [tokens[0], tokens[1], tokens[2], tokens[3]];
+  const longhands = [
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
+  ] as const;
+  const radii: number[] = [];
+  for (const [index, token] of expanded.entries()) {
+    const longhand = str(styles[longhands[index] ?? ""]);
+    const value = radiusValueOf(
+      longhand ? splitStyleSpaces(longhand.trim())[0] : token,
+    );
+    if (value === null) return null;
+    radii.push(base === null ? value : Math.min(value, base / 2));
+  }
+  return {
+    radii: [radii[0] ?? 0, radii[1] ?? 0, radii[2] ?? 0, radii[3] ?? 0],
+    clampToFig: base === null,
   };
 }
 
@@ -1303,6 +1377,21 @@ function expectedFromTree(
     borderUniform: SVG_SHAPE_TAGS.has(str(no.tag) ?? "")
       ? false
       : expectedBorder(styles).uniform,
+    cornerRadii: (() => {
+      const promised = expectedCornerRadii(styles, rect.width, rect.height);
+      const scale = transform?.scale ?? 1;
+      return promised === null
+        ? null
+        : {
+            radii: promised.radii.map((corner) => corner * scale) as [
+              number,
+              number,
+              number,
+              number,
+            ],
+            clampToFig: promised.clampToFig,
+          };
+    })(),
   };
 }
 
@@ -1478,6 +1567,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
+        cornerRadii: { radii: [0, 0, 0, 0], clampToFig: false },
       });
     }
   } else if (entities.length) {
@@ -1550,6 +1640,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
+        cornerRadii: { radii: [0, 0, 0, 0], clampToFig: false },
       });
     }
   }
@@ -1613,6 +1704,16 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : false,
         borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
         borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
+        cornerRadii: model
+          ? expectedCornerRadii(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : {
+              radii: [0, 0, 0, 0] as [number, number, number, number],
+              clampToFig: false,
+            },
       });
     }
   } else {
@@ -1668,6 +1769,16 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : false,
         borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
         borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
+        cornerRadii: model
+          ? expectedCornerRadii(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : {
+              radii: [0, 0, 0, 0] as [number, number, number, number],
+              clampToFig: false,
+            },
       });
     }
   }
@@ -2021,6 +2132,53 @@ export function buildFigNodeMap(
               : "(sem borda)",
           `${emittedSides.length ? `faixas ${emittedSides.map((side) => `border-${side}`).join(", ")}` : "sem faixas"}${hasStroke ? ", com stroke no frame" : ""}`,
           `borda do .fig diverge do estilo capturado em ${exp.figName}: lado some ou sobra no Figma`,
+        );
+    }
+    // Radius: raio por canto capturado tem que sair por canto no
+    // .fig (aba 7px 7px 0 0 arredondava embaixo lendo o 1º token;
+    // blockquote 0 8px 8px 0 arredondava à esquerda). INSTANCE
+    // herda do símbolo, como nos effects. Rect esperado colapsado
+    // (modelo 0×0) promete sem clamp: clampa pela caixa emitida,
+    // que é o tamanho real do símbolo; os dois colapsados (painel
+    // inativo) não têm caixa pra conferir.
+    const figCollapsed = (fig.width ?? 0) <= 0 || (fig.height ?? 0) <= 0;
+    if (
+      fig.type !== "INSTANCE" &&
+      exp.cornerRadii !== null &&
+      !(exp.cornerRadii.clampToFig && figCollapsed)
+    ) {
+      const emitted: [number, number, number, number] = [
+        num(fig.raw.rectangleTopLeftCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleTopRightCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleBottomRightCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleBottomLeftCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+      ];
+      const figLimit = exp.cornerRadii.clampToFig
+        ? Math.min(fig.width ?? 0, fig.height ?? 0) / 2
+        : Number.POSITIVE_INFINITY;
+      const promised = exp.cornerRadii.radii.map((corner) =>
+        Math.min(corner, figLimit),
+      );
+      if (
+        emitted.some(
+          (corner, index) => Math.abs(corner - (promised[index] ?? 0)) > 0.6,
+        )
+      )
+        divergencia(
+          exp,
+          fig,
+          "fig.radius",
+          `cantos TL/TR/BR/BL ${promised.map((c) => c.toFixed(1)).join("/")}`,
+          `cantos TL/TR/BR/BL ${emitted.map((c) => c.toFixed(1)).join("/")}`,
+          `raio por canto do .fig diverge do estilo capturado em ${exp.figName}: canto arredonda ou achata no Figma`,
         );
     }
     // Icon glyph: a visible SVG shape must be a VECTOR with real
