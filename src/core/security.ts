@@ -320,19 +320,34 @@ function pdfStringsOf(bruto: string): string[] {
     return { text: unescapePdfString(atual), fim: bruto.length };
   };
   let unido = "";
+  // Só entra na união se é operando de Tj/TJ/'/" (logo depois).
+  // Comentário `%...` vale como espaço entre tokens e o array
+  // do TJ não exige kerning entre strings: `[(a) (b)] TJ`,
+  // `[(a) +120 (b)] TJ` e `(a) %x\n Tj` passavam limpos com o
+  // segredo quebrado em duas strings mostradas em sequência.
+  const shownAfter = (fim: number): boolean => {
+    let i = fim + 1;
+    for (;;) {
+      while (i < bruto.length && /\s/.test(bruto[i] ?? "")) i++;
+      if (bruto[i] !== "%") break;
+      while (i < bruto.length && bruto[i] !== "\n" && bruto[i] !== "\r") i++;
+    }
+    const depois = bruto
+      .slice(i, i + 256)
+      .replace(/%[^\n\r]*(?:\r\n|\n|\r|$)/g, " ");
+    return (
+      /^(?:Tj(?![A-Za-z0-9])|'|")/.test(depois) ||
+      /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*(?:\(|<(?!<))/.test(depois) ||
+      /^(?:\(|<(?!<))/.test(depois) ||
+      (unido !== "" && /^\]\s*TJ(?![A-Za-z0-9])/.test(depois))
+    );
+  };
   for (let i = 0; i < bruto.length; i++) {
     const c = bruto[i];
     if (c === "(") {
       const { text, fim } = literal(i);
       strings.push(text);
-      // Só entra na união se é operando de Tj/TJ/'/" (logo depois).
-      const depois = bruto.slice(fim + 1, fim + 24);
-      if (
-        /^\s*(?:Tj|'|")/.test(depois) ||
-        /^\s*-?\d+(?:\.\d+)?\s*(?:\(|<)/.test(depois) ||
-        (unido !== "" && /^\s*\]\s*TJ/.test(depois))
-      )
-        unido += text;
+      if (shownAfter(fim)) unido += text;
       i = fim;
     } else if (c === "<" && bruto[i + 1] !== "<") {
       const fim = bruto.indexOf(">", i);
@@ -355,8 +370,7 @@ function pdfStringsOf(bruto: string): string[] {
             text = decodificado;
           }
           strings.push(text);
-          const depois = bruto.slice(fim + 1, fim + 24);
-          if (/^\s*(?:Tj|'|")/.test(depois)) unido += text;
+          if (shownAfter(fim)) unido += text;
         }
         i = fim;
       }

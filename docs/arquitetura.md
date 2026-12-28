@@ -383,7 +383,9 @@ O `emitAll` varre o conjunto completo emitido em quarentena
 decodificado: `.fig` via `readFig` (mensagem do canvas e entradas
 do contêiner — imagem embutida em `images/<sha1>` decodificada
 como PNG/JPG/GIF/WebP/AVIF/ICO/fonte/SVG pelo conteúdo, `meta.json`
-como texto), `.aco` UTF-16BE, PDF Tj/TJ e streams decodificados
+como texto), `.aco` UTF-16BE, PDF Tj/TJ (array do TJ sem
+kerning entre strings, kerning com sinal e comentário entre
+operando e operador unem o texto mostrado) e streams decodificados
 pelos filtros declarados (Flate/LZW/ASCII85/ASCIIHex/RunLength
 e Crypt Identity como elo da cadeia, cadeia inclusa, chave só
 vale no nível de cima do dicionário — isca aninhada ou em
