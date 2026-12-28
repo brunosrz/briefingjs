@@ -1172,6 +1172,85 @@ function expandShorthand(property: string, value: string): [string, string][] {
     if (/\bitalic\b/.test(value)) expanded.push(["font-style", "italic"]);
     return expanded;
   }
+  if (
+    property === "margin" ||
+    property === "padding" ||
+    property === "gap" ||
+    property === "overflow" ||
+    property === "border-radius" ||
+    property === "place-items"
+  ) {
+    // Shorthand e longhands estão os dois em CSS_PROPERTIES e o
+    // computed do navegador guarda os dois coerentes. Sem expandir,
+    // longhand de regra anterior sobrevivia ao shorthand posterior
+    // (margin-bottom velho com margin novo depois) e o emissor,
+    // que prefere o longhand, pintava o valor velho. Expandir na
+    // ordem da declaração faz shorthand e longhand se vencerem
+    // como no CSS; o shorthand continua capturado.
+    const values = splitTopLevel(value, " ").filter(Boolean);
+    const box = (parts: string[]): [string, string, string, string] => {
+      const [first = "0", second = first, third = first, fourth = second] =
+        parts;
+      return [first, second, third, fourth];
+    };
+    if (property === "margin" || property === "padding") {
+      const [top, right, bottom, left] = box(values);
+      return [
+        [property, value],
+        [`${property}-top`, top],
+        [`${property}-right`, right],
+        [`${property}-bottom`, bottom],
+        [`${property}-left`, left],
+      ];
+    }
+    if (property === "gap") {
+      const [row = "normal", column = row] = values;
+      return [
+        [property, value],
+        ["row-gap", row],
+        ["column-gap", column],
+      ];
+    }
+    if (property === "overflow") {
+      const [x = "visible", y = x] = values;
+      return [
+        [property, value],
+        ["overflow-x", x],
+        ["overflow-y", y],
+      ];
+    }
+    if (property === "place-items") {
+      const [align = "normal", justify = align] = values;
+      return [
+        [property, value],
+        ["align-items", align],
+        ["justify-items", justify],
+      ];
+    }
+    // border-radius: horizontal [/ vertical], cada lista na ordem
+    // topo-esquerda, topo-direita, baixo-direita, baixo-esquerda;
+    // longhand elíptico é "horizontal vertical".
+    const [horizontal = "", vertical] = splitTopLevel(value, "/");
+    const corners = box(splitTopLevel(horizontal, " ").filter(Boolean));
+    const verticalCorners = vertical
+      ? box(splitTopLevel(vertical, " ").filter(Boolean))
+      : null;
+    const names = [
+      "border-top-left-radius",
+      "border-top-right-radius",
+      "border-bottom-right-radius",
+      "border-bottom-left-radius",
+    ];
+    return [
+      [property, value],
+      ...names.map((name, index): [string, string] => [
+        name,
+        verticalCorners
+          ? `${corners[index]} ${verticalCorners[index]}`
+          : (corners[index] ?? "0"),
+      ]),
+    ];
+  }
   if (property === "transition" || property === "animation") {
     // Movimento nos labs é declarado só no shorthand; sem expandir,
     // a cascata sem navegador descartava (shorthand fora de
