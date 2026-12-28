@@ -339,11 +339,11 @@ export const FIG_SCHEMA: KiwiSchema = {
       "PrototypeStartingPoint",
       "name:string=1 description:string=2 position:string=3",
     ),
-    // Binding de texto: variableConsumptionMap=307 no no, entrada
-    // com variableField=TEXT_DATA (11), alias pra variavel STRING e
-    // nodeField = id do campo do no que segura o valor (textData=42;
-    // com 0 o Figma ignora o binding — prova real 2026-12-28, tema
-    // trocou e idioma nao). Reaction no formato do Figma:
+    // Binding de texto: parameterConsumptionMap=445 no no (experimento
+    // nativo baixado 2026-12-28: chip titulo aparece), entrada SEM
+    // nodeField, variableField=TEXT_DATA (11), alias pra variavel
+    // STRING. variableConsumptionMap=307 era o mapa errado e o chip
+    // nao aparecia. Reaction no formato do Figma:
     // isDeleted=false e stateManagementVersion=1 presentes.
     messageDefinition(
       "VariableDataMapEntry",
@@ -409,7 +409,8 @@ export const FIG_SCHEMA: KiwiSchema = {
         "componentPropDefs:ComponentPropDef[]=266",
         "componentPropRefs:ComponentPropRef[]=267",
         "componentPropAssignments:ComponentPropAssignment[]=268",
-        "variableConsumptionMap:VariableDataMap=307",
+        "variableConsumptionMap:VariableDataMap=307 parameterConsumptionMap:VariableDataMap=445",
+        "version:string=171 userFacingVersion:string=399 sharedSymbolVersion:string=126 isCollectionExtendable:bool=385",
         "variantPropSpecs:VariantPropSpec[]=483",
         "textExplicitLayoutVersion:uint=396 autoRename:bool=14",
         "stackCounterAlignContent:StackCounterAlignContent=343",
@@ -6438,6 +6439,10 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       parentIndex: { guid: internalGuid, position: siblingPosition(0) },
       type: "VARIABLE_SET",
       name: "Theme",
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      isCollectionExtendable: true,
       sortPosition: siblingPosition(0),
       variableSetModes: [
         { id: lightMode, name: "Claro", sortPosition: siblingPosition(0) },
@@ -6471,6 +6476,9 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         },
         type: "VARIABLE",
         name: name.replace(/^--/, ""),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
         sortPosition: siblingPosition(index + 1),
         variableSetID: { guid: guidOf(1, collectionLocal) },
         variableResolvedType: isColor ? "COLOR" : "STRING",

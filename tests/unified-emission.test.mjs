@@ -262,6 +262,29 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
+  test("set/variantes/variaveis com campos nativos de versao", async () => {
+    // Experimento nativo 2026-12-28: set e variavel com
+    // isPublishable/version/userFacingVersion, set com
+    // isCollectionExtendable, simbolo com sharedSymbolVersion.
+    const nodes = await unifiedFig();
+    const set = nodes.find((n) => n.isStateGroup);
+    expect(set.version).toBeDefined();
+    expect(set.userFacingVersion).toBeDefined();
+    for (const symbol of nodes.filter((n) => n.variantPropSpecs?.length)) {
+      expect(symbol.sharedSymbolVersion).toBeDefined();
+      expect(symbol.userFacingVersion).toBeDefined();
+    }
+    for (const variableSet of nodes.filter((n) => n.type === "VARIABLE_SET")) {
+      expect(variableSet.isPublishable).toBe(true);
+      expect(variableSet.isCollectionExtendable).toBe(true);
+      expect(variableSet.version).toBeDefined();
+    }
+    for (const variable of nodes.filter((n) => n.type === "VARIABLE")) {
+      expect(variable.isPublishable).toBe(true);
+      expect(variable.version).toBeDefined();
+    }
+  });
+
   test("tema sem ancora, Escuro inicial, reaction nos botoes reais", async () => {
     const nodes = await unifiedFig();
     for (const entry of nodes)
@@ -300,18 +323,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       (n) =>
         n.type === "TEXT" &&
         n.textData?.characters === "Software util." &&
-        n.variableConsumptionMap?.entries?.length,
+        n.parameterConsumptionMap?.entries?.length,
     );
     expect(bound.length).toBeGreaterThan(0);
-    // Regressao Figma real 2026-12-28 (head 816809e): tema clicou
-    // escuro->claro, mas EN nao trocou texto. O nodeField da
-    // entrada e o id do campo do no que segura o valor ligado
-    // (textData=42 no NodeChange); com 0 o Figma ignora o binding.
+    // Experimento nativo baixado 2026-12-28 (chip titulo aparece):
+    // binding de texto e parameterConsumptionMap=445, entrada SEM
+    // nodeField. variableConsumptionMap=307 era o mapa errado.
     for (const entry of nodes.flatMap(
-      (n) => n.variableConsumptionMap?.entries ?? [],
+      (n) => n.parameterConsumptionMap?.entries ?? [],
     )) {
       expect(entry.variableField).toBe("TEXT_DATA");
-      expect(entry.nodeField).toBe(42);
+      expect(entry.nodeField).toBeUndefined();
     }
     // Nome de variavel locale vinha do caminho DOM com [0]/[1]
     // (ex.: topo-inner[0]/a[0]); nome de token do Figma nao aceita
@@ -404,9 +426,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         String(n.textData?.characters ?? "").includes("software"),
     );
     expect(title).toBeDefined();
-    const entry = title.variableConsumptionMap?.entries?.[0];
+    const entry = title.parameterConsumptionMap?.entries?.[0];
     expect(entry).toBeDefined();
-    expect(entry.nodeField).toBe(42);
+    expect(entry.nodeField).toBeUndefined();
     const variable = nodes.find(
       (n) =>
         n.type === "VARIABLE" &&

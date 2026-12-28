@@ -56,8 +56,10 @@ descoberta. Correção na raiz, em três peças:
   `NavigationType.SWAP_STATE=3`,
   `ConnectionType.SET_VARIABLE_MODE=8` com `targetVariableSetID=27` e
   `targetVariableModeID=28`). Binding de texto é
-  `variableConsumptionMap=307`, entrada com
-  `variableField=TEXT_DATA (11)` e alias pra variável `STRING`.
+  `parameterConsumptionMap=445`, entrada sem `nodeField`, com
+  `variableField=TEXT_DATA (11)` e alias pra variável `STRING`
+  (experimento nativo baixado 2026-12-28, chip `titulo` aparece;
+  `variableConsumptionMap=307` era o mapa errado).
 - `src/emit/plan-fig.ts` (`generatePlanFig`) emite o plano: coleções
   `palette`/`locale` com modes, component set com variante por aba e
   identidade de camada, instâncias com
@@ -207,9 +209,13 @@ descoberta. Correção na raiz, em três peças:
   têm ids confirmados em schema extraído, mas montagem e unidade de
   `transitionDuration` (emitimos segundos) não foram provadas em
   escrita conferida no Figma real; no binding de texto, a escolha
-  entre `variableConsumptionMap=307` e
-  `parameterConsumptionMap=445` segue sem confirmação em fonte
-  lida (emitimos 307; `nodeField=42` corrigido acima); a cópia de
+  entre os mapas foi resolvida pelo experimento nativo
+  2026-12-28: binding de texto é `parameterConsumptionMap=445`
+  sem `nodeField`; set/variável nativos trazem
+  `isPublishable`/`version`/`userFacingVersion`, set
+  `isCollectionExtendable=385`, símbolo `sharedSymbolVersion=126`
+  — emitidos. Segundo mode segue Professional: EN pode seguir
+  travado no Starter mesmo com binding certo; a cópia de
   `componentPropDefs` com `parentPropDefId` dentro de cada variante,
   vista em kits reais, ainda não é emitida. Cada uma dessas é gate
   de prova no Figma real ou extração de fixture pública, não id

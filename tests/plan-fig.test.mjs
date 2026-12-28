@@ -56,7 +56,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     expect(fieldIds.get("componentPropDefs")).toBe(266);
     expect(fieldIds.get("componentPropRefs")).toBe(267);
     expect(fieldIds.get("componentPropAssignments")).toBe(268);
-    expect(fieldIds.get("variableConsumptionMap")).toBe(307);
+    expect(fieldIds.get("parameterConsumptionMap")).toBe(445);
     expect(fieldIds.get("variantPropSpecs")).toBe(483);
     expect(fieldIds.get("prototypeStartingPoint")).toBe(249);
     expect(fieldIds.get("prototypeStartNodeID")).toBe(140);
@@ -246,10 +246,10 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     );
     expect(stringVariables.length).toBeGreaterThan(0);
     const bound = nodes.filter(
-      (node) => node.variableConsumptionMap?.entries?.length,
+      (node) => node.parameterConsumptionMap?.entries?.length,
     );
     expect(bound.length).toBeGreaterThan(0);
-    const entry = bound[0].variableConsumptionMap.entries[0];
+    const entry = bound[0].parameterConsumptionMap.entries[0];
     expect(entry.variableField).toBe("TEXT_DATA");
     expect(entry.variableData.value.alias.guid).toBeDefined();
     expect(entry.variableData.resolvedDataType).toBe("STRING");
@@ -484,7 +484,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     const heroTexts = nodes.filter((node) => node.name === "hero/root/text");
     expect(heroTexts).toHaveLength(3);
     for (const hero of heroTexts) {
-      const entry = hero.variableConsumptionMap.entries[0];
+      const entry = hero.parameterConsumptionMap.entries[0];
       expect(entry.variableField).toBe("TEXT_DATA");
       // Nome emitido sanitizado (hero.title -> hero-title): ponto
       // nao e caractere de nome de variavel do Figma.

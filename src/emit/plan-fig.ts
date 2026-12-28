@@ -403,10 +403,9 @@ class PlanEmitter {
       ],
       ...(localeGuid
         ? {
-            variableConsumptionMap: {
+            parameterConsumptionMap: {
               entries: [
                 {
-                  nodeField: 42,
                   variableField: "TEXT_DATA",
                   variableData: {
                     value: { alias: { guid: localeGuid } },
@@ -659,6 +658,10 @@ class PlanEmitter {
       parentIndex: { guid: parent, position: position(index) },
       type: "VARIABLE_SET",
       name: collection.name,
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      isCollectionExtendable: true,
       sortPosition: position(index),
       variableSetModes: collection.modes.map((mode, modeIndex) => ({
         id: modeGuids.get(mode) as Guid,
@@ -700,6 +703,9 @@ class PlanEmitter {
         },
         type: "VARIABLE",
         name: figVariableName(variable.name),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
         sortPosition: position(variableIndex),
         variableSetID: { guid: setGuid },
         variableResolvedType: resolved,
@@ -759,6 +765,8 @@ class PlanEmitter {
             isStateGroup: true,
             isPublishable: true,
             isSymbolPublishable: true,
+            version: "1:1",
+            userFacingVersion: "1:1",
             transform: translation(origin.x, origin.y),
             componentPropDefs: [variantPropDef(propDefId, property.name)],
             stateGroupPropertyValueOrders: [
@@ -792,6 +800,8 @@ class PlanEmitter {
             ),
             isSymbolPublishable: true,
             isPublishable: true,
+            userFacingVersion: "1:1",
+            sharedSymbolVersion: "1:1",
             ...(isSet && refs.propDefId
               ? {
                   variantPropSpecs: [
@@ -1333,6 +1343,10 @@ function mergePlanMechanics(
       },
       type: "VARIABLE_SET",
       name: "locale",
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      isCollectionExtendable: true,
       sortPosition: position(1),
       variableSetModes: localeCollection.modes.map((mode, index) => ({
         id: localeModeGuids.get(mode) as Guid,
@@ -1371,6 +1385,9 @@ function mergePlanMechanics(
         },
         type: "VARIABLE",
         name: figVariableName(variable.name),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
         sortPosition: position(index),
         variableSetID: { guid: localeSetGuid as Guid },
         variableResolvedType: "STRING",
@@ -1448,6 +1465,9 @@ function mergePlanMechanics(
         name: figVariableName(
           `${parts[0]?.name ?? "locale"}-combinada-${combinedCount}`,
         ),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
         sortPosition: position(
           localeCollection.variables.length + combinedCount,
         ),
@@ -1497,10 +1517,9 @@ function mergePlanMechanics(
         }
       }
       if (!variableGuid) continue;
-      node.variableConsumptionMap = {
+      node.parameterConsumptionMap = {
         entries: [
           {
-            nodeField: 42,
             variableField: "TEXT_DATA",
             variableData: {
               value: { alias: { guid: variableGuid } },
@@ -1600,6 +1619,8 @@ function mergePlanMechanics(
       };
       group.isSymbolPublishable = true;
       group.isPublishable = true;
+      group.version = "1:1";
+      group.userFacingVersion = "1:1";
       nodes.push(group);
       // Empurra o que estava abaixo do simbolo na pagina: o set
       // empilhado e mais alto que o simbolo unico.
@@ -1669,6 +1690,8 @@ function mergePlanMechanics(
           y: variantHeights[variantIndex] as number,
         };
         variantSymbol.variantPropSpecs = [{ propDefId, value: variantName }];
+        variantSymbol.userFacingVersion = "1:1";
+        variantSymbol.sharedSymbolVersion = "1:1";
         variantSymbols.push(variantSymbol);
 
         // Painel da aba visivel com a geometria do painel modelo;
