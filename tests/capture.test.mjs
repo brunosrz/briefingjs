@@ -31,6 +31,7 @@ import {
   discoverRoutes,
   ESPERAR_FONTES,
   extractLinksFromHtml,
+  imageDivergence,
   inventoryEngine,
   normalizeRoute,
   parseSitemapRoutes,
@@ -567,6 +568,14 @@ describe("determinismo (canonicalização/hash/signature)", () => {
     expect(
       signatureDivergence(screenSignature(base), screenSignature(base)),
     ).toEqual([]);
+    // E nomeia a imagem dona da divergência (canvas × chart ×
+    // arquivo), não só a parte "imagens".
+    expect(
+      imageDivergence(screenSignature(base), screenSignature(canvasMudou)),
+    ).toEqual(["canvas:1"]);
+    expect(
+      imageDivergence(screenSignature(base), screenSignature(base)),
+    ).toEqual([]);
   });
 
   test("fonte travada não pendura assentar/pré-carregar (teto no fonts.ready)", async () => {
@@ -584,10 +593,30 @@ describe("determinismo (canonicalização/hash/signature)", () => {
       return setTimeout(fn, 0);
     };
     const nunca = new Promise(() => {});
+    const combosPedidos = [];
     const documentFalso = {
       fonts: Object.assign(
-        [{ load: () => nunca }, { load: () => Promise.resolve() }],
-        { ready: nunca },
+        [
+          {
+            load: () => nunca,
+            family: '"JetBrains Mono"',
+            weight: "700",
+            style: "normal",
+          },
+          {
+            load: () => Promise.resolve(),
+            family: '"JetBrains Mono"',
+            weight: "500",
+            style: "normal",
+          },
+        ],
+        {
+          ready: nunca,
+          load: (combo, amostra) => {
+            combosPedidos.push([combo, amostra]);
+            return Promise.resolve([]);
+          },
+        },
       ),
       documentElement: { scrollHeight: 100 },
     };
@@ -600,6 +629,13 @@ describe("determinismo (canonicalização/hash/signature)", () => {
       );
     const fontes = await rodar(ESPERAR_FONTES);
     expect(fontes).toEqual({ total: 2, carregadas: 1, completo: false });
+    // Preload por família/peso com amostra: força o subset
+    // unicode-range que o canvas usa (face.load sozinho não).
+    expect(combosPedidos.map(([combo]) => combo)).toEqual([
+      'normal 700 16px "JetBrains Mono"',
+      'normal 500 16px "JetBrains Mono"',
+    ]);
+    expect(combosPedidos[0][1]).toContain("ç");
     await rodar(ASSENTAR_PAGINA);
     // Todo teto pedido é finito e nenhum passa de 5s.
     expect(tetos.length).toBeGreaterThan(0);
