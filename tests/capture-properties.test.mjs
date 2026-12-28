@@ -215,6 +215,49 @@ describe("capture properties equivalence", () => {
     expect(c["overflow-y"]).toBe("hidden");
   });
 
+  test("shorthand border expande pros lados e vence longhand anterior", () => {
+    // border/border-width/style/color expandiam só pro genérico;
+    // o emissor e o gate fig.border preferem o longhand do lado,
+    // então border-bottom de regra anterior sobrevivia a um
+    // border posterior e border: 0 não apagava o lado declarado.
+    // O computed do navegador guarda genérico e lados coerentes.
+    const rules = parseCss(`
+      .a { border-bottom: 2px solid red; }
+      .a { border: 1px solid blue; }
+      .b { border-top: 3px dashed red; border: 0; }
+      .c { border-left-width: 9px; border-left-style: solid; border-left-color: red; }
+      .c { border-width: 1px 2px; border-style: solid; border-color: blue; }
+      .d { border: 1px solid blue; border-bottom: 2px dashed red; }
+      .e { border-bottom: 2px solid red; border: solid green; }
+    `);
+    const stylesOf = (className) =>
+      computeStyles(
+        { tag: "div", classes: [className], attributes: {} },
+        rules,
+        {},
+        {},
+        {},
+      );
+    const a = stylesOf("a");
+    expect(a["border-bottom-width"]).toBe("1px");
+    expect(a["border-bottom-color"]).toBe("blue");
+    expect(a["border-top-width"]).toBe("1px");
+    const b = stylesOf("b");
+    expect(b["border-top-width"]).toBe("0px");
+    expect(b["border-top-style"]).toBe("none");
+    const c = stylesOf("c");
+    expect(c["border-left-width"]).toBe("2px");
+    expect(c["border-left-color"]).toBe("blue");
+    expect(c["border-top-width"]).toBe("1px");
+    // Lado posterior continua vencendo o shorthand geral.
+    const d = stylesOf("d");
+    expect(d["border-bottom-width"]).toBe("2px");
+    expect(d["border-bottom-style"]).toBe("dashed");
+    expect(d["border-top-width"]).toBe("1px");
+    // Largura omitida no shorthand volta ao padrão (medium).
+    expect(stylesOf("e")["border-bottom-width"]).toBe("medium");
+  });
+
   test("extratores não mantêm lista extra divergente", () => {
     const browser = readFileSync("src/capture/browser.ts", "utf8");
     const nitro = readFileSync("src/builders/nitro.ts", "utf8");
