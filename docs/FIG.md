@@ -88,7 +88,21 @@ descoberta. Correção na raiz, em três peças:
   com paint ligado via `colorVar` e âncora `variableModeBySetMap`
   das coleções palette/locale nos nós da página, e a variante nasce
   na largura útil do mobile com a barra de abas em grade que cabe.
-  Reimportar e clicar é a prova que decide, não o round-trip.
+  A terceira prova real (2026-12-28) confirmou abas em cadeia
+  (editor→terminal→graph→game) e mobile cabendo, mas theme dark e
+  locale en seguiram sem efeito visível: a âncora era a causa. A
+  doc oficial do Figma (variable modes in prototypes) diz que a
+  action set-variable-mode muda o mode da **página** e só alcança
+  objetos com mode **Auto**; mode explícito num objeto continua
+  valendo pra ele e pros filhos, vencendo a action. Ancorar todo
+  nó da página no primeiro mode anulava o clique. Correção na
+  raiz: emissão do plano sem `variableModeBySetMap` em nenhum nó
+  (página Auto, mode inicial = primeiro da coleção), com regressão
+  em `tests/plan-fig.test.mjs` afirmando ausência de âncora e
+  action apontando pro guid exato da coleção/mode definidos. A
+  âncora da emissão antiga segue certa no modelo dela (tela fixa
+  por tema, sem action). Reimportar e clicar é a prova que
+  decide, não o round-trip.
   Corroboração independente: o FigCraft
   (storytold/figcraft, MIT/Apache-2.0, clean-room declarado) escreve
   `.fig` com os mesmos ids (225/226/238/266/267/268/483).

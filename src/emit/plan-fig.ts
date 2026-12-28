@@ -284,26 +284,6 @@ class PlanEmitter {
     };
   }
 
-  // Ancora de mode das duas colecoes no no da pagina: heranca de
-  // mode do ancestral nao e honrada na importacao (licao da
-  // emissao antiga), e sem ancora o set-variable-mode nao tem
-  // escopo pra recolorir/trocar o texto renderizado.
-  private modeMap(): FigNodeChange {
-    const entries: FigNodeChange[] = [];
-    for (const collection of this.plan?.variables ?? []) {
-      const refs = this.collections.get(collection.name);
-      const firstMode = collection.modes[0];
-      const modeGuid =
-        firstMode !== undefined ? refs?.modeGuids.get(firstMode) : undefined;
-      if (!refs || !modeGuid) continue;
-      entries.push({
-        variableSetID: { guid: refs.setGuid },
-        variableModeID: modeGuid,
-      });
-    }
-    return { entries };
-  }
-
   private textNode(
     parent: Guid,
     index: number,
@@ -313,7 +293,7 @@ class PlanEmitter {
     y: number,
     width: number,
     fontSize = 16,
-    options: { stringKey?: string; anchorModes?: boolean } = {},
+    options: { stringKey?: string } = {},
   ): Guid {
     const localeGuid = options.stringKey
       ? this.collections.get("locale")?.variableGuids.get(options.stringKey)
@@ -325,7 +305,6 @@ class PlanEmitter {
       fillPaints: [
         this.boundPaint(TEXT_TOKENS, { r: 0.06, g: 0.08, b: 0.09, a: 1 }),
       ],
-      ...(options.anchorModes ? { variableModeBySetMap: this.modeMap() } : {}),
       ...(localeGuid
         ? {
             variableConsumptionMap: {
@@ -788,6 +767,13 @@ class PlanEmitter {
     }
   }
 
+  // Sem variableModeBySetMap em nenhum no da pagina: a action
+  // set-variable-mode muda o mode da pagina e so alcanca objeto
+  // com mode Auto; mode explicito no objeto vence a action pra ele
+  // e pros filhos (doc oficial Figma, variable modes in
+  // prototypes). Ancorar a pagina no primeiro mode anulava o
+  // clique de theme/locale na terceira prova real (2026-12-28).
+  // Mode inicial e o primeiro da colecao (light/pt-BR).
   private setModeAction(
     collection: "palette" | "locale",
     mode: string,
@@ -851,7 +837,6 @@ class PlanEmitter {
       this.drawable(
         {
           ...this.base(plan.route, "FRAME", canvas, 0),
-          variableModeBySetMap: this.modeMap(),
         },
         width,
         frameHeight,
@@ -870,7 +855,6 @@ class PlanEmitter {
           {
             ...this.base(control.name, "FRAME", frame, index),
             transform: translation(x, y),
-            variableModeBySetMap: this.modeMap(),
             prototypeInteractions: [control.action],
           },
           controlWidth,
@@ -887,7 +871,6 @@ class PlanEmitter {
         12,
         controlWidth - 24,
         14,
-        { anchorModes: true },
       );
     });
 
@@ -940,7 +923,6 @@ class PlanEmitter {
           {
             ...this.base(node.name, "FRAME", frame, controls.length + index),
             transform: translation(16, y),
-            variableModeBySetMap: this.modeMap(),
           },
           contentWidth,
           120,
@@ -974,7 +956,6 @@ class PlanEmitter {
         contentWidth - 32,
         18,
         {
-          anchorModes: true,
           ...(node.text?.stringKey ? { stringKey: node.text.stringKey } : {}),
         },
       );
@@ -992,7 +973,6 @@ class PlanEmitter {
               controls.length + plan.nodes.length + index,
             ),
             transform: translation(16, y),
-            variableModeBySetMap: this.modeMap(),
             symbolData: { symbolID: refs.defaultSymbol },
             ...(refs.propDefId
               ? {

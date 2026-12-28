@@ -365,8 +365,8 @@ describe("emissao .fig do plano componentes-primeiro", () => {
 
   // Regressao da segunda prova: controles theme/locale clicaveis
   // sem efeito visivel — colecao/mode existiam, mas as superficies
-  // renderizadas nasciam com paint literal sem colorVar e sem
-  // ancora de mode, entao set-variable-mode nao recoloria nada.
+  // renderizadas nasciam com paint literal sem colorVar, entao
+  // set-variable-mode nao recoloria nada.
   test("fills e textos renderizados ligados as variaveis palette/locale", async () => {
     const { mensagem } = await emitFixture();
     const nodes = nodesOf(mensagem);
@@ -414,22 +414,44 @@ describe("emissao .fig do plano componentes-primeiro", () => {
         variableByName.get("hero.title"),
       );
     }
-    // Ancora de mode (palette+locale) nos nos da pagina: sem ela a
-    // heranca de mode nao e honrada na importacao e o clique de
-    // set-variable-mode nao tem escopo pra recolorir/trocar texto.
+    // Regressao da terceira prova: theme dark/locale en sem efeito
+    // na apresentacao. A doc oficial do Figma diz que a action
+    // set-variable-mode muda o mode da PAGINA e so alcanca objetos
+    // com mode Auto; mode explicito (variableModeBySetMap) num objeto
+    // continua valendo pra ele e pros filhos, vencendo a action.
+    // Ancorar todo no da pagina no primeiro mode (correcao da
+    // segunda prova) era exatamente o que anulava o clique: pagina
+    // do plano nasce Auto, sem ancora, e o mode inicial e o
+    // primeiro mode da colecao (light/pt-BR).
+    for (const node of nodes)
+      expect(
+        node.variableModeBySetMap,
+        `${node.name} com mode explicito vence o set-variable-mode`,
+      ).toBeUndefined();
     const sets = nodes.filter((node) => node.type === "VARIABLE_SET");
-    const pageFrames = nodes.filter((node) => node.name === "/");
-    for (const frame of pageFrames) {
-      const entries = frame.variableModeBySetMap?.entries ?? [];
-      expect(entries.map((e) => e.variableSetID.guid.localID).sort()).toEqual(
-        sets.map((set) => set.guid.localID).sort(),
+    expect(sets.map((set) => set.name).sort()).toEqual(["locale", "palette"]);
+    for (const set of sets) {
+      const modes = set.variableSetModes.map((mode) => mode.name);
+      expect(modes).toEqual(
+        set.name === "palette" ? ["light", "dark"] : ["pt-BR", "en"],
       );
-      for (const entry of entries) expect(entry.variableModeID).toBeDefined();
+      // Action de cada controle aponta pra colecao e pro mode
+      // definidos (guid identico), nao pra id divergente.
+      for (const mode of set.variableSetModes) {
+        const actions = nodes.flatMap((node) =>
+          (node.prototypeInteractions ?? []).flatMap(
+            (interaction) => interaction.actions,
+          ),
+        );
+        const matching = actions.filter(
+          (action) =>
+            action.connectionType === "SET_VARIABLE_MODE" &&
+            action.targetVariableSetID.guid.localID === set.guid.localID &&
+            action.targetVariableModeID.localID === mode.id.localID,
+        );
+        expect(matching.length).toBeGreaterThan(0);
+      }
     }
-    for (const instance of nodes.filter((node) => node.type === "INSTANCE"))
-      expect(instance.variableModeBySetMap?.entries).toHaveLength(2);
-    for (const hero of heroTexts)
-      expect(hero.variableModeBySetMap?.entries).toHaveLength(2);
   });
 
   // Regressao da segunda prova: abas estouravam/cortavam no mobile
