@@ -40,10 +40,9 @@ estimativas precisam ser tratados como modo degradado.
 O repositório tem labs HTML e React/TanStack, CLI, captura, builders,
 emissão Figma, relatórios e gates de comparação e segurança. Há uma
 prova histórica de importação no Figma, mas ela não comprova que cada
-emissão atual esteja visualmente fiel. O
-[relatório de comparação gerado](export/tanstack/compare-report.md)
-registra limitações atuais no casamento estrutural do `.fig` e na prova
-de importação desta emissão.
+emissão atual esteja visualmente fiel. Os limites conhecidos estão em
+[docs/auditoria.md](docs/auditoria.md); relatórios de cada execução são
+gerados localmente em `export/<lab>/`.
 
 O critério de qualidade é a comparação visual com o site real. Um
 arquivo que abre ou um teste que passa não substitui essa validação.
