@@ -3812,9 +3812,9 @@ export function buildFigNodeMap(
       node.name === "::after" ||
       // Overlay aberto (menu mobile, dropdown, tooltip) vaza do
       // pai por design; carrossel/tabela é que não podem vazar.
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(node.name) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(ancestor.name),
       ) ||
       ancestorsOf(node).some((ancestor) => clipReported.has(ancestor.guid))
     )
@@ -4546,9 +4546,9 @@ export function buildFigNodeMap(
       !node.width ||
       node.name === "::before" ||
       node.name === "::after" ||
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(node.name) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(ancestor.name),
       ) ||
       ancestorsOf(node).some((ancestor) => frameLeakReported.has(ancestor.guid))
     )

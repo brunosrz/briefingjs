@@ -53,6 +53,12 @@ jobs:
       # Relatório do comparador sobe mesmo com build-check
       # vermelho: é ele que diz qual tela/nó falhou. Os dois
       # layout de saída é export/<lab> (nomes só em inglês).
+      - name: Equivalence report into workspace
+        if: always()
+        run: |
+          mkdir -p equivalence-report
+          cp ../.briefing-labs/equivalence.json equivalence-report/ 2>/dev/null || true
+          cp ../.briefing-labs/equivalence.md equivalence-report/ 2>/dev/null || true
       - name: Compare reports (build-check)
         if: always()
         uses: actions/upload-artifact@v4
@@ -61,8 +67,8 @@ jobs:
           path: |
             export/*/compare-report.json
             export/*/compare-report.md
-            ../.briefing-labs/equivalence.json
-            ../.briefing-labs/equivalence.md
+            equivalence-report/equivalence.json
+            equivalence-report/equivalence.md
           if-no-files-found: ignore
       - name: Dist (artefatos)
         run: scons dist
