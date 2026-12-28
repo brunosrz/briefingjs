@@ -199,7 +199,9 @@ function variantPropDef(id: Guid, name: string): NodeRecord {
     id,
     name,
     type: "VARIANT",
-    sortPosition: position(0),
+    // sortPosition nativo da definicao VARIANT e '"' (experimento
+    // de 6 variantes 2026-12-28), nao a posicao de irmao do plano.
+    sortPosition: '"',
     initialValue: {},
     preferredValues: {},
     varValue: {
@@ -208,6 +210,99 @@ function variantPropDef(id: Guid, name: string): NodeRecord {
       resolvedDataType: "STRING",
     },
   };
+}
+
+// Experimento nativo de 6 variantes (2026-12-28, ciclo completo
+// trocando no Figma real) contra o nosso head d6fb9ef, campo a
+// campo: a instancia nativa carrega derivedSymbolData
+// (NodeChange[] com guidPath + fillGeometry de cada descendente
+// do simbolo) e derivedSymbolDataLayoutVersion=3, e set/variantes
+// tem versoes distintas (5:179..5:185). A nossa instancia nascia
+// sem derivado nenhum (o schema nem tinha os campos 125/196) e
+// set + 6 variantes compartilhavam version "1:1" — a troca de
+// variante na instancia nao tinha derivado pra mapear o hotspot
+// nem versao que distinguisse origem de alvo. Correcao na raiz:
+// derivado gerado da subarvore final do simbolo pra toda
+// instancia e versao derivada do guid de cada set/variante.
+function stampComponentVersions(nodes: FigNodeChange[]): void {
+  for (const node of nodes) {
+    const nodeGuid = node.guid as Guid | undefined;
+    if (!nodeGuid) continue;
+    const version = `${nodeGuid.sessionID}:${nodeGuid.localID}`;
+    if (node.isStateGroup) {
+      node.version = version;
+      node.userFacingVersion = version;
+    }
+    if (
+      Array.isArray(node.variantPropSpecs) &&
+      node.variantPropSpecs.length > 0
+    ) {
+      node.userFacingVersion = version;
+      node.sharedSymbolVersion = version;
+      // Simbolo nativo: fillPaints branco invisivel, nunca lista
+      // vazia; a instancia espelha esse fill.
+      if (!Array.isArray(node.fillPaints) || node.fillPaints.length === 0) {
+        node.fillPaints = [
+          {
+            type: "SOLID",
+            color: { r: 1, g: 1, b: 1, a: 1 },
+            opacity: 1,
+            visible: false,
+            blendMode: "NORMAL",
+          },
+        ];
+      }
+    }
+  }
+}
+
+function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
+  const keyOf = (value: Guid): string => `${value.sessionID}:${value.localID}`;
+  const byGuid = new Map<string, FigNodeChange>();
+  const children = new Map<string, FigNodeChange[]>();
+  for (const node of nodes) {
+    if (node.guid) byGuid.set(keyOf(node.guid as Guid), node);
+    const parent = node.parentIndex as { guid: Guid } | undefined;
+    if (parent?.guid) {
+      const siblings = children.get(keyOf(parent.guid)) ?? [];
+      siblings.push(node);
+      children.set(keyOf(parent.guid), siblings);
+    }
+  }
+  for (const instance of nodes) {
+    if (instance.type !== "INSTANCE") continue;
+    const symbolData = instance.symbolData as { symbolID?: Guid } | undefined;
+    if (!symbolData?.symbolID) continue;
+    const symbol = byGuid.get(keyOf(symbolData.symbolID));
+    if (!symbol) continue;
+    const derived: FigNodeChange[] = [];
+    const walk = (node: FigNodeChange): void => {
+      for (const child of children.get(keyOf(node.guid as Guid)) ?? []) {
+        if (Array.isArray(child.fillGeometry) && child.fillGeometry.length)
+          derived.push({
+            guidPath: { guids: [child.guid as Guid] },
+            fillGeometry: JSON.parse(
+              JSON.stringify(child.fillGeometry),
+            ) as FigNodeChange[],
+          });
+        walk(child);
+      }
+    };
+    walk(symbol);
+    if (derived.length) {
+      instance.derivedSymbolData = derived;
+      instance.derivedSymbolDataLayoutVersion = 3;
+    }
+    if (
+      (!Array.isArray(instance.fillPaints) ||
+        instance.fillPaints.length === 0) &&
+      Array.isArray(symbol.fillPaints) &&
+      symbol.fillPaints.length
+    )
+      instance.fillPaints = JSON.parse(
+        JSON.stringify(symbol.fillPaints),
+      ) as FigNodeChange[];
+  }
 }
 
 interface CollectionRefs {
@@ -563,6 +658,8 @@ class PlanEmitter {
       frameX += width + gap;
     });
 
+    stampComponentVersions(this.nodes);
+    applyDerivedSymbolData(this.nodes);
     return this.nodes;
   }
 
@@ -1972,6 +2069,12 @@ function mergePlanMechanics(
             visible: true,
             locked: false,
             opacity: 1,
+            // TEXT nativo do experimento: constraints SCALE nos
+            // dois eixos e autoRename ligado (o clone do rotulo
+            // fiel trazia MIN/false).
+            horizontalConstraint: "SCALE",
+            verticalConstraint: "SCALE",
+            autoRename: true,
             transform: {
               m00: labelTransform?.m00 ?? 1,
               m01: labelTransform?.m01 ?? 0,
@@ -2070,6 +2173,10 @@ function mergePlanMechanics(
     limitations.push(
       `idioma: ${localeReactions} controle(s) real(is) PT/EN com set-variable-mode da colecao locale`,
     );
+  // Derivado e versoes por ultimo, sobre a subarvore final
+  // (hotspots incluidos), como a instancia nativa carrega.
+  stampComponentVersions(nodes);
+  applyDerivedSymbolData(nodes);
   return limitations;
 }
 

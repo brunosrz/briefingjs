@@ -195,8 +195,32 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     );
     expect(playground).toBeDefined();
     expect(playground.componentPropAssignments ?? []).toEqual([]);
+    // Experimento nativo de 6 variantes (2026-12-28): instancia
+    // carrega derivedSymbolData + layoutVersion 3 e versoes de
+    // set/variantes sao distintas, nunca todos "1:1".
+    expect(playground.derivedSymbolDataLayoutVersion).toBe(3);
+    expect(playground.derivedSymbolData?.length).toBeGreaterThan(0);
+    const byGuid = new Map(
+      nodes.map((node) => [
+        `${node.guid.sessionID}:${node.guid.localID}`,
+        node,
+      ]),
+    );
+    for (const entry of playground.derivedSymbolData) {
+      const target = byGuid.get(
+        `${entry.guidPath.guids[0].sessionID}:${entry.guidPath.guids[0].localID}`,
+      );
+      expect(target).toBeDefined();
+      expect(entry.fillGeometry).toEqual(target.fillGeometry);
+    }
     const set = nodes.find((node) => node.isStateGroup);
+    const versions = new Set([
+      set.version,
+      ...variants.map((node) => node.sharedSymbolVersion),
+    ]);
+    expect(versions.size).toBe(variants.length + 1);
     const def = set.componentPropDefs[0];
+    expect(def.sortPosition).toBe('"');
     expect(def.initialValue?.textValue).toBeUndefined();
     expect(def.preferredValues).toBeDefined();
     expect(def.varValue?.dataType).toBe("STRING");

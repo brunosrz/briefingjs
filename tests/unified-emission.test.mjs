@@ -298,6 +298,56 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
+  test("instancia carrega derivedSymbolData e versoes distintas, como o experimento de 6 variantes", async () => {
+    // Experimento nativo 2026-12-28 (6 variantes, ciclo completo
+    // trocando): instancia traz derivedSymbolData (NodeChange[]
+    // com guidPath+fillGeometry do filho do simbolo) e
+    // derivedSymbolDataLayoutVersion=3; set e cada variante tem
+    // version/userFacingVersion/sharedSymbolVersion distintos
+    // (5:179..5:185), nunca todos "1:1"; sortPosition da
+    // definicao VARIANT e '"' e fillPaints do simbolo/instancia
+    // e branco invisivel, nunca lista vazia.
+    const nodes = await unifiedFig();
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const set = nodes.find((n) => n.isStateGroup);
+    expect(set.componentPropDefs[0].sortPosition).toBe('"');
+    const variants = nodes.filter((n) => n.variantPropSpecs?.length);
+    const versions = new Set([
+      set.version,
+      ...variants.map((symbol) => symbol.sharedSymbolVersion),
+    ]);
+    expect(versions.size).toBe(variants.length + 1);
+    for (const symbol of variants) {
+      expect(symbol.userFacingVersion).toBe(symbol.sharedSymbolVersion);
+      expect(symbol.fillPaints?.length).toBeGreaterThan(0);
+    }
+    // A fixture nao instancia (tamanho nao bate com o simbolo);
+    // o derivado da instancia e provado no plano
+    // (tests/plan-fig.test.mjs) e no bundle real gerado.
+    const instances = nodes.filter((n) => n.type === "INSTANCE");
+    for (const instance of instances) {
+      expect(instance.derivedSymbolDataLayoutVersion).toBe(3);
+      expect(instance.derivedSymbolData?.length).toBeGreaterThan(0);
+      expect(instance.fillPaints?.length).toBeGreaterThan(0);
+      for (const entry of instance.derivedSymbolData) {
+        expect(entry.guidPath.guids).toHaveLength(1);
+        const target = byGuid.get(key(entry.guidPath.guids[0]));
+        expect(target).toBeDefined();
+        expect(entry.fillGeometry).toEqual(target.fillGeometry);
+      }
+    }
+    // Hotspot como o TEXT nativo: constraints SCALE nos dois
+    // eixos e autoRename ligado.
+    for (const hotspot of nodes.filter((n) =>
+      n.name.startsWith("tab-hotspot-"),
+    )) {
+      expect(hotspot.horizontalConstraint).toBe("SCALE");
+      expect(hotspot.verticalConstraint).toBe("SCALE");
+      expect(hotspot.autoRename).toBe(true);
+    }
+  });
+
   test("tema sem ancora, Escuro inicial, reaction nos botoes reais", async () => {
     const nodes = await unifiedFig();
     for (const entry of nodes)

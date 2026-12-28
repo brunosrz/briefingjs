@@ -374,6 +374,15 @@ export const FIG_SCHEMA: KiwiSchema = {
         "fillGeometry:Path[]=51 strokeGeometry:Path[]=52 vectorData:VectorData=48",
         "stackMode:StackMode=105 stackSpacing:float=107",
         "symbolData:SymbolData=113 frameMaskDisabled:bool=115",
+        // Instancia nativa carrega o derivado do simbolo:
+        // derivedSymbolData=125 (NodeChange[] com guidPath=111 +
+        // fillGeometry de cada descendente) e
+        // derivedSymbolDataLayoutVersion=196 (experimento de 6
+        // variantes baixado 2026-12-28, ciclo completo trocando;
+        // nosso schema nem tinha os campos e a instancia nascia
+        // sem derivado).
+        "guidPath:GUIDPath=111 derivedSymbolData:NodeChange[]=125",
+        "derivedSymbolDataLayoutVersion:int=196",
         "fontVariantCommonLigatures:bool=127",
         "fontVariantContextualLigatures:bool=128 internalOnly:bool=142",
         "rectangleTopLeftCornerRadius:float=145",

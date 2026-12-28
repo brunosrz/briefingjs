@@ -242,6 +242,41 @@ descoberta. Correção na raiz, em três peças:
   rótulo real (caracteres, fonte e fill iguais, sobre o
   rótulo), filho direto do símbolo, reaction Smart Animate
   180ms. Clique na instância segue prova no Figma real.
+  Experimento de 6 variantes baixado em 2026-12-28
+  (`experimento-temporario.fig`, 28 nós, ciclo a→b→c→d→e→f→a
+  trocando inteiro no Figma real) diffado exaustivamente contra
+  o head `d6fb9ef`: set nativo com dash/corner/stroke roxo e
+  geometria (visual do editor, não emitido), `version`/
+  `userFacingVersion` distintos por set/variante
+  (`5:179`..`5:185`; os nossos eram todos `"1:1"`),
+  `propDefId` hasheado e `sortPosition='"'` (o nosso era guid
+  sequencial com `sortPosition="!!!!"`; painel reconhecia
+  `tab=editor`, então só o sortPosition foi alinhado), variantes
+  com `fillPaints` branco invisível e `frameMaskDisabled=true`
+  (as nossas: lista vazia), TEXT da aba com constraints
+  `SCALE`/`SCALE` e `autoRename=true` (hotspot nosso:
+  `MIN`/`false`), action plain só com
+  `transitionNodeID`/`connectionType`/`navigationType` (a nossa
+  carrega Smart Animate 180ms do CSS — delta intencional da
+  missão de animação, combinação segue sem prova), reaction
+  também na raiz do símbolo copiada pra instância com o mesmo
+  id (resíduo da criação: aponta pra `tab=b` em 5 variantes e
+  falta na `tab=b`; o ciclo provado é pelo TEXT, então não
+  emitimos reaction de raiz), posições de irmão de 1 caractere
+  (`!`,`"`,`#`...; as nossas são 4 caracteres ordenáveis) e —
+  o delta estrutural — instância nativa com
+  `derivedSymbolData=125` (`NodeChange[]` com `guidPath=111` +
+  `fillGeometry` de cada descendente do símbolo) e
+  `derivedSymbolDataLayoutVersion=196` = 3, campos que o nosso
+  schema nem tinha: a instância nascia sem derivado pra mapear
+  o hotspot dentro dela. Correção na raiz: schema com
+  111/125/196, derivado gerado da subárvore final do símbolo
+  pra toda instância (fiel e plano), versões distintas
+  derivadas do guid de set/variante, `sortPosition='"'`,
+  fill branco invisível em variante/instância sem fill e
+  hotspot `SCALE`/`autoRename`. Regressões em
+  `tests/unified-emission.test.mjs` e `tests/plan-fig.test.mjs`;
+  clique na instância segue prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
