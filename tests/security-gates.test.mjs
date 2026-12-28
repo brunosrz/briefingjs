@@ -190,6 +190,84 @@ describe("varredura enxerga decodificado", () => {
     ).toThrow("fora da varredura: briefingjs-manifest.json");
   });
 
+  test("PDF: stream Flate/ASCII85/ASCIIHex/RunLength e DCT não escapa", () => {
+    const pdfWithStream = (filter, data) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(
+            `%PDF-1.4\n1 0 obj\n<< /Length ${data.length} /Filter ${filter} >>\nstream\n`,
+          ),
+          data,
+          Buffer.from("\nendstream\nendobj\n%%EOF\n"),
+        ]),
+      );
+    const content = Buffer.from(
+      `BT (ghp_${"a".repeat(20)}) Tj (${"a".repeat(16)}) Tj ET`,
+    );
+    const flate = deflateSync(content);
+    const ascii85 = (buf) => {
+      let out = "";
+      for (let i = 0; i < buf.length; i += 4) {
+        const part = buf.subarray(i, i + 4);
+        let value = 0;
+        for (let j = 0; j < 4; j++) value = value * 256 + (part[j] ?? 0);
+        if (part.length === 4 && value === 0) {
+          out += "z";
+          continue;
+        }
+        let encoded = "";
+        for (let j = 0; j < 5; j++) {
+          encoded = String.fromCharCode(33 + (value % 85)) + encoded;
+          value = Math.floor(value / 85);
+        }
+        out += encoded.slice(0, part.length + 1);
+      }
+      return Buffer.from(`${out}~>`);
+    };
+    const runLength = Buffer.concat([
+      Buffer.from([content.length - 1]),
+      content,
+      Buffer.from([128]),
+    ]);
+    const comentario = Buffer.from(segredo, "utf16le");
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0, comentario.length + 2]),
+      comentario,
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const cases = [
+      pdfWithStream("/FlateDecode", flate),
+      pdfWithStream(
+        "/FlateDecode",
+        deflateSync(Buffer.from(`<x:xmpmeta>${segredo}</x:xmpmeta>`)),
+      ),
+      pdfWithStream("[/ASCII85Decode /FlateDecode]", ascii85(flate)),
+      pdfWithStream(
+        "[/ASCIIHexDecode /FlateDecode]",
+        Buffer.from(`${flate.toString("hex")}>`),
+      ),
+      pdfWithStream("/RunLengthDecode", runLength),
+      pdfWithStream("/DCTDecode", jpeg),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWithStream(
+          "/FlateDecode",
+          deflateSync(Buffer.from("BT (paleta) Tj ET")),
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);

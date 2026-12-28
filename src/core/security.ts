@@ -6,7 +6,7 @@
 // bloqueante configurável: imagem/SVG/fonte sem procedência não
 // entra no Figma como se fosse do projeto.
 
-import { brotliDecompressSync, inflateSync } from "node:zlib";
+import { brotliDecompressSync, inflateRawSync, inflateSync } from "node:zlib";
 
 export type SecretKind =
   | "aws-access-key"
@@ -295,8 +295,7 @@ function unescapePdfString(bruto: string): string {
  * dois Tj ou escapado com \( \) \101 volta a ser um texto só.
  * Também devolve as strings soltas (metadado /Title etc.).
  */
-export function decodePdfText(bytes: Uint8Array): string[] {
-  const bruto = new TextDecoder("latin1").decode(bytes);
+function pdfStringsOf(bruto: string): string[] {
   const texts: string[] = [];
   const strings: string[] = [];
   // String literal PDF: parênteses aninhados e escapes.
@@ -363,6 +362,187 @@ export function decodePdfText(bytes: Uint8Array): string[] {
   if (unido) texts.push(unido);
   texts.push(...strings);
   return texts;
+}
+
+type PdfFilter =
+  | "FlateDecode"
+  | "ASCII85Decode"
+  | "ASCIIHexDecode"
+  | "RunLengthDecode"
+  | "DCTDecode";
+
+const PDF_FILTER_ALIASES: ReadonlyMap<string, PdfFilter> = new Map([
+  ["FlateDecode", "FlateDecode"],
+  ["Fl", "FlateDecode"],
+  ["ASCII85Decode", "ASCII85Decode"],
+  ["A85", "ASCII85Decode"],
+  ["ASCIIHexDecode", "ASCIIHexDecode"],
+  ["AHx", "ASCIIHexDecode"],
+  ["RunLengthDecode", "RunLengthDecode"],
+  ["RL", "RunLengthDecode"],
+  ["DCTDecode", "DCTDecode"],
+  ["DCT", "DCTDecode"],
+]);
+
+function decodeAscii85(data: Uint8Array): Uint8Array | null {
+  const text = new TextDecoder("latin1")
+    .decode(data)
+    .replace(/^<~/, "")
+    .replace(/~>[\s\S]*$/, "");
+  const out: number[] = [];
+  let group: number[] = [];
+  const flush = (partial: boolean): boolean => {
+    if (group.length === 0) return true;
+    if (partial && group.length === 1) return false;
+    const padded = [...group];
+    while (padded.length < 5) padded.push(84);
+    let value = 0;
+    for (const digit of padded) value = value * 85 + digit;
+    if (value > 0xffffffff) return false;
+    const bytes = [
+      (value >>> 24) & 0xff,
+      (value >>> 16) & 0xff,
+      (value >>> 8) & 0xff,
+      value & 0xff,
+    ];
+    out.push(...bytes.slice(0, partial ? group.length - 1 : 4));
+    group = [];
+    return true;
+  };
+  for (const char of text) {
+    if (/\s/.test(char)) continue;
+    if (char === "z" && group.length === 0) {
+      out.push(0, 0, 0, 0);
+      continue;
+    }
+    const digit = char.charCodeAt(0) - 33;
+    if (digit < 0 || digit > 84) return null;
+    group.push(digit);
+    if (group.length === 5 && !flush(false)) return null;
+  }
+  return flush(true) ? Uint8Array.from(out) : null;
+}
+
+function decodeAsciiHex(data: Uint8Array): Uint8Array | null {
+  const text = new TextDecoder("latin1").decode(data).split(">")[0] ?? "";
+  const hex = text.replace(/\s+/g, "");
+  if (!/^[0-9a-fA-F]*$/.test(hex)) return null;
+  const padded = hex.length % 2 === 1 ? `${hex}0` : hex;
+  const out = new Uint8Array(padded.length / 2);
+  for (let i = 0; i < out.length; i++)
+    out[i] = parseInt(padded.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function decodeRunLength(data: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < data.length; ) {
+    const length = data[i] ?? 128;
+    i++;
+    if (length === 128) break;
+    if (length < 128) {
+      out.push(...data.subarray(i, i + length + 1));
+      i += length + 1;
+    } else {
+      const byte = data[i] ?? 0;
+      i++;
+      for (let j = 0; j < 257 - length; j++) out.push(byte);
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+/**
+ * Streams do PDF decodificados pelos filtros declarados no
+ * dicionário (/Filter único ou cadeia, ex.: ASCII85+Flate). PDF
+ * de verdade comprime conteúdo e metadado XMP em FlateDecode:
+ * sem inflar, token em Tj ou no XMP não existe nos bytes crus e
+ * a varredura chamava o PDF de limpo. DCTDecode é JPG embutido:
+ * o metadado dele entra pela mesma via do .jpg. Filtro não
+ * decodificado aqui (LZW/CCITT/JBIG2/JPX, predictor de
+ * DecodeParms) encerra aquele stream — os bytes crus seguem
+ * varridos pela via raw. Teto de saída contra zip bomb.
+ */
+function decodePdfStreams(bytes: Uint8Array): string[] {
+  const bruto = new TextDecoder("latin1").decode(bytes);
+  const texts: string[] = [];
+  const streamKeyword = /\bstream(?:\r\n|\n|\r)/g;
+  for (const match of bruto.matchAll(streamKeyword)) {
+    const start = (match.index ?? 0) + match[0].length;
+    // Dicionário do objeto: do último "obj" até o stream.
+    const dictStart = bruto.lastIndexOf("obj", match.index ?? 0);
+    const dict = bruto.slice(Math.max(dictStart, 0), match.index);
+    const filterField = dict.match(
+      /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/,
+    )?.[1];
+    if (!filterField) continue;
+    const filters: PdfFilter[] = [];
+    let known = true;
+    for (const name of filterField.matchAll(/\/([A-Za-z0-9]+)/g)) {
+      const filter = PDF_FILTER_ALIASES.get(name[1] ?? "");
+      if (!filter) {
+        known = false;
+        break;
+      }
+      filters.push(filter);
+    }
+    if (!known || filters.length === 0) continue;
+    // /Length direto recorta exato (binário pode conter
+    // "endstream"); indireto ou ausente cai na busca do marcador.
+    const declaredLength = dict.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/)?.[1];
+    let end = bruto.indexOf("endstream", start);
+    if (declaredLength !== undefined) {
+      const exactEnd = start + Number(declaredLength);
+      if (exactEnd <= bytes.length) end = exactEnd;
+    }
+    if (end < start) continue;
+    let data: Uint8Array | null = bytes.subarray(start, end);
+    // Sem /Length exato, o EOL antes de endstream não é dado.
+    if (declaredLength === undefined) {
+      let trimmed = data.length;
+      while (
+        trimmed > 0 &&
+        (data[trimmed - 1] === 0x0a || data[trimmed - 1] === 0x0d)
+      )
+        trimmed--;
+      data = data.subarray(0, trimmed);
+    }
+    for (const filter of filters) {
+      if (data === null) break;
+      if (filter === "FlateDecode") {
+        const opts = { maxOutputLength: 64 * 1024 * 1024 };
+        try {
+          data = inflateSync(data, opts);
+        } catch {
+          try {
+            data = inflateRawSync(data, opts);
+          } catch {
+            data = null;
+          }
+        }
+      } else if (filter === "ASCII85Decode") data = decodeAscii85(data);
+      else if (filter === "ASCIIHexDecode") data = decodeAsciiHex(data);
+      else if (filter === "RunLengthDecode") data = decodeRunLength(data);
+      else if (filter === "DCTDecode") {
+        texts.push(...decodeJpegMetadata(data));
+        data = null;
+      }
+    }
+    if (data === null || data.length === 0) continue;
+    const text = new TextDecoder("latin1").decode(data);
+    texts.push(text, ...pdfStringsOf(text));
+    // XMP/metadado pode vir em UTF-16 com BOM.
+    if (data[0] === 0xfe && data[1] === 0xff)
+      texts.push(new TextDecoder("utf-16be").decode(data));
+    else if (data[0] === 0xff && data[1] === 0xfe)
+      texts.push(new TextDecoder("utf-16le").decode(data));
+  }
+  return texts;
+}
+
+export function decodePdfText(bytes: Uint8Array): string[] {
+  const bruto = new TextDecoder("latin1").decode(bytes);
+  return [...pdfStringsOf(bruto), ...decodePdfStreams(bytes)];
 }
 
 /** Metadados textuais do JPG: segmentos APPn e COM (EXIF/XMP/IPTC). */
