@@ -12,6 +12,8 @@ import {
 } from "../frameworks/index.js";
 import { handlerFor, LIB_HANDLERS } from "../libs/index.js";
 import type {
+  CaptureComparison,
+  CapturePlan,
   ContractStatus,
   DetectedLib,
   GenerationPlan,
@@ -24,8 +26,12 @@ import type {
   SiteInput,
   VariableCollection,
 } from "../vtypes/components-first.js";
+import { isJsonObject, type JsonValue } from "../vtypes/json.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
+// Teto declarado de tolerancia geometrica do comparador (2px, o
+// mesmo do gate fig-decodificado historico): acima disso e afrouxar.
+const MAX_GEOMETRY_TOLERANCE_PX = 2;
 const GENERIC_COMPONENT_NAMES = new Set([
   "Div",
   "Span",
@@ -169,9 +175,38 @@ function sameLayers(a: string[], b: string[]): boolean {
 
 export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
   const failures: PlanFailure[] = [];
-  const fail = (gate: string, message: string): void => {
-    failures.push({ gate, message });
+  const fail = (
+    gate: string,
+    message: string,
+    detail?: { node: string; expected: string; actual: string; fix: string },
+  ): void => {
+    failures.push({
+      gate,
+      message,
+      node: detail?.node ?? gate,
+      expected: detail?.expected ?? "plano fiel ao modelo componentes-primeiro",
+      actual: detail?.actual ?? message,
+      fix:
+        detail?.fix ??
+        "corrigir a geracao na origem (variaveis/componentes/interacoes), nao afrouxar o gate",
+    });
   };
+
+  if (
+    plan.tolerances !== undefined &&
+    plan.tolerances.geometryPx > MAX_GEOMETRY_TOLERANCE_PX
+  ) {
+    fail(
+      "gate.tolerance",
+      `tolerancia geometrica ${plan.tolerances.geometryPx}px acima do teto declarado ${MAX_GEOMETRY_TOLERANCE_PX}px`,
+      {
+        node: "tolerances",
+        expected: `<= ${MAX_GEOMETRY_TOLERANCE_PX}px`,
+        actual: `${plan.tolerances.geometryPx}px`,
+        fix: "corrigir a geometria gerada; tolerancia nao afrouxa pra passar",
+      },
+    );
+  }
 
   for (const collection of plan.variables) {
     for (const variable of collection.variables) {
@@ -316,7 +351,124 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
+  const variantComponents = plan.components.filter(
+    (component) => component.variants.length > 1,
+  );
+  if (
+    variantComponents.length > 0 &&
+    !plan.interactions.some(
+      (interaction) => interaction.type === "change-variant",
+    )
+  ) {
+    fail(
+      "interaction.missing",
+      "componente com variantes sem interacao de troca de variante (tab nao anima)",
+      {
+        node: variantComponents[0]?.name ?? "components",
+        expected: "interacao change-variant com Smart Animate",
+        actual: "nenhuma interacao change-variant no plano",
+        fix: "gerar a interacao a partir da animacao do codigo (duracao/easing capturados)",
+      },
+    );
+  }
+  for (const page of plan.pages) {
+    for (const component of plan.components) {
+      if (component.nested === true) continue;
+      if (
+        !page.instances.some(
+          (instance) => instance.component === component.name,
+        )
+      ) {
+        fail(
+          "component.instance",
+          `pagina ${page.breakpoint} sem instancia de ${component.name}`,
+          {
+            node: component.name,
+            expected: `instancia de ${component.name} na pagina ${page.breakpoint}`,
+            actual: "instancia ausente",
+            fix: "montar a pagina com instancias dos componentes gerados, nao copia solta",
+          },
+        );
+      }
+    }
+  }
+
   return { ok: failures.length === 0, failures };
+}
+
+// ---------------------------------------------------------------------------
+// Captura pro modelo novo: uma captura por breakpoint (nunca por
+// combinacao tema x idioma x estado); estado de componente reativo e
+// variante capturada do componente, nao tela. Determinismo: contexto
+// fresco e reset de estado persistido antes das acoes, espera de
+// fonte com teto.
+// ---------------------------------------------------------------------------
+
+export function capturePlan(site: SiteInput): CapturePlan {
+  // "wide" e o nome historico do breakpoint pc nos labs.
+  const declared = new Set(
+    site.breakpoints.map((entry) =>
+      entry.name === "wide" ? "pc" : entry.name,
+    ),
+  );
+  const componentStates: { [component: string]: string[] } = {};
+  for (const component of site.components) {
+    componentStates[component.name] = component.variants.map(
+      (variant) => variant.name,
+    );
+  }
+  return {
+    captures: PAGE_BREAKPOINTS.filter((breakpoint) =>
+      declared.has(breakpoint),
+    ).map((breakpoint) => ({ breakpoint, route: site.route })),
+    componentStates,
+    fontWaitTimeoutMs: 5000,
+    resetStateBeforeActions: true,
+    freshContextPerCapture: true,
+  };
+}
+
+function firstDivergence(
+  expected: JsonValue,
+  actual: JsonValue,
+  path: string,
+): string | null {
+  if (expected === actual) return null;
+  if (Array.isArray(expected) && Array.isArray(actual)) {
+    const length = Math.max(expected.length, actual.length);
+    for (let index = 0; index < length; index += 1) {
+      const found = firstDivergence(
+        expected[index] ?? null,
+        actual[index] ?? null,
+        `${path}[${index}]`,
+      );
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (isJsonObject(expected) && isJsonObject(actual)) {
+    const keys = [
+      ...new Set([...Object.keys(expected), ...Object.keys(actual)]),
+    ].sort();
+    for (const key of keys) {
+      const found = firstDivergence(
+        expected[key] ?? null,
+        actual[key] ?? null,
+        path === "" ? key : `${path}.${key}`,
+      );
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  return `${path === "" ? "(raiz)" : path}: esperado ${JSON.stringify(expected)}, obtido ${JSON.stringify(actual)}`;
+}
+
+export function compareCaptures(
+  expected: JsonValue,
+  actual: JsonValue,
+): CaptureComparison {
+  const divergence = firstDivergence(expected, actual, "");
+  return divergence === null ? { ok: true } : { ok: false, divergence };
 }
 
 // ---------------------------------------------------------------------------
