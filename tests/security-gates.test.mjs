@@ -595,6 +595,91 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: nome com escape #xx, comentário entre tokens e hex ímpar não escapam", () => {
+    const content = Buffer.from(`BT (${segredo}) Tj ET`);
+    const flate = deflateSync(content);
+    const pdfWith = (dict, data = flate, extra = Buffer.alloc(0)) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(`%PDF-1.5\n1 0 obj\n<< ${dict} >>\nstream\n`),
+          data,
+          Buffer.from("\nendstream\nendobj\n"),
+          extra,
+          Buffer.from("%%EOF\n"),
+        ]),
+      );
+    const row = Buffer.alloc(content.length + 1);
+    row[0] = 1;
+    for (let i = 0; i < content.length; i++)
+      row[i + 1] = (content[i] - (i > 0 ? content[i - 1] : 0)) & 0xff;
+    const predicted = deflateSync(row);
+    const segment = (marker, data) => {
+      const cab = Buffer.alloc(4);
+      cab[0] = 0xff;
+      cab[1] = marker;
+      cab.writeUInt16BE(data.length + 2, 2);
+      return Buffer.concat([cab, data]);
+    };
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8]),
+      segment(0xfe, Buffer.from("endstream")),
+      segment(0xe0, Buffer.from(segredo, "utf16le").swap16()),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    // Object stream com /Type escapado e corpo escapado dentro.
+    const header = "5 0 ";
+    const objStmBody = "/Flate#44ecode";
+    const objStmData = deflateSync(Buffer.from(header + objStmBody));
+    const objStm = Buffer.concat([
+      Buffer.from(
+        `9 0 obj\n<< /Type /Obj#53tm /N 1 /First ${header.length} /Length ${objStmData.length} /Filter /FlateDecode >>\nstream\n`,
+      ),
+      objStmData,
+      Buffer.from("\nendstream\nendobj\n"),
+    ]);
+    const cases = [
+      // Escape hexadecimal no valor e na chave do filtro.
+      pdfWith(`/Length ${flate.length} /Filter /Flate#44ecode`),
+      pdfWith(`/Length ${flate.length} /F#69lter /FlateDecode`),
+      // Comentário vale como espaço entre tokens.
+      pdfWith(`/Length ${flate.length} /Filter % produtor\n/FlateDecode`),
+      pdfWith(`/Length ${flate.length} /Filter%produtor\n/FlateDecode`),
+      // /DecodeParms escapado com predictor de verdade.
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /Decode#50arms << /Predictor 15 /Columns ${content.length} >>`,
+        predicted,
+      ),
+      // /Length escapado recorta o JPG com "endstream" falso.
+      pdfWith(`/L#65ngth ${jpeg.length} /Filter /DCTDecode`, jpeg),
+      // /Filter indireto resolvido dentro de ObjStm escapado.
+      pdfWith(`/Length ${flate.length} /Filter 5 0 R`, flate, objStm),
+      // Hex string ímpar no Tj completa com 0 à direita.
+      new Uint8Array(
+        Buffer.from(
+          `%PDF-1.4\nBT <${Buffer.from(segredo).toString("hex")}0> Tj ET\n%%EOF`,
+        ),
+      ),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const cleanData = deflateSync(Buffer.from("BT (paleta) Tj ET"));
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWith(
+          `/Length ${cleanData.length} /F#69lter % produtor\n/Flate#44ecode`,
+          cleanData,
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
