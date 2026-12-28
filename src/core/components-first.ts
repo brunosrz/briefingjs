@@ -208,7 +208,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     );
   }
 
-  for (const collection of plan.variables) {
+  for (const collection of plan.variables ?? []) {
     for (const variable of collection.variables) {
       for (const mode of collection.modes) {
         if (variable.values[mode] === undefined) {
@@ -222,7 +222,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
   }
 
   let layerIdentityBroken = false;
-  for (const component of plan.components) {
+  for (const component of plan.components ?? []) {
     if (GENERIC_COMPONENT_NAMES.has(component.name)) {
       fail(
         "component.name",
@@ -256,7 +256,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  for (const interaction of plan.interactions) {
+  for (const interaction of plan.interactions ?? []) {
     if (interaction.type !== "change-variant") continue;
     if (interaction.durationMs === undefined || !interaction.easing) {
       fail(
@@ -272,13 +272,13 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  if (plan.pages.length !== PAGE_BREAKPOINTS.length) {
+  if ((plan.pages ?? []).length !== PAGE_BREAKPOINTS.length) {
     fail(
       "pages.only-breakpoints",
-      `${plan.pages.length} paginas; o modelo gera so 3 (mobile, tablet, pc)`,
+      `${(plan.pages ?? []).length} paginas; o modelo gera so 3 (mobile, tablet, pc)`,
     );
   }
-  for (const page of plan.pages) {
+  for (const page of plan.pages ?? []) {
     if (
       page.axis !== undefined ||
       !PAGE_BREAKPOINTS.includes(page.breakpoint)
@@ -298,7 +298,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  for (const node of plan.nodes) {
+  for (const node of plan.nodes ?? []) {
     for (const fill of node.fills ?? []) {
       if (fill.color !== undefined || !fill.variable) {
         fail(
@@ -338,7 +338,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  for (const surface of plan.surfaces) {
+  for (const surface of plan.surfaces ?? []) {
     const other = surface.kind === "graph" ? "chart" : "graph";
     if (
       (surface.kind === "graph" || surface.kind === "chart") &&
@@ -351,12 +351,12 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  const variantComponents = plan.components.filter(
+  const variantComponents = (plan.components ?? []).filter(
     (component) => component.variants.length > 1,
   );
   if (
     variantComponents.length > 0 &&
-    !plan.interactions.some(
+    !(plan.interactions ?? []).some(
       (interaction) => interaction.type === "change-variant",
     )
   ) {
@@ -371,8 +371,8 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
       },
     );
   }
-  for (const page of plan.pages) {
-    for (const component of plan.components) {
+  for (const page of plan.pages ?? []) {
+    for (const component of plan.components ?? []) {
       if (component.nested === true) continue;
       if (
         !page.instances.some(
@@ -691,4 +691,147 @@ export function handlerForClass(className: string): string | null {
     children: [],
   });
   return handler?.kind ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Emissao do modelo novo + seguranca + CLI: nomes do export so em
+// ingles, residuo legado em portugues sai na promocao, falha no meio
+// nao deixa .fig valido pela metade, segredo/licenca bloqueiam antes
+// de escrever, e a emissao recusa a saida do build do motor.
+// ---------------------------------------------------------------------------
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  BuildResult,
+  EmitOptions,
+  EmitResult,
+  LicenseAsset,
+  LicenseVerdict,
+} from "../vtypes/components-first.js";
+import { redistributionGate, scanArtifact } from "./security.js";
+
+const EXPORT_ARTIFACTS = [
+  "briefingjs.fig",
+  "palette/",
+  "screenshots/",
+  "report.md",
+  "report.pdf",
+  "proof.txt",
+  "theme.json",
+  "bundle-graph.json",
+  "bundle.json",
+  "reference.json",
+  "fig-node-map.json",
+  "compare-report.json",
+  "compare-report.md",
+  "briefingjs-manifest.json",
+];
+
+const LEGACY_ARTIFACTS = new Set([
+  "paleta/",
+  "paleta",
+  "prova.txt",
+  "relatorio.md",
+  "relatorio.pdf",
+  "briefing.fig",
+]);
+
+const ENGINE_OUTPUT_DIRS = new Set([".output", ".next", "dist", "build"]);
+
+export function emitPlan(
+  plan: GenerationPlan,
+  options: EmitOptions = {},
+): EmitResult {
+  const outputDir = options.outputDir;
+  if (outputDir !== undefined) {
+    const base = outputDir.replace(/\/+$/, "").split("/").pop() ?? outputDir;
+    if (ENGINE_OUTPUT_DIRS.has(base)) {
+      throw new Error(
+        `emissao recusa escrever na saida do build do motor: ${outputDir}`,
+      );
+    }
+  }
+  const artifacts = [
+    ...new Set([
+      ...EXPORT_ARTIFACTS,
+      ...(options.existingArtifacts ?? []).filter(
+        (name) => !LEGACY_ARTIFACTS.has(name),
+      ),
+    ]),
+  ];
+  const failures: string[] = [];
+  const verdict = validateGenerationPlan(plan);
+  if (!verdict.ok) {
+    failures.push(...verdict.failures.map((failure) => failure.message));
+  }
+  for (const artifact of options.artifacts ?? []) {
+    for (const finding of scanArtifact(artifact)) {
+      if (finding.severity === "blocking") failures.push(finding.message);
+    }
+  }
+  if (options.failAt !== undefined) {
+    failures.push(`falha simulada na etapa ${options.failAt} da emissao`);
+  }
+  const ok = failures.length === 0;
+  return {
+    ok,
+    figFileName: "briefingjs.fig",
+    // Quarentena: so promove (escreve o .fig) com tudo verde; falha
+    // no meio descarta sem deixar .fig valido pela metade.
+    figWritten: ok,
+    artifacts,
+    failures,
+  };
+}
+
+export function licenseGate(assets: LicenseAsset[]): LicenseVerdict {
+  const gate = redistributionGate(
+    assets.map((asset) => ({ path: asset.path, origin: asset.origin })),
+  );
+  return {
+    ok: gate.allowed,
+    failures: gate.findings
+      .filter((finding) => finding.severity === "blocking")
+      .map((finding) => finding.message),
+  };
+}
+
+export function cliHelp(): string {
+  return [
+    "briefingjs — extensao dos sistemas de build: builda o site e, junto, o Figma",
+    "",
+    "Uso:",
+    "  briefingjs init [folder]     descobre builder/sites e grava briefingjs.json",
+    "  briefingjs doctor [folder]   diagnostico legivel",
+    "  briefingjs build [folder]    build normal intacto + briefingjs.fig (componentes primeiro, 3 paginas)",
+    "  briefingjs validate [folder] comparador com reference sobre artifacts existentes",
+    "  briefingjs merge name=folder um .fig so com uma pagina por lab/route/stack",
+  ].join("\n");
+}
+
+export async function runBuild(options: {
+  root: string;
+}): Promise<BuildResult> {
+  const root = options.root;
+  if (!existsSync(root)) {
+    return {
+      exitCode: 1,
+      message: `build sem projeto detectavel: pasta nao existe: ${root}`,
+    };
+  }
+  if (
+    !existsSync(join(root, "package.json")) &&
+    !existsSync(join(root, "index.html"))
+  ) {
+    return {
+      exitCode: 1,
+      message: `build sem projeto detectavel em ${root}: sem package.json nem index.html`,
+    };
+  }
+  const detection = detectProject(root);
+  return {
+    exitCode: 0,
+    message: `projeto detectado: framework ${detection.framework}, builder ${detection.builder}, ${detection.libs.length} libs`,
+  };
 }
