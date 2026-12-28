@@ -3846,6 +3846,12 @@ function resolvePaints(
 // auto-resize de altura, sem folga horizontal.
 interface TextMetrics {
   size: Size;
+  // Caixa de conteúdo (size menos padding): é nela que o TEXT
+  // inset vive e que o auditor mede linhas — métrica na caixa
+  // cheia contava padding como linha de texto (grafo-status:
+  // 57px cheios = 3 linhas, TEXT 39px = 2).
+  contentWidth: number;
+  contentHeight: number;
   fontPx: number;
   glyphWidth: number;
   singleLine: boolean;
@@ -3912,6 +3918,10 @@ function textMetrics(
     paddingSide(node, "left", size.width) +
     paddingSide(node, "right", size.width);
   const contentWidth = Math.max(1, size.width - padX);
+  const padY =
+    paddingSide(node, "top", size.width) +
+    paddingSide(node, "bottom", size.width);
+  const contentHeight = Math.max(1, size.height - padY);
   let fontScale = 1;
   if (isText && size.width > 0 && size.height > 0 && joinedText.trim()) {
     if (singleLine) {
@@ -3920,30 +3930,26 @@ function textMetrics(
     } else if (!node.attributes?.["data-briefing-reconhecido"]) {
       const capturedLines = Math.max(
         1,
-        Math.round(size.height / Math.max(1, lineHeightPx)),
+        Math.round(contentHeight / Math.max(1, lineHeightPx)),
       );
       // Greedy wrap under the conservative glyph estimate.
-      let needed = 0;
-      for (const paragraph of joinedText.trim().split("\n")) {
-        const words = paragraph.split(/\s+/).filter(Boolean);
-        if (!words.length) {
+      // Quebra capturada não é fixa: o rebalance move espaço↔\n
+      // pras linhas da caixa, então a simulação flui as palavras
+      // sem os \n — senão encolhia a fonte por uma quebra que o
+      // rebalance resolve de graça (grafo-status mono).
+      let needed = 1;
+      let current = 0;
+      for (const word of joinedText.trim().split(/\s+/).filter(Boolean)) {
+        const wordWidth = estimatedTextWidth(node, word) * glyphSafety;
+        const spaceWidth =
+          current > 0 ? estimatedTextWidth(node, " ") * glyphSafety : 0;
+        if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
           needed++;
-          continue;
-        }
-        needed++;
-        let current = 0;
-        for (const word of words) {
-          const wordWidth = estimatedTextWidth(node, word) * glyphSafety;
-          const spaceWidth =
-            current > 0 ? estimatedTextWidth(node, " ") * glyphSafety : 0;
-          if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
-            needed++;
-            current = wordWidth;
-          } else current += spaceWidth + wordWidth;
-          while (current > contentWidth) {
-            needed++;
-            current -= contentWidth;
-          }
+          current = wordWidth;
+        } else current += spaceWidth + wordWidth;
+        while (current > contentWidth) {
+          needed++;
+          current -= contentWidth;
         }
       }
       const explicitLines = joinedText.trim().split("\n").length;
@@ -3959,7 +3965,7 @@ function textMetrics(
           fontScale,
           Math.max(0.55, contentWidth / glyphWidth),
         );
-      if (needed > capturedLines && explicitLines <= capturedLines)
+      if (needed > capturedLines)
         fontScale = Math.max(0.55, capturedLines / needed);
       // Large display type: even when estimated lines match, the
       // real Figma metric added a line and overlapped the next
@@ -3968,7 +3974,16 @@ function textMetrics(
       if (fontPx >= 32) fontScale = Math.min(fontScale, 0.92);
     }
   }
-  return { size, fontPx, glyphWidth, singleLine, autoWidth, fontScale };
+  return {
+    size,
+    contentWidth,
+    contentHeight,
+    fontPx,
+    glyphWidth,
+    singleLine,
+    autoWidth,
+    fontScale,
+  };
 }
 
 function emitTextFields(
@@ -4027,7 +4042,7 @@ function emitTextFields(
     const capturedSegments = characters.split("\n").length;
     const capturedLines = Math.max(
       1,
-      Math.round(metrics.size.height / lineHeightOf(node)),
+      Math.round(metrics.contentHeight / lineHeightOf(node)),
     );
     const wordMatches = [...characters.matchAll(/\S+/g)];
     const singleSeparators = wordMatches.every((match, index) => {
@@ -4074,7 +4089,7 @@ function emitTextFields(
         ...characters.split("\n").map((segment) => widthOf(segment)),
       );
       const excessBreaks = capturedSegments > capturedLines;
-      if (currentMax > metrics.size.width * 1.02 || excessBreaks) {
+      if (currentMax > metrics.contentWidth || excessBreaks) {
         // Partição em exatamente capturedLines linhas minimizando
         // a linha mais larga estimada (DP sobre as palavras).
         type Partition = { maxWidth: number; breaks: number[] };
@@ -4113,12 +4128,11 @@ function emitTextFields(
         const fitsBox =
           best !== null &&
           best !== undefined &&
-          best.maxWidth <= metrics.size.width * 1.02;
+          best.maxWidth <= metrics.contentWidth;
         if (
           best &&
           (fitsBox ||
-            (currentMax > metrics.size.width * 1.02 &&
-              best.maxWidth < currentMax))
+            (currentMax > metrics.contentWidth && best.maxWidth < currentMax))
         ) {
           const breakWords = new Set(best.breaks);
           const chars = [...characters];
