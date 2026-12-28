@@ -410,14 +410,20 @@ function imageOf(v: GraphRawNode): GraphNode["image"] {
       : isObj(v.asset)
         ? v.asset
         : null;
-  const src = img ? (s(img.src) ?? s(img.path)) : s(v.src);
   const kind = s(v.kind) ?? s(v.type) ?? s(v.tag);
+  // Entidade asset do grafo guarda o src no payload (índice do
+  // image do nó, sem campo image próprio): sem ler daqui, o
+  // comparador não tem como casar a entidade com o reference.
+  const src = img
+    ? (s(img.src) ?? s(img.path))
+    : (s(v.src) ?? (kind === "asset" ? s(payloadOf(v).src) : null));
   if (
     !img &&
     kind !== "img" &&
     kind !== "image" &&
     kind !== "svg" &&
-    kind !== "canvas"
+    kind !== "canvas" &&
+    kind !== "asset"
   )
     return null;
   return {
@@ -426,8 +432,10 @@ function imageOf(v: GraphRawNode): GraphNode["image"] {
     height: img ? (n(img.height) ?? n(img.height)) : null,
     // Canvas capturado vira src "canvas:<caminho DOM>": caminho não
     // é identidade (muda entre frameworks) — quem casa canvas é
-    // seção/papel/ordem no semanticKey. Hash/dimensão ficam.
-    src: src?.startsWith("canvas:") ? null : src,
+    // seção/papel/ordem no semanticKey. Hash/dimensão ficam. Na
+    // entidade asset o src é o índice dentro do mesmo bundle, não
+    // identidade entre stacks: fica, pra casar com o reference.
+    src: kind !== "asset" && src?.startsWith("canvas:") ? null : src,
   };
 }
 
@@ -839,8 +847,41 @@ export function compareGraphs(
     }
     compareNode(exp, got, tol, findings, expected, obtained);
   }
+  // Token/asset são entidades-índice do grafo emitido: o reference
+  // guarda token no theme e asset no image do nó, sem entidade
+  // própria — casar por id flagrava cada uma como inventada (22
+  // warnings falsos no lab html real). Casa pelo par real: token
+  // pelo nome no theme do reference, asset pelo src das imagens
+  // do reference (canvas pelo papel: o src "canvas:<caminho>" não
+  // é identidade, quem prova é o nó canvas no reference). Sem par,
+  // continua warning: token/asset inventado não passa calado.
+  const expectedTokenNames = new Set(
+    expected.theme?.tokens.map((token) => token.name) ?? [],
+  );
+  const expectedImageSrcs = new Set(
+    expected.nodes
+      .map((node) => node.image?.src)
+      .filter((src): src is string => src !== null && src !== undefined),
+  );
+  const expectedHasCanvas = expected.nodes.some(
+    (node) => node.tag === "canvas" || node.kind === "canvas",
+  );
+  const indexedInReference = (got: GraphNode): boolean => {
+    if (got.kind === "token") return expectedTokenNames.has(got.name);
+    if (got.kind !== "asset") return false;
+    const src = got.image?.src;
+    if (!src) return false;
+    return (
+      expectedImageSrcs.has(src) ||
+      (src.startsWith("canvas:") && expectedHasCanvas)
+    );
+  };
   for (const got of obtained.nodes)
-    if (!expected.byId.has(got.id) && got.kind !== "frame")
+    if (
+      !expected.byId.has(got.id) &&
+      got.kind !== "frame" &&
+      !indexedInReference(got)
+    )
       findings.push(
         finding(
           "contagens",
