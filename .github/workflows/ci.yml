@@ -61,6 +61,8 @@ jobs:
           path: |
             export/*/compare-report.json
             export/*/compare-report.md
+            ../.briefing-labs/equivalence.json
+            ../.briefing-labs/equivalence.md
           if-no-files-found: ignore
       - name: Dist (artefatos)
         run: scons dist
