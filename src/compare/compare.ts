@@ -105,6 +105,9 @@ export interface GraphNode {
     isMaster: boolean;
     fixedSize: boolean;
     variant: string | null;
+    /** Proveniência do nome (ex.: "landmark <header>"): landmark
+     * com proveniência é identidade, não nome genérico. */
+    nameProvenance: string | null;
   } | null;
 }
 
@@ -459,6 +462,10 @@ function componentOf(v: GraphRawNode): GraphNode["component"] {
     variant: comp
       ? (s(comp.variant) ?? s(comp.variant))
       : (s(v.variant) ?? s(v.variant)),
+    nameProvenance:
+      (comp ? s(comp.nameProvenance) : null) ??
+      s(v.nameProvenance) ??
+      s(payloadOf(v).nameProvenance),
   };
 }
 
@@ -631,6 +638,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
             isMaster: true,
             fixedSize: false,
             variant: s(comp.variant) ?? s(comp.variant),
+            nameProvenance: s(comp.nameProvenance),
           },
         });
       }
@@ -675,6 +683,22 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       pai = pai.parentId ? byId.get(pai.parentId) : undefined;
     }
   }
+
+  // Instância emitida não carrega proveniência; herda do mestre
+  // pelo masterId — sem isso o gate de nome genérico reprova
+  // Header/Footer landmark legítimos (Bruno, 2026-12-28).
+  const provenanceByMaster = new Map<string, string>();
+  for (const node of nodes)
+    if (node.component?.isMaster && node.component.nameProvenance)
+      provenanceByMaster.set(node.id, node.component.nameProvenance);
+  for (const node of nodes)
+    if (
+      node.component &&
+      !node.component.nameProvenance &&
+      node.component.masterId
+    )
+      node.component.nameProvenance =
+        provenanceByMaster.get(node.component.masterId) ?? null;
 
   const counts: Record<string, number> = {
     nodes: nodes.length,
@@ -900,6 +924,17 @@ export function compareGraphs(
   compareCounts(expected, obtained, findings);
   compareSiblingOverlap(expected, obtained, tol, findings);
   return { findings, expected, obtained };
+}
+
+function isGenericComponentName(
+  name: string,
+  nameProvenance: string | null,
+): boolean {
+  if (!(GENERIC_COMPONENT_NAMES as readonly string[]).includes(name))
+    return false;
+  if (name === "Header" && nameProvenance === "landmark <header>") return false;
+  if (name === "Footer" && nameProvenance === "landmark <footer>") return false;
+  return true;
 }
 
 function compareNode(
@@ -1193,10 +1228,12 @@ function compareNode(
     );
 
   // Componente: nome genérico reprova mesmo se o resto bate.
+  // Landmark com proveniência exata é identidade (header.topo é
+  // o Header do site), não nome genérico; sem ela, reprova.
   const compName = got.component?.name;
   if (
     compName &&
-    (GENERIC_COMPONENT_NAMES as readonly string[]).includes(compName)
+    isGenericComponentName(compName, got.component?.nameProvenance ?? null)
   )
     findings.push(
       finding(
@@ -1835,7 +1872,7 @@ export function validate(bundle: unknown): string[] {
   const errors: string[] = [];
   for (const node of nodes) {
     const name = node.component?.name ?? node.name;
-    if ((GENERIC_COMPONENT_NAMES as readonly string[]).includes(name))
+    if (isGenericComponentName(name, node.component?.nameProvenance ?? null))
       errors.push(`name generico: ${node.id}`);
   }
   const root = isObj(bundle) ? bundle : {};

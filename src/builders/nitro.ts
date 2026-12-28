@@ -2737,6 +2737,84 @@ type CapturaComLimitacoes = RouteCapture & {
   fontes?: string[];
 };
 
+/**
+ * Teto por operação/tela da captura: evaluate/goto/screenshot do
+ * Playwright e do CDP não têm timeout próprio — uma fonte/rede/
+ * animação pendurada travava a tela por 15min sem erro nomeado.
+ * Estourou, rejeita CAPTURE_FAILED nomeando tela, operação e teto;
+ * quem chama fecha a página, o que aborta a operação pendurada.
+ */
+export async function withCaptureTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  screenLabel: string,
+  operationName: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new BriefingError(
+                "CAPTURE_FAILED",
+                `CAPTURE_FAILED: tela ${screenLabel} travou em ${operationName} ` +
+                  `por mais de ${timeoutMs}ms (teto por tela/operação; ` +
+                  "fonte, rede ou animação pendurada não trava a captura)",
+                {
+                  hint: "investigue o recurso pendurado da tela; teto em CAPTURE_SCREEN_TIMEOUT_MS",
+                },
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Teto total por tela capturada (todas as operações somadas). */
+export const CAPTURE_SCREEN_TIMEOUT_MS = 120_000;
+/** Teto por operação isolada dentro da tela. */
+export const CAPTURE_OPERATION_TIMEOUT_MS = 45_000;
+
+function pageWithDeadline(page: CapturePage, screenLabel: string): CapturePage {
+  const deadline = Date.now() + CAPTURE_SCREEN_TIMEOUT_MS;
+  const run = <T>(name: string, operation: Promise<T>): Promise<T> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0)
+      return withCaptureTimeout(
+        new Promise<never>(() => {}),
+        0,
+        screenLabel,
+        name,
+      );
+    return withCaptureTimeout(
+      operation,
+      Math.min(CAPTURE_OPERATION_TIMEOUT_MS, remaining),
+      screenLabel,
+      name,
+    ).catch(async (error: unknown) => {
+      // Fecha a página pra abortar a operação pendurada no driver.
+      await page.close().catch(() => undefined);
+      throw error;
+    });
+  };
+  return {
+    goto: (url) => run("goto", page.goto(url)),
+    evaluate: <T>(script: string) => run("evaluate", page.evaluate<T>(script)),
+    setViewport: (width, height) =>
+      run("setViewport", page.setViewport(width, height)),
+    screenshot: (options) => run("screenshot", page.screenshot(options)),
+    events: () => page.events(),
+    close: () => page.close(),
+  };
+}
+
 interface CapturePage {
   goto(url: string): Promise<void>;
   evaluate<T>(script: string): Promise<T>;
@@ -3534,7 +3612,10 @@ export async function captureProduction(
         animationSampleMs: captureEfetiva.animationSampleMs,
       };
       const url = variantUrl(baseUrl, screen, localeIsDefault);
-      const pagina = await driver.novaPagina(setup);
+      const pagina = pageWithDeadline(
+        await driver.novaPagina(setup),
+        `${screen.route} (${screen.variantName})`,
+      );
       try {
         await pagina.setViewport(
           screen.breakpoint.width,
@@ -3739,7 +3820,10 @@ export async function captureProduction(
           // nos estados do playground, não não-determinismo do
           // site (provado 2026-12-27: hashes estáveis entre
           // rodadas, diferentes só original × repetida).
-          const paginaRepetida = await driver.novaPagina(setup);
+          const paginaRepetida = pageWithDeadline(
+            await driver.novaPagina(setup),
+            `${screen.route} (${screen.variantName} repetida)`,
+          );
           try {
             await paginaRepetida.setViewport(
               screen.breakpoint.width,

@@ -4700,10 +4700,69 @@ function textMetrics(
     paddingSide(node, "bottom", size.width);
   const contentHeight = Math.max(1, size.height - padY);
   // Medido manda (metodo BuilderIO figma-html): fonte sai no
-  // tamanho capturado. Encolher por estimativa de glifo deixava
-  // titulo menor, header comprimido e densidade compacta demais
-  // na prova real; quebra de linha e o rebalance quem resolve.
-  const fontScale = 1;
+  // tamanho capturado. Encolher tudo por estimativa deixava
+  // titulo menor e header comprimido; nao encolher nada estoura
+  // rotulo/paragrafo no gate de overflow (glifo do Figma mais
+  // largo que o fallback capturado). Escala minima so onde o
+  // glifo estimado nao cabe na caixa capturada: rotulo de uma
+  // linha encolhe pra caber, multilinha encolhe so o bastante
+  // pras linhas capturadas (rebalance reparte as palavras).
+  let fontScale = 1;
+  if (isText && joinedText.trim() && contentWidth > 0) {
+    const font = fontOf(node);
+    const tracking =
+      px(node.styles["letter-spacing"], { fontSize: fontPx }) ?? 0;
+    const estimate = (value: string) =>
+      estimateTextWidthPx(value, fontPx, tracking, font.family, font.style);
+    if (autoWidth) {
+      const glyph = estimate(joinedText.trim());
+      if (glyph > contentWidth) fontScale = Math.max(0.8, contentWidth / glyph);
+    } else if (!node.attributes?.["data-briefing-reconhecido"]) {
+      const capturedLines = Math.max(
+        1,
+        Math.round(contentHeight / Math.max(1, lineHeightPx)),
+      );
+      const words = joinedText.trim().split(/\s+/).filter(Boolean);
+      // Greedy wrap igual ao gate: total/largura subestima a
+      // ineficiencia da quebra por palavra (h1/p estouravam).
+      let neededLines = 1;
+      let current = 0;
+      for (const word of words) {
+        const wordWidth = estimate(word);
+        const spaceWidth = current > 0 ? estimate(" ") : 0;
+        if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
+          neededLines++;
+          current = wordWidth;
+        } else current += spaceWidth + wordWidth;
+        while (current > contentWidth) {
+          neededLines++;
+          current -= contentWidth;
+        }
+      }
+      const widestWord = Math.max(...words.map((word) => estimate(word)), 0);
+      // Quebra explicita capturada: escala e a da linha mais
+      // larga (hero 593px estimados numa caixa de 557 = 0,94),
+      // nao linhas capturadas/necessarias do greedy (4/6=0,66
+      // encolhia o titulo pra 61px). Sem quebra, greedy manda.
+      const segments = joinedText.trim().split("\n");
+      const maxSegment =
+        segments.length > 1
+          ? Math.max(...segments.map((segment) => estimate(segment.trim())))
+          : 0;
+      const lineScale =
+        maxSegment > contentWidth
+          ? contentWidth / maxSegment
+          : neededLines > capturedLines
+            ? capturedLines / neededLines
+            : 1;
+      const wordScale =
+        widestWord > contentWidth ? contentWidth / widestWord : 1;
+      // Margem so quando encolhe: rebalance reparte e o greedy
+      // do gate reestima; texto que cabe sai no tamanho medido.
+      const rawScale = Math.min(lineScale, wordScale);
+      fontScale = rawScale >= 1 ? 1 : Math.max(0.7, rawScale * 0.96);
+    }
+  }
   return {
     size,
     contentWidth,
@@ -4790,13 +4849,14 @@ function emitTextFields(
     const endsAtWord =
       lastWord !== undefined &&
       lastWord.index + lastWord[0].length === characters.length;
-    // Quebra capturada com o numero de linhas da caixa e medida:
-    // nao repartir (titulo hero virava outra quebra).
+    // Rebalanceia só se a linha capturada estoura a largura
+    // estimada (currentMax abaixo): quebra que cabe é medida e
+    // fica intacta (titulo hero); a que estoura repartiria no
+    // Figma inventando linha extra (overflow do build-check).
     if (
       singleSeparators &&
       endsAtWord &&
       capturedLines >= 2 &&
-      capturedSegments > capturedLines &&
       wordMatches.length >= capturedLines
     ) {
       // Tracking que vai no .fig é o capturado × fontScale (campo

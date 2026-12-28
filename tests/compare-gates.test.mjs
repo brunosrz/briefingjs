@@ -62,3 +62,71 @@ describe("comparador e gates com mutacao", () => {
     expect(failure.fix).toBeTruthy();
   });
 });
+
+import { loadContract } from "./helpers/contract.mjs";
+
+const compareApi = await loadContract("../src/compare/compare.ts");
+
+function landmarkGraph(name, nameProvenance) {
+  const master = {
+    id: "master-1",
+    name,
+    kind: "component-master",
+    tag: name === "Header" ? "header" : "footer",
+    component: { name, masterId: null, isMaster: true },
+    ...(nameProvenance ? { payload: { nameProvenance } } : {}),
+  };
+  const instance = {
+    id: "instance-1",
+    name,
+    kind: "instance",
+    tag: master.tag,
+    component: { name, masterId: "master-1", isMaster: false },
+  };
+  return { nodes: [master, instance] };
+}
+
+describe("gate de nome generico x landmark com proveniencia", () => {
+  test.each([
+    ["Header", "landmark <header>"],
+    ["Footer", "landmark <footer>"],
+  ])("%s com proveniencia %s nao e nome generico", (name, provenance) => {
+    const graph = landmarkGraph(name, provenance);
+    const { findings } = compareApi.compareGraphs(graph, graph);
+    expect(findings.filter((f) => f.field === "component.name")).toEqual([]);
+    const bundle = {
+      screens: [],
+      components: [{ id: "c1", name, nameProvenance: provenance }],
+    };
+    expect(
+      compareApi.validate(bundle).filter((e) => e.includes("generico")),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["Header", undefined],
+    ["Footer", undefined],
+    ["Header", "landmark <footer>"],
+    ["Li", "landmark <header>"],
+  ])(
+    "negativo: %s com proveniencia %s continua reprovando",
+    (name, provenance) => {
+      const graph = landmarkGraph(name, provenance);
+      const { findings } = compareApi.compareGraphs(graph, graph);
+      expect(findings.some((f) => f.field === "component.name")).toBe(true);
+      const bundle = {
+        screens: [],
+        components: [
+          {
+            id: "c1",
+            name,
+            ...(provenance ? { nameProvenance: provenance } : {}),
+          },
+        ],
+      };
+      expect(
+        compareApi.validate(bundle).some((e) => e.includes("generico")),
+      ).toBe(true);
+    },
+  );
+});

@@ -43,3 +43,30 @@ describe("captura pro modelo novo", () => {
     expect(plan.freshContextPerCapture).toBe(true);
   });
 });
+
+describe("teto por tela da captura Chromium", () => {
+  test("regressao: operacao pendurada rejeita com CAPTURE_FAILED nomeado, nao trava 15min", async () => {
+    const nitro = await loadContract("../src/builders/nitro.ts");
+    const withCaptureTimeout = requireApi(
+      nitro,
+      "withCaptureTimeout",
+      "capture",
+    );
+    const pendurada = new Promise(() => {});
+    await expect(
+      withCaptureTimeout(pendurada, 50, "/ (mobile·light·pt-BR)", "evaluate"),
+    ).rejects.toThrow(/CAPTURE_FAILED.*mobile.*evaluate.*50ms/);
+  });
+
+  test("operacao dentro do teto passa intacta", async () => {
+    const nitro = await loadContract("../src/builders/nitro.ts");
+    const withCaptureTimeout = requireApi(
+      nitro,
+      "withCaptureTimeout",
+      "capture",
+    );
+    await expect(
+      withCaptureTimeout(Promise.resolve(42), 1000, "/ (wide)", "goto"),
+    ).resolves.toBe(42);
+  });
+});

@@ -15,7 +15,8 @@ function bundle() {
   const hero = node("h1", {
     classes: ["hero-title"],
     text: "Transformo ideias\ncomplexas em\nsoftware útil.",
-    rect: rect(137, 175, 700, 345),
+    // Caixa real do h1 no lab: max-width 800px (geral.css .hero h1).
+    rect: rect(137, 175, 800, 345),
     styles: {
       display: "block",
       color: "rgba(0, 0, 0, 0)",
