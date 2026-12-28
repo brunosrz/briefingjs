@@ -1401,12 +1401,24 @@ function mergePlanMechanics(
       // Altura por variante: painel mais alto que o simbolo
       // (grafo/pdf) vazava pra fora da variante. Cada variante
       // abraça o proprio painel; o set empilha alturas reais.
-      const modelPanelY =
-        (
-          panels.find((panel) => panel.visible !== false)?.transform as
-            | FigTransform
-            | undefined
-        )?.m12 ?? 0;
+      const absoluteYWithin = (node: NodeRecord, root: NodeRecord): number => {
+        let y = 0;
+        let current: NodeRecord | undefined = node;
+        while (current && current !== root) {
+          y += (current.transform as FigTransform | undefined)?.m12 ?? 0;
+          const parentGuid = (current.parentIndex as NodeRecord | undefined)
+            ?.guid as Guid | undefined;
+          current = parentGuid
+            ? nodes.find(
+                (entry) =>
+                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+              )
+            : undefined;
+        }
+        return y;
+      };
+      const modelPanel = panels.find((panel) => panel.visible !== false);
+      const modelPanelY = modelPanel ? absoluteYWithin(modelPanel, symbol) : 0;
       const variantHeights = variantNames.map((_, index) => {
         const panel = panels[index] as NodeRecord;
         const panelHeight = (panel.size as { x: number; y: number }).y;
@@ -1571,7 +1583,9 @@ function mergePlanMechanics(
                   | { x: number; y: number }
                   | undefined;
                 if (ancestorTransform && ancestorSize) {
-                  const needed = bottom - ancestorTransform.m12;
+                  // bottom esta nas coordenadas do ancestral atual:
+                  // altura necessaria e o proprio bottom.
+                  const needed = bottom;
                   if (needed > ancestorSize.y)
                     ancestor.size = { x: ancestorSize.x, y: needed };
                   bottom =
