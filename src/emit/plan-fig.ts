@@ -30,7 +30,7 @@ import type {
   FigNodeChange,
   FigTransform,
 } from "../vtypes/fig.js";
-import { FIG_SCHEMA } from "./fig-bundle.js";
+import { FIG_SCHEMA, generateSinglePageFig } from "./fig-bundle.js";
 import { writeFig } from "./fig-file.js";
 
 type Guid = FigGuidParts;
@@ -1222,13 +1222,26 @@ export function generateBundleFig(
   const { site, limitations } = siteInputFromBundle(bundle, route);
   const plan = planGeneration(site);
   const verdict = validateGenerationPlan(plan);
-  if (!verdict.ok) {
-    return { ok: false, limitations, failures: verdict.failures };
+  // Timing de aba sem prova no bundle e limitacao nomeada, nao
+  // bloqueio da emissao fiel: Smart Animate nao se inventa, mas o
+  // site real tambem nao fica refem dele (Bruno, 2026-12-28).
+  const timingLimitation = limitations.some((entry) =>
+    entry.includes("Smart Animate nao inventado"),
+  );
+  const failures = verdict.failures.filter(
+    (failure) => !(failure.gate === "interaction.missing" && timingLimitation),
+  );
+  if (failures.length > 0) {
+    return { ok: false, limitations, failures };
   }
+  // Emissao REAL do conteudo capturado na pagina unica, nao o
+  // desenho sintetico do plano: o print do Figma tem que mostrar o
+  // mesmo site da URL original.
+  const real = generateSinglePageFig(bundle, route);
   return {
     ok: true,
-    bytes: generatePlanFig(plan),
-    limitations,
+    bytes: real.bytes,
+    limitations: [...limitations, ...real.limitations],
     failures: [],
   };
 }

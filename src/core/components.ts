@@ -409,6 +409,16 @@ function shortText(
 
 const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const LABEL_TAGS = new Set(["button", "a", "strong", "summary", "label", "th"]);
+const LANDMARK_TAGS = new Set([
+  "header",
+  "footer",
+  "nav",
+  "section",
+  "article",
+  "aside",
+  "form",
+]);
+
 const SECTION_TAGS = new Set([
   "section",
   "article",
@@ -525,6 +535,16 @@ export function nameComponent(
     }
   }
 
+  // Landmark semantico e identidade: header.topo e o Header do
+  // site, footer sem classe e o Footer — nao "Topo" nem fallback
+  // descritivo (Bruno, 2026-12-28: componente com nome lixo).
+  if (node.tag === "header") {
+    return { name: "Header", provenance: "landmark <header>" };
+  }
+  if (node.tag === "footer") {
+    return { name: "Footer", provenance: "landmark <footer>" };
+  }
+
   const className = semanticClassName(node.classes);
   if (className) {
     return {
@@ -570,6 +590,16 @@ export function nameComponent(
     };
   }
 
+  // Landmark repetido sem marcador é a região da página (rodapé,
+  // cabeçalho, navegação): o papel sozinho é a identidade, forma
+  // dos filhos + índice (RodapeComBloco6) não nomeia nada.
+  if (LANDMARK_TAGS.has(node.tag)) {
+    return {
+      name: suffix,
+      provenance: `landmark <${node.tag}> sem outro marcador`,
+    };
+  }
+
   // Sem evidência nenhuma: papel + forma dos filhos + índice do
   // grupo, com a limitação declared em vez de fingir identidade.
   const childRoles = [...new Set(node.children.map(roleSuffix))]
@@ -580,6 +610,31 @@ export function nameComponent(
     provenance:
       "fallback descritivo: captureMode sem data-component/aria-label/classe semântica/heading/seção rotulada",
   };
+}
+
+// Nome semantico do componente a partir do modelo capturado, nao
+// do rotulo que a deteccao antiga gravou: main inteiro ("Inicio2")
+// e container de acessibilidade fora da tela nao sao componente;
+// header/footer/dialog/playground sao Header/Footer/ContactDialog/
+// Playground. Bundle antigo continua legivel sem recaptura.
+export function semanticComponentName(model: CaptureNode): string | null {
+  if (model.tag === "main" || model.tag === "body" || model.tag === "html") {
+    return null;
+  }
+  if (model.classes.some((name) => name.includes("aria-container"))) {
+    return null;
+  }
+  if (model.rect && (model.rect.x < -1000 || model.rect.y < -1000)) {
+    return null;
+  }
+  if (model.tag === "header") return "Header";
+  if (model.tag === "footer") return "Footer";
+  if (model.tag === "dialog") return "ContactDialog";
+  if (model.classes.includes("playground") || model.id === "playground") {
+    return "Playground";
+  }
+  if (model.classes.includes("hero")) return "Hero";
+  return null;
 }
 
 // --- detecção ---------------------------------------------------------
@@ -647,12 +702,15 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     ancestors: CaptureNode[],
     theme: Occurrence["theme"],
   ): void => {
-    // Subárvore de um ou dois nós é folha, não componente; body e
-    // html são a tela, não um pedaço dela.
+    // Subárvore de um ou dois nós é folha, não componente; body,
+    // html e main são a tela/região da página, não um pedaço dela
+    // — main como componente (Inicio/Inicio2/Inicio3 no bundle
+    // real) engole as seções e Playground/Projetos nunca nascem.
     if (
       subtreeSize(node, sizes) >= 3 &&
       node.tag !== "body" &&
-      node.tag !== "html"
+      node.tag !== "html" &&
+      node.tag !== "main"
     ) {
       const key = signature(node, signatures);
       const group = groups.get(key) ?? [];
@@ -685,6 +743,31 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
         subtreeSize(a[0]?.node as CaptureNode, sizes),
     );
 
+  // Identidade forte (tag+id ou tag+classe semântica) manda na
+  // assinatura: estado de aba/tema muda a estrutura capturada do
+  // mesmo pedaço e a assinatura o partia em Playground/Playground2/
+  // Playground3 e Topo/Topo2 no bundle real. Grupos de mesma
+  // identidade são um componente só, com as classes extras como
+  // variantes.
+  const identityOf = (node: CaptureNode): string | null => {
+    if (node.id && !/^\d+$/.test(node.id)) return `${node.tag}#${node.id}`;
+    const className = semanticClassName(node.classes);
+    return className ? `${node.tag}.${className}` : null;
+  };
+  const mergedCandidates: Occurrence[][] = [];
+  const byIdentity = new Map<string, Occurrence[]>();
+  for (const group of candidates) {
+    const first = group[0]?.node;
+    const identity = first ? identityOf(first) : null;
+    const existing = identity ? byIdentity.get(identity) : undefined;
+    if (identity && existing) {
+      existing.push(...group);
+    } else {
+      if (identity) byIdentity.set(identity, group);
+      mergedCandidates.push(group);
+    }
+  }
+
   const insideAccepted = new Set<CaptureNode>();
   const markInside = (node: CaptureNode): void => {
     insideAccepted.add(node);
@@ -692,7 +775,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
   };
 
   const components: ComponentModel[] = [];
-  for (const group of candidates) {
+  for (const group of mergedCandidates) {
     if (group.some(({ node }) => insideAccepted.has(node))) continue;
 
     const id = `component-${components.length + 1}`;

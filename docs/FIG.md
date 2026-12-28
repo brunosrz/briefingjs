@@ -158,14 +158,22 @@ descoberta. Correção na raiz, em três peças:
   token (`color-mix`/opacity: `--surface` a 70%) casa com a
   variável e vira `opacity` do paint ligado — token exato com alfa
   declarado vence token opaco escalado — e cor constante dos dois
-  temas emite paint literal em vez de sumir da página. No bundle
-  real `export/html` isso derrubou as falhas de 8 pra 4
-  (2026-12-28): restam 2 `variable.color` do tema do Monaco
-  (cor de biblioteca sem token do projeto), 1 `locale.overflow`
-  (`pg-titulo` fixo com overflow hidden) e 1
-  `interaction.missing` (animação sem duração/easing capturados);
-  enquanto elas existirem, o bundle real não emite `.fig` novo —
-  nada de verde por omissão.
+  temas emite paint literal em vez de sumir da página.
+- Export REAL fiel (Bruno, 2026-12-28 12:53): prova sintética não
+  é o site. `generateBundleFig` emite o conteúdo capturado
+  (`generateSinglePageFig` em `src/emit/fig-bundle.ts`): página
+  única `briefingjs`, componentes nomeados (Header, Footer,
+  ContactDialog, Playground — `main` inteiro e aria-container fora)
+  organizados acima e frames mobile/tablet/pc dark pt-BR com
+  geometria, fills, textos, fontes e imagens capturados. Cor de
+  tema de biblioteca (Monaco vs/vs-dark) é constante literal
+  nomeada, fora da paleta, sem bloquear. Timing de aba vem da
+  transition capturada do botão; captura com reduced-motion zera
+  a duração, então no bundle atual Smart Animate segue limitação
+  nomeada (timing precisa vir da análise do CSS do código), sem
+  bloquear a emissão fiel e sem inventar duração. Tema/idioma
+  clicando e component set de variantes do Playground seguem
+  prova separada no Figma real.
 
 O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),

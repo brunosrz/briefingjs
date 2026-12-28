@@ -36,6 +36,7 @@ import type {
 } from "../vtypes/components-first.js";
 import { isJsonObject, type JsonValue } from "../vtypes/json.js";
 import { parseColor } from "./colors.js";
+import { semanticComponentName } from "./components.js";
 import type { CaptureBundle, CaptureNode, Screen } from "./model.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
@@ -998,18 +999,155 @@ function bundleTokens(bundle: CaptureBundle): SiteToken[] {
   }));
 }
 
-function bundleComponents(bundle: CaptureBundle): SiteComponent[] {
-  return bundle.components.map((component) => {
+function findNode(
+  root: CaptureNode,
+  predicate: (node: CaptureNode) => boolean,
+): CaptureNode | null {
+  if (predicate(root)) return root;
+  for (const child of root.children) {
+    const found = findNode(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+function tabVariants(screens: Screen[]): string[] {
+  const tabs: string[] = [];
+  for (const screen of screens) {
+    const list = findNode(
+      screen.root,
+      (node) => node.attributes?.role === "tablist",
+    );
+    if (!list) continue;
+    for (const child of list.children) {
+      const tab = child.attributes?.["data-aba"];
+      if (tab && !tabs.includes(tab)) tabs.push(tab);
+    }
+    if (tabs.length > 0) break;
+  }
+  return tabs;
+}
+
+function bundleComponents(
+  bundle: CaptureBundle,
+  screens: Screen[],
+): SiteComponent[] {
+  const byName = new Map<string, { width: number; component: SiteComponent }>();
+  for (const component of bundle.components) {
+    const name = semanticComponentName(component.model) ?? component.name;
+    if (
+      semanticComponentName(component.model) === null &&
+      name !== component.name
+    ) {
+      continue;
+    }
+    // Lixo conhecido da deteccao antiga nao entra nem renomeado.
+    if (
+      /^(Inicio|Topo|RodapeComBloco|MonacoAriaContainer)/.test(
+        component.name,
+      ) &&
+      semanticComponentName(component.model) === null
+    ) {
+      continue;
+    }
     const layers = modelLayers(component.model);
+    // Variante de classe (vs-dark, controles-visiveis) nao e
+    // variante de aba: so o Playground tem variantes de estado.
     const variantNames =
-      component.variants !== undefined && component.variants.length > 0
+      name === "Playground" &&
+      component.variants !== undefined &&
+      component.variants.length > 0
         ? component.variants
         : ["default"];
-    return {
-      name: component.name,
-      variants: variantNames.map((name) => ({ name, layers: [...layers] })),
-    };
-  });
+    const width = component.model.rect?.width ?? 0;
+    const existing = byName.get(name);
+    if (!existing || width > existing.width) {
+      byName.set(name, {
+        width,
+        component: {
+          name,
+          variants: variantNames.map((variant) => ({
+            name: variant,
+            layers: [...layers],
+          })),
+        },
+      });
+    }
+  }
+  // Playground nasce do tablist capturado mesmo quando a deteccao
+  // antiga o engoliu dentro do main: variantes sao as abas reais.
+  const tabs = tabVariants(screens);
+  if (tabs.length > 1) {
+    const section = screens
+      .map((screen) =>
+        findNode(
+          screen.root,
+          (node) =>
+            node.classes.includes("playground") || node.id === "playground",
+        ),
+      )
+      .find((node) => node !== null);
+    const layers = section ? modelLayers(section) : ["playground/root"];
+    byName.set("Playground", {
+      width: section?.rect?.width ?? 0,
+      component: {
+        name: "Playground",
+        variants: tabs.map((name) => ({ name, layers: [...layers] })),
+      },
+    });
+  }
+  return [...byName.values()].map((entry) => entry.component);
+}
+
+// Timing da troca de aba vem do codigo capturado (transition do
+// botao da aba), nunca inventado. Captura com reduced-motion zera
+// a duracao: sem timing provado, limitacao nomeada e nenhuma
+// interacao fingida.
+function bundleAnimations(
+  screens: Screen[],
+  limitations: string[],
+): SiteInput["animations"] {
+  const tabs = tabVariants(screens);
+  if (tabs.length < 2) return [];
+  let durationMs: number | undefined;
+  let easing: string | undefined;
+  for (const screen of screens) {
+    const button = findNode(
+      screen.root,
+      (node) => node.attributes?.["data-aba"] !== undefined,
+    );
+    const raw = button?.styles["transition-duration"]?.split(",")[0]?.trim();
+    if (!raw) continue;
+    const parsed = raw.endsWith("ms")
+      ? Number.parseFloat(raw)
+      : raw.endsWith("s")
+        ? Number.parseFloat(raw) * 1000
+        : Number.NaN;
+    if (Number.isFinite(parsed) && parsed > 0) {
+      durationMs = Math.round(parsed);
+      easing = button?.styles["transition-timing-function"]
+        ?.split(",")[0]
+        ?.trim();
+      break;
+    }
+  }
+  if (durationMs === undefined) {
+    limitations.push(
+      "troca de aba do Playground sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado, timing precisa vir da analise do CSS do codigo",
+    );
+    return [];
+  }
+  return [
+    {
+      name: "playground-tab",
+      trigger: "click",
+      from: tabs[0] as string,
+      to: tabs[1] as string,
+      durationMs,
+      ...(easing ? { easing } : {}),
+      source: "transition capturada do botao da aba",
+    },
+  ];
 }
 
 // Texto que muda entre idiomas na mesma posicao da arvore (mesmo
@@ -1162,12 +1300,22 @@ function bundleNodes(
   const nodes: PlanNode[] = [];
   const unmatched: string[] = [];
   let hiddenSkipped = 0;
+  let libraryColors = 0;
   const walk = (
     node: CaptureNode,
     peerNode: CaptureNode | undefined,
     here: string,
     parentColor: string | undefined,
+    inLibrary = false,
   ): void => {
+    // Tema de biblioteca (Monaco vs/vs-dark, xterm) nao e token do
+    // projeto: cor literal dele e constante da biblioteca, nomeada
+    // como limitacao, e nao bloqueia a emissao fiel do site.
+    const library =
+      inLibrary ||
+      node.classes.some((name) => /^(monaco|xterm|vscode)-/.test(name)) ||
+      node.classes.includes("vs") ||
+      node.classes.includes("vs-dark");
     if (node.hidden === true) {
       hiddenSkipped += 1;
       return;
@@ -1242,6 +1390,9 @@ function bundleNodes(
           variable: match.name,
           ...(match.opacity < 1 ? { opacity: match.opacity } : {}),
         });
+      } else if (library) {
+        fills.push({ property, color: lightValue, constant: true });
+        libraryColors += 1;
       } else {
         fills.push({ property, color: lightValue });
         unmatched.push(
@@ -1293,10 +1444,16 @@ function bundleNodes(
         peerNode?.children[index],
         `${here}/${layerNameOf(child)}[${index}]`,
         node.styles.color,
+        library,
       );
     });
   };
   walk(base.root, peer?.root, layerNameOf(base.root), undefined);
+  if (libraryColors > 0) {
+    limitations.push(
+      `${libraryColors} cor(es) de tema de biblioteca (Monaco/xterm) como constante literal: fora da paleta do projeto, sem bloquear a emissao`,
+    );
+  }
   if (unmatched.length > 0) {
     limitations.push(
       `${unmatched.length} cor(es) de tema sem token do projeto (fill literal, gate variable.color reprova): ${unmatched.slice(0, 5).join("; ")}${unmatched.length > 5 ? "; ..." : ""}`,
@@ -1378,8 +1535,8 @@ export function siteInputFromBundle(
       locales,
       tokens,
       strings,
-      components: bundleComponents(bundle),
-      animations: [],
+      components: bundleComponents(bundle, screens),
+      animations: bundleAnimations(screens, limitations),
       nodes: bundleNodes(screens, tokens, keysByPath, limitations),
     },
     limitations,

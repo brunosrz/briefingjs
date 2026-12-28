@@ -18,6 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
+import { semanticComponentName } from "../core/components.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
@@ -6346,6 +6347,279 @@ export function generateFig(bundle: CaptureBundle): Uint8Array {
     lastContext?.images,
     bundle.project.name,
   );
+}
+
+// ---------------------------------------------------------------------
+// Pagina unica REAL (Bruno, 2026-12-28 12:53): o .fig do bundle
+// mostra o site capturado, nao prova sintetica. Reusa a emissao
+// fiel de nos (geometria, fills, textos, fontes, imagens, icones)
+// com tres frames (mobile/tablet/pc, tema escuro pt-BR como o site
+// abre) e os componentes nomeados organizados na mesma pagina.
+// Tema/idioma/estado nao geram frame: sao mode/variante.
+// ---------------------------------------------------------------------
+
+function cloneCaptureNode(
+  node: CaptureNode,
+  keptComponentIds: Set<string>,
+): CaptureNode {
+  const clone: CaptureNode = {
+    ...node,
+    classes: [...node.classes],
+    styles: { ...node.styles },
+    children: node.children.map((child) =>
+      cloneCaptureNode(child, keptComponentIds),
+    ),
+  };
+  if (clone.component && !keptComponentIds.has(clone.component)) {
+    delete clone.component;
+  }
+  return clone;
+}
+
+function findCaptureNode(
+  root: CaptureNode,
+  predicate: (node: CaptureNode) => boolean,
+): CaptureNode | null {
+  if (predicate(root)) return root;
+  for (const child of root.children) {
+    const found = findCaptureNode(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+export interface SinglePageFig {
+  bytes: Uint8Array;
+  limitations: string[];
+  frames: string[];
+  components: string[];
+}
+
+export function generateSinglePageFig(
+  rawBundle: CaptureBundle,
+  route?: string,
+): SinglePageFig {
+  const limitations: string[] = [];
+  const targetRoute = route ?? rawBundle.screens[0]?.route;
+  const plain = rawBundle.screens.filter(
+    (screen) => screen.route === targetRoute && screen.state === undefined,
+  );
+  const breakpointOf = (screen: (typeof plain)[number]): string => {
+    const base = screen.size.name.split("·")[0] ?? screen.size.name;
+    return base === "wide" ? "pc" : base;
+  };
+  // Frame inicial e o site como abre: escuro, pt-BR. Sem essa
+  // combinacao, cai pra primeira tela do breakpoint nomeando.
+  const screens = ["mobile", "tablet", "pc"].flatMap((breakpoint) => {
+    const candidates = plain.filter(
+      (screen) => breakpointOf(screen) === breakpoint,
+    );
+    const chosen =
+      candidates.find(
+        (screen) => screen.themeName === "dark" && screen.language === "pt-BR",
+      ) ??
+      candidates.find((screen) => screen.themeName === "dark") ??
+      candidates[0];
+    if (!chosen) {
+      limitations.push(`sem tela capturada do breakpoint ${breakpoint}`);
+      return [];
+    }
+    if (chosen.themeName !== "dark" || chosen.language !== "pt-BR") {
+      limitations.push(
+        `frame ${breakpoint} em ${chosen.themeName ?? "?"}/${chosen.language ?? "?"}: captura sem dark/pt-BR nesse breakpoint`,
+      );
+    }
+    return [chosen];
+  });
+
+  // Componentes nomeados de verdade; lixo da deteccao antiga
+  // (main inteiro, aria-container) fora, duplicado por breakpoint
+  // fica o modelo mais largo.
+  const byName = new Map<
+    string,
+    { width: number; component: CaptureBundle["components"][number] }
+  >();
+  for (const component of rawBundle.components) {
+    const name = semanticComponentName(component.model);
+    if (name === null) continue;
+    const width = component.model.rect?.width ?? 0;
+    const existing = byName.get(name);
+    if (!existing || width > existing.width) {
+      byName.set(name, {
+        width,
+        component: { ...component, name },
+      });
+    }
+  }
+  // Playground como componente a partir da secao capturada na tela
+  // pc: a deteccao antiga o engolia dentro do main.
+  if (!byName.has("Playground")) {
+    const pc = screens.find((screen) => breakpointOf(screen) === "pc");
+    const section = pc
+      ? findCaptureNode(
+          pc.root,
+          (node) =>
+            node.classes.includes("playground") || node.id === "playground",
+        )
+      : null;
+    if (section) {
+      byName.set("Playground", {
+        width: section.rect?.width ?? 0,
+        component: {
+          id: "playground",
+          name: "Playground",
+          occurrences: screens.length,
+          modelTheme: "dark",
+          model: section,
+        },
+      });
+    }
+  }
+  const components = [...byName.values()].map((entry) => entry.component);
+  const keptIds = new Set(components.map((component) => component.id));
+  const bundle: CaptureBundle = {
+    ...rawBundle,
+    screens: screens.map((screen) => ({
+      ...screen,
+      root: cloneCaptureNode(screen.root, keptIds),
+    })),
+    components: components.map((component) => ({
+      ...component,
+      model: cloneCaptureNode(component.model, keptIds),
+    })),
+  };
+
+  const message = bundleToMessage(bundle);
+  const nodes = (message.nodeChanges ?? []) as FigNodeChange[];
+  const canvas = nodes.find(
+    (node) => node.type === "CANVAS" && !node.internalOnly,
+  );
+  if (!canvas) throw new Error("emissao real sem pagina visivel");
+  canvas.name = "briefingjs";
+  const canvasGuid = canvas.guid as FigGuidParts;
+
+  const symbols = nodes.filter((node) => node.type === "SYMBOL");
+  const frames = nodes.filter(
+    (node) =>
+      node.type === "FRAME" &&
+      (node.parentIndex as FigNodeChange | undefined)?.guid !== undefined &&
+      JSON.stringify((node.parentIndex as FigNodeChange).guid) ===
+        JSON.stringify(canvasGuid) &&
+      String(node.name).includes("·"),
+  );
+
+  // Organizacao da pagina unica: area de componentes em cima
+  // (simbolos empilhados com respiro), frames lado a lado abaixo.
+  const gap = 120;
+  const labelHeight = 80;
+  let componentY = labelHeight;
+  for (const symbol of symbols) {
+    const size = symbol.size as { x: number; y: number } | undefined;
+    symbol.transform = translationMatrix(32, componentY);
+    componentY += (size?.y ?? 0) + gap;
+  }
+  const framesY = componentY + gap;
+  let frameX = 32;
+  const frameNames: string[] = [];
+  for (const frame of frames) {
+    const size = frame.size as { x: number; y: number };
+    const breakpoint =
+      size.x <= 500 ? "mobile" : size.x <= 900 ? "tablet" : "pc";
+    frame.name = `${targetRoute ?? "/"} ${breakpoint}`;
+    frameNames.push(frame.name);
+    frame.transform = translationMatrix(frameX, framesY + labelHeight);
+    if (breakpoint === "pc") {
+      frame.prototypeStartingPoint = {
+        name: "briefingjs",
+        description: `${targetRoute ?? "/"} pc`,
+        position: siblingPosition(0),
+      };
+      canvas.prototypeStartNodeID = frame.guid as FigGuidParts;
+    }
+    frameX += size.x + gap;
+  }
+
+  // Rotulos das areas, texto simples atras do conteudo.
+  let nextLocal =
+    Math.max(
+      0,
+      ...nodes.map((node) => (node.guid as FigGuidParts).localID ?? 0),
+    ) + 1;
+  let labelIndex = 10000;
+  const label = (name: string, text: string, x: number, y: number): void => {
+    nodes.push({
+      guid: guidOf(1, nextLocal++),
+      phase: "CREATED",
+      parentIndex: {
+        guid: canvasGuid,
+        position: siblingPosition(labelIndex++),
+      },
+      type: "TEXT",
+      name,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: "NORMAL",
+      size: { x: 600, y: 44 },
+      transform: translationMatrix(x, y),
+      strokeWeight: 0,
+      strokeAlign: "INSIDE",
+      strokeJoin: "MITER",
+      horizontalConstraint: "MIN",
+      verticalConstraint: "MIN",
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.35, g: 0.35, b: 0.38, a: 1 },
+          opacity: 1,
+          visible: true,
+          blendMode: "NORMAL",
+        },
+      ],
+      strokePaints: [],
+      fontSize: 32,
+      fontName: { family: "Inter", style: "Semi Bold", postscript: "" },
+      lineHeight: { value: 140, units: "PERCENT" },
+      letterSpacing: { value: 0, units: "PIXELS" },
+      textAlignHorizontal: "LEFT",
+      textAlignVertical: "TOP",
+      textAutoResize: "HEIGHT",
+      textCase: "ORIGINAL",
+      textDecoration: "NONE",
+      autoRename: false,
+      textData: { characters: text, lines: textLines(text) },
+    });
+  };
+  label("label/components", "components", 32, 16);
+  label("label/frames", "frames", 32, framesY + 16);
+  let labelX = 32;
+  for (const frame of frames) {
+    const size = frame.size as { x: number; y: number };
+    label(
+      `label/frame-${String(frame.name).split(" ").pop()}`,
+      String(frame.name).split(" ").pop() ?? "",
+      labelX,
+      framesY + labelHeight - 48,
+    );
+    labelX += size.x + gap;
+  }
+
+  limitations.push(
+    "frames iniciais dark/pt-BR com conteudo capturado; tema/idioma clicando e variantes do Playground com Smart Animate seguem prova separada (plano Starter sem variable modes em prototipo, binding de locale e component set de variantes pendentes)",
+  );
+  return {
+    bytes: writeFig(
+      FIG_SCHEMA,
+      "Message",
+      message as FigMessage,
+      101,
+      lastContext?.images,
+      "briefingjs",
+    ),
+    limitations,
+    frames: frameNames,
+    components: symbols.map((symbol) => String(symbol.name)),
+  };
 }
 
 // ---------------------------------------------------------------------

@@ -194,8 +194,11 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
       playground.variants[1].layers,
     );
     expect(playground.variants[0].layers.length).toBeGreaterThan(0);
-    const topo = site.components.find((component) => component.name === "Topo");
-    expect(topo.variants.map((variant) => variant.name)).toEqual(["default"]);
+    // header.topo e o Header: nome semantico, nao rotulo da captura.
+    const header = site.components.find(
+      (component) => component.name === "Header",
+    );
+    expect(header.variants.map((variant) => variant.name)).toEqual(["default"]);
   });
 
   test("negativo: estado-tela e animacao sem timing sao limitacao nomeada, nao interacao inventada", () => {
