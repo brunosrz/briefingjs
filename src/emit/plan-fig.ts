@@ -58,6 +58,43 @@ function translation(x: number, y: number): FigTransform {
   return { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y };
 }
 
+type Rgba = { r: number; g: number; b: number; a: number };
+
+function solid(color: Rgba): FigNodeChange {
+  return {
+    type: "SOLID",
+    color: { ...color, a: 1 },
+    opacity: color.a,
+    visible: true,
+    blendMode: "NORMAL",
+  };
+}
+
+// Blob de comandos do retangulo (move/line/close, float32 LE), o
+// mesmo desenho que a emissao antiga grava em fillGeometry: sem
+// ele o Figma importa o frame mas nao pinta a caixa.
+function rectBlob(width: number, height: number): Uint8Array {
+  const commands: [number, [number, number][]][] = [
+    [1, [[0, 0]]],
+    [2, [[width, 0]]],
+    [2, [[width, height]]],
+    [2, [[0, height]]],
+    [0, []],
+  ];
+  const bytes: number[] = [];
+  const view = new DataView(new ArrayBuffer(4));
+  for (const [command, points] of commands) {
+    bytes.push(command);
+    for (const [x, y] of points) {
+      for (const value of [x, y]) {
+        view.setFloat32(0, value, true);
+        bytes.push(...new Uint8Array(view.buffer));
+      }
+    }
+  }
+  return Uint8Array.from(bytes);
+}
+
 function parseHexColor(
   value: string,
 ): { r: number; g: number; b: number; a: number } | null {
@@ -120,6 +157,9 @@ interface ComponentRefs {
 
 class PlanEmitter {
   private nodes: FigNodeChange[] = [];
+  blobs: Uint8Array[] = [];
+  private blobIndex = new Map<string, number>();
+  private plan: GenerationPlan | null = null;
   private nextLocal = 1;
   private nextModeLocal = 1;
   private collections = new Map<string, CollectionRefs>();
@@ -147,12 +187,110 @@ class PlanEmitter {
       type,
       name,
       visible: true,
+      locked: false,
       opacity: 1,
+      blendMode: "NORMAL",
       transform: translation(0, 0),
+      strokeWeight: 0,
+      strokeAlign: "INSIDE",
+      strokeJoin: "MITER",
+      horizontalConstraint: "MIN",
+      verticalConstraint: "MIN",
     };
   }
 
+  private registerBlob(bytes: Uint8Array): number {
+    const key = [...bytes].join(",");
+    const existing = this.blobIndex.get(key);
+    if (existing !== undefined) return existing;
+    const index = this.blobs.length;
+    this.blobs.push(bytes);
+    this.blobIndex.set(key, index);
+    return index;
+  }
+
+  // Caixa desenhada de verdade: tamanho, fill e fillGeometry, como
+  // a emissao antiga (commonFields + rectangleBlob). No do plano
+  // sem isso importava colapsado/invisivel no Figma real.
+  private drawable(
+    node: FigNodeChange,
+    width: number,
+    height: number,
+    fill: Rgba,
+  ): FigNodeChange {
+    return {
+      ...node,
+      size: { x: Math.max(1, width), y: Math.max(1, height) },
+      fillPaints: [solid(fill)],
+      strokePaints: [],
+      frameMaskDisabled: false,
+      fillGeometry: [
+        {
+          windingRule: "NONZERO",
+          commandsBlob: this.registerBlob(rectBlob(width, height)),
+          styleID: 0,
+        },
+      ],
+    };
+  }
+
+  private tokenColor(name: string, fallback: Rgba): Rgba {
+    const palette = this.plan?.variables.find(
+      (collection) => collection.name === "palette",
+    );
+    const variable = palette?.variables.find((entry) => entry.name === name);
+    const raw =
+      variable?.values[palette?.modes[0] ?? ""] ??
+      Object.values(variable?.values ?? {})[0];
+    return (raw ? parseHexColor(raw) : null) ?? fallback;
+  }
+
+  private textNode(
+    parent: Guid,
+    index: number,
+    name: string,
+    characters: string,
+    x: number,
+    y: number,
+    width: number,
+    fontSize = 16,
+  ): Guid {
+    return this.push({
+      ...this.base(name, "TEXT", parent, index),
+      size: { x: Math.max(1, width), y: fontSize + 8 },
+      transform: translation(x, y),
+      fillPaints: [
+        solid(
+          this.tokenColor("color/text", { r: 0.06, g: 0.08, b: 0.09, a: 1 }),
+        ),
+      ],
+      strokePaints: [],
+      fontSize,
+      fontName: { family: "Inter", style: "Regular", postscript: "" },
+      lineHeight: { value: 140, units: "PERCENT" },
+      letterSpacing: { value: 0, units: "PIXELS" },
+      textAlignHorizontal: "LEFT",
+      textAlignVertical: "TOP",
+      textAutoResize: "HEIGHT",
+      textCase: "ORIGINAL",
+      textDecoration: "NONE",
+      autoRename: false,
+      fontVariantCommonLigatures: true,
+      fontVariantContextualLigatures: true,
+      fontVersion: "",
+      textUserLayoutVersion: 5,
+      textExplicitLayoutVersion: 1,
+      textBidiVersion: 1,
+      textTracking: 0,
+      emojiImageSet: "APPLE",
+      paragraphSpacing: 0,
+      paragraphIndent: 0,
+      textData: { characters, lines: characters.split("\n") },
+    });
+  }
+
   emit(plan: GenerationPlan): FigNodeChange[] {
+    this.plan = plan;
     const documentGuid = guid(0, 0);
     this.nodes.push({
       guid: documentGuid,
@@ -190,6 +328,7 @@ class PlanEmitter {
     });
 
     // Paginas por ultimo, so 3, com instancias e interactions.
+    this.resolveTabReactions();
     plan.pages.forEach((page, pageIndex) => {
       const canvas = this.push({
         ...this.base(page.breakpoint, "CANVAS", documentGuid, pageIndex + 2),
@@ -289,99 +428,198 @@ class PlanEmitter {
       variantSymbols: new Map(),
       defaultVariant: component.variants[0]?.name ?? "default",
     };
+    const variantWidth = 640;
+    const variantHeight = Math.max(
+      240,
+      ...component.variants.map((variant) => variant.height ?? 480),
+    );
+    const bg = this.tokenColor("color/bg", { r: 1, g: 1, b: 1, a: 1 });
+    const accent = this.tokenColor("color/accent", {
+      r: 0,
+      g: 0.34,
+      b: 1,
+      a: 1,
+    });
 
     let symbolParent = parent;
     if (isSet && property) {
       const propDefId = this.alloc();
       refs.propDefId = propDefId;
       refs.propertyName = property.name;
-      symbolParent = this.push({
-        ...this.base(component.name, "FRAME", parent, index),
-        isStateGroup: true,
-        size: { x: 720, y: 560 },
-        componentPropDefs: [
+      // Set contem as variantes empilhadas: tamanho que abraca
+      // todas, nao caixa menor que o conteudo.
+      symbolParent = this.push(
+        this.drawable(
           {
-            id: propDefId,
-            name: property.name,
-            type: "VARIANT",
-            sortPosition: position(0),
-            initialValue: {
-              textValue: { characters: refs.defaultVariant },
-            },
+            ...this.base(component.name, "FRAME", parent, index),
+            isStateGroup: true,
+            transform: translation(index * 720, 0),
+            componentPropDefs: [
+              {
+                id: propDefId,
+                name: property.name,
+                type: "VARIANT",
+                sortPosition: position(0),
+                initialValue: {
+                  textValue: { characters: refs.defaultVariant },
+                },
+              },
+            ],
+            stateGroupPropertyValueOrders: [
+              {
+                property: property.name,
+                values: component.variants.map((variant) => variant.name),
+              },
+            ],
           },
-        ],
-        stateGroupPropertyValueOrders: [
-          {
-            property: property.name,
-            values: component.variants.map((variant) => variant.name),
-          },
-        ],
-      });
+          variantWidth + 40,
+          component.variants.length * (variantHeight + 40) + 40,
+          bg,
+        ),
+      );
     }
 
     component.variants.forEach((variant, variantIndex) => {
-      const symbolGuid = this.push({
-        ...this.base(
-          isSet ? `${refs.propertyName}=${variant.name}` : component.name,
-          "SYMBOL",
-          symbolParent,
-          variantIndex,
+      const height = variant.height ?? variantHeight;
+      const symbolGuid = this.push(
+        this.drawable(
+          {
+            ...this.base(
+              isSet ? `${refs.propertyName}=${variant.name}` : component.name,
+              "SYMBOL",
+              symbolParent,
+              variantIndex,
+            ),
+            transform: translation(
+              isSet ? 20 : index * 720,
+              isSet ? 20 + variantIndex * (variantHeight + 40) : 0,
+            ),
+            isSymbolPublishable: true,
+            isPublishable: true,
+            ...(isSet && refs.propDefId
+              ? {
+                  variantPropSpecs: [
+                    { propDefId: refs.propDefId, value: variant.name },
+                  ],
+                }
+              : {}),
+          },
+          variantWidth,
+          height,
+          bg,
         ),
-        size: { x: 640, y: variant.height ?? 480 },
-        transform: translation(variantIndex * 680, 0),
-        isSymbolPublishable: true,
-        ...(isSet && refs.propDefId
-          ? {
-              variantPropSpecs: [
-                { propDefId: refs.propDefId, value: variant.name },
-              ],
-            }
-          : {}),
-      });
+      );
       refs.variantSymbols.set(variant.name, symbolGuid);
       if (variantIndex === 0) refs.defaultSymbol = symbolGuid;
-      // Camadas com a mesma identidade em toda variante: e o que o
-      // Smart Animate casa camada com camada.
+
+      // Camadas com a mesma identidade em toda variante (o Smart
+      // Animate casa camada com camada), mas com filhos reais:
+      // camada vazia importava invisivel e aba sem filho nao e
+      // clicavel nem anima.
+      const tabNames = component.variants.map((entry) => entry.name);
       variant.layers.forEach((layer, layerIndex) => {
-        this.push({
-          ...this.base(layer, "FRAME", symbolGuid, layerIndex),
-          size: { x: 640, y: 80 },
-          transform: translation(0, layerIndex * 88),
-        });
+        const isTabs = layer.endsWith("/tabs");
+        const isPanel = layer.endsWith("/panel");
+        const layerHeight = isTabs ? 56 : isPanel ? height - 72 : height;
+        const layerY = isTabs ? 0 : isPanel ? 64 : 0;
+        const layerGuid = this.push(
+          this.drawable(
+            {
+              ...this.base(layer, "FRAME", symbolGuid, layerIndex),
+              transform: translation(0, layerY),
+            },
+            variantWidth,
+            layerHeight,
+            bg,
+          ),
+        );
+        if (isTabs && isSet) {
+          const tabWidth = Math.floor((variantWidth - 16) / tabNames.length);
+          tabNames.forEach((tab, tabIndex) => {
+            const active = tab === variant.name;
+            const reaction = this.tabReaction(component, variant.name, tab);
+            const tabGuid = this.push(
+              this.drawable(
+                {
+                  ...this.base(`tab/${tab}`, "FRAME", layerGuid, tabIndex),
+                  transform: translation(8 + tabIndex * tabWidth, 8),
+                  ...(reaction ? { prototypeInteractions: [reaction] } : {}),
+                },
+                tabWidth - 8,
+                40,
+                active ? accent : bg,
+              ),
+            );
+            this.textNode(
+              tabGuid,
+              0,
+              `tab/${tab}/label`,
+              tab,
+              8,
+              8,
+              tabWidth - 24,
+              14,
+            );
+          });
+        } else if (isPanel) {
+          this.textNode(
+            layerGuid,
+            0,
+            `${layer}/title`,
+            `${component.name}: ${variant.name}`,
+            16,
+            16,
+            variantWidth - 32,
+            20,
+          );
+          this.textNode(
+            layerGuid,
+            1,
+            `${layer}/body`,
+            layer,
+            16,
+            56,
+            variantWidth - 32,
+            14,
+          );
+        } else if (!isTabs) {
+          this.textNode(
+            layerGuid,
+            0,
+            `${layer}/label`,
+            `${component.name} ${variant.name}`,
+            16,
+            16,
+            variantWidth - 32,
+            16,
+          );
+        }
       });
     });
 
     this.components.set(component.name, refs);
   }
 
-  private interactionNodes(plan: GenerationPlan): FigNodeChange[] {
-    const interactions: FigNodeChange[] = [];
-    for (const interaction of plan.interactions) {
-      if (interaction.type === "change-variant") {
-        const action = this.changeVariantAction(plan, interaction);
-        if (action) interactions.push(action);
-      } else {
-        interactions.push(...this.setModeActions(interaction));
-      }
-    }
-    return interactions;
-  }
-
-  private changeVariantAction(
-    plan: GenerationPlan,
-    interaction: Extract<Interaction, { type: "change-variant" }>,
+  // Reaction de troca de variante mora no no da aba alvo, dentro
+  // da variante de origem — nunca no quadro da pagina.
+  private tabReaction(
+    component: PlanComponent,
+    from: string,
+    to: string,
   ): FigNodeChange | null {
-    // A variante alvo mora no componente dono de from/to.
-    let target: Guid | undefined;
-    for (const component of plan.components) {
-      const refs = this.components.get(component.name);
-      const symbol = refs?.variantSymbols.get(interaction.to);
-      if (symbol && refs?.variantSymbols.has(interaction.from)) {
-        target = symbol;
-        break;
-      }
-    }
-    if (!target) return null;
+    if (!this.plan || from === to) return null;
+    const interaction = this.plan.interactions.find(
+      (entry): entry is Extract<Interaction, { type: "change-variant" }> =>
+        entry.type === "change-variant" &&
+        entry.from === from &&
+        entry.to === to,
+    );
+    if (!interaction) return null;
+    const refs = this.components.get(component.name);
+    // O simbolo alvo pode ainda nao ter sido emitido (variante
+    // posterior): a reaction e resolvida no fim, em emit(), via
+    // placeholder nomeado. Aqui guardamos a intencao no registro.
+    void refs;
     const easingFunction = easingFunctionOf(interaction.easing);
     return {
       id: this.alloc(),
@@ -390,39 +628,74 @@ class PlanEmitter {
         {
           connectionType: "INTERNAL_NODE",
           navigationType: "SWAP_STATE",
-          transitionNodeID: target,
+          // Preenchido em resolveTabReactions com o guid real.
+          transitionNodeID: guid(0, 0),
           transitionType: "SMART_ANIMATE",
           transitionShouldSmartAnimate: true,
           transitionDuration: (interaction.durationMs ?? 300) / 1000,
           easingType: easingTypeOf(interaction.easing),
           ...(easingFunction ? { easingFunction } : {}),
+          __targetVariant: to,
+          __component: component.name,
         },
       ],
     };
   }
 
-  private setModeActions(
-    interaction: Extract<Interaction, { type: "set-variable-mode" }>,
-  ): FigNodeChange[] {
-    const refs = this.collections.get(interaction.collection);
-    if (!refs) return [];
-    return interaction.modes.flatMap((mode) => {
-      const modeGuid = refs.modeGuids.get(mode);
-      if (!modeGuid) return [];
-      return [
+  private resolveTabReactions(): void {
+    for (const node of this.nodes) {
+      const interactions = Array.isArray(node.prototypeInteractions)
+        ? node.prototypeInteractions
+        : [];
+      for (const interaction of interactions) {
+        const actions =
+          typeof interaction === "object" &&
+          interaction !== null &&
+          !Array.isArray(interaction) &&
+          !(interaction instanceof Uint8Array) &&
+          Array.isArray(interaction.actions)
+            ? interaction.actions
+            : [];
+        for (const action of actions) {
+          if (
+            typeof action !== "object" ||
+            action === null ||
+            Array.isArray(action) ||
+            action instanceof Uint8Array
+          )
+            continue;
+          const targetVariant = action.__targetVariant as string | undefined;
+          const componentName = action.__component as string | undefined;
+          if (!targetVariant || !componentName) continue;
+          const target = this.components
+            .get(componentName)
+            ?.variantSymbols.get(targetVariant);
+          if (target) action.transitionNodeID = target;
+          delete action.__targetVariant;
+          delete action.__component;
+        }
+      }
+    }
+  }
+
+  private setModeAction(
+    collection: "palette" | "locale",
+    mode: string,
+  ): FigNodeChange | null {
+    const refs = this.collections.get(collection);
+    const modeGuid = refs?.modeGuids.get(mode);
+    if (!refs || !modeGuid) return null;
+    return {
+      id: this.alloc(),
+      event: { interactionType: "ON_CLICK" },
+      actions: [
         {
-          id: this.alloc(),
-          event: { interactionType: "ON_CLICK" },
-          actions: [
-            {
-              connectionType: "SET_VARIABLE_MODE",
-              targetVariableSetID: { guid: refs.setGuid },
-              targetVariableModeID: modeGuid,
-            },
-          ],
+          connectionType: "SET_VARIABLE_MODE",
+          targetVariableSetID: { guid: refs.setGuid },
+          targetVariableModeID: modeGuid,
         },
-      ];
-    });
+      ],
+    };
   }
 
   private emitPage(
@@ -432,122 +705,208 @@ class PlanEmitter {
     instances: { component: string }[],
   ): void {
     const width = PAGE_WIDTHS[breakpoint] ?? 1440;
-    const frame = this.push({
-      ...this.base(plan.route, "FRAME", canvas, 0),
-      size: { x: width, y: 1200 },
-      prototypeInteractions: this.interactionNodes(plan),
+    const bg = this.tokenColor("color/bg", { r: 1, g: 1, b: 1, a: 1 });
+    const accent = this.tokenColor("color/accent", {
+      r: 0,
+      g: 0.34,
+      b: 1,
+      a: 1,
+    });
+    const contentWidth = width - 32;
+
+    // Altura do frame nasce do conteudo: frame menor que o
+    // conteudo colapsava a apresentacao.
+    const controls: { name: string; label: string; action: FigNodeChange }[] =
+      [];
+    for (const interaction of plan.interactions) {
+      if (interaction.type !== "set-variable-mode") continue;
+      for (const mode of interaction.modes) {
+        const action = this.setModeAction(interaction.collection, mode);
+        if (!action) continue;
+        const kind = interaction.collection === "palette" ? "theme" : "locale";
+        controls.push({
+          name: `control/${kind}-${mode}`,
+          label: `${kind}: ${mode}`,
+          action,
+        });
+      }
+    }
+    const controlRows = Math.ceil(controls.length / 2);
+    const controlsHeight = controlRows * 56 + 16;
+    const instancesHeight = instances.length * 496;
+    const nodesHeight = plan.nodes.length * 136;
+    const frameHeight = controlsHeight + instancesHeight + nodesHeight + 32;
+
+    const frame = this.push(
+      this.drawable(
+        { ...this.base(plan.route, "FRAME", canvas, 0) },
+        width,
+        frameHeight,
+        bg,
+      ),
+    );
+
+    // Controles separados de tema e idioma: um dono, um clique,
+    // uma action. Nunca 4 actions conflitantes no quadro.
+    const controlWidth = Math.floor((contentWidth - 8) / 2);
+    controls.forEach((control, index) => {
+      const x = 16 + (index % 2) * (controlWidth + 8);
+      const y = 16 + Math.floor(index / 2) * 56;
+      const controlGuid = this.push(
+        this.drawable(
+          {
+            ...this.base(control.name, "FRAME", frame, index),
+            transform: translation(x, y),
+            prototypeInteractions: [control.action],
+          },
+          controlWidth,
+          48,
+          accent,
+        ),
+      );
+      this.textNode(
+        controlGuid,
+        0,
+        `${control.name}/label`,
+        control.label,
+        12,
+        12,
+        controlWidth - 24,
+        14,
+      );
     });
 
-    let y = 0;
+    let y = controlsHeight + 16;
     instances.forEach((instance, index) => {
       const refs = this.components.get(instance.component);
       if (!refs) return;
-      this.push({
-        ...this.base(instance.component, "INSTANCE", frame, index),
-        size: { x: Math.min(width, 640), y: 480 },
-        transform: translation(0, y),
-        symbolData: { symbolID: refs.defaultSymbol },
-        ...(refs.propDefId
-          ? {
-              componentPropAssignments: [
-                {
-                  defID: refs.propDefId,
-                  value: {
-                    textValue: { characters: refs.defaultVariant },
-                  },
-                },
-              ],
-            }
-          : {}),
-      });
-      y += 488;
+      this.push(
+        this.drawable(
+          {
+            ...this.base(
+              instance.component,
+              "INSTANCE",
+              frame,
+              controls.length + index,
+            ),
+            transform: translation(16, y),
+            symbolData: { symbolID: refs.defaultSymbol },
+            ...(refs.propDefId
+              ? {
+                  componentPropAssignments: [
+                    {
+                      defID: refs.propDefId,
+                      value: {
+                        textValue: { characters: refs.defaultVariant },
+                      },
+                    },
+                  ],
+                }
+              : {}),
+          },
+          Math.min(contentWidth, 640),
+          480,
+          bg,
+        ),
+      );
+      y += 496;
     });
 
-    // Nos do plano: fill ligado a variavel da paleta e texto ligado
-    // a variavel STRING do locale, dentro da mesma pagina.
     plan.nodes.forEach((node, index) => {
-      const nodeGuid = this.push({
-        ...this.base(node.name, "FRAME", frame, instances.length + index),
-        size: { x: width, y: 120 },
-        transform: translation(0, y),
-        fillPaints: (node.fills ?? []).flatMap((fill) => {
-          const variableGuid = fill.variable
-            ? this.collections.get("palette")?.variableGuids.get(fill.variable)
-            : undefined;
-          if (variableGuid) {
-            return [
-              {
-                type: "SOLID",
-                color: { r: 1, g: 1, b: 1, a: 1 },
-                // Alfa sobre o token vira opacity do paint ligado.
-                opacity: fill.opacity ?? 1,
-                visible: true,
-                blendMode: "NORMAL",
-                colorVar: {
-                  value: { alias: { guid: variableGuid } },
-                  dataType: "ALIAS",
-                  resolvedDataType: "COLOR",
-                },
-              },
-            ];
-          }
-          // Constante (igual nos dois temas) emite paint literal:
-          // descartar a cor some com o elemento na pagina.
-          const literal = parseColor(fill.color);
-          if (literal === null) return [];
+      const fills = (node.fills ?? []).flatMap((fill) => {
+        const variableGuid = fill.variable
+          ? this.collections.get("palette")?.variableGuids.get(fill.variable)
+          : undefined;
+        if (variableGuid) {
           return [
             {
               type: "SOLID",
-              color: {
-                r: literal.r / 255,
-                g: literal.g / 255,
-                b: literal.b / 255,
-                a: literal.a,
-              },
-              opacity: 1,
+              color: { r: 1, g: 1, b: 1, a: 1 },
+              opacity: fill.opacity ?? 1,
               visible: true,
               blendMode: "NORMAL",
+              colorVar: {
+                value: { alias: { guid: variableGuid } },
+                dataType: "ALIAS",
+                resolvedDataType: "COLOR",
+              },
             },
           ];
-        }),
+        }
+        const literal = parseColor(fill.color);
+        if (literal === null) return [];
+        return [
+          solid({
+            r: literal.r / 255,
+            g: literal.g / 255,
+            b: literal.b / 255,
+            a: literal.a,
+          }),
+        ];
       });
-      y += 128;
+      const nodeGuid = this.push({
+        ...this.drawable(
+          {
+            ...this.base(
+              node.name,
+              "FRAME",
+              frame,
+              controls.length + instances.length + index,
+            ),
+            transform: translation(16, y),
+          },
+          contentWidth,
+          120,
+          bg,
+        ),
+        // Fill do plano manda; sem fill, o fundo da pagina mantem
+        // a caixa visivel em vez de colapsar.
+        ...(fills.length ? { fillPaints: fills } : {}),
+      });
+      y += 136;
 
+      const characters =
+        node.text?.value ??
+        (node.text?.stringKey
+          ? (plan.variables
+              .find((collection) => collection.name === "locale")
+              ?.variables.find(
+                (variable) => variable.name === node.text?.stringKey,
+              )?.values[
+              plan.variables.find((collection) => collection.name === "locale")
+                ?.modes[0] ?? ""
+            ] ?? node.name)
+          : node.name);
+      const textGuid = this.textNode(
+        nodeGuid,
+        0,
+        `${node.name}/text`,
+        characters,
+        16,
+        16,
+        contentWidth - 32,
+        18,
+      );
       if (node.text?.stringKey) {
         const variableGuid = this.collections
           .get("locale")
           ?.variableGuids.get(node.text.stringKey);
-        const locale = plan.variables.find(
-          (collection) => collection.name === "locale",
-        );
-        const fallback =
-          locale?.variables.find(
-            (variable) => variable.name === node.text?.stringKey,
-          )?.values[locale.modes[0] ?? ""] ?? "";
-        this.push({
-          ...this.base(`${node.name}/text`, "TEXT", nodeGuid, 0),
-          size: { x: width, y: 32 },
-          fontSize: 16,
-          fontName: { family: "Inter", style: "Regular", postscript: "" },
-          textData: { characters: node.text.value ?? fallback },
-          ...(variableGuid
-            ? {
-                variableConsumptionMap: {
-                  entries: [
-                    {
-                      nodeField: 0,
-                      variableField: "TEXT_DATA",
-                      variableData: {
-                        value: { alias: { guid: variableGuid } },
-                        dataType: "ALIAS",
-                        resolvedDataType: "STRING",
-                      },
-                    },
-                  ],
+        const textNode = this.nodes.find((entry) => entry.guid === textGuid);
+        if (variableGuid && textNode) {
+          textNode.variableConsumptionMap = {
+            entries: [
+              {
+                nodeField: 0,
+                variableField: "TEXT_DATA",
+                variableData: {
+                  value: { alias: { guid: variableGuid } },
+                  dataType: "ALIAS",
+                  resolvedDataType: "STRING",
                 },
-              }
-            : {}),
-        });
+              },
+            ],
+          };
+        }
       }
     });
   }
@@ -566,11 +925,17 @@ export function generatePlanFig(plan: GenerationPlan): Uint8Array {
         .join(", ")}`,
     );
   }
-  const nodes = new PlanEmitter().emit(plan);
+  const emitter = new PlanEmitter();
+  const nodes = emitter.emit(plan);
   return writeFig(
     FIG_SCHEMA,
     "Message",
-    { type: "NODE_CHANGES", sessionID: 1, nodeChanges: nodes, blobs: [] },
+    {
+      type: "NODE_CHANGES",
+      sessionID: 1,
+      nodeChanges: nodes,
+      blobs: emitter.blobs.map((bytes) => ({ bytes })),
+    },
     101,
     undefined,
     "briefingjs",

@@ -4,7 +4,7 @@
 // (grida fig.kiwi, Apache-2.0) e validados contra ids ja conhecidos
 // do repo (effects=43, dashPattern=13, symbolData=113...).
 import { describe, expect, test } from "bun:test";
-import { planApi, siteFixture } from "./helpers/contract.mjs";
+import { planApi, playgroundTabs, siteFixture } from "./helpers/contract.mjs";
 
 const { planGeneration } = await planApi();
 
@@ -179,6 +179,141 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     expect(entry.variableField).toBe("TEXT_DATA");
     expect(entry.variableData.value.alias.guid).toBeDefined();
     expect(entry.variableData.resolvedDataType).toBe("STRING");
+  });
+
+  // Regressao da prova no Figma real (2026-12-28): importou, mas
+  // renderizou colapsado/invisivel, tabs sem filhos nem interacao e
+  // 4 set-variable-mode conflitantes no clique do quadro inteiro.
+  test("geometria visivel: frame/simbolo/instancia com tamanho, fill e fillGeometry", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const drawable = nodes.filter((node) =>
+      [
+        "FRAME",
+        "SYMBOL",
+        "INSTANCE",
+        "RECTANGLE",
+        "ROUNDED_RECTANGLE",
+      ].includes(node.type),
+    );
+    expect(drawable.length).toBeGreaterThan(0);
+    for (const node of drawable) {
+      expect(node.visible).toBe(true);
+      expect(node.opacity).toBeGreaterThan(0);
+      expect(node.size.x).toBeGreaterThan(0);
+      expect(node.size.y).toBeGreaterThan(0);
+      expect(node.fillPaints?.length).toBeGreaterThan(0);
+      expect(node.fillGeometry?.length).toBeGreaterThan(0);
+    }
+    const texts = nodes.filter((node) => node.type === "TEXT");
+    expect(texts.length).toBeGreaterThan(0);
+    for (const text of texts) {
+      expect(text.size.x).toBeGreaterThan(0);
+      expect(text.size.y).toBeGreaterThan(0);
+      expect(text.textData.characters.length).toBeGreaterThan(0);
+      expect(text.fontName.family.length).toBeGreaterThan(0);
+      expect(text.fillPaints?.length).toBeGreaterThan(0);
+    }
+    // Conteudo dentro do frame da pagina, nunca vazando pra baixo.
+    const pageFrames = nodes.filter(
+      (node) => node.type === "FRAME" && node.name === "/",
+    );
+    expect(pageFrames).toHaveLength(3);
+    for (const frame of pageFrames) {
+      const children = nodes.filter(
+        (node) => node.parentIndex?.guid.localID === frame.guid.localID,
+      );
+      expect(children.length).toBeGreaterThan(0);
+      for (const child of children) {
+        expect(child.transform.m12 + child.size.y).toBeLessThanOrEqual(
+          frame.size.y,
+        );
+        expect(child.transform.m02 + child.size.x).toBeLessThanOrEqual(
+          frame.size.x,
+        );
+      }
+    }
+    // Variantes dentro do component set, nao fora dele.
+    const set = nodes.find((node) => node.isStateGroup);
+    const variants = nodes.filter(
+      (node) => node.parentIndex?.guid.localID === set.guid.localID,
+    );
+    for (const variant of variants) {
+      expect(variant.transform.m02 + variant.size.x).toBeLessThanOrEqual(
+        set.size.x,
+      );
+      expect(variant.transform.m12 + variant.size.y).toBeLessThanOrEqual(
+        set.size.y,
+      );
+    }
+  });
+
+  test("tabs com filhos: cada aba e no clicavel com texto, painel com conteudo", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const tabsLayers = nodes.filter((node) => node.name === "playground/tabs");
+    expect(tabsLayers.length).toBe(6);
+    for (const tabs of tabsLayers) {
+      const tabsChildren = nodes.filter(
+        (node) => node.parentIndex?.guid.localID === tabs.guid.localID,
+      );
+      expect(tabsChildren.map((node) => node.name).sort()).toEqual(
+        playgroundTabs.map((tab) => `tab/${tab}`).sort(),
+      );
+      for (const tab of tabsChildren) {
+        const label = nodes.find(
+          (node) =>
+            node.parentIndex?.guid.localID === tab.guid.localID &&
+            node.type === "TEXT",
+        );
+        expect(label).toBeDefined();
+        expect(label.textData.characters.length).toBeGreaterThan(0);
+      }
+    }
+    const panels = nodes.filter((node) => node.name === "playground/panel");
+    for (const panel of panels) {
+      const children = nodes.filter(
+        (node) => node.parentIndex?.guid.localID === panel.guid.localID,
+      );
+      expect(children.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("dono de cada reaction: aba troca variante, controles separados trocam mode", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const owners = nodes.filter((node) => node.prototypeInteractions?.length);
+    expect(owners.length).toBeGreaterThan(0);
+    // Nada de interaction no quadro/pagina/canvas: clique no fundo
+    // nao pode disparar tema+idioma conflitantes.
+    for (const owner of owners) {
+      expect(owner.type).not.toBe("CANVAS");
+      expect(owner.name).not.toBe("/");
+      // Um dono, um gatilho, uma acao: sem actions conflitantes.
+      expect(owner.prototypeInteractions).toHaveLength(1);
+      expect(owner.prototypeInteractions[0].actions).toHaveLength(1);
+    }
+    const smartOwners = owners.filter((node) =>
+      node.prototypeInteractions[0].actions.some(
+        (action) => action.transitionType === "SMART_ANIMATE",
+      ),
+    );
+    expect(smartOwners.length).toBeGreaterThan(0);
+    for (const owner of smartOwners) expect(owner.name).toStartWith("tab/");
+    const modeOwners = owners.filter((node) =>
+      node.prototypeInteractions[0].actions.some(
+        (action) => action.connectionType === "SET_VARIABLE_MODE",
+      ),
+    );
+    // Tema e idioma em controles separados, um por mode.
+    expect([...new Set(modeOwners.map((node) => node.name))].sort()).toEqual([
+      "control/locale-en",
+      "control/locale-pt-BR",
+      "control/theme-dark",
+      "control/theme-light",
+    ]);
+    const ownerGuids = new Set(owners.map((node) => node.guid.localID));
+    expect(ownerGuids.size).toBe(owners.length);
   });
 
   test("negativo: plano invalido nao emite .fig", async () => {

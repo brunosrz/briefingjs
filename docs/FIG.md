@@ -64,7 +64,19 @@ descoberta. Correção na raiz, em três peças:
   páginas (mobile/tablet/pc). Prova local é round-trip pelo
   `readFig` (`tests/plan-fig.test.mjs`); importar e clicar no Figma
   real continua sendo a prova que falta, agora sem depender dela
-  pra emitir. Corroboração independente: o FigCraft
+  pra emitir. A primeira prova real (2026-12-28) **falhou sem
+  maquiagem**: importou, mas renderizou colapsado/invisível, tabs
+  sem filhos nem interação e 4 set-variable-mode conflitantes no
+  clique do quadro — os nós do plano nasciam sem
+  `fillPaints`/`fillGeometry`, camadas vazias e reactions no frame
+  da página. Correção na raiz: caixa desenhada como a emissão
+  antiga (tamanho, fill, `fillGeometry`, texto com
+  `fontName`/`characters`/fill), aba como nó com filho de texto e
+  reaction de troca de variante no nó da aba alvo, controles
+  separados de tema/idioma com uma action cada e altura do frame
+  nascendo do conteúdo; regressão coberta em
+  `tests/plan-fig.test.mjs`. Reimportar e clicar é a prova que
+  decide, não o round-trip. Corroboração independente: o FigCraft
   (storytold/figcraft, MIT/Apache-2.0, clean-room declarado) escreve
   `.fig` com os mesmos ids (225/226/238/266/267/268/483).
   Limitações nomeadas, sem chute: a combinação
