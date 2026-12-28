@@ -32,6 +32,7 @@ export type BuilderId =
   | "solid"
   | "qwik"
   | "vinext"
+  | "webpack"
   | "html"
   | "unknown";
 
@@ -47,6 +48,7 @@ export const BUILDER_IDS: readonly BuilderId[] = [
   "solid",
   "qwik",
   "vinext",
+  "webpack",
   "html",
   "unknown",
 ];

@@ -40,6 +40,7 @@ describe("tipagem extrema: gate de tipagem crua", () => {
     const result = spawnSync(
       "./node_modules/.bin/tsc",
       [
+        "--ignoreConfig",
         "--noEmit",
         "--strict",
         "--exactOptionalPropertyTypes",

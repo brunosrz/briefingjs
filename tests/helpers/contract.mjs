@@ -1,10 +1,22 @@
 // Helper TDD: contrato do modelo novo ainda ausente vira vermelho de
 // comportamento nomeado, nunca erro de import/setup.
 export async function loadContract(path) {
+  // Os testes passam caminho relativo a tests/ ("../src/..."), mas
+  // import() resolve relativo a este helper (tests/helpers/). Sem
+  // normalizar, o import falhava e o vermelho era de setup, nao de
+  // comportamento. Erro de import de verdade agora aparece.
+  const normalized = path.startsWith("../src/")
+    ? `../../${path.slice(3)}`
+    : path;
   try {
-    return await import(path);
-  } catch {
-    return null;
+    return await import(normalized);
+  } catch (error) {
+    if (
+      error?.code === "ERR_MODULE_NOT_FOUND" &&
+      /components-first/.test(String(error.message))
+    )
+      return null;
+    throw error;
   }
 }
 

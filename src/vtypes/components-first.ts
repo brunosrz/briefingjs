@@ -155,14 +155,85 @@ export interface GenerationPlan {
   pages: PlanPage[];
   nodes: PlanNode[];
   surfaces: SiteSurface[];
+  tolerances?: { geometryPx: number };
 }
 
 export interface PlanFailure {
   gate: string;
   message: string;
+  node?: string;
+  expected?: string;
+  actual?: string;
+  fix?: string;
 }
 
 export interface PlanVerdict {
   ok: boolean;
   failures: PlanFailure[];
+}
+
+export interface DetectedLib {
+  kind: string;
+  packageName: string;
+  visual: boolean;
+}
+
+export interface ProjectDetection {
+  framework: string;
+  builder: string;
+  libs: DetectedLib[];
+  limitations: string[];
+}
+
+export type ContractStatus =
+  | { status: "proven" }
+  | { status: "placeholder"; limitation: string }
+  | { status: "unknown"; limitation: string };
+
+export interface CapturePlan {
+  captures: { breakpoint: PageBreakpoint; route: string }[];
+  componentStates: { [component: string]: string[] };
+  fontWaitTimeoutMs: number;
+  resetStateBeforeActions: boolean;
+  freshContextPerCapture: boolean;
+}
+
+export interface CaptureComparison {
+  ok: boolean;
+  divergence?: string;
+}
+
+export interface EmitArtifact {
+  path: string;
+  content: string;
+}
+
+export interface EmitOptions {
+  failAt?: string;
+  outputDir?: string;
+  existingArtifacts?: string[];
+  artifacts?: EmitArtifact[];
+}
+
+export interface EmitResult {
+  ok: boolean;
+  figFileName: string;
+  figWritten: boolean;
+  artifacts: string[];
+  failures: string[];
+}
+
+export interface LicenseAsset {
+  path: string;
+  origin: string;
+}
+
+export interface LicenseVerdict {
+  ok: boolean;
+  failures: string[];
+}
+
+export interface BuildResult {
+  exitCode: number;
+  message: string;
 }
