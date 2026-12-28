@@ -387,7 +387,11 @@ como texto), `.aco` UTF-16BE, PDF Tj/TJ e streams decodificados
 pelos filtros declarados (Flate/LZW/ASCII85/ASCIIHex/RunLength
 e Crypt Identity como elo da cadeia, cadeia inclusa, chave só
 vale no nível de cima do dicionário — isca aninhada ou em
-string não conta —, `/Filter`/`DecodeParms`/`Length` indiretos
+string não conta, chave duplicada vale a última como o leitor
+lê, valor composto sai balanceado e imagem inline
+`BI`/`ID`/`EI` decodifica pelas abreviações `/F`/`/DP`/`/DL`
+em content stream cru ou comprimido —,
+`/Filter`/`DecodeParms`/`Length` indiretos
 (`5 0 R`, inclusive objeto comprimido em `/ObjStm`, extraído
 em segunda passada, e número indireto dentro do `DecodeParms`),
 abreviação `/DP`, nome com escape

@@ -747,6 +747,95 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: chave duplicada, isca (obj) e imagem inline BI/ID/EI não escapam", () => {
+    const content = Buffer.from(`BT (${segredo}) Tj ET`);
+    const flate = deflateSync(content);
+    const pdfWith = (dict, data = flate, extra = "") =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(`%PDF-1.5\n1 0 obj\n<< ${dict} >>\nstream\n`),
+          data,
+          Buffer.from(`\nendstream\nendobj\n${extra}%%EOF\n`),
+        ]),
+      );
+    const row = Buffer.alloc(content.length + 1);
+    row[0] = 1;
+    for (let i = 0; i < content.length; i++)
+      row[i + 1] = (content[i] - (i > 0 ? content[i - 1] : 0)) & 0xff;
+    const predicted = deflateSync(row);
+    const inline = Buffer.concat([
+      Buffer.from(
+        "BT (paleta) Tj ET\nBI /W 1 /H 1 /CS /RGB /BPC 8 /F /Fl ID\n",
+      ),
+      flate,
+      Buffer.from("\nEI\n"),
+    ]);
+    const inlineFlate = deflateSync(inline);
+    const inlineDL = Buffer.concat([
+      Buffer.from(`BI /W 1 /H 1 /F /Fl /DL ${flate.length} ID\n`),
+      flate,
+      Buffer.from("\nEI"),
+    ]);
+    const inlineChain = Buffer.concat([
+      Buffer.from("BI /W 1 /H 1 /F [/AHx /Fl] ID\n"),
+      Buffer.from(`${flate.toString("hex")}>`),
+      Buffer.from("\nEI"),
+    ]);
+    const cases = [
+      // Chave duplicada vale a última, como o leitor lê.
+      pdfWith(
+        `/Length ${flate.length} /Filter /CCITTFaxDecode /Filter /FlateDecode`,
+      ),
+      pdfWith(`/Length 1 /Length ${flate.length} /Filter /FlateDecode`),
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms << /Predictor 1 >> /DecodeParms << /Predictor 15 /Columns ${content.length} >>`,
+        predicted,
+      ),
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms << /Predictor 1 /Predictor 15 /Columns ${content.length} >>`,
+        predicted,
+      ),
+      // Dicionário aninhado dentro do DecodeParms não trunca
+      // o valor nem vira isca de /Predictor.
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms << /X << /Predictor 1 >> /Predictor 15 /Columns ${content.length} >>`,
+        predicted,
+      ),
+      // String com "obj" depois do /Filter não trunca o
+      // dicionário do stream.
+      pdfWith(`/Filter /FlateDecode /Length ${flate.length} /Title (obj)`),
+      pdfWith(`/Filter /FlateDecode /Length ${flate.length} /Title (9 9 obj)`),
+      // Imagem inline: abreviações /F /Fl /DL /AHx, em content
+      // stream cru e dentro de content stream comprimido.
+      pdfWith(`/Length ${inline.length}`, inline),
+      pdfWith(
+        `/Length ${inlineFlate.length} /Filter /FlateDecode`,
+        inlineFlate,
+      ),
+      pdfWith(`/Length ${inlineDL.length}`, inlineDL),
+      pdfWith(`/Length ${inlineChain.length}`, inlineChain),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const cleanInline = Buffer.concat([
+      Buffer.from("BI /W 1 /H 1 /F /Fl ID\n"),
+      deflateSync(Buffer.from("paleta limpa")),
+      Buffer.from("\nEI"),
+    ]);
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWith(`/Length ${cleanInline.length}`, cleanInline),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);

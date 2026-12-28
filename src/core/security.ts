@@ -661,19 +661,79 @@ function pdfTopLevelMask(dict: string): string {
 }
 
 /**
+ * Valor composto (`<<...>>` ou `[...]`) balanceado a partir do
+ * início do texto: regex não-gulosa parava no primeiro `>>`,
+ * que é o do dicionário aninhado — `/DecodeParms << /X << /Y 1
+ * >> /Predictor 15 >>` perdia o predictor e o stream inflado
+ * era lixo sem o token. String literal/hex não conta chave.
+ */
+function pdfBalancedValue(text: string): string | undefined {
+  const dict = text.startsWith("<<");
+  if (!dict && !text.startsWith("[")) return undefined;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i] ?? "";
+    const next = text[i + 1] ?? "";
+    if (char === "(") {
+      let parens = 0;
+      for (; i < text.length; i++) {
+        const inner = text[i] ?? "";
+        if (inner === "\\") i++;
+        else if (inner === "(") parens++;
+        else if (inner === ")") {
+          parens--;
+          if (parens === 0) break;
+        }
+      }
+    } else if (char === "<" && next === "<") {
+      if (dict) depth++;
+      i++;
+    } else if (char === ">" && next === ">") {
+      if (dict) {
+        depth--;
+        if (depth === 0) return text.slice(0, i + 2);
+      }
+      i++;
+    } else if (char === "<") {
+      while (i < text.length && text[i] !== ">") i++;
+    } else if (!dict && char === "[") depth++;
+    else if (!dict && char === "]") {
+      depth--;
+      if (depth === 0) return text.slice(0, i + 1);
+    }
+  }
+  return undefined;
+}
+
+/**
  * Valor de uma chave do nível de cima do dicionário: a chave
  * casa na máscara (isca aninhada/em string não conta) e o
  * valor sai do texto original a partir da mesma posição.
+ * Chave duplicada vale a última, como o leitor lê:
+ * `/Filter /CCITTFaxDecode /Filter /FlateDecode` fazia a
+ * varredura casar a primeira, chamar de desconhecida e pular
+ * o stream que o leitor infla. Valor `<<...>>`/`[...]` sai
+ * balanceado, não até o primeiro fechamento aninhado.
  */
 function pdfTopLevelField(
   dict: string,
   keyPattern: string,
   valuePattern: string,
 ): string | undefined {
-  const key = pdfTopLevelMask(dict).match(new RegExp(keyPattern));
-  if (!key || key.index === undefined) return undefined;
-  const rest = dict.slice(key.index + key[0].length);
-  return rest.match(new RegExp(`^\\s*(${valuePattern})`))?.[1];
+  const mask = pdfTopLevelMask(dict);
+  let value: string | undefined;
+  for (const key of mask.matchAll(new RegExp(keyPattern, "g"))) {
+    const rest = dict.slice((key.index ?? 0) + key[0].length);
+    const trimmed = rest.replace(/^\s+/, "");
+    const balanced =
+      trimmed.startsWith("<<") || trimmed.startsWith("[")
+        ? pdfBalancedValue(trimmed)
+        : undefined;
+    const matched =
+      balanced ?? rest.match(new RegExp(`^\\s*(${valuePattern})`))?.[1];
+    if (matched !== undefined) value = matched;
+  }
+  return value;
 }
 
 /** `5 0 R` vira o corpo do objeto; valor direto passa intacto. */
@@ -704,26 +764,45 @@ function pdfDecodeParms(
   );
   if (!rawField) return Array.from({ length: filterCount }, () => null);
   const field = resolvePdfReference(rawField, objects);
-  const parts = field.startsWith("[")
-    ? [...field.matchAll(/null|<<[\s\S]*?>>|\d+\s+\d+\s+R/g)].map((m) =>
-        resolvePdfReference(m[0], objects),
-      )
-    : [field];
+  // Elementos do array balanceados: `<<...>>` com dicionário
+  // aninhado não pode truncar no primeiro `>>`.
+  const arrayParts = (array: string): string[] => {
+    const parts: string[] = [];
+    let rest = array.slice(1);
+    for (;;) {
+      rest = rest.replace(/^\s+/, "");
+      if (rest === "" || rest.startsWith("]")) return parts;
+      const balanced = rest.startsWith("<<")
+        ? pdfBalancedValue(rest)
+        : undefined;
+      const token = balanced ?? rest.match(/^(?:null|\d+\s+\d+\s+R)/)?.[0];
+      if (!token) return parts;
+      parts.push(resolvePdfReference(token, objects));
+      rest = rest.slice(token.length);
+    }
+  };
+  const parts = field.startsWith("[") ? arrayParts(field) : [field];
   // Número do parms também pode ser indireto (`/Predictor 7 0 R`,
   // `/Columns 7 0 R`): sem resolver, o predictor virava 7 (ou o
   // Columns virava 7) e o stream inflado era lixo sem o token.
+  // Chave duplicada/aninhada segue a regra do nível de cima:
+  // vale a última do topo, isca em subdicionário não conta.
   const numberOf = (text: string, name: string, fallback: number): number => {
-    const raw = text.match(
-      new RegExp(`/${name}(?![A-Za-z0-9])\\s+(\\d+(?:\\s+\\d+\\s+R)?)`),
-    )?.[1];
+    const raw = pdfTopLevelField(
+      text,
+      `/${name}(?![A-Za-z0-9])`,
+      "\\d+(?:\\s+\\d+\\s+R)?",
+    );
     if (!raw) return fallback;
     const resolved = resolvePdfReference(raw, objects).trim();
     return /^\d+$/.test(resolved) ? Number(resolved) : fallback;
   };
   const cryptNameOf = (text: string): string | null => {
-    const raw = text.match(
-      /\/Name(?![A-Za-z0-9])\s+(\/[A-Za-z0-9]+|\d+\s+\d+\s+R)/,
-    )?.[1];
+    const raw = pdfTopLevelField(
+      text,
+      "/Name(?![A-Za-z0-9])",
+      "\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+    );
     if (!raw) return null;
     const resolved = resolvePdfReference(raw, objects).trim();
     return resolved.match(/^\/([A-Za-z0-9]+)$/)?.[1] ?? null;
@@ -819,6 +898,149 @@ function applyPdfPredictor(
 interface PdfDecodedStream {
   dict: string;
   text: string;
+  data: Uint8Array;
+}
+
+/** Nomes de filtro do campo (direto, array ou indireto). */
+function pdfFiltersOf(
+  rawField: string,
+  objects: ReadonlyMap<string, string>,
+): PdfFilter[] | null {
+  const filterField = resolvePdfReference(rawField, objects).replace(
+    /\d+\s+\d+\s+R/g,
+    (reference) => resolvePdfReference(reference, objects),
+  );
+  const filters: PdfFilter[] = [];
+  for (const name of filterField.matchAll(/\/([A-Za-z0-9]+)/g)) {
+    const filter = PDF_FILTER_ALIASES.get(name[1] ?? "");
+    if (!filter) return null;
+    filters.push(filter);
+  }
+  return filters.length > 0 ? filters : null;
+}
+
+/** Cadeia de filtros sobre os bytes; null = não decodificou. */
+function applyPdfFilterChain(
+  input: Uint8Array,
+  filters: readonly PdfFilter[],
+  parms: readonly (PdfDecodeParms | null)[],
+  texts: string[],
+): Uint8Array | null {
+  let data: Uint8Array | null = input;
+  for (const [index, filter] of filters.entries()) {
+    if (data === null) break;
+    const filterParms = parms[index] ?? null;
+    if (filter === "FlateDecode") {
+      const opts = { maxOutputLength: 64 * 1024 * 1024 };
+      try {
+        data = inflateSync(data, opts);
+      } catch {
+        try {
+          data = inflateRawSync(data, opts);
+        } catch {
+          data = null;
+        }
+      }
+      if (data !== null && filterParms)
+        data = applyPdfPredictor(data, filterParms);
+    } else if (filter === "LZWDecode") {
+      data = decodeLzw(data, filterParms?.earlyChange ?? 1);
+      if (data !== null && filterParms)
+        data = applyPdfPredictor(data, filterParms);
+    } else if (filter === "ASCII85Decode") data = decodeAscii85(data);
+    else if (filter === "ASCIIHexDecode") data = decodeAsciiHex(data);
+    else if (filter === "RunLengthDecode") data = decodeRunLength(data);
+    else if (filter === "DCTDecode") {
+      texts.push(...decodeJpegMetadata(data));
+      data = null;
+    } else if (filter === "Crypt") {
+      // Crypt Identity (nome ausente = Identity) não cifra:
+      // é só um elo da cadeia. Outro nome é filtro de cifra
+      // de verdade, que a varredura não desfaz — encerra o
+      // stream e os bytes crus seguem pela via raw.
+      const cryptName = filterParms?.cryptName ?? null;
+      if (cryptName !== null && cryptName !== "Identity") data = null;
+    }
+  }
+  return data;
+}
+
+/** Texto decodificado + strings Tj/TJ + UTF-16 com BOM. */
+function pdfDecodedTexts(data: Uint8Array): string[] {
+  const text = new TextDecoder("latin1").decode(data);
+  const texts = [text, ...pdfStringsOf(text)];
+  if (data[0] === 0xfe && data[1] === 0xff)
+    texts.push(new TextDecoder("utf-16be").decode(data));
+  else if (data[0] === 0xff && data[1] === 0xfe)
+    texts.push(new TextDecoder("utf-16le").decode(data));
+  return texts;
+}
+
+/**
+ * Imagem inline (`BI ... ID ... EI`) do content stream: o
+ * dicionário usa abreviações da especificação (/F, /DP, /DL,
+ * /Fl, /AHx...) e os dados comprimidos moram dentro do
+ * stream de conteúdo, sem `obj`/`stream` próprios — token
+ * dentro do Flate da imagem inline passava limpo. Sem /DL,
+ * o fim é o `EI` precedido de espaço; candidato que não
+ * decodifica tenta o próximo `EI` (dado binário pode conter
+ * a sequência). Vale no content stream cru e no decodificado.
+ */
+function decodePdfInlineImages(
+  bytes: Uint8Array,
+  objects: ReadonlyMap<string, string>,
+): string[] {
+  const bruto = new TextDecoder("latin1").decode(bytes);
+  const texts: string[] = [];
+  for (const bi of bruto.matchAll(/\bBI\b/g)) {
+    const dictStart = (bi.index ?? 0) + 2;
+    const id = bruto.slice(dictStart).match(/\bID(?=[\s])/);
+    if (!id || id.index === undefined) continue;
+    const dict = normalizePdfSyntax(
+      bruto.slice(dictStart, dictStart + id.index),
+    );
+    if (dict.includes("EI")) continue;
+    const rawFilterField = pdfTopLevelField(
+      dict,
+      "/(?:F|Filter)(?![A-Za-z0-9])",
+      "\\[[^\\]]*\\]|\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+    );
+    if (!rawFilterField) continue;
+    const filters = pdfFiltersOf(rawFilterField, objects);
+    if (!filters) continue;
+    // ID é seguido de um único byte de espaço antes dos dados.
+    const dataStart = dictStart + id.index + 3;
+    if (dataStart > bytes.length) continue;
+    const parms = pdfDecodeParms(dict, filters.length, objects);
+    const rawLength = pdfTopLevelField(
+      dict,
+      "/(?:DL|Length)(?![A-Za-z0-9])",
+      "\\d+(?:\\s+\\d+\\s+R)?",
+    );
+    const declaredLength = rawLength
+      ? resolvePdfReference(rawLength, objects).match(/^\d+$/)?.[0]
+      : undefined;
+    const ends: number[] =
+      declaredLength !== undefined
+        ? [dataStart + Number(declaredLength)]
+        : [
+            ...bruto.slice(dataStart).matchAll(/\sEI(?=[\s/<>{}()[\]%]|$)/g),
+          ].map((m) => dataStart + (m.index ?? 0));
+    for (const end of ends) {
+      if (end < dataStart || end > bytes.length) continue;
+      const data = applyPdfFilterChain(
+        bytes.subarray(dataStart, end),
+        filters,
+        parms,
+        texts,
+      );
+      if (data === null || data.length === 0) continue;
+      texts.push(...pdfDecodedTexts(data));
+      texts.push(...decodePdfInlineImages(data, objects));
+      break;
+    }
+  }
+  return texts;
 }
 
 function decodePdfStreamsOnce(
@@ -831,106 +1053,75 @@ function decodePdfStreamsOnce(
   const streamKeyword = /\bstream(?:\r\n|\n|\r)/g;
   for (const match of bruto.matchAll(streamKeyword)) {
     const start = (match.index ?? 0) + match[0].length;
-    // Dicionário do objeto: do último "obj" até o stream.
-    const dictStart = bruto.lastIndexOf("obj", match.index ?? 0);
-    const dict = normalizePdfSyntax(
-      bruto.slice(Math.max(dictStart, 0), match.index),
-    );
-    const rawFilterField = pdfTopLevelField(
-      dict,
-      "/Filter(?![A-Za-z0-9])",
-      "\\[[^\\]]*\\]|\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
-    );
-    if (!rawFilterField) continue;
-    // Referência indireta no campo inteiro ou em elemento do
-    // array resolve pro nome/array do objeto apontado.
-    const filterField = resolvePdfReference(rawFilterField, objects).replace(
-      /\d+\s+\d+\s+R/g,
-      (reference) => resolvePdfReference(reference, objects),
-    );
-    const filters: PdfFilter[] = [];
-    let known = true;
-    for (const name of filterField.matchAll(/\/([A-Za-z0-9]+)/g)) {
-      const filter = PDF_FILTER_ALIASES.get(name[1] ?? "");
-      if (!filter) {
-        known = false;
-        break;
+    // Dicionário do objeto: do `n g obj` até o stream. Cortar
+    // no último "obj" solto era isca: `/Title (obj)` depois do
+    // /Filter truncava o dicionário e o stream passava limpo.
+    // Candidato que declara /Filter é tentado (união das
+    // leituras, como no conflito solto×comprimido): isca
+    // `(9 9 obj)` em string não esconde o dicionário real.
+    const objStarts = [
+      ...bruto.slice(0, match.index).matchAll(/\d+\s+\d+\s+obj\b/g),
+    ].map((m) => m.index ?? 0);
+    const candidates = (objStarts.length > 0 ? objStarts.slice(-4) : [0])
+      .map((from) => normalizePdfSyntax(bruto.slice(from, match.index)))
+      .filter(
+        (dict, index, all) =>
+          all.indexOf(dict) === index &&
+          pdfTopLevelField(
+            dict,
+            "/Filter(?![A-Za-z0-9])",
+            "\\[[^\\]]*\\]|\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+          ) !== undefined,
+      );
+    for (const dict of candidates) {
+      const rawFilterField = pdfTopLevelField(
+        dict,
+        "/Filter(?![A-Za-z0-9])",
+        "\\[[^\\]]*\\]|\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+      );
+      if (!rawFilterField) continue;
+      const filters = pdfFiltersOf(rawFilterField, objects);
+      if (!filters) continue;
+      // /Length direto ou indireto recorta exato (binário pode
+      // conter "endstream"); ausente cai na busca do marcador.
+      const rawLength = pdfTopLevelField(
+        dict,
+        "/Length(?![A-Za-z0-9])",
+        "\\d+(?:\\s+\\d+\\s+R)?",
+      );
+      const declaredLength = rawLength
+        ? resolvePdfReference(rawLength, objects).match(/^\d+$/)?.[0]
+        : undefined;
+      let end = bruto.indexOf("endstream", start);
+      if (declaredLength !== undefined) {
+        const exactEnd = start + Number(declaredLength);
+        if (exactEnd <= bytes.length) end = exactEnd;
       }
-      filters.push(filter);
-    }
-    if (!known || filters.length === 0) continue;
-    // /Length direto ou indireto recorta exato (binário pode
-    // conter "endstream"); ausente cai na busca do marcador.
-    const rawLength = pdfTopLevelField(
-      dict,
-      "/Length(?![A-Za-z0-9])",
-      "\\d+(?:\\s+\\d+\\s+R)?",
-    );
-    const declaredLength = rawLength
-      ? resolvePdfReference(rawLength, objects).match(/^\d+$/)?.[0]
-      : undefined;
-    let end = bruto.indexOf("endstream", start);
-    if (declaredLength !== undefined) {
-      const exactEnd = start + Number(declaredLength);
-      if (exactEnd <= bytes.length) end = exactEnd;
-    }
-    if (end < start) continue;
-    let data: Uint8Array | null = bytes.subarray(start, end);
-    // Sem /Length exato, o EOL antes de endstream não é dado.
-    if (declaredLength === undefined) {
-      let trimmed = data.length;
-      while (
-        trimmed > 0 &&
-        (data[trimmed - 1] === 0x0a || data[trimmed - 1] === 0x0d)
-      )
-        trimmed--;
-      data = data.subarray(0, trimmed);
-    }
-    const parms = pdfDecodeParms(dict, filters.length, objects);
-    for (const [index, filter] of filters.entries()) {
-      if (data === null) break;
-      const filterParms = parms[index] ?? null;
-      if (filter === "FlateDecode") {
-        const opts = { maxOutputLength: 64 * 1024 * 1024 };
-        try {
-          data = inflateSync(data, opts);
-        } catch {
-          try {
-            data = inflateRawSync(data, opts);
-          } catch {
-            data = null;
-          }
-        }
-        if (data !== null && filterParms)
-          data = applyPdfPredictor(data, filterParms);
-      } else if (filter === "LZWDecode") {
-        data = decodeLzw(data, filterParms?.earlyChange ?? 1);
-        if (data !== null && filterParms)
-          data = applyPdfPredictor(data, filterParms);
-      } else if (filter === "ASCII85Decode") data = decodeAscii85(data);
-      else if (filter === "ASCIIHexDecode") data = decodeAsciiHex(data);
-      else if (filter === "RunLengthDecode") data = decodeRunLength(data);
-      else if (filter === "DCTDecode") {
-        texts.push(...decodeJpegMetadata(data));
-        data = null;
-      } else if (filter === "Crypt") {
-        // Crypt Identity (nome ausente = Identity) não cifra:
-        // é só um elo da cadeia. Outro nome é filtro de cifra
-        // de verdade, que a varredura não desfaz — encerra o
-        // stream e os bytes crus seguem pela via raw.
-        const cryptName = filterParms?.cryptName ?? null;
-        if (cryptName !== null && cryptName !== "Identity") data = null;
+      if (end < start) continue;
+      let raw = bytes.subarray(start, end);
+      // Sem /Length exato, o EOL antes de endstream não é dado.
+      if (declaredLength === undefined) {
+        let trimmed = raw.length;
+        while (
+          trimmed > 0 &&
+          (raw[trimmed - 1] === 0x0a || raw[trimmed - 1] === 0x0d)
+        )
+          trimmed--;
+        raw = raw.subarray(0, trimmed);
       }
+      const data = applyPdfFilterChain(
+        raw,
+        filters,
+        pdfDecodeParms(dict, filters.length, objects),
+        texts,
+      );
+      if (data === null || data.length === 0) continue;
+      const text = new TextDecoder("latin1").decode(data);
+      streams.push({ dict, text, data });
+      texts.push(...pdfDecodedTexts(data));
+      // Imagem inline dentro do content stream decodificado.
+      texts.push(...decodePdfInlineImages(data, objects));
     }
-    if (data === null || data.length === 0) continue;
-    const text = new TextDecoder("latin1").decode(data);
-    streams.push({ dict, text });
-    texts.push(text, ...pdfStringsOf(text));
-    // XMP/metadado pode vir em UTF-16 com BOM.
-    if (data[0] === 0xfe && data[1] === 0xff)
-      texts.push(new TextDecoder("utf-16be").decode(data));
-    else if (data[0] === 0xff && data[1] === 0xfe)
-      texts.push(new TextDecoder("utf-16le").decode(data));
   }
   return { texts, streams };
 }
@@ -1023,7 +1214,12 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
 
 export function decodePdfText(bytes: Uint8Array): string[] {
   const bruto = new TextDecoder("latin1").decode(bytes);
-  return [...pdfStringsOf(bruto), ...decodePdfStreams(bytes)];
+  return [
+    ...pdfStringsOf(bruto),
+    ...decodePdfStreams(bytes),
+    // Imagem inline em content stream não comprimido.
+    ...decodePdfInlineImages(bytes, pdfIndirectObjects(bruto)),
+  ];
 }
 
 /** Metadados textuais do JPG: segmentos APPn e COM (EXIF/XMP/IPTC). */
