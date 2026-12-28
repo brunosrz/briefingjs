@@ -6622,12 +6622,13 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         0,
         true,
       ),
-      // Fundo da tela literal, nunca ligado em --page: o Figma real
-      // renderizou frame claro preto mesmo com mode ancorado e
-      // fallback literal corretos. Tela temática já é a variante do
-      // tema; o fundo dela é esse tema no próprio arquivo, sem
-      // resolução de variável pra confiar.
-      fillPaints: [solidPaint(screenBackground)],
+      // Fundo da tela ligado em --page: literal escuro nao troca
+      // com o mode e o texto ligado vira invisivel no Claro
+      // (comparador color-token-theme). O fallback literal do
+      // paint e a cor do tema da tela; Escuro e o mode inicial.
+      fillPaints: [
+        solidPaint(screenBackground, ctx.variables.get("--page") ?? null),
+      ],
       strokePaints: [],
       frameMaskDisabled: false,
       ...(variableNames.length && screenTheme
@@ -6645,10 +6646,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
     };
     ctx.nodes.push(frame);
-    // Retângulo de fundo literal atrás da raiz: fill do frame, este
-    // retângulo e fill da raiz são camadas literais independentes
-    // da cor do tema, então nenhuma resolução única de paint na
-    // importação inverte a tela.
+    // Retangulo de fundo atras da raiz, ligado em --page igual ao
+    // fill do frame: a pilha de fundo inteira troca com o mode.
     ctx.nodes.push({
       ...commonFields(
         ctx,
@@ -6661,7 +6660,9 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         0,
         true,
       ),
-      fillPaints: [solidPaint(screenBackground)],
+      fillPaints: [
+        solidPaint(screenBackground, ctx.variables.get("--page") ?? null),
+      ],
       strokePaints: [],
       fillGeometry: [
         {
@@ -6689,25 +6690,6 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       rootBox,
       false,
     );
-    // A raiz cobre o frame inteiro, então fill da raiz ligado em
-    // --page é a pilha de fundo visível: literaliza com a cor do
-    // tema da tela. Outros paints da raiz ficam como capturados.
-    const rootNode = ctx.nodes[nodesBeforeRoot];
-    const pageRef = ctx.variables.get("--page");
-    if (rootNode && pageRef && Array.isArray(rootNode.fillPaints)) {
-      rootNode.fillPaints = (rootNode.fillPaints as FigPaint[]).map((paint) => {
-        const colorVar = paint.colorVar as FigNodeChange | undefined;
-        const value = colorVar?.value as FigNodeChange | undefined;
-        const alias = value?.alias as FigNodeChange | undefined;
-        const aliasGuid = alias?.guid as FigNodeChange | undefined;
-        const boundToPage =
-          aliasGuid?.sessionID === pageRef.guid.sessionID &&
-          aliasGuid?.localID === pageRef.guid.localID;
-        return paint.type === "SOLID" && boundToPage
-          ? solidPaint(screenBackground)
-          : paint;
-      });
-    }
     // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
     // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias

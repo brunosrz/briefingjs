@@ -76,6 +76,12 @@ export const xtermHandler: LibHandler<XtermState> = {
       },
       text: visibleLines.join("\n"),
       children: [],
+      // Cor do terminal e constante entre temas (painel escuro
+      // nos dois modes): a evidencia viaja pro filho sintetico,
+      // senao o texto liga em token de tema e some no Claro.
+      ...(node.constantColors
+        ? { constantColors: [...node.constantColors] }
+        : {}),
     };
     return {
       ...rest,

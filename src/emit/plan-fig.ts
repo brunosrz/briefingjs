@@ -1387,7 +1387,27 @@ function mergePlanMechanics(
       const symbolSize = symbol.size as { x: number; y: number };
       const symbolTransform = symbol.transform as FigTransform;
       const propDefId = alloc();
-      const groupHeight = variantNames.length * (symbolSize.y + 40) + 40;
+      // Altura por variante: painel mais alto que o simbolo
+      // (grafo/pdf) vazava pra fora da variante. Cada variante
+      // abraça o proprio painel; o set empilha alturas reais.
+      const modelPanelY =
+        (
+          panels.find((panel) => panel.visible !== false)?.transform as
+            | FigTransform
+            | undefined
+        )?.m12 ?? 0;
+      const variantHeights = variantNames.map((_, index) => {
+        const panel = panels[index] as NodeRecord;
+        const panelHeight = (panel.size as { x: number; y: number }).y;
+        return Math.max(symbolSize.y, modelPanelY + panelHeight + 20);
+      });
+      const variantTops: number[] = [];
+      let stackY = 20;
+      for (const height of variantHeights) {
+        variantTops.push(stackY);
+        stackY += height + 40;
+      }
+      const groupHeight = stackY;
       const group: NodeRecord = {
         ...JSON.parse(JSON.stringify(symbol)),
         guid: alloc(),
@@ -1484,8 +1504,12 @@ function mergePlanMechanics(
         variantSymbol.name = `tab=${variantName}`;
         variantSymbol.transform = translation(
           20,
-          20 + variantIndex * (symbolSize.y + 40),
+          variantTops[variantIndex] as number,
         );
+        variantSymbol.size = {
+          x: symbolSize.x,
+          y: variantHeights[variantIndex] as number,
+        };
         variantSymbol.variantPropSpecs = [{ propDefId, value: variantName }];
         variantSymbols.push(variantSymbol);
 
@@ -1511,6 +1535,39 @@ function mergePlanMechanics(
                 visiblePattern[index] ?? descendant.visible !== false;
             });
             panel.visible = true;
+            // Respiro de rotulo igual ao emissor fiel: texto curto
+            // com letter-spacing colado na borda do pai ganha 2px.
+            // Painel oculto nao passava pela regra; a variante que
+            // o mostra aplica agora.
+            for (const descendant of descendants) {
+              if (descendant.type !== "TEXT") continue;
+              const characters = (descendant.textData as NodeRecord | undefined)
+                ?.characters;
+              if (typeof characters !== "string") continue;
+              const trimmed = characters.trim();
+              if (!trimmed || trimmed.length > 12 || trimmed.includes("\n"))
+                continue;
+              const spacing = (
+                descendant.letterSpacing as NodeRecord | undefined
+              )?.value;
+              if (typeof spacing !== "number" || spacing <= 0) continue;
+              const transform = descendant.transform as
+                | FigTransform
+                | undefined;
+              if (!transform || transform.m02 < 0 || transform.m02 >= 2)
+                continue;
+              const parentGuid = (
+                descendant.parentIndex as NodeRecord | undefined
+              )?.guid as Guid | undefined;
+              const parent = parentGuid
+                ? nodes.find(
+                    (entry) =>
+                      guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+                  )
+                : undefined;
+              if (!parent || parent.name === descendant.name) continue;
+              transform.m02 += 2;
+            }
           }
         });
         void variantTabsBar;
