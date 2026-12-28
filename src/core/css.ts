@@ -921,6 +921,11 @@ export const CSS_PROPERTIES = [
   "accent-color",
   "background-color",
   "background-image",
+  // Grade de pontinhos: sem size/position/repeat o radial-gradient
+  // repetido vira um gradiente único esticado na caixa inteira.
+  "background-size",
+  "background-position",
+  "background-repeat",
   "opacity",
   "visibility",
   "transform",
@@ -988,6 +993,26 @@ function expandShorthand(property: string, value: string): [string, string][] {
     const colors = layers.filter((layer) => !/gradient\(|url\(/.test(layer));
     const expanded: [string, string][] = [];
     if (images.length) expanded.push(["background-image", images.join(", ")]);
+    // Posição/tamanho/repetição da camada de imagem na forma
+    // `imagem posição / tamanho repeat`: sem expandir, a grade de
+    // pontinhos declarada no shorthand perdia o passo.
+    const sized = images
+      .map((layer) =>
+        layer
+          .match(/\/\s*([\d.]+(?:px|rem|em)(?:\s+[\d.]+(?:px|rem|em))?)/)?.[1]
+          ?.trim(),
+      )
+      .find(Boolean);
+    if (sized) expanded.push(["background-size", sized]);
+    const repeated = images
+      .map(
+        (layer) =>
+          layer.match(
+            /\b(repeat-x|repeat-y|no-repeat|repeat|space|round)\b/,
+          )?.[1],
+      )
+      .find(Boolean);
+    if (repeated) expanded.push(["background-repeat", repeated]);
     const color = colors
       .at(-1)
       ?.match(

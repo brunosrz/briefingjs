@@ -181,6 +181,18 @@ interna, não importação fiel no Figma.
 
 ## Limitações honestas
 
+- Grade de pontinhos (`radial-gradient` repetido com
+  `background-size` em px: hero 24px, grafo/pdf 22px) vira filho
+  VECTOR sintético `background-pattern` com um círculo por ponto
+  (teto de 5000 pontos por grade, passo espaçado por stride
+  acima disso) e o pai fica só com o fundo sólido, sem o
+  `GRADIENT_RADIAL` esticado que a grade virava; gate
+  `fig.pattern` no auditor confere presença/contagem e reprova
+  grade removida ou pai com gradiente esticado. Camadas
+  múltiplas de fundo e `mask-image` sobre a grade (fade do hero)
+  seguem sem tratamento próprio. Provado por teste sintético e
+  mutação; reimportação no Figma real desta emissão segue
+  pendente (login/equipe Vectora).
 - Tracejado (`stroke-dasharray` das arestas do grafo, border
   dashed/dotted) vira `dashPattern` no nó e, no stroke-only
   que vira `fillGeometry`, a linha central é recortada nos

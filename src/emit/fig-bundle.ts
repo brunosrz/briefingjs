@@ -741,6 +741,221 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
 }
 
 // ---------------------------------------------------------------------
+// Grade de pontinhos: radial-gradient repetido com
+// background-size em px (hero::after 24px, grafo/pdf 22px). Sem
+// tratamento o gradientPaint estica um GRADIENT_RADIAL único na
+// caixa inteira e a grade vira borrão gigante no Figma. O padrão
+// vira filho VECTOR sintético background-pattern com um círculo
+// por ponto; o pai fica só com o fundo sólido.
+// ---------------------------------------------------------------------
+
+/** Teto de pontos por grade: caixa enorme espaça o passo
+ *  (stride inteiro) em vez de explodir o blob de geometria. */
+export const MAX_PATTERN_DOTS = 5000;
+
+export interface BackgroundPattern {
+  color: Rgba;
+  dotRadius: number;
+  stepX: number;
+  stepY: number;
+  /** Centro do primeiro ponto (background-position + `at`). */
+  firstCenterX: number;
+  firstCenterY: number;
+  repeatX: boolean;
+  repeatY: boolean;
+}
+
+function patternAxisOffset(
+  token: string | undefined,
+  box: number,
+  step: number,
+): number | null {
+  if (token === undefined) return 0;
+  const word = token.trim().toLowerCase();
+  if (word === "left" || word === "top") return 0;
+  if (word === "center") return (box - step) / 2;
+  if (word === "right" || word === "bottom") return box - step;
+  if (word.endsWith("%")) {
+    const pct = Number.parseFloat(word);
+    return Number.isFinite(pct) ? ((box - step) * pct) / 100 : null;
+  }
+  return px(word);
+}
+
+export function backgroundPatternOf(
+  ctx: EmitContext,
+  styles: Record<string, string>,
+  size: Size,
+): BackgroundPattern | null {
+  const image = styles["background-image"];
+  const sizeRaw = styles["background-size"];
+  if (!image || !sizeRaw || size.width <= 0 || size.height <= 0) return null;
+  // Só camada única de radial-gradient: com camadas múltiplas o
+  // gradiente de cima pode ser brilho e remover apagaria desenho.
+  const layers = splitTopLevel(image).filter((layer) => layer.trim());
+  if (layers.length !== 1) return null;
+  const layer = (layers[0] ?? "").trim();
+  if (!/^radial-gradient\(/i.test(layer)) return null;
+
+  const sizeTokens = splitSpaces(
+    (splitTopLevel(sizeRaw)[0] ?? "").trim().toLowerCase(),
+  );
+  const stepX = px(sizeTokens[0]);
+  const stepY = sizeTokens[1] === undefined ? stepX : px(sizeTokens[1]);
+  if (!stepX || !stepY || stepX <= 0 || stepY <= 0) return null;
+  // Passo maior que a caixa é gradiente único, não grade.
+  if (size.width <= stepX && size.height <= stepY) return null;
+
+  const repeat = (splitTopLevel(styles["background-repeat"] ?? "")[0] ?? "")
+    .trim()
+    .toLowerCase();
+  const repeatX = repeat !== "no-repeat" && repeat !== "repeat-y";
+  const repeatY = repeat !== "no-repeat" && repeat !== "repeat-x";
+  if (!repeatX && !repeatY) return null;
+
+  const open = layer.indexOf("(");
+  let depth = 1;
+  let cursor = open + 1;
+  while (cursor < layer.length && depth > 0) {
+    if (layer[cursor] === "(") depth++;
+    else if (layer[cursor] === ")") depth--;
+    cursor++;
+  }
+  const parts = splitTopLevel(layer.slice(open + 1, cursor - 1));
+  const head = (parts[0] ?? "").trim().toLowerCase();
+  const hasHead =
+    /^(circle|ellipse|closest|farthest|at\s)/.test(head) || /\bat\s/.test(head);
+  const rawStops = parts.slice(hasHead ? 1 : 0);
+  if (rawStops.length < 2 || rawStops.length > 3) return null;
+  interface PatternStop {
+    color: Rgba;
+    positionPx: number | null;
+  }
+  const stops: PatternStop[] = [];
+  for (const rawStop of rawStops) {
+    const match = rawStop
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+(-?[\d.]+)(px|rem|em)(?:\s+-?[\d.]+(?:px|rem|em))?)?$/,
+      );
+    if (!match?.[1]) return null;
+    const color = styleColor(ctx, match[1].trim());
+    if (!color) return null;
+    stops.push({
+      color,
+      positionPx:
+        match[2] === undefined
+          ? null
+          : Number(match[2]) * (match[3] === "px" ? 1 : 16),
+    });
+  }
+  const first = stops[0];
+  const last = stops.at(-1);
+  if (!first || !last || first.color.a <= 0 || last.color.a > 0) return null;
+  // Raio do ponto: maior posição absoluta entre as paradas
+  // visíveis, ou a posição da parada transparente (cor, transp. 1px).
+  const visiblePositions = stops
+    .filter((stop) => stop.color.a > 0 && stop.positionPx !== null)
+    .map((stop) => stop.positionPx as number);
+  const dotRadius = visiblePositions.length
+    ? Math.max(...visiblePositions)
+    : last.positionPx;
+  if (
+    dotRadius === null ||
+    dotRadius <= 0 ||
+    dotRadius > Math.min(stepX, stepY) / 2
+  )
+    return null;
+
+  // Centro dentro do tile: padrão CSS é o centro; `at x y` desloca.
+  let atX = stepX / 2;
+  let atY = stepY / 2;
+  const atMatch = hasHead ? head.match(/\bat\s+([\s\S]+)$/) : null;
+  if (atMatch?.[1]) {
+    const tokens = splitSpaces(atMatch[1].trim());
+    const axis = (token: string | undefined, step: number): number | null => {
+      if (token === undefined || token === "center") return step / 2;
+      if (token === "left" || token === "top") return 0;
+      if (token === "right" || token === "bottom") return step;
+      if (token.endsWith("%")) {
+        const pct = Number.parseFloat(token);
+        return Number.isFinite(pct) ? (step * pct) / 100 : null;
+      }
+      return px(token);
+    };
+    const parsedX = axis(tokens[0], stepX);
+    const parsedY = axis(tokens[1], stepY);
+    if (parsedX === null || parsedY === null) return null;
+    atX = parsedX;
+    atY = parsedY;
+  }
+  const positionTokens = splitSpaces(
+    (splitTopLevel(styles["background-position"] ?? "")[0] ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+  const offsetX = patternAxisOffset(positionTokens[0], size.width, stepX);
+  const offsetY = patternAxisOffset(
+    positionTokens[1] ?? (positionTokens.length ? "center" : undefined),
+    size.height,
+    stepY,
+  );
+  if (offsetX === null || offsetY === null) return null;
+  return {
+    color: first.color,
+    dotRadius,
+    stepX,
+    stepY,
+    firstCenterX: offsetX + atX,
+    firstCenterY: offsetY + atY,
+    repeatX,
+    repeatY,
+  };
+}
+
+/** Centros dos pontos na caixa, com o teto MAX_PATTERN_DOTS
+ *  aplicado por stride inteiro nos dois eixos. */
+export function patternDotCenters(
+  pattern: BackgroundPattern,
+  size: Size,
+): { x: number; y: number }[] {
+  const axisCenters = (
+    first: number,
+    step: number,
+    box: number,
+    repeat: boolean,
+  ): number[] => {
+    if (!repeat) return [first];
+    const centers: number[] = [];
+    const start = first + Math.ceil((-pattern.dotRadius - first) / step) * step;
+    for (let center = start; center - pattern.dotRadius < box; center += step)
+      centers.push(center);
+    return centers;
+  };
+  let xs = axisCenters(
+    pattern.firstCenterX,
+    pattern.stepX,
+    size.width,
+    pattern.repeatX,
+  );
+  let ys = axisCenters(
+    pattern.firstCenterY,
+    pattern.stepY,
+    size.height,
+    pattern.repeatY,
+  );
+  const total = xs.length * ys.length;
+  if (total > MAX_PATTERN_DOTS) {
+    const stride = Math.ceil(Math.sqrt(total / MAX_PATTERN_DOTS));
+    xs = xs.filter((_, index) => index % stride === 0);
+    ys = ys.filter((_, index) => index % stride === 0);
+  }
+  const centers: { x: number; y: number }[] = [];
+  for (const y of ys) for (const x of xs) centers.push({ x, y });
+  return centers;
+}
+
+// ---------------------------------------------------------------------
 // Geometria SVG -> comandos de blob (0 fecha, 1 move, 2 linha,
 // 3 quadrática, 4 cúbica), pontos f32 little-endian
 // ---------------------------------------------------------------------
@@ -3894,6 +4109,8 @@ interface ResolvedPaints {
   svgFill: Rgba | null;
   svgFillRef: VariableRef | null;
   gradient: FigPaint | null;
+  /** Grade de pontinhos: substitui o gradiente esticado. */
+  pattern: BackgroundPattern | null;
   image: FigPaint | null;
   borderColor: Rgba | null;
   borderRef: VariableRef | null;
@@ -3960,9 +4177,11 @@ function resolvePaints(
   const svgFillRef = isCurrentColor(node.styles.fill)
     ? currentRef
     : variableForPaint(ctx, node.styles.fill, svgFill, "svg", constant("fill"));
-  const gradient = node.styles["background-image"]
-    ? gradientPaint(ctx, node.styles["background-image"])
-    : null;
+  const pattern = backgroundPatternOf(ctx, node.styles, size);
+  const gradient =
+    !pattern && node.styles["background-image"]
+      ? gradientPaint(ctx, node.styles["background-image"])
+      : null;
   const image = node.image ? imagePaint(ctx, node) : null;
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
@@ -4020,6 +4239,7 @@ function resolvePaints(
     svgFill,
     svgFillRef,
     gradient,
+    pattern,
     image,
     borderColor,
     borderRef,
@@ -4561,6 +4781,56 @@ function emitRangeParts(
   });
 }
 
+// Grade de pontinhos como filho VECTOR sintético atrás dos filhos
+// reais (índice 0; quem chama desloca os irmãos): um círculo por
+// ponto da grade, cor/raio do gradiente, passo do background-size.
+function emitBackgroundPattern(
+  ctx: EmitContext,
+  node: CaptureNode,
+  parent: FigGuidParts,
+  size: Size,
+  pattern: BackgroundPattern,
+): void {
+  const centers = patternDotCenters(pattern, size);
+  if (!centers.length) return;
+  const fields = commonFields(
+    ctx,
+    parent,
+    0,
+    "VECTOR",
+    "background-pattern",
+    size,
+    0,
+    0,
+    !node.hidden,
+  );
+  // Cor literal capturada, sem colorVar: o sintético não carrega
+  // âncora de mode própria e a cor já é a do tema da tela.
+  fields.fillPaints = [solidPaint(pattern.color)];
+  fields.strokePaints = [];
+  fields.fillGeometry = [
+    {
+      windingRule: "NONZERO",
+      commandsBlob: registerBlob(
+        ctx,
+        commandsBlob(
+          centers.flatMap((center) =>
+            ellipseCommands(
+              center.x,
+              center.y,
+              pattern.dotRadius,
+              pattern.dotRadius,
+            ),
+          ),
+          1,
+        ),
+      ),
+      styleID: 0,
+    },
+  ];
+  ctx.nodes.push(fields);
+}
+
 function emitNode(
   ctx: EmitContext,
   node: CaptureNode,
@@ -4726,6 +4996,11 @@ function emitNode(
   ctx.nodes.push(fields);
   const ownGuid = fields.guid as FigGuidParts;
   emitRangeParts(ctx, node, ownGuid, size);
+  // Grade de pontinhos atrás dos filhos reais: ocupa o índice 0
+  // e desloca a ordem de pintura dos irmãos em um.
+  const patternOffset = paints.pattern && !isText ? 1 : 0;
+  if (patternOffset && paints.pattern)
+    emitBackgroundPattern(ctx, node, ownGuid, size, paints.pattern);
 
   if (!isText) {
     const previousSvgScale = ctx.currentSvgScale;
@@ -4743,7 +5018,7 @@ function emitNode(
       }))
       .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
       .forEach((entry, order) => {
-        paintIndex.set(entry.childIndex, order);
+        paintIndex.set(entry.childIndex, order + patternOffset);
       });
     box.children.forEach((child, childIndex) => {
       ctx.currentPath = parentPath
@@ -4915,7 +5190,10 @@ function wrapTextNode(
     (padLeft + padRight + padTop + padBottom > 0 ||
       verticalCenter ||
       horizontalCenter);
-  if (!isText || !(paints.background || paints.gradient || textInset))
+  if (
+    !isText ||
+    !(paints.background || paints.gradient || paints.pattern || textInset)
+  )
     return false;
 
   const backgroundFields: FigNodeChange = {
@@ -4977,7 +5255,8 @@ function wrapTextNode(
       : 0);
   fields.parentIndex = {
     guid: backgroundFields.guid as FigGuidParts,
-    position: siblingPosition(0),
+    // Grade de pontinhos ocupa o índice 0 do wrapper, texto depois.
+    position: siblingPosition(paints.pattern ? 1 : 0),
   };
   fields.transform = {
     m00: 1,
@@ -5012,6 +5291,14 @@ function wrapTextNode(
   fields.strokePaints = [];
   applyFlexChild(backgroundFields, node, parentFlex);
   ctx.nodes.push(backgroundFields);
+  if (paints.pattern)
+    emitBackgroundPattern(
+      ctx,
+      node,
+      backgroundFields.guid as FigGuidParts,
+      size,
+      paints.pattern,
+    );
   ctx.nodes.push(fields);
   return true;
 }
