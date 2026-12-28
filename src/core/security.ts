@@ -6,7 +6,7 @@
 // bloqueante configurável: imagem/SVG/fonte sem procedência não
 // entra no Figma como se fosse do projeto.
 
-import { inflateSync } from "node:zlib";
+import { brotliDecompressSync, inflateSync } from "node:zlib";
 
 export type SecretKind =
   | "aws-access-key"
@@ -785,6 +785,257 @@ export function decodeAvifText(bytes: Uint8Array): string[] {
   return texts;
 }
 
+/**
+ * Registros da tabela `name` de uma fonte OpenType: plataforma
+ * Unicode/Windows guarda o texto em UTF-16BE (copyright, descrição,
+ * URL do fabricante/licença — onde um token colado não existe em
+ * ASCII nos bytes crus) e Macintosh em latin1 aproximado.
+ * Registro truncado é ignorado; os crus seguem na via raw.
+ */
+function decodeNameTable(table: Uint8Array): string[] {
+  const texts: string[] = [];
+  const u16be = (i: number): number =>
+    ((table[i] ?? 0) << 8) | (table[i + 1] ?? 0);
+  if (table.length < 6) return texts;
+  const count = u16be(2);
+  const storage = u16be(4);
+  for (let i = 0; i < count; i++) {
+    const record = 6 + i * 12;
+    if (record + 12 > table.length) break;
+    const platform = u16be(record);
+    const length = u16be(record + 8);
+    const offset = storage + u16be(record + 10);
+    if (offset + length > table.length) continue;
+    const data = table.subarray(offset, offset + length);
+    if (platform === 0 || platform === 3)
+      texts.push(new TextDecoder("utf-16be").decode(data));
+    else texts.push(new TextDecoder("latin1").decode(data));
+  }
+  return texts;
+}
+
+const WOFF2_KNOWN_TAGS: readonly string[] = [
+  "cmap",
+  "head",
+  "hhea",
+  "hmtx",
+  "maxp",
+  "name",
+  "OS/2",
+  "post",
+  "cvt ",
+  "fpgm",
+  "glyf",
+  "loca",
+  "prep",
+  "CFF ",
+  "VORG",
+  "EBDT",
+  "EBLC",
+  "gasp",
+  "hdmx",
+  "kern",
+  "LTSH",
+  "PCLT",
+  "VDMX",
+  "vhea",
+  "vmtx",
+  "BASE",
+  "GDEF",
+  "GPOS",
+  "GSUB",
+  "EBSC",
+  "JSTF",
+  "MATH",
+  "CBDT",
+  "CBLC",
+  "COLR",
+  "CPAL",
+  "SVG ",
+  "sbix",
+  "acnt",
+  "avar",
+  "bdat",
+  "bloc",
+  "bsln",
+  "cvar",
+  "fdsc",
+  "feat",
+  "fmtx",
+  "fvar",
+  "gvar",
+  "hsty",
+  "just",
+  "lcar",
+  "mort",
+  "morx",
+  "opbd",
+  "prop",
+  "trak",
+  "Zapf",
+  "Silf",
+  "Glat",
+  "Gloc",
+  "Feat",
+  "Sill",
+];
+
+/**
+ * Texto escondido em fonte web/desktop (TTF/OTF/TTC/WOFF/WOFF2):
+ * tabela `name` em UTF-16BE e, no WOFF/WOFF2, as tabelas inteiras
+ * comprimidas (zlib/brotli) — nem o ASCII sobrevive nos bytes
+ * crus. Metadado estendido do WOFF/WOFF2 (XML comprimido) idem.
+ * Fonte truncada ou que não descomprime é ignorada aqui; os
+ * bytes crus dela continuam varridos pela via raw.
+ */
+export function decodeFontText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const latin1 = (data: Uint8Array): string =>
+    new TextDecoder("latin1").decode(data);
+  const u16be = (i: number): number =>
+    ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
+  const u32be = (i: number): number =>
+    (((bytes[i] ?? 0) << 24) |
+      ((bytes[i + 1] ?? 0) << 16) |
+      ((bytes[i + 2] ?? 0) << 8) |
+      (bytes[i + 3] ?? 0)) >>>
+    0;
+  const inflated = (data: Uint8Array, brotli: boolean): Uint8Array | null => {
+    try {
+      const opts = { maxOutputLength: 64 * 1024 * 1024 };
+      return brotli
+        ? brotliDecompressSync(data, opts)
+        : inflateSync(data, opts);
+    } catch {
+      return null;
+    }
+  };
+  const signature = latin1(bytes.subarray(0, 4));
+  // sfnt avulso ou coleção TTC (cada fonte com seu diretório;
+  // offsets de tabela são absolutos no arquivo).
+  const sfntOffsets: number[] =
+    signature === "ttcf"
+      ? Array.from({ length: u32be(8) }, (_, i) => u32be(12 + i * 4))
+      : [0];
+  if (
+    signature === "ttcf" ||
+    signature === "\x00\x01\x00\x00" ||
+    signature === "OTTO" ||
+    signature === "true" ||
+    signature === "typ1"
+  ) {
+    for (const base of sfntOffsets) {
+      const tables = u16be(base + 4);
+      for (let i = 0; i < tables; i++) {
+        const entry = base + 12 + i * 16;
+        if (entry + 16 > bytes.length) break;
+        if (latin1(bytes.subarray(entry, entry + 4)) !== "name") continue;
+        const offset = u32be(entry + 8);
+        const length = u32be(entry + 12);
+        if (offset + length > bytes.length) continue;
+        texts.push(...decodeNameTable(bytes.subarray(offset, offset + length)));
+      }
+    }
+    return texts;
+  }
+  if (signature === "wOFF") {
+    const tables = u16be(12);
+    for (let i = 0; i < tables; i++) {
+      const entry = 44 + i * 20;
+      if (entry + 20 > bytes.length) break;
+      if (latin1(bytes.subarray(entry, entry + 4)) !== "name") continue;
+      const offset = u32be(entry + 4);
+      const compressedLength = u32be(entry + 8);
+      const originalLength = u32be(entry + 12);
+      if (offset + compressedLength > bytes.length) continue;
+      const stored = bytes.subarray(offset, offset + compressedLength);
+      const table =
+        compressedLength < originalLength ? inflated(stored, false) : stored;
+      if (table) texts.push(...decodeNameTable(table));
+    }
+    // Metadado estendido: XML comprimido em zlib.
+    const metaOffset = u32be(24);
+    const metaLength = u32be(28);
+    if (metaOffset > 0 && metaOffset + metaLength <= bytes.length) {
+      const meta = inflated(
+        bytes.subarray(metaOffset, metaOffset + metaLength),
+        false,
+      );
+      if (meta) texts.push(new TextDecoder("utf-8").decode(meta));
+    }
+    return texts;
+  }
+  if (signature === "wOF2") {
+    // Diretório de tabelas com comprimentos em base128; o fluxo
+    // brotli seguinte concatena as tabelas (transformadas ou não)
+    // na ordem do diretório. Só a `name` interessa: ela nunca é
+    // transformada, basta somar os comprimentos anteriores.
+    const tables = u16be(12);
+    let pos = 48;
+    const base128 = (): number | null => {
+      let value = 0;
+      for (let i = 0; i < 5; i++) {
+        const byte = bytes[pos++];
+        if (byte === undefined) return null;
+        value = value * 128 + (byte & 0x7f);
+        if ((byte & 0x80) === 0) return value;
+      }
+      return null;
+    };
+    let nameRange: { start: number; length: number } | null = null;
+    let streamLength = 0;
+    for (let i = 0; i < tables; i++) {
+      const flags = bytes[pos++];
+      if (flags === undefined) return texts;
+      const tagIndex = flags & 0x3f;
+      const transformVersion = flags >> 6;
+      let tag = WOFF2_KNOWN_TAGS[tagIndex] ?? "";
+      if (tagIndex === 63) {
+        tag = latin1(bytes.subarray(pos, pos + 4));
+        pos += 4;
+      }
+      const originalLength = base128();
+      if (originalLength === null) return texts;
+      // transformLength só existe fora da transformada nula:
+      // glyf/loca nula é a versão 3, nas demais é a 0.
+      const nullTransform =
+        tag === "glyf" || tag === "loca"
+          ? transformVersion === 3
+          : transformVersion === 0;
+      const storedLength = nullTransform ? originalLength : base128();
+      if (storedLength === null) return texts;
+      if (tag === "name")
+        nameRange = { start: streamLength, length: storedLength };
+      streamLength += storedLength;
+    }
+    const compressedLength = u32be(20);
+    if (pos + compressedLength > bytes.length) return texts;
+    const stream = inflated(bytes.subarray(pos, pos + compressedLength), true);
+    if (
+      stream &&
+      nameRange &&
+      nameRange.start + nameRange.length <= stream.length
+    )
+      texts.push(
+        ...decodeNameTable(
+          stream.subarray(nameRange.start, nameRange.start + nameRange.length),
+        ),
+      );
+    // Metadado estendido: XML comprimido em brotli.
+    const metaOffset = u32be(28);
+    const metaLength = u32be(32);
+    if (metaOffset > 0 && metaOffset + metaLength <= bytes.length) {
+      const meta = inflated(
+        bytes.subarray(metaOffset, metaOffset + metaLength),
+        true,
+      );
+      if (meta) texts.push(new TextDecoder("utf-8").decode(meta));
+    }
+    return texts;
+  }
+  return texts;
+}
+
 /** Textos decodificados que a varredura sabe extrair sozinha. */
 export function decodedTextsOf(artifact: ArtifactInput): string[] {
   const texts = [...(artifact.decodedTexts ?? [])];
@@ -809,6 +1060,8 @@ export function decodedTextsOf(artifact: ArtifactInput): string[] {
     name.endsWith(".heif")
   )
     texts.push(...decodeAvifText(artifact.content));
+  else if (/\.(?:ttf|otf|ttc|woff2?)$/.test(name))
+    texts.push(...decodeFontText(artifact.content));
   return texts;
 }
 
