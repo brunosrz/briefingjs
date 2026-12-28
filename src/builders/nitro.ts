@@ -1365,8 +1365,16 @@ function scriptAssert(setup: VariantSetup): string {
   })()`;
 }
 
-const ASSENTAR_PAGINA = `(async () => {
-  try { await document.fonts.ready; } catch {}
+export const ASSENTAR_PAGINA = `(async () => {
+  // fonts.ready sem teto pendura a captura inteira quando uma
+  // fonte trava na rede (CI do PR #34: screen nunca terminou e o
+  // build-check estourou 30min). Teto de 5s, segue com fallback.
+  try {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
+  } catch {}
   const height = document.documentElement.scrollHeight;
   const passo = Math.max(300, window.innerHeight * 0.8);
   for (let y = 0; y < height; y += passo) {
@@ -1387,7 +1395,7 @@ const ASSENTAR_PAGINA = `(async () => {
  * CI do PR #33). Teto de 5s: fonte quebrada não trava a captura,
  * quem chama registra limitação nomeada.
  */
-const ESPERAR_FONTES = `(async () => {
+export const ESPERAR_FONTES = `(async () => {
   const faces = [...document.fonts];
   let carregadas = 0;
   const cargas = faces.map((face) =>
@@ -1396,12 +1404,25 @@ const ESPERAR_FONTES = `(async () => {
       () => {},
     ),
   );
-  const completo = await Promise.race([
+  const cargasOk = await Promise.race([
     Promise.allSettled(cargas).then(() => true),
     new Promise((r) => setTimeout(() => r(false), 5000)),
   ]);
-  try { await document.fonts.ready; } catch {}
-  return { total: faces.length, carregadas, completo };
+  // O ready final também tem teto: face.load() travada mantém
+  // document.fonts.ready pendente pra sempre, e aguardá-lo sem
+  // teto anulava o limite de 5s acima (hang do CI do PR #34).
+  let readyOk = true;
+  try {
+    readyOk = await Promise.race([
+      document.fonts.ready.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 1000)),
+    ]);
+  } catch { readyOk = false; }
+  return {
+    total: faces.length,
+    carregadas,
+    completo: cargasOk && readyOk,
+  };
 })()`;
 
 /**

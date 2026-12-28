@@ -19,6 +19,7 @@ import {
   playwrightRevision,
 } from "../src/builders/capture-extras.ts";
 import {
+  ASSENTAR_PAGINA,
   briefingjsDevReload,
   buildInteractionGraph,
   canonicalizeCaptureValue,
@@ -28,6 +29,7 @@ import {
   captureProduction,
   classifyCaptureEvents,
   discoverRoutes,
+  ESPERAR_FONTES,
   extractLinksFromHtml,
   inventoryEngine,
   normalizeRoute,
@@ -565,6 +567,43 @@ describe("determinismo (canonicalização/hash/signature)", () => {
     expect(
       signatureDivergence(screenSignature(base), screenSignature(base)),
     ).toEqual([]);
+  });
+
+  test("fonte travada não pendura assentar/pré-carregar (teto no fonts.ready)", async () => {
+    // CI do PR #34: build-check estourou o timeout de 30min com a
+    // screen 8/35 (menu-mobile) da equivalência nunca terminando.
+    // ESPERAR_FONTES tinha teto de 5s na corrida das cargas, mas
+    // depois aguardava document.fonts.ready sem teto — e
+    // face.load() de fonte com rede travada mantém o ready
+    // pendente pra sempre. ASSENTAR_PAGINA idem. Aqui a fonte
+    // nunca carrega e o ready nunca resolve; setTimeout falso
+    // dispara na hora e registra os tetos pedidos.
+    const tetos = [];
+    const setTimeoutFalso = (fn, ms) => {
+      tetos.push(ms);
+      return setTimeout(fn, 0);
+    };
+    const nunca = new Promise(() => {});
+    const documentFalso = {
+      fonts: Object.assign(
+        [{ load: () => nunca }, { load: () => Promise.resolve() }],
+        { ready: nunca },
+      ),
+      documentElement: { scrollHeight: 100 },
+    };
+    const windowFalsa = { innerHeight: 800, scrollTo: () => {} };
+    const rodar = (script) =>
+      new Function("document", "window", "setTimeout", `return ${script}`)(
+        documentFalso,
+        windowFalsa,
+        setTimeoutFalso,
+      );
+    const fontes = await rodar(ESPERAR_FONTES);
+    expect(fontes).toEqual({ total: 2, carregadas: 1, completo: false });
+    await rodar(ASSENTAR_PAGINA);
+    // Todo teto pedido é finito e nenhum passa de 5s.
+    expect(tetos.length).toBeGreaterThan(0);
+    expect(Math.max(...tetos)).toBeLessThanOrEqual(5000);
   });
 
   test("grafo de interação como dado (links + states)", () => {
