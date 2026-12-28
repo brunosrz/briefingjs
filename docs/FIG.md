@@ -18,14 +18,53 @@ não gera página, opção de componente não gera página; breakpoint é a
 em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
 
 Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
-checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
-pelo modelo antigo (tela por combinação, as 35 telas), aposentado
-como modelo, e a refatoração entra em um único PR no topo da stack,
-commit a commit em TDD. A suíte de testes do modelo antigo foi
-removida nesse primeiro commit; teste novo entra vermelho antes do
-código. Prova de fidelidade continua sendo o Figma real da emissão
-atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
-animação separado do de frame — teste verde não prova export.
+checks dela na issue #4 seguem **em aberto** — a emissão do bundle
+ainda é pelo modelo antigo (tela por combinação, as 35 telas),
+aposentado como modelo, e a refatoração entra em um único PR no topo
+da stack, commit a commit em TDD. A suíte de testes do modelo antigo
+foi removida nesse primeiro commit; teste novo entra vermelho antes
+do código. Prova de fidelidade continua sendo o Figma real da
+emissão atual, clicando tema, idioma e aba nas 3 páginas, com
+veredito de animação separado do de frame — teste verde não prova
+export.
+
+### Schema de variant/reaction/binding sem login (2026-12-28)
+
+O bloqueio "faltam ids de variant set, reaction e binding de texto,
+esperar login Figma" era defeito nosso, não falta de sessão: o
+schema kiwi hardcoded era subconjunto sem esses campos e o `readFig`
+descartava o schema embutido no arquivo, então não havia caminho de
+descoberta. Correção na raiz, em três peças:
+
+- `readFig` devolve o `schema` decodificado e
+  `tools/fig-schema.mjs` compara o schema de qualquer `.fig` com o
+  `FIG_SCHEMA` da emissão (ausente/divergente, campo a campo).
+- Os ids entraram de fonte pública extraída de `.fig` reais: o
+  schema publicado pelo grida (`gridaco/grida`,
+  `.ref/figma/fig.kiwi`, Apache-2.0, snapshot de dezembro de 2025,
+  lido em 2026-12-28), validado contra ids já provados neste repo
+  (`effects=43`, `dashPattern=13`, `symbolData=113`,
+  `variableSetModes=312`, `colorVar=21` — todos batem). Só fatos do
+  formato foram usados, nenhum código copiado. Component set não é
+  `NodeType`: é `FRAME` com `isStateGroup=225`,
+  `componentPropDefs=266`, `stateGroupPropertyValueOrders=238`, e
+  cada variante é `SYMBOL` filho com `variantPropSpecs=483`.
+  Reaction é `prototypeInteractions=226` (`PrototypeInteraction` →
+  `PrototypeEvent`/`PrototypeAction`, `TransitionType.SMART_ANIMATE=24`,
+  `NavigationType.SWAP_STATE=3`,
+  `ConnectionType.SET_VARIABLE_MODE=8` com `targetVariableSetID=27` e
+  `targetVariableModeID=28`). Binding de texto é
+  `variableConsumptionMap=307`, entrada com
+  `variableField=TEXT_DATA (11)` e alias pra variável `STRING`.
+- `src/emit/plan-fig.ts` (`generatePlanFig`) emite o plano: coleções
+  `palette`/`locale` com modes, component set com variante por aba e
+  identidade de camada, instâncias com
+  `componentPropAssignments=268`, reactions de troca de variante e
+  de set-variable-mode, texto ligado à variável do locale e só 3
+  páginas (mobile/tablet/pc). Prova local é round-trip pelo
+  `readFig` (`tests/plan-fig.test.mjs`); importar e clicar no Figma
+  real continua sendo a prova que falta, agora sem depender dela
+  pra emitir.
 
 O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),

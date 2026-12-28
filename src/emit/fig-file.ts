@@ -18,6 +18,13 @@ import {
 export interface FigFile {
   mensagem: unknown;
   entries?: Map<string, Uint8Array>;
+  /**
+   * Schema kiwi embutido no arquivo, decodificado. E o caminho de
+   * descoberta do formato: ler um .fig qualquer expoe nome, kind e
+   * id de todos os campos, mesmo os que esta emissao nao escreve —
+   * schema incompleto se resolve lendo schema, nao esperando login.
+   */
+  schema: KiwiSchema;
 }
 
 const CANVAS_ENTRY = "canvas.fig";
@@ -241,7 +248,7 @@ export function readFig(data: Uint8Array, rootType?: string): FigFile {
   const mensagem = rootType
     ? decodeMessage(schema, rootType, messageChunk)
     : messageChunk;
-  return { mensagem, entries };
+  return { mensagem, entries, schema };
 }
 
 // PNG 1x1 mínimo que acompanha o arquivo como thumbnail.

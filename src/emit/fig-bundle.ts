@@ -158,6 +158,46 @@ export const FIG_SCHEMA: KiwiSchema = {
       "VariableScope",
       "ALL_SCOPES=0 TEXT_CONTENT=1 CORNER_RADIUS=2 WIDTH_HEIGHT=3 GAP=4 ALL_FILLS=5 FRAME_FILL=6 SHAPE_FILL=7 TEXT_FILL=8 STROKE=9",
     ),
+    // Variant set, reaction e binding de texto: ids conferidos no
+    // schema kiwi real extraido de .fig e publicado pelo grida
+    // (gridaco/grida, .ref/figma/fig.kiwi, Apache-2.0; snapshot
+    // 2025-12, lido em 2026-12-28). A fonte foi validada contra ids
+    // ja provados neste repo (effects=43, dashPattern=13,
+    // symbolData=113, variableSetModes=312, colorVar=21): todos
+    // batem. Sem login Figma: o schema vai embutido no arquivo e a
+    // descoberta e ler o schema, nao esperar sessao.
+    enumDefinition(
+      "ComponentPropType",
+      "BOOL=0 TEXT=1 COLOR=2 INSTANCE_SWAP=3 VARIANT=4 NUMBER=5 IMAGE=6 SLOT=7",
+    ),
+    enumDefinition(
+      "ComponentPropNodeField",
+      "VISIBLE=0 TEXT_DATA=1 OVERRIDDEN_SYMBOL_ID=2 INHERIT_FILL_STYLE_ID=3 SLOT_CONTENT_ID=4",
+    ),
+    enumDefinition(
+      "InteractionType",
+      "ON_CLICK=0 AFTER_TIMEOUT=1 MOUSE_IN=2 MOUSE_OUT=3 ON_HOVER=4 MOUSE_DOWN=5 MOUSE_UP=6 ON_PRESS=7 NONE=8 DRAG=9 ON_KEY_DOWN=10 ON_VOICE=11 ON_MEDIA_HIT=12 ON_MEDIA_END=13 MOUSE_ENTER=14 MOUSE_LEAVE=15",
+    ),
+    enumDefinition(
+      "ConnectionType",
+      "NONE=0 INTERNAL_NODE=1 URL=2 BACK=3 CLOSE=4 SET_VARIABLE=5 UPDATE_MEDIA_RUNTIME=6 CONDITIONAL=7 SET_VARIABLE_MODE=8 OBJECT_ANIMATION=9",
+    ),
+    enumDefinition(
+      "NavigationType",
+      "NAVIGATE=0 OVERLAY=1 SWAP=2 SWAP_STATE=3 SCROLL_TO=4",
+    ),
+    enumDefinition(
+      "TransitionType",
+      "INSTANT_TRANSITION=0 DISSOLVE=1 FADE=2 SLIDE_FROM_LEFT=3 SLIDE_FROM_RIGHT=4 SLIDE_FROM_TOP=5 SLIDE_FROM_BOTTOM=6 PUSH_FROM_LEFT=7 PUSH_FROM_RIGHT=8 PUSH_FROM_TOP=9 PUSH_FROM_BOTTOM=10 MOVE_FROM_LEFT=11 MOVE_FROM_RIGHT=12 MOVE_FROM_TOP=13 MOVE_FROM_BOTTOM=14 SLIDE_OUT_TO_LEFT=15 SLIDE_OUT_TO_RIGHT=16 SLIDE_OUT_TO_TOP=17 SLIDE_OUT_TO_BOTTOM=18 MOVE_OUT_TO_LEFT=19 MOVE_OUT_TO_RIGHT=20 MOVE_OUT_TO_TOP=21 MOVE_OUT_TO_BOTTOM=22 MAGIC_MOVE=23 SMART_ANIMATE=24 SCROLL_ANIMATE=25",
+    ),
+    enumDefinition(
+      "EasingType",
+      "IN_CUBIC=0 OUT_CUBIC=1 INOUT_CUBIC=2 LINEAR=3 IN_BACK_CUBIC=4 OUT_BACK_CUBIC=5 INOUT_BACK_CUBIC=6 CUSTOM_CUBIC=7 SPRING=8 GENTLE_SPRING=9 CUSTOM_SPRING=10 SPRING_PRESET_ONE=11 SPRING_PRESET_TWO=12 SPRING_PRESET_THREE=13",
+    ),
+    enumDefinition(
+      "VariableField",
+      "MISSING=0 CORNER_RADIUS=1 PARAGRAPH_SPACING=2 PARAGRAPH_INDENT=3 STROKE_WEIGHT=4 STACK_SPACING=5 STACK_PADDING_LEFT=6 STACK_PADDING_TOP=7 STACK_PADDING_RIGHT=8 STACK_PADDING_BOTTOM=9 VISIBLE=10 TEXT_DATA=11 WIDTH=12 HEIGHT=13 RECTANGLE_TOP_LEFT_CORNER_RADIUS=14 RECTANGLE_TOP_RIGHT_CORNER_RADIUS=15 RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS=16 RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS=17 BORDER_TOP_WEIGHT=18 BORDER_BOTTOM_WEIGHT=19 BORDER_LEFT_WEIGHT=20 BORDER_RIGHT_WEIGHT=21 VARIANT_PROPERTIES=22 STACK_COUNTER_SPACING=23 MIN_WIDTH=24 MAX_WIDTH=25 MIN_HEIGHT=26 MAX_HEIGHT=27 FONT_FAMILY=28 FONT_STYLE=29 FONT_VARIATIONS=30 OPACITY=31 FONT_SIZE=32 LETTER_SPACING=34 LINE_HEIGHT=36 OVERRIDDEN_SYMBOL_ID=37 HYPERLINK=38 CMS_SERIALIZED_RICH_TEXT_DATA=39 SLOT_CONTENT_ID=40 GRID_ROW_GAP=41 GRID_COLUMN_GAP=42 X_POSITION=43 Y_POSITION=44 ROTATION=45",
+    ),
     structDefinition("GUID", "sessionID:uint localID:uint"),
     structDefinition("Color", "r:float g:float b:float a:float"),
     structDefinition("Vector", "x:float y:float"),
@@ -242,6 +282,50 @@ export const FIG_SCHEMA: KiwiSchema = {
       "VariableModeBySetMap",
       "entries:VariableModeBySetMapEntry[]=1",
     ),
+    // Mensagens de variant/reaction/binding (mesma fonte acima).
+    // Component set nao e NodeType: e FRAME com isStateGroup=225,
+    // componentPropDefs=266 e stateGroupPropertyValueOrders=238;
+    // cada variante e SYMBOL filho com variantPropSpecs=483.
+    messageDefinition(
+      "ComponentPropValue",
+      "boolValue:bool=1 textValue:TextData=2 guidValue:GUID=3 floatValue:float=4",
+    ),
+    messageDefinition(
+      "ComponentPropDef",
+      "id:GUID=1 name:string=2 initialValue:ComponentPropValue=3 sortPosition:string=4 parentPropDefId:GUID=5 type:ComponentPropType=6 isDeleted:bool=7 varValue:VariableData=9 description:string=11",
+    ),
+    messageDefinition(
+      "ComponentPropRef",
+      "nodeField:uint=1 defID:GUID=2 zombieFallbackName:string=3 componentPropNodeField:ComponentPropNodeField=4 isDeleted:bool=5",
+    ),
+    messageDefinition(
+      "ComponentPropAssignment",
+      "defID:GUID=1 value:ComponentPropValue=2 varValue:VariableData=3",
+    ),
+    messageDefinition("VariantPropSpec", "propDefId:GUID=1 value:string=2"),
+    messageDefinition(
+      "StateGroupPropertyValueOrder",
+      "property:string=1 values:string[]=2",
+    ),
+    messageDefinition(
+      "PrototypeEvent",
+      "interactionType:InteractionType=1 interactionMaintained:bool=2 interactionDuration:float=3 transitionTimeout:float=6",
+    ),
+    messageDefinition(
+      "PrototypeAction",
+      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariableData:VariableData=20 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
+    ),
+    messageDefinition(
+      "PrototypeInteraction",
+      "id:GUID=1 event:PrototypeEvent=2 actions:PrototypeAction[]=3 isDeleted:bool=4 stateManagementVersion:int=5",
+    ),
+    // Binding de texto: variableConsumptionMap=307 no no, entrada
+    // com variableField=TEXT_DATA (11) e alias pra variavel STRING.
+    messageDefinition(
+      "VariableDataMapEntry",
+      "nodeField:uint=1 variableData:VariableData=2 variableField:VariableField=3",
+    ),
+    messageDefinition("VariableDataMap", "entries:VariableDataMapEntry[]=1"),
     messageDefinition(
       "NodeChange",
       [
@@ -294,6 +378,13 @@ export const FIG_SCHEMA: KiwiSchema = {
         "stackCounterSpacing:float=324",
         "documentColorProfile:DocumentColorProfile=349",
         "variableScopes:VariableScope[]=353 emojiImageSet:EmojiImageSet=391",
+        "isStateGroup:bool=225 prototypeInteractions:PrototypeInteraction[]=226",
+        "stateGroupPropertyValueOrders:StateGroupPropertyValueOrder[]=238",
+        "componentPropDefs:ComponentPropDef[]=266",
+        "componentPropRefs:ComponentPropRef[]=267",
+        "componentPropAssignments:ComponentPropAssignment[]=268",
+        "variableConsumptionMap:VariableDataMap=307",
+        "variantPropSpecs:VariantPropSpec[]=483",
         "textExplicitLayoutVersion:uint=396 autoRename:bool=14",
         "stackCounterAlignContent:StackCounterAlignContent=343",
         "stackLayoutVersion:uint=525 styleID:uint=526",
