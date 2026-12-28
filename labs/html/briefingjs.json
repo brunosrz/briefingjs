@@ -9,6 +9,9 @@
     }
   ],
   "capture": {
+    "determinism": {
+      "repeat": true
+    },
     "states": [
       {
         "name": "playground-editor",
