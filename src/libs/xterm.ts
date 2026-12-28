@@ -19,7 +19,8 @@ export const xtermHandler: LibHandler<XtermState> = {
   detect: (node) =>
     node.attributes?.["data-briefing-reconhecido"] === "xterm" ||
     node.classes.includes("xterm") ||
-    node.classes.includes("output-fallback"),
+    node.classes.includes("output-fallback") ||
+    node.classes.includes("saida-fallback"),
   extract: (node) => {
     const lines = (node.text ?? "").split("\n");
     return {
@@ -49,6 +50,14 @@ export const xtermHandler: LibHandler<XtermState> = {
     const visibleLines = state.lines
       .slice(0, maxLines)
       .map((line) => line.slice(0, maxChars));
+    // Cursor embutido na linha/coluna certas: span irmão sem rect
+    // caía em linha nova à esquerda, embaralhando o terminal.
+    const cursorLine = visibleLines[state.cursorRow];
+    if (cursorLine !== undefined) {
+      const column = Math.min(state.cursorColumn, cursorLine.length);
+      visibleLines[state.cursorRow] =
+        cursorLine.slice(0, column) + "█" + cursorLine.slice(column + 1);
+    }
     const screen: CaptureNode = {
       tag: "pre",
       classes: ["lib-xterm-screen"],
@@ -61,22 +70,6 @@ export const xtermHandler: LibHandler<XtermState> = {
         overflow: "hidden",
       },
       text: visibleLines.join("\n"),
-      children: [],
-    };
-    const cursor: CaptureNode = {
-      tag: "span",
-      classes: ["lib-xterm-cursor"],
-      styles: {
-        "font-family": "monospace",
-        "font-size": "13px",
-        color: "#000000",
-        "background-color": "#cccccc",
-      },
-      attributes: {
-        "data-briefing-lib-cursor-row": String(state.cursorRow),
-        "data-briefing-lib-cursor-column": String(state.cursorColumn),
-      },
-      text: " ",
       children: [],
     };
     return {
@@ -92,7 +85,7 @@ export const xtermHandler: LibHandler<XtermState> = {
         "data-briefing-lib": "xterm",
         ...(state.theme ? { "data-briefing-lib-theme": state.theme } : {}),
       },
-      children: [screen, cursor],
+      children: [screen],
     };
   },
 };

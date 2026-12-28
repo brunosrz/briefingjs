@@ -3280,25 +3280,54 @@ export function buildFigNodeMap(
       !fig.height
     )
       continue;
-    const paints = Array.isArray(fig.raw.fillPaints)
-      ? fig.raw.fillPaints.filter(isObj)
-      : [];
-    const image = paints.find(
-      (paint) => paint.type === "IMAGE" && paint.visible !== false,
-    );
-    const originalWidth = num(image?.originalImageWidth);
-    const originalHeight = num(image?.originalImageHeight);
-    const aspectOk =
-      originalWidth !== null &&
-      originalHeight !== null &&
-      originalHeight > 0 &&
-      Math.abs(originalWidth / originalHeight - fig.width / fig.height) < 0.05;
-    const sizeOk =
-      originalWidth !== null &&
-      originalHeight !== null &&
-      originalWidth >= fig.width - 4 &&
-      originalHeight >= fig.height - 4;
-    if (image && aspectOk && sizeOk) continue;
+    // O bitmap pode morar no próprio nó ou num filho <img> que
+    // cobre a caixa (handler de canvas: frame sem image pra não
+    // pintar o desenho duas vezes, filho com o bitmap real).
+    const holders: FigNode[] = [fig];
+    for (let index = 0; index < holders.length; index++) {
+      const holder = holders[index];
+      if (holder) holders.push(...(childrenOf.get(holder.guid) ?? []));
+    }
+    let originalWidth: number | null = null;
+    let originalHeight: number | null = null;
+    let bitmapOk = false;
+    for (const holder of holders) {
+      if (!effectivelyVisible(holder)) continue;
+      const paints = Array.isArray(holder.raw.fillPaints)
+        ? holder.raw.fillPaints.filter(isObj)
+        : [];
+      const image = paints.find(
+        (paint) => paint.type === "IMAGE" && paint.visible !== false,
+      );
+      if (!image) continue;
+      const width = num(image.originalImageWidth);
+      const height = num(image.originalImageHeight);
+      if (originalWidth === null) {
+        originalWidth = width;
+        originalHeight = height;
+      }
+      const aspectOk =
+        width !== null &&
+        height !== null &&
+        height > 0 &&
+        Math.abs(width / height - fig.width / fig.height) < 0.05;
+      const sizeOk =
+        width !== null &&
+        height !== null &&
+        width >= fig.width - 4 &&
+        height >= fig.height - 4;
+      const coversBox =
+        holder === fig ||
+        ((holder.width ?? 0) >= fig.width - 4 &&
+          (holder.height ?? 0) >= fig.height - 4);
+      if (aspectOk && sizeOk && coversBox) {
+        bitmapOk = true;
+        originalWidth = width;
+        originalHeight = height;
+        break;
+      }
+    }
+    if (bitmapOk) continue;
     addAggregated(
       `canvasBitmap|${exp.figName}`,
       layoutFinding(

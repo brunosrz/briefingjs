@@ -30,6 +30,7 @@ import type {
   FigVariableMode,
 } from "../vtypes/index.js";
 import { writeFig } from "./fig-file.js";
+import { estimateTextWidthPx } from "./fig-nodes.js";
 import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 
 type Rgba = { r: number; g: number; b: number; a: number };
@@ -1692,12 +1693,24 @@ function joinTextRuns(runs: TextRun[]): JoinedRuns {
       // (logo "bruno"+"srz") não ganham espaço.
       const previous = ranges.at(-1)?.run.node.rect;
       const current = run.node.rect;
+      // Run que começa abaixo do fim do anterior é linha nova
+      // capturada (span azul do hero na última linha): \n explícito,
+      // senão o Figma requebra com a métrica dele e inventa linha.
+      // O rect do run multilinha é a união das linhas, então linha
+      // nova é current.y perto do fundo do anterior, não só abaixo
+      // do topo.
+      const newLine =
+        previous !== undefined &&
+        current !== undefined &&
+        current.y > previous.y + previous.height * 0.6 &&
+        current.x < previous.x + previous.width * 0.25;
       const separated =
         !previous ||
         !current ||
         current.x > previous.x + previous.width + 2 ||
         current.y > previous.y + 2;
-      if (separated) characters += " ";
+      if (newLine) characters += "\n";
+      else if (separated) characters += " ";
     }
     const start = characters.length;
     characters += text;
@@ -1895,6 +1908,10 @@ function effectiveChildren(node: CaptureNode): CaptureNode[] {
     (node.attributes?.["data-briefing-reconhecido"] === "grafico" ||
       node.attributes?.["data-briefing-reconhecido"] === "grafo") &&
     Boolean(node.image);
+  // Com raster, os filhos capturados (barras, rótulos, caption) são
+  // o mesmo desenho: emitir os dois pintava barras fantasma
+  // deslocadas atrás das do bitmap no Figma real.
+  if (recognizedChart) return [];
   // Controle nativo: o valor (range/checkbox/radio) não é texto
   // desenhado — como span ele virava número fantasma no slider.
   const nativeControl =
@@ -3844,7 +3861,7 @@ function textMetrics(
   const fontPx = px(node.styles["font-size"]) ?? 16;
   const estimatedWidth = (node.text?.trim().length ?? 0) * fontPx * 0.54;
   const tightBox = size.width > 0 && size.width < estimatedWidth * 1.18;
-  const lineHeightPx = px(node.styles["line-height"]) ?? fontPx * 1.4;
+  const lineHeightPx = lineHeightOf(node);
   const singleLine =
     isText &&
     !runs &&
@@ -3918,6 +3935,124 @@ function emitTextFields(
     font.family = "Roboto Mono";
     font.style = figmaFontStyle(font.family, font.style);
     font.size = 13;
+  }
+  // Linha capturada que a métrica estimada da fonte emitida não
+  // comporta na largura da caixa (caption medida em fallback,
+  // emitida em Inter; h1 com span colorido cuja quebra implícita
+  // não virou \n): rebalanceia as palavras nas linhas que a caixa
+  // comporta (altura ÷ line-height), senão o Figma inventa linha
+  // extra sobre o bloco seguinte. Quebra capturada além da altura
+  // (fallback mais largo no CI: h1 wide com 6 quebras numa caixa
+  // de 5 linhas, h2 en com 5 numa de 4) também rebalanceia: quem
+  // manda é a caixa, não a contagem de quebras. Trocar espaço↔\n
+  // preserva o comprimento e os offsets dos runs coloridos.
+  if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
+    const capturedSegments = characters.split("\n").length;
+    const capturedLines = Math.max(
+      1,
+      Math.round(metrics.size.height / lineHeightOf(node)),
+    );
+    const wordMatches = [...characters.matchAll(/\S+/g)];
+    const singleSeparators = wordMatches.every((match, index) => {
+      const start = match.index;
+      if (index === 0) return start === 0;
+      const previous = wordMatches[index - 1];
+      if (!previous) return false;
+      const separatorAt = previous.index + previous[0].length;
+      return (
+        start === separatorAt + 1 &&
+        (characters[separatorAt] === " " || characters[separatorAt] === "\n")
+      );
+    });
+    const lastWord = wordMatches.at(-1);
+    const endsAtWord =
+      lastWord !== undefined &&
+      lastWord.index + lastWord[0].length === characters.length;
+    if (
+      singleSeparators &&
+      endsAtWord &&
+      capturedLines >= 2 &&
+      wordMatches.length >= capturedLines
+    ) {
+      const tracking =
+        px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0;
+      const widthOf = (value: string) =>
+        estimateTextWidthPx(
+          value,
+          font.size,
+          tracking,
+          font.family,
+          font.style,
+        );
+      const wordWidths = wordMatches.map((match) => widthOf(match[0]));
+      const spaceWidth = widthOf(" ");
+      const prefixWidths = [0];
+      for (const wordWidth of wordWidths)
+        prefixWidths.push((prefixWidths.at(-1) ?? 0) + wordWidth);
+      const segmentWidth = (from: number, to: number): number =>
+        (prefixWidths[to] ?? 0) -
+        (prefixWidths[from] ?? 0) +
+        spaceWidth * Math.max(0, to - from - 1);
+      const currentMax = Math.max(
+        ...characters.split("\n").map((segment) => widthOf(segment)),
+      );
+      const excessBreaks = capturedSegments > capturedLines;
+      if (currentMax > metrics.size.width * 1.02 || excessBreaks) {
+        // Partição em exatamente capturedLines linhas minimizando
+        // a linha mais larga estimada (DP sobre as palavras).
+        type Partition = { maxWidth: number; breaks: number[] };
+        let partitions: (Partition | null)[] = wordMatches.map(
+          (_match, index) => (index === 0 ? { maxWidth: 0, breaks: [] } : null),
+        );
+        partitions.push(null);
+        for (let line = 0; line < capturedLines; line++) {
+          const next: (Partition | null)[] = wordMatches.map(() => null);
+          next.push(null);
+          for (let from = 0; from < wordMatches.length; from++) {
+            const base = partitions[from];
+            if (!base) continue;
+            const remainingLines = capturedLines - line - 1;
+            for (
+              let to = from + 1;
+              to <= wordMatches.length - remainingLines;
+              to++
+            ) {
+              const candidate: Partition = {
+                maxWidth: Math.max(base.maxWidth, segmentWidth(from, to)),
+                breaks:
+                  to < wordMatches.length ? [...base.breaks, to] : base.breaks,
+              };
+              const existing = next[to];
+              if (!existing || candidate.maxWidth < existing.maxWidth)
+                next[to] = candidate;
+            }
+          }
+          partitions = next;
+        }
+        const best = partitions[wordMatches.length];
+        // Excesso de quebra só funde se a partição couber na
+        // largura estimada; estouro de largura aceita qualquer
+        // partição mais estreita que a capturada.
+        const fitsBox =
+          best !== null &&
+          best !== undefined &&
+          best.maxWidth <= metrics.size.width * 1.02;
+        if (
+          best &&
+          (fitsBox ||
+            (currentMax > metrics.size.width * 1.02 &&
+              best.maxWidth < currentMax))
+        ) {
+          const breakWords = new Set(best.breaks);
+          const chars = [...characters];
+          wordMatches.forEach((match, index) => {
+            if (index === 0) return;
+            chars[match.index - 1] = breakWords.has(index) ? "\n" : " ";
+          });
+          characters = chars.join("");
+        }
+      }
+    }
   }
   fields.fontName = { family: font.family, style: font.style, postscript: "" };
   fields.fontSize = font.size;
@@ -4609,6 +4744,27 @@ function unhideModel(
   return clone;
 }
 
+// Geometria real do filho oculto no símbolo: menu fechado no modelo
+// tem rect 0×0 e display:none, então medir como capturado colapsava
+// a caixa (180×14, itens empilhados em 7,7) e a instância que liga
+// o override visible mostrava o menu quebrado sobre o hero. Desoculta
+// só pra medir/emitir a geometria; quem chama restaura visible=false
+// nos nós originalmente ocultos e o override continua mandando.
+function revealModelGeometry(node: CaptureNode): CaptureNode {
+  const declaredClone = node.attributes?.["data-briefing-clone"] !== undefined;
+  const styles = { ...node.styles };
+  if (!declaredClone && styles.display === "none") delete styles.display;
+  const clone: CaptureNode = {
+    ...node,
+    styles,
+    children: node.children.map(revealModelGeometry),
+  };
+  if (!declaredClone) delete clone.hidden;
+  if (clone.rect && clone.rect.width === 0 && clone.rect.height === 0)
+    delete clone.rect;
+  return clone;
+}
+
 // Só variável de projeto vira variável do .fig: biblioteca separada
 // na captura (bibliotecaVars) e namespace de biblioteca ficam fora.
 function themeVariableNames(bundle: CaptureBundle): string[] {
@@ -4861,7 +5017,14 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     ctx.currentPath = modelPath;
     const modelTexts = new Map<string, string>();
     const modelImages = new Map<string, CaptureNode>();
-    structuralPaths(component.model, modelPath, modelTexts, modelImages);
+    const modelHidden = new Map<string, boolean>();
+    structuralPaths(
+      component.model,
+      modelPath,
+      modelTexts,
+      modelImages,
+      modelHidden,
+    );
     ctx.textPathQueue = [...modelTexts.keys()];
     ctx.imagePathQueue = [...modelImages.keys()];
     ctx.viewport = { width: 1366, height: 768 };
@@ -4869,7 +5032,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     widestSymbol = Math.max(widestSymbol, width);
     // Modelo cujas ocorrências nascem ocultas mediria 0×0: o símbolo
     // é a definição, então desoculta o clone antes de medir/emitir.
-    const model = unhideModel(component.model);
+    const model = revealModelGeometry(unhideModel(component.model));
     const modelBox = measureNode(model, width, ctx.viewport, {
       forcedWidth: width,
     });
@@ -4883,6 +5046,23 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       modelBox,
       true,
     );
+    // Geometria revelada, visibilidade original: filho oculto no
+    // modelo volta a nascer oculto no símbolo, com caixa real pra
+    // instância que o liga via override.
+    const emittedByGuid = new Map(
+      ctx.nodes
+        .slice(nodesBefore)
+        .map((node) => [JSON.stringify(node.guid), node]),
+    );
+    for (const collected of ctx.collectingNodes ?? []) {
+      const originallyHidden = modelHidden.get(collected.path);
+      if (originallyHidden === undefined) continue;
+      collected.hidden = originallyHidden;
+      if (originallyHidden && collected.path !== modelPath) {
+        const emitted = emittedByGuid.get(JSON.stringify(collected.guid));
+        if (emitted) emitted.visible = false;
+      }
+    }
     const symbol = ctx.nodes[nodesBefore];
     if (symbol) {
       symbol.type = "SYMBOL";

@@ -84,8 +84,12 @@ describe("text runs", () => {
     const texts = textNodes(bundleWith(root));
     expect(texts).toHaveLength(1);
     const [title] = texts;
+    // Quebras capturadas (345px ÷ 86px = 4 linhas) explícitas:
+    // sem elas o Figma requebra com a métrica dele e inventa
+    // linha sobre o parágrafo seguinte. Espaço↔\n preserva os
+    // offsets dos runs coloridos.
     expect(title.textData.characters).toBe(
-      "Transformo ideias complexas em software útil.",
+      "Transformo\nideias\ncomplexas em\nsoftware útil.",
     );
     expect(title.textAutoResize).toBe("HEIGHT");
     const ids = title.textData.characterStyleIDs;
@@ -156,6 +160,188 @@ describe("text runs", () => {
     expect(body.visible).toBe(true);
     expect(title.textAutoResize).toBe("HEIGHT");
     expect(title.size.x).toBeLessThanOrEqual(386);
+  });
+
+  test("quebra capturada com \\n sobrevive à emissão HEIGHT", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("h1", {
+          text: "Transformo\nideias\ncomplexas em\nsoftware útil.",
+          rect: { x: 137, y: 175, width: 556, height: 345 },
+          styles: { "font-size": "83px", "line-height": "86px" },
+        }),
+      ],
+    });
+    const [title] = textNodes(bundleWith(root));
+    expect(title.textData.characters).toBe(
+      "Transformo\nideias\ncomplexas em\nsoftware útil.",
+    );
+    expect(title.textAutoResize).toBe("HEIGHT");
+  });
+
+  test("quebra capturada além da altura da caixa rebalanceia pras linhas da caixa", () => {
+    // CI (fonte fallback mais larga): captura traz 6 quebras pro
+    // h1 wide, mas a caixa comporta 5 linhas (431px ÷ 86px);
+    // emitir as 6 fazia o HEIGHT crescer sobre o bloco seguinte
+    // e o auditor fig-decodificado reprovar textOverflow.
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("h1", {
+          classes: ["revela", "visivel"],
+          rect: { x: 137, y: 175, width: 557, height: 431 },
+          styles: {
+            color: "rgb(24, 24, 27)",
+            "font-size": "83.326px",
+            "line-height": "86.2424px",
+            "letter-spacing": "-6.24945px",
+            "font-weight": "600",
+          },
+          children: [
+            no("span", {
+              text: "Transformo\nideias\ncomplexas\nem",
+              rect: { x: 137, y: 161, width: 508, height: 345 },
+              styles: {
+                color: "rgb(24, 24, 27)",
+                "font-size": "83.326px",
+                display: "inline",
+              },
+            }),
+            no("span", {
+              text: "software\nútil.",
+              rect: { x: 137, y: 420, width: 451, height: 172 },
+              styles: {
+                color: "rgb(0, 112, 243)",
+                "font-size": "83.326px",
+                display: "inline",
+              },
+            }),
+          ],
+        }),
+        no("h2", {
+          classes: ["contato-titulo"],
+          text: "Have an\ninteresting\nproblem\nto\nsolve?",
+          rect: { x: 17, y: 6566, width: 386, height: 158 },
+          styles: {
+            "font-size": "41.6px",
+            "line-height": "39.52px",
+            "letter-spacing": "-0.832px",
+            "font-weight": "700",
+          },
+        }),
+      ],
+    });
+    const texts = textNodes(bundleWith(root));
+    const title = texts.find((n) => n.name.includes("h1"));
+    const contact = texts.find((n) => n.name.includes("h2"));
+    // 5 linhas na caixa de 5, offsets dos runs preservados.
+    expect(title.textData.characters.split("\n")).toHaveLength(5);
+    expect(title.textData.characterStyleIDs).toHaveLength(
+      title.textData.characters.length,
+    );
+    expect(title.textData.characterStyleIDs.at(-1)).not.toBe(0);
+    // h2 en mobile do CI: 5 quebras numa caixa de 4 linhas
+    // (158px ÷ 39,52px) viram 4 que cabem na largura.
+    expect(contact.textData.characters).toBe(
+      "Have an\ninteresting\nproblem\nto solve?",
+    );
+  });
+
+  test("gráfico reconhecido com raster não emite barras filhas fantasma", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("svg", {
+          id: "grafico-svg",
+          attributes: { "data-briefing-reconhecido": "grafico" },
+          image: { src: "grafico.png", data: "QUJD", width: 386, height: 241 },
+          rect: { x: 21, y: 36, width: 386, height: 241 },
+          children: [
+            no("div", {
+              rect: { x: 31, y: 52, width: 34, height: 140 },
+              styles: { "background-color": "rgb(0, 112, 243)" },
+              children: [
+                no("span", {
+                  text: "TypeScript",
+                  rect: { x: 31, y: 192, width: 55, height: 14 },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    const { mensagem } = readFig(generateFig(bundleWith(root)), "Message");
+    const chart = mensagem.nodeChanges.find((n) =>
+      n.name.includes("grafico-svg"),
+    );
+    expect(chart.fillPaints[0].type).toBe("IMAGE");
+    const children = mensagem.nodeChanges.filter(
+      (n) => JSON.stringify(n.parentIndex?.guid) === JSON.stringify(chart.guid),
+    );
+    expect(children).toHaveLength(0);
+    expect(
+      mensagem.nodeChanges.some((n) => n.textData?.characters === "TypeScript"),
+    ).toBe(false);
+  });
+
+  test("menu oculto no símbolo nasce oculto com geometria real", () => {
+    const item = (text) =>
+      no("a", {
+        classes: ["labs-item"],
+        text,
+        rect: { x: 0, y: 0, width: 0, height: 0 },
+        hidden: true,
+        styles: {
+          display: "block",
+          padding: "8px 12px",
+          "font-size": "13.6px",
+          "line-height": "21.76px",
+        },
+      });
+    const header = (menuHidden) =>
+      no("header", {
+        classes: ["topo"],
+        component: "topo",
+        rect: { x: 0, y: 0, width: 1366, height: 73 },
+        children: [
+          no("div", {
+            id: "labs-menu",
+            classes: ["labs-menu"],
+            hidden: menuHidden,
+            rect: menuHidden
+              ? { x: 0, y: 0, width: 0, height: 0 }
+              : { x: 694, y: 63, width: 180, height: 130 },
+            styles: {
+              display: menuHidden ? "none" : "block",
+              position: "absolute",
+              "min-width": "180px",
+              padding: "6px",
+            },
+            children: [item("TanStack"), item("HTML"), item("Remix")],
+          }),
+        ],
+      });
+    const bundle = bundleWith(
+      no("body", {
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [header(true)],
+      }),
+    );
+    bundle.components = [{ id: "topo", name: "Topo", model: header(true) }];
+    const { mensagem } = readFig(generateFig(bundle), "Message");
+    const menu = mensagem.nodeChanges.find((n) => n.name.includes("labs-menu"));
+    expect(menu.visible).toBe(false);
+    // Caixa real do menu aberto, não o colapso 180×14 do rect 0×0.
+    expect(menu.size.x).toBeGreaterThanOrEqual(180);
+    expect(menu.size.y).toBeGreaterThan(90);
+    const items = mensagem.nodeChanges.filter(
+      (n) => JSON.stringify(n.parentIndex?.guid) === JSON.stringify(menu.guid),
+    );
+    expect(items.length).toBeGreaterThanOrEqual(3);
+    const ys = items.map((n) => n.transform.m12);
+    expect(new Set(ys).size).toBe(ys.length);
   });
 
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {
