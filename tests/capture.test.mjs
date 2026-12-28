@@ -28,6 +28,7 @@ import {
   captureHash,
   captureProduction,
   classifyCaptureEvents,
+  determinismReseedScript,
   discoverRoutes,
   ESPERAR_FONTES,
   extractLinksFromHtml,
@@ -640,6 +641,34 @@ describe("determinismo (canonicalização/hash/signature)", () => {
     // Todo teto pedido é finito e nenhum passa de 5s.
     expect(tetos.length).toBeGreaterThan(0);
     expect(Math.max(...tetos)).toBeLessThanOrEqual(5000);
+  });
+
+  test("re-semeia Math.random antes do estado (consumo assíncrono não muda o conteúdo)", () => {
+    // Flake playground-jogo (CI #42, wide): canvas divergiu
+    // (imagens+árvore) sem aviso de fonte. O tabuleiro nasce no
+    // clique a partir de Math.random semeado no init, mas libs
+    // assíncronas (Monaco/Lit) consomem random em tempo variável
+    // antes do clique — original e repetida chegavam ao clique
+    // em pontos diferentes da sequência. Re-semear imediatamente
+    // antes das ações de estado torna o conteúdo do estado
+    // função só da semente declared.
+    const rodar = (script, math) =>
+      new Function("Math", `return ${script}`)(math);
+    const mathFalso = { imul: Math.imul, random: Math.random };
+    rodar(determinismReseedScript(42), mathFalso);
+    const sequenciaLimpa = [mathFalso.random(), mathFalso.random()];
+    // Consumo variável antes do clique (init assíncrono):
+    rodar(determinismReseedScript(42), mathFalso);
+    mathFalso.random();
+    mathFalso.random();
+    mathFalso.random();
+    // Re-semeadura pré-estado volta ao início da sequência:
+    expect(rodar(determinismReseedScript(42), mathFalso)).toBe(true);
+    expect([mathFalso.random(), mathFalso.random()]).toEqual(sequenciaLimpa);
+    // Sem semente declared, não toca no Math.random do site:
+    const original = mathFalso.random;
+    expect(rodar(determinismReseedScript(null), mathFalso)).toBe(false);
+    expect(mathFalso.random).toBe(original);
   });
 
   test("grafo de interação como dado (links + states)", () => {

@@ -1258,6 +1258,34 @@ export function variantUrl(
   return url.href;
 }
 
+/** Atribuição do Math.random semeado (mulberry32), fonte única. */
+function seededRandomAssignment(seedExpression: string): string {
+  return `let s = ${seedExpression} >>> 0;
+      Math.random = () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = s;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };`;
+}
+
+/**
+ * Re-semeia o Math.random imediatamente antes das ações de
+ * estado. Sem isto, o conteúdo que o estado gera (tabuleiro do
+ * playground-jogo, CI #42 wide: canvas divergiu imagens+árvore
+ * sem aviso de fonte) depende de quanto random a inicialização
+ * assíncrona do site (Monaco/Lit) consumiu antes do clique —
+ * original e repetida chegam ao clique em pontos diferentes da
+ * sequência semeada no init. Com a re-semeadura, o conteúdo do
+ * estado é função só da semente declared. Sem semente, não
+ * toca no Math.random do site e devolve false.
+ */
+export function determinismReseedScript(seed: number | null): string {
+  if (seed === null) return "(() => false)()";
+  return `(() => { ${seededRandomAssignment(String(seed))} return true; })()`;
+}
+
 function scriptInicial(setup: VariantSetup): string {
   return `(() => {
     const setup = ${JSON.stringify(setup)};
@@ -1275,14 +1303,7 @@ function scriptInicial(setup: VariantSetup): string {
       window.Date = DataFixa;
     }
     if (det.seed !== null && det.seed !== undefined) {
-      let s = det.seed >>> 0;
-      Math.random = () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = s;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
+      ${seededRandomAssignment("det.seed")}
     }
     // Eixos semeados antes do JS do site: storage e marcador no
     // <html> assim que ele existir (o assert pós-load reafirma,
@@ -3572,6 +3593,9 @@ export async function captureProduction(
         // em vez de abrir e vazava pra base sem aviso.
         await pagina.evaluate(RESET_BASE_STATE);
         if (screen.state) {
+          await pagina.evaluate(
+            determinismReseedScript(captureEfetiva.determinism.seed),
+          );
           let resultado: { path: string };
           try {
             resultado = await pagina.evaluate<{ path: string }>(
@@ -3757,6 +3781,9 @@ export async function captureProduction(
             // não-determinismo do site.
             await paginaRepetida.evaluate(RESET_BASE_STATE);
             if (screen.state) {
+              await paginaRepetida.evaluate(
+                determinismReseedScript(captureEfetiva.determinism.seed),
+              );
               await paginaRepetida.evaluate(scriptAcoes(screen.state));
               // Espelha a captura original: estado pode remontar
               // tema, e painel preguiçoso (xterm/grafo/pdf/jogo)
