@@ -55,3 +55,13 @@ describe("paridade de conteudo html x tanstack", () => {
     expect(pagina).toContain("opacity={0.45 + (0.55 * l.repos) / 8}");
   });
 });
+
+describe("paridade markdown por idioma", () => {
+  test("padrao en existe e estado e por idioma como no html", () => {
+    const data = read("labs/tanstack/src/data.ts");
+    expect(data).toContain("**Code ⇄ Figma**, without redesigning.");
+    expect(data).toContain("> A promise is not delivery: we measure.");
+    const playground = read("labs/tanstack/src/components/playground.tsx");
+    expect(playground).toContain("markdown[idioma] ?? markdownPadrao[idioma]");
+  });
+});

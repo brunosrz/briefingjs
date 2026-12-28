@@ -21,7 +21,7 @@ const ABAS: { id: Aba; rotulo: string }[] = [
 
 function Markdown(props: HTMLAttributes<HTMLDivElement>) {
   const { idioma, markdown, set } = useLab();
-  const fonte = markdown || markdownPadrao;
+  const fonte = markdown[idioma] ?? markdownPadrao[idioma];
   return (
     <div className="tab-painel pg-janela" data-painel="markdown" {...props}>
       <div className="pg-topo">
@@ -31,7 +31,11 @@ function Markdown(props: HTMLAttributes<HTMLDivElement>) {
           type="button"
           className="pg-acao secundaria"
           id="resetar-markdown"
-          onClick={() => set({ markdown: "" })}
+          onClick={() => {
+            const resto = { ...markdown };
+            delete resto[idioma];
+            set({ markdown: resto });
+          }}
         >
           {t(idioma, "Resetar")}
         </button>
@@ -44,7 +48,9 @@ function Markdown(props: HTMLAttributes<HTMLDivElement>) {
             rows={12}
             aria-label={t(idioma, "Markdown editável")}
             value={fonte}
-            onChange={(e) => set({ markdown: e.target.value })}
+            onChange={(e) =>
+              set({ markdown: { ...markdown, [idioma]: e.target.value } })
+            }
             style={{ width: "100%" }}
           />
         </div>

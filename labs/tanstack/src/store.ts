@@ -142,7 +142,8 @@ export interface EstadoLab {
   codigos: CodigosSalvos;
   saida: EstadoSaida | null;
   terminal: EstadoTerminal;
-  markdown: string;
+  // Só quando editado, por idioma — igual ao lab html.
+  markdown: Partial<Record<Idioma, string>>;
   trajetoria: string;
   formulario: {
     nome: string;
@@ -437,7 +438,7 @@ export const useLab = create<EstadoLab>()(
       codigos: {},
       saida: null,
       terminal: terminalPadrao(),
-      markdown: "",
+      markdown: {},
       trajetoria: "vectora",
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
       ordenacao: null,
@@ -484,7 +485,19 @@ export const useLab = create<EstadoLab>()(
             savedText("arquivo", atual.arquivo) === "briefingjs"
               ? "briefingjs"
               : savedText("arquivo", atual.arquivo),
-          markdown: savedText("markdown", atual.markdown),
+          // Salvo antigo era string única: migra pra pt sem perder.
+          markdown: isJsonObject(salvo.markdown)
+            ? {
+                ...(typeof salvo.markdown.pt === "string"
+                  ? { pt: salvo.markdown.pt }
+                  : {}),
+                ...(typeof salvo.markdown.en === "string"
+                  ? { en: salvo.markdown.en }
+                  : {}),
+              }
+            : typeof salvo.markdown === "string" && salvo.markdown
+              ? { pt: salvo.markdown }
+              : atual.markdown,
           trajetoria:
             savedText("trajetoria", atual.trajetoria) === "briefingjs"
               ? "briefingjs"

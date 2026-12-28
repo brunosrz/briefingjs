@@ -156,7 +156,10 @@ export const linguagens = [
   { nome: "Rust", repos: 1 },
 ];
 
-export const markdownPadrao = `# briefingjs
+// Mesmo padrão por idioma do lab html (markdownPadrao pt/en):
+// em en a fonte e a prévia nascem em inglês, não no texto pt.
+export const markdownPadrao: Record<Idioma, string> = {
+  pt: `# briefingjs
 
 **Código ⇄ Figma**, sem redesenhar.
 
@@ -165,4 +168,15 @@ export const markdownPadrao = `# briefingjs
 - Extensão de navegador
 - Extensão de VS Code
 
-> Promessa não é entrega: a gente mede.`;
+> Promessa não é entrega: a gente mede.`,
+  en: `# briefingjs
+
+**Code ⇄ Figma**, without redesigning.
+
+- Figma plugin
+- Builder that builds the whole app
+- Browser extension
+- VS Code extension
+
+> A promise is not delivery: we measure.`,
+};
