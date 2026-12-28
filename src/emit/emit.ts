@@ -541,7 +541,7 @@ export async function decodeFigImageFormats(
  * Strings do .fig decodificado via readFig (varredura de segredo):
  * mensagem do canvas + entradas do contêiner. Imagem embutida
  * (`images/<sha1>`, sem extensão) carrega os bytes verbatim: PNG
- * com zTXt/iTXt comprimido, JPG/GIF/WebP/AVIF/ICO com metadado
+ * com zTXt/iTXt comprimido, JPG/GIF/WebP/AVIF/ICO/fonte com metadado
  * ou SVG textual não existe nos bytes crus do .fig nem nas strings da
  * mensagem — sem decodificar pelo conteúdo (não há extensão),
  * a entrada, a varredura chamava o .fig de limpo com token dentro
@@ -571,7 +571,18 @@ export async function decodeFigStrings(
                 : head.slice(4, 8) === "ftyp" &&
                     /(?:avif|avis|heic|heix|mif1|mif2)/.test(head.slice(8, 16))
                   ? ".avif"
-                  : null;
+                  : head.startsWith("wOFF")
+                    ? ".woff"
+                    : head.startsWith("wOF2")
+                      ? ".woff2"
+                      : head.startsWith("ttcf") ||
+                          head.startsWith("OTTO") ||
+                          (bytes[0] === 0 &&
+                            bytes[1] === 1 &&
+                            bytes[2] === 0 &&
+                            bytes[3] === 0)
+                        ? ".ttf"
+                        : null;
     if (imageExtension) {
       texts.push(
         ...decodedTextsOf({ path: `${name}${imageExtension}`, content: bytes }),

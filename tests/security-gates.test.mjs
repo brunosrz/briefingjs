@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { deflateSync } from "node:zlib";
+import { brotliCompressSync, deflateSync } from "node:zlib";
 import { main } from "../src/cli/index.ts";
 import { compareAll, diffScreenshots } from "../src/compare/compare.ts";
 import { checkProof, parseProof } from "../src/compare/proof-check.ts";
@@ -651,6 +651,122 @@ describe("varredura enxerga decodificado", () => {
       expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
       expect(JSON.stringify(report)).not.toContain(segredo);
     }
+  });
+
+  test("fonte: segredo na tabela name UTF-16BE e WOFF/WOFF2 comprimidos não escapa", async () => {
+    // name de verdade: registro Windows (plataforma 3) em
+    // UTF-16BE — o token não existe em ASCII nos bytes crus.
+    const nameTable = (texto) => {
+      const utf16 = Buffer.from(texto, "utf16le").swap16();
+      const head = Buffer.alloc(6);
+      head.writeUInt16BE(1, 2); // um registro
+      head.writeUInt16BE(18, 4); // storage depois do registro
+      const record = Buffer.alloc(12);
+      record.writeUInt16BE(3, 0); // plataforma Windows
+      record.writeUInt16BE(1, 2); // encoding Unicode BMP
+      record.writeUInt16BE(0x409, 4);
+      record.writeUInt16BE(0, 6); // nameID copyright
+      record.writeUInt16BE(utf16.length, 8);
+      return Buffer.concat([head, record, utf16]);
+    };
+    const ttfWith = (texto) => {
+      const name = nameTable(texto);
+      const head = Buffer.alloc(12);
+      head.writeUInt32BE(0x00010000, 0);
+      head.writeUInt16BE(1, 4); // uma tabela
+      const entry = Buffer.alloc(16);
+      entry.write("name", 0, "latin1");
+      entry.writeUInt32BE(28, 8);
+      entry.writeUInt32BE(name.length, 12);
+      return Buffer.concat([head, entry, name]);
+    };
+    const woffWith = (texto) => {
+      const name = nameTable(texto);
+      const compressed = deflateSync(name);
+      const head = Buffer.alloc(44);
+      head.write("wOFF", 0, "latin1");
+      head.writeUInt32BE(0x00010000, 4);
+      head.writeUInt32BE(44 + 20 + compressed.length, 8);
+      head.writeUInt16BE(1, 12);
+      const entry = Buffer.alloc(20);
+      entry.write("name", 0, "latin1");
+      entry.writeUInt32BE(64, 4);
+      entry.writeUInt32BE(compressed.length, 8);
+      entry.writeUInt32BE(name.length, 12);
+      return Buffer.concat([head, entry, compressed]);
+    };
+    const woff2With = (texto) => {
+      const name = nameTable(texto);
+      const stream = brotliCompressSync(name);
+      const base128 = (value) => {
+        const bytes = [value & 0x7f];
+        for (let rest = value >> 7; rest > 0; rest >>= 7)
+          bytes.unshift(0x80 | (rest & 0x7f));
+        return Buffer.from(bytes);
+      };
+      // Diretório: flags 5 = tabela `name` conhecida, sem transformada.
+      const directory = Buffer.concat([Buffer.from([5]), base128(name.length)]);
+      const head = Buffer.alloc(48);
+      head.write("wOF2", 0, "latin1");
+      head.writeUInt32BE(0x00010000, 4);
+      head.writeUInt32BE(48 + directory.length + stream.length, 8);
+      head.writeUInt16BE(1, 12);
+      head.writeUInt32BE(stream.length, 20); // totalCompressedSize
+      return Buffer.concat([head, directory, stream]);
+    };
+    const casos = [
+      ["fonts/fonte.ttf", ttfWith(`token ${segredo}`)],
+      ["fonts/fonte.otf", ttfWith(`token ${segredo}`)],
+      ["fonts/fonte.woff", woffWith(`token ${segredo}`)],
+      ["fonts/fonte.woff2", woff2With(`token ${segredo}`)],
+    ];
+    for (const [path, bytes] of casos) {
+      const report = scanArtifacts([{ path, content: new Uint8Array(bytes) }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    // Limpa continua limpa.
+    const limpo = scanArtifacts([
+      {
+        path: "fonts/fonte.ttf",
+        content: new Uint8Array(ttfWith("fonte inicial")),
+      },
+      {
+        path: "fonts/fonte.woff2",
+        content: new Uint8Array(woff2With("fonte inicial")),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toHaveLength(0);
+    // Embutida no .fig (images/<sha1>, sem extensão) idem.
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children = [
+      {
+        tag: "img",
+        classes: [],
+        styles: {},
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        children: [],
+        image: {
+          src: "/fonte.woff2",
+          data: woff2With(`token ${segredo}`).toString("base64"),
+          width: 1,
+          height: 1,
+        },
+      },
+    ];
+    const fig = generateFig(bundle);
+    const report = scanArtifacts([
+      {
+        path: "briefingjs.fig",
+        content: fig,
+        decodedTexts: await decodeFigStrings(fig),
+      },
+    ]);
+    expect(report.ok).toBe(false);
+    expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(segredo);
   });
 
   test("merge: segredo no bundle bloqueia e não escreve o .fig unido", async () => {
