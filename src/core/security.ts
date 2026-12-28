@@ -591,6 +591,200 @@ export function decodeWebpText(bytes: Uint8Array): string[] {
   return texts;
 }
 
+function metadataTexts(data: Uint8Array): string[] {
+  const texts = [new TextDecoder("latin1").decode(data)];
+  // EXIF/XP* pode vir em UTF-16LE/BE: o segredo não existe em
+  // ASCII nos bytes crus.
+  for (const label of ["utf-16le", "utf-16be"] as const) {
+    try {
+      texts.push(new TextDecoder(label).decode(data));
+    } catch {
+      // rótulo não suportado: o latin1 já cobre o ASCII.
+    }
+  }
+  return texts;
+}
+
+/**
+ * PNG embutido no ICO/CUR: favicon moderno é um PNG inteiro
+ * dentro do contêiner (entradas do ICONDIR apontam offset/size),
+ * com zTXt/iTXt comprimido e tudo — pela extensão `.ico` a
+ * varredura só olhava os bytes crus e chamava de limpo. Entrada
+ * BMP/DIB não carrega metadado textual; só o PNG é decodificado.
+ * Entrada truncada é ignorada; os crus dela seguem na via raw.
+ */
+export function decodeIcoText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const u16le = (i: number): number =>
+    (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
+  const u32le = (i: number): number =>
+    ((bytes[i] ?? 0) |
+      ((bytes[i + 1] ?? 0) << 8) |
+      ((bytes[i + 2] ?? 0) << 16) |
+      ((bytes[i + 3] ?? 0) << 24)) >>>
+    0;
+  if (bytes.length < 6 || u16le(0) !== 0) return texts;
+  const kind = u16le(2);
+  if (kind !== 1 && kind !== 2) return texts; // 1 = ícone, 2 = cursor
+  const count = u16le(4);
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + i * 16;
+    if (entry + 16 > bytes.length) break;
+    const size = u32le(entry + 8);
+    const offset = u32le(entry + 12);
+    if (offset + size > bytes.length) continue;
+    texts.push(...decodePngText(bytes.subarray(offset, offset + size)));
+  }
+  return texts;
+}
+
+interface IsobmffBox {
+  type: string;
+  /** Início do payload (depois do cabeçalho size+type[/largesize]). */
+  start: number;
+  /** Fim exclusivo da caixa. */
+  end: number;
+}
+
+function isobmffBoxes(
+  bytes: Uint8Array,
+  inicio: number,
+  fim: number,
+): IsobmffBox[] {
+  const boxes: IsobmffBox[] = [];
+  const latin1 = (data: Uint8Array): string =>
+    new TextDecoder("latin1").decode(data);
+  const u32be = (i: number): number =>
+    (((bytes[i] ?? 0) << 24) |
+      ((bytes[i + 1] ?? 0) << 16) |
+      ((bytes[i + 2] ?? 0) << 8) |
+      (bytes[i + 3] ?? 0)) >>>
+    0;
+  let pos = inicio;
+  while (pos + 8 <= fim) {
+    let size = u32be(pos);
+    const type = latin1(bytes.subarray(pos + 4, pos + 8));
+    let header = 8;
+    if (size === 1) {
+      // largesize de 64 bits: só o baixo importa aqui, com teto.
+      if (pos + 16 > fim || u32be(pos + 8) !== 0) break;
+      size = u32be(pos + 12);
+      header = 16;
+    } else if (size === 0) size = fim - pos; // caixa até o fim do pai
+    if (size < header || pos + size > fim) break;
+    boxes.push({ type, start: pos + header, end: pos + size });
+    pos += size;
+  }
+  return boxes;
+}
+
+/**
+ * Metadados do AVIF/HEIC (ISOBMFF): Exif e XMP são itens do
+ * `meta` — o tipo mora no `iinf`/`infe`, os bytes moram onde o
+ * `iloc` aponta (geralmente no `mdat`, junto do bitstream da
+ * imagem). EXIF em UTF-16 não existe em ASCII nos crus e XMP é
+ * item separado: sem seguir infe+iloc a varredura chamava o
+ * arquivo de limpo. Também cobre caixa `Exif`/`XMP_`/`xml `
+ * direta e `uuid` de XMP. Caixa truncada encerra a leitura; os
+ * bytes crus dela continuam varridos pela via raw.
+ */
+export function decodeAvifText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const latin1 = (data: Uint8Array): string =>
+    new TextDecoder("latin1").decode(data);
+  const u16be = (i: number): number =>
+    ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
+  const u32be = (i: number): number =>
+    (((bytes[i] ?? 0) << 24) |
+      ((bytes[i + 1] ?? 0) << 16) |
+      ((bytes[i + 2] ?? 0) << 8) |
+      (bytes[i + 3] ?? 0)) >>>
+    0;
+  const top = isobmffBoxes(bytes, 0, bytes.length);
+  const ftyp = top.find((box) => box.type === "ftyp");
+  if (!ftyp) return texts;
+  const brands = latin1(bytes.subarray(ftyp.start, ftyp.end));
+  if (!/(?:avif|avis|heic|heix|hevc|heim|heis|mif1|mif2|msf1)/.test(brands))
+    return texts;
+  // XMP em uuid (ISOBMFF): BE7ACFCB-97A9-42E8-9C71-999491E3AFAC.
+  const xmpUuid = [
+    0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94,
+    0x91, 0xe3, 0xaf, 0xac,
+  ];
+  const direct = (box: IsobmffBox): void => {
+    if (box.type === "Exif" || box.type === "XMP_" || box.type === "xml ")
+      texts.push(...metadataTexts(bytes.subarray(box.start, box.end)));
+    else if (
+      box.type === "uuid" &&
+      xmpUuid.every((b, i) => bytes[box.start + i] === b)
+    )
+      texts.push(...metadataTexts(bytes.subarray(box.start + 16, box.end)));
+  };
+  for (const box of top) direct(box);
+  const meta = top.find((box) => box.type === "meta");
+  if (!meta) return texts;
+  // meta é FullBox: 4 bytes de version/flags antes das filhas.
+  const children = isobmffBoxes(bytes, meta.start + 4, meta.end);
+  for (const box of children) direct(box);
+  // Tipos de item declarados no iinf/infe (versão >= 2 traz o tipo).
+  const metadataItems = new Set<number>();
+  const iinf = children.find((box) => box.type === "iinf");
+  if (iinf) {
+    const iinfVersion = bytes[iinf.start] ?? 0;
+    const entriesStart = iinf.start + 4 + (iinfVersion === 0 ? 2 : 4);
+    for (const infe of isobmffBoxes(bytes, entriesStart, iinf.end)) {
+      if (infe.type !== "infe") continue;
+      const version = bytes[infe.start] ?? 0;
+      if (version < 2) continue;
+      const itemId =
+        version === 2 ? u16be(infe.start + 4) : u32be(infe.start + 4);
+      const typeStart = infe.start + 4 + (version === 2 ? 4 : 6);
+      const itemType = latin1(bytes.subarray(typeStart, typeStart + 4));
+      if (itemType === "Exif" || itemType === "mime" || itemType === "xml ")
+        metadataItems.add(itemId);
+    }
+  }
+  if (metadataItems.size === 0) return texts;
+  // iloc: onde os bytes de cada item moram (extents no arquivo).
+  const iloc = children.find((box) => box.type === "iloc");
+  if (!iloc) return texts;
+  const version = bytes[iloc.start] ?? 0;
+  let pos = iloc.start + 4;
+  const sizes = bytes[pos] ?? 0;
+  const offsetSize = sizes >> 4;
+  const lengthSize = sizes & 0x0f;
+  const baseOffsetSize = (bytes[pos + 1] ?? 0) >> 4;
+  const indexSize =
+    version === 1 || version === 2 ? (bytes[pos + 1] ?? 0) & 0x0f : 0;
+  pos += 2;
+  const readInt = (size: number): number => {
+    let value = 0;
+    for (let i = 0; i < size; i++) value = value * 256 + (bytes[pos + i] ?? 0);
+    pos += size;
+    return value;
+  };
+  const itemCount = version < 2 ? u16be(pos) : u32be(pos);
+  pos += version < 2 ? 2 : 4;
+  for (let item = 0; item < itemCount && pos < iloc.end; item++) {
+    const itemId = version < 2 ? u16be(pos) : u32be(pos);
+    pos += version < 2 ? 2 : 4;
+    if (version === 1 || version === 2) pos += 2; // construction_method
+    pos += 2; // data_reference_index
+    const baseOffset = readInt(baseOffsetSize);
+    const extentCount = u16be(pos);
+    pos += 2;
+    for (let extent = 0; extent < extentCount && pos < iloc.end; extent++) {
+      if (indexSize > 0) readInt(indexSize);
+      const offset = baseOffset + readInt(offsetSize);
+      const length = readInt(lengthSize);
+      if (!metadataItems.has(itemId)) continue;
+      if (offset + length > bytes.length) continue;
+      texts.push(...metadataTexts(bytes.subarray(offset, offset + length)));
+    }
+  }
+  return texts;
+}
+
 /** Textos decodificados que a varredura sabe extrair sozinha. */
 export function decodedTextsOf(artifact: ArtifactInput): string[] {
   const texts = [...(artifact.decodedTexts ?? [])];
@@ -607,6 +801,14 @@ export function decodedTextsOf(artifact: ArtifactInput): string[] {
     texts.push(...decodeGifText(artifact.content));
   else if (name.endsWith(".webp"))
     texts.push(...decodeWebpText(artifact.content));
+  else if (name.endsWith(".ico") || name.endsWith(".cur"))
+    texts.push(...decodeIcoText(artifact.content));
+  else if (
+    name.endsWith(".avif") ||
+    name.endsWith(".heic") ||
+    name.endsWith(".heif")
+  )
+    texts.push(...decodeAvifText(artifact.content));
   return texts;
 }
 
