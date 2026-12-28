@@ -66,10 +66,10 @@ REPOS = [
         "en": "Vectora's engine: a shared Rust core with Python and TypeScript bindings.",
     },
     {
-        "id": "briefing",
-        "nome": "briefing",
+        "id": "makefig",
+        "nome": "makefig",
         "link": "https://github.com/brunosrz/briefingjs",
-        "caminhos": ["briefing"],
+        "caminhos": ["briefing", "briefingjs"],
         "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
         "en": "Code ⇄ Figma: plugin, builder, browser extension and VS Code extension.",
     },

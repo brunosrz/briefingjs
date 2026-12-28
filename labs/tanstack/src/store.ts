@@ -317,7 +317,7 @@ const terminalPadrao = (): EstadoTerminal => ({
   aguardandoInput: null,
 });
 
-const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
+const ARQUIVOS = ["makefig", "vectora", "imagens", "healthcheck", "ability"];
 const textoSalvo = (v: JsonValue | undefined, max: number): string | null =>
   typeof v === "string" ? v.slice(0, max) : null;
 
@@ -328,7 +328,8 @@ function sanitizarCodigos(bruto: unknown): CodigosSalvos {
   if (!isJsonObject(bruto)) return codigos;
   const salvo = bruto;
   for (const arquivo of ARQUIVOS) {
-    const porIdioma = salvo[arquivo];
+    const porIdioma =
+      salvo[arquivo] ?? (arquivo === "makefig" ? salvo.briefing : undefined);
     if (typeof porIdioma === "string") {
       const codigo = textoSalvo(porIdioma, 60000);
       if (codigo !== null) codigos[arquivo] = { pt: codigo };
@@ -431,7 +432,7 @@ export const useLab = create<EstadoLab>()(
       idioma: "pt",
       tema: "escuro",
       aba: "editor",
-      arquivo: "briefing",
+      arquivo: "makefig",
       codigos: {},
       saida: null,
       terminal: terminalPadrao(),
@@ -478,9 +479,15 @@ export const useLab = create<EstadoLab>()(
               ? salvo.tema
               : atual.tema,
           aba: isAba(salvo.aba) ? salvo.aba : atual.aba,
-          arquivo: savedText("arquivo", atual.arquivo),
+          arquivo:
+            savedText("arquivo", atual.arquivo) === "briefing"
+              ? "makefig"
+              : savedText("arquivo", atual.arquivo),
           markdown: savedText("markdown", atual.markdown),
-          trajetoria: savedText("trajetoria", atual.trajetoria),
+          trajetoria:
+            savedText("trajetoria", atual.trajetoria) === "briefing"
+              ? "makefig"
+              : savedText("trajetoria", atual.trajetoria),
           ordenacao:
             salvo.ordenacao === "nome" ||
             salvo.ordenacao === "stack" ||

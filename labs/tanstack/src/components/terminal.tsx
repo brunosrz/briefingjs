@@ -3053,7 +3053,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               ["whoami", "the short version"],
               [
                 "projects [name]",
-                "list projects, or detail one (projects briefing)",
+                "list projects, or detail one (projects makefig)",
               ],
               ["stack", "the full stack, by layer"],
               ["contact", "where to find me"],
@@ -3073,7 +3073,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               [null, "Play"],
               ["js <code>", "run JavaScript like the browser console (js 2+2)"],
               ["js", "enter JS mode — variables persist, .exit leaves"],
-              ["briefing build", "simulate a briefing build of this lab"],
+              ["makefig build", "simulate a makefig build of this lab"],
               ["open <target>", "open github, youtube, site or a project"],
               ["theme [light|dark]", "show or switch the site theme"],
               ["lang [pt|en]", "show or switch the language"],
@@ -3090,7 +3090,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               ["whoami", "a versão curta"],
               [
                 "projetos [nome]",
-                "lista os projetos, ou detalha um (projetos briefing)",
+                "lista os projetos, ou detalha um (projetos makefig)",
               ],
               ["stack", "a stack completa, por camada"],
               ["contato", "onde me encontrar"],
@@ -3113,7 +3113,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
                 "roda JavaScript como o console do navegador (js 2+2)",
               ],
               ["js", "entra no modo JS — variáveis persistem, .exit sai"],
-              ["briefing build", "simula um build do briefing neste lab"],
+              ["makefig build", "simula um build do makefig neste lab"],
               ["abrir <alvo>", "abre github, youtube, site ou um projeto"],
               ["tema [claro|escuro]", "mostra ou troca o tema do site"],
               ["idioma [pt|en]", "mostra ou troca o idioma"],
@@ -3181,7 +3181,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
             ) {
               return textoAjudaProgramacao();
             }
-            if (alvo === "briefing") return comandos.briefing.run("--help");
+            if (alvo === "makefig") return comandos.makefig.run("--help");
             return textoAjuda();
           },
         },
@@ -3378,7 +3378,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               .join("\n");
           },
         },
-        briefing: {
+        makefig: {
           comArgumento: true,
           run: (args: string) => {
             const sub = args.trim().toLowerCase();
@@ -3386,7 +3386,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               return (
                 en()
                   ? [
-                      `${cor.verde("$")} briefing build labs/html`,
+                      `${cor.verde("$")} makefig build labs/html`,
                       "detecting project... plain HTML, no framework, no build step",
                       "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                       "theme... 13 light variables · 13 dark, dark by default",
@@ -3395,7 +3395,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
                       `output... dist/html.json + dist/html.fig ${cor.verde("✓")}`,
                     ]
                   : [
-                      `${cor.verde("$")} briefing build labs/html`,
+                      `${cor.verde("$")} makefig build labs/html`,
                       "detectando projeto... HTML puro, sem framework e sem etapa de build",
                       "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                       "theme... 13 variáveis claras · 13 escuras, padrão escuro",
@@ -3412,12 +3412,12 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
             }
             if (sub === "" || sub === "--help" || sub === "help") {
               return en()
-                ? "briefing — code ⇄ Figma\n  briefing build   simulate a build of this lab\n  briefing prova   what the .txt proof is for"
-                : "briefing — código ⇄ Figma\n  briefing build   simula um build deste lab\n  briefing prova   pra que serve a prova .txt";
+                ? "makefig — code ⇄ Figma\n  makefig build   simulate a build of this lab\n  makefig prova   what the .txt proof is for"
+                : "makefig — código ⇄ Figma\n  makefig build   simula um build deste lab\n  makefig prova   pra que serve a prova .txt";
             }
             return en()
-              ? `briefing: unknown command "${sub}" — try briefing --help`
-              : `briefing: comando desconhecido "${sub}" — tenta briefing --help`;
+              ? `makefig: unknown command "${sub}" — try makefig --help`
+              : `makefig: comando desconhecido "${sub}" — tenta makefig --help`;
           },
         },
         abrir: {
@@ -3726,9 +3726,9 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
         theme: () => ["light", "dark"],
         idioma: () => ["pt", "en"],
         lang: () => ["pt", "en"],
-        briefing: () => ["build", "prova", "--help"],
-        help: () => ["js", "matematica", "programacao", "briefing"],
-        ajuda: () => ["js", "matematica", "programacao", "briefing"],
+        makefig: () => ["build", "prova", "--help"],
+        help: () => ["js", "matematica", "programacao", "makefig"],
+        ajuda: () => ["js", "matematica", "programacao", "makefig"],
       };
       function completar() {
         if (modoJs) return;
@@ -3979,7 +3979,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
       <p className="dica pg-status">
         {t(
           idioma,
-          'Comandos: help, print("oi"), 2+10, projetos, briefing build',
+          'Comandos: help, print("oi"), 2+10, projetos, makefig build',
         )}
       </p>
     </div>

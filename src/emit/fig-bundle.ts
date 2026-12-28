@@ -742,9 +742,13 @@ function gradientPaints(
 ): FigPaint[] {
   // Todas as camadas: hero::before tem dois radiais de glow;
   // emitir so a primeira apagava metade da atmosfera.
+  // CSS: primeira camada por cima. fillPaints do Figma e
+  // bottom->top (ultimo por cima): inverte, senao a ultima
+  // camada CSS cobre as outras (pontinho verde sobre os demais).
   return splitTopLevel(image)
     .map((layer) => gradientPaint(ctx, layer.trim(), size))
-    .filter((paint): paint is FigPaint => paint !== null);
+    .filter((paint): paint is FigPaint => paint !== null)
+    .reverse();
 }
 
 function gradientPaint(
@@ -791,10 +795,23 @@ function gradientPaint(
     stopIndex = 1;
   }
   // Centro radial medido: "at 76% 7%" (computed style do hero).
+  // Centro medido em % (glow at 76% 7%) ou px (pontinhos do
+  // terminal at 3.5px 50%): px normaliza pela caixa. So % fazia
+  // os tres pontinhos nascerem no centro e virarem barrinha.
   const centerMatch =
-    kind === "radial" ? head.match(/at\s+(-?[\d.]+)%\s+(-?[\d.]+)%/) : null;
-  const centerX = centerMatch ? Number(centerMatch[1]) / 100 : 0.5;
-  const centerY = centerMatch ? Number(centerMatch[2]) / 100 : 0.5;
+    kind === "radial"
+      ? head.match(/at\s+(-?[\d.]+)(%|px)\s+(-?[\d.]+)(%|px)/)
+      : null;
+  const centerX = centerMatch
+    ? centerMatch[2] === "%"
+      ? Number(centerMatch[1]) / 100
+      : Number(centerMatch[1]) / Math.max(1, size.width)
+    : 0.5;
+  const centerY = centerMatch
+    ? centerMatch[4] === "%"
+      ? Number(centerMatch[3]) / 100
+      : Number(centerMatch[3]) / Math.max(1, size.height)
+    : 0.5;
   const rawStops = parts.slice(stopIndex);
   if (rawStops.length < 2) return null;
   const stops: GradientStop[] = [];
@@ -860,22 +877,26 @@ function gradientPaint(
           stop.position = Math.min(1, stop.position / radiusPx);
       const rx = radiusPx / Math.max(1, size.width);
       const ry = radiusPx / Math.max(1, size.height);
+      // Paint.transform mapeia caixa do no -> espaco do gradiente
+      // (centro 0.5,0.5, borda 0.5), igual ao linear: inversa do
+      // bounding box. Direta trocava os glows de lado e virava
+      // elipse gigante solida sob o terminal.
       transform = {
-        m00: 2 * rx,
+        m00: 1 / (2 * rx),
         m01: 0,
-        m02: centerX - rx,
+        m02: 0.5 - centerX / (2 * rx),
         m10: 0,
-        m11: 2 * ry,
-        m12: centerY - ry,
+        m11: 1 / (2 * ry),
+        m12: 0.5 - centerY / (2 * ry),
       };
     } else {
       transform = {
         m00: 1,
         m01: 0,
-        m02: centerX - 0.5,
+        m02: 0.5 - centerX,
         m10: 0,
         m11: 1,
-        m12: centerY - 0.5,
+        m12: 0.5 - centerY,
       };
     }
   }
@@ -890,7 +911,13 @@ function gradientPaint(
     })),
     // stopsVar espelha stops com o vínculo de variável de cada parada.
     stopsVar: stops.map((stop) => {
-      const ref = variableForPaint(ctx, stop.raw, stop.color, "background");
+      // Stop translucido nunca liga token opaco pelo RGB: o
+      // colorVar resolvia o alfa do glow como cor solida no
+      // Figma real (circulo azul marcado). Alfa mora no stop.
+      const ref =
+        stop.color.a < 1 && !/^var\(/.test(stop.raw.trim())
+          ? null
+          : variableForPaint(ctx, stop.raw, stop.color, "background");
       return {
         color: stop.color,
         ...(ref ? { colorVar: variableBinding(ref) } : {}),
@@ -1931,11 +1958,19 @@ function strokeOutlineCommands(
     fromNormal: Point,
     toNormal: Point,
     into: Point[],
+    via?: Point,
   ): void => {
     const startAngle = Math.atan2(fromNormal[1], fromNormal[0]);
     let delta = Math.atan2(toNormal[1], toNormal[0]) - startAngle;
     while (delta > Math.PI) delta -= 2 * Math.PI;
     while (delta < -Math.PI) delta += 2 * Math.PI;
+    // Cap redondo: de normal a -normal o sinal e ambiguo; sem
+    // via o arco ia pra dentro do segmento e auto-intersectava
+    // (raios curtos do sol lucide sumiam). Via = tangente pra fora.
+    if (via && Math.abs(Math.abs(delta) - Math.PI) < 1e-9) {
+      const cross = fromNormal[0] * via[1] - fromNormal[1] * via[0];
+      delta = cross >= 0 ? Math.PI : -Math.PI;
+    }
     const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 6)));
     for (let i = 1; i <= steps; i++) {
       const angle = startAngle + (delta * i) / steps;
@@ -2058,7 +2093,10 @@ function strokeOutlineCommands(
         points[points.length - 2] as Point,
         endPoint,
       );
-      appendArc(endPoint, endNormal, [-endNormal[0], -endNormal[1]], polygon);
+      appendArc(endPoint, endNormal, [-endNormal[0], -endNormal[1]], polygon, [
+        endNormal[1],
+        -endNormal[0],
+      ]);
     } else if (lineCap === "square") {
       const normal = segmentNormal(
         points[points.length - 2] as Point,
@@ -2077,6 +2115,7 @@ function strokeOutlineCommands(
         [-startNormal[0], -startNormal[1]],
         startNormal,
         polygon,
+        [-startNormal[1], startNormal[0]],
       );
     } else if (lineCap === "square") {
       const normal = segmentNormal(startPoint, points[1] as Point);
@@ -3122,9 +3161,13 @@ function measureNode(
   if (node.rect) {
     const parentRect = node.rect;
     const angle = rotationOf(node) || (options.ancestorRotation ?? 0);
-    const realSize = angle
-      ? unrotatedSize(parentRect.width, parentRect.height, angle)
-      : { width: parentRect.width, height: parentRect.height };
+    // Pseudo capturado ja guarda width/height reais (computed
+    // style), nao AABB: unrotatedSize de novo achatava os
+    // pontinhos do terminal inclinado.
+    const realSize =
+      angle && !node.attributes?.["data-pseudo"]
+        ? unrotatedSize(parentRect.width, parentRect.height, angle)
+        : { width: parentRect.width, height: parentRect.height };
     const rawChildren = effectiveChildren(node);
     const overflowX = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""}`;
     const parentClips = /hidden|clip|auto|scroll/.test(
@@ -4881,6 +4924,33 @@ function emitTextFields(
     font.size = 13;
   }
   if (!editorViewport) font.size *= metrics.fontScale;
+  let glyphShrink = 1;
+  // Linha capturada colada na largura da caixa (titulo tablet:
+  // 693px estimados numa caixa de 700) requebra no Figma, cuja
+  // metrica e mais larga, e a linha extra cai sobre o bloco
+  // seguinte. Encolhe o minimo pra linha respirar 3%, mantendo
+  // as quebras capturadas.
+  if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
+    const tracking =
+      px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0;
+    const widest = Math.max(
+      ...characters
+        .split("\n")
+        .map((segment) =>
+          estimateTextWidthPx(
+            segment,
+            font.size,
+            tracking * metrics.fontScale,
+            font.family,
+            font.style,
+          ),
+        ),
+    );
+    if (widest > metrics.contentWidth * 0.97) {
+      glyphShrink = (metrics.contentWidth * 0.97) / Math.max(1, widest);
+      font.size *= glyphShrink;
+    }
+  }
   // Linha capturada que a métrica estimada da fonte emitida não
   // comporta na largura da caixa (caption medida em fallback,
   // emitida em Inter; h1 com span colorido cuja quebra implícita
@@ -5004,6 +5074,15 @@ function emitTextFields(
             chars[match.index - 1] = breakWords.has(index) ? "\n" : " ";
           });
           characters = chars.join("");
+          // Margem de glifo: particao estimada colada na largura
+          // (693 numa caixa de 700) requebra no Figma pra linha
+          // extra sobre o bloco seguinte (titulo tablet). Encolhe
+          // o minimo pra linha respirar 3%.
+          if (best.maxWidth > metrics.contentWidth * 0.97) {
+            glyphShrink =
+              (metrics.contentWidth * 0.97) / Math.max(1, best.maxWidth);
+            font.size *= glyphShrink;
+          }
         }
       }
     }
@@ -5023,7 +5102,8 @@ function emitTextFields(
   fields.letterSpacing = {
     value:
       (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
-      metrics.fontScale,
+      metrics.fontScale *
+      glyphShrink,
     units: "PIXELS",
   };
   const alignment = node.styles["text-align"];
@@ -5040,6 +5120,32 @@ function emitTextFields(
   // botão/pílula e truncava rodapé. Uma linha cresce pros lados;
   // multilinha/título cresce pra baixo na largura do pai.
   fields.textAutoResize = metrics.autoWidth ? "WIDTH_AND_HEIGHT" : "HEIGHT";
+  // Caixa inicial do rotulo de uma linha tem que caber o glifo
+  // estimado: WIDTH_AND_HEIGHT nao resgata caixa estreita no
+  // import (rotulo quebrava no hifen/palavra). Alarga a caixa,
+  // ancorando pelo alinhamento.
+  if (metrics.autoWidth && !characters.includes("\n")) {
+    const tracking =
+      (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
+      metrics.fontScale;
+    const glyph = estimateTextWidthPx(
+      characters.trim(),
+      font.size,
+      tracking,
+      font.family,
+      font.style,
+    );
+    const sizeField = fields.size as { x: number; y: number } | undefined;
+    if (sizeField && glyph > sizeField.x) {
+      const delta = glyph - sizeField.x;
+      sizeField.x = glyph;
+      const transform = fields.transform as FigTransform | undefined;
+      if (transform && fields.textAlignHorizontal === "CENTER")
+        transform.m02 -= delta / 2;
+      else if (transform && fields.textAlignHorizontal === "RIGHT")
+        transform.m02 -= delta;
+    }
+  }
   fields.textCase =
     node.styles["text-transform"] === "uppercase"
       ? "UPPER"
@@ -5466,11 +5572,12 @@ function emitNode(
           ? [solidPaint(paints.currentColor, paints.currentRef)]
           : [];
   } else if (paints.gradient) {
+    // Fundo solido embaixo dos gradientes (bottom->top).
     fields.fillPaints = [
-      ...paints.gradients,
       ...(paints.background
         ? [solidPaint(paints.background, paints.backgroundRef)]
         : []),
+      ...paints.gradients,
     ];
   } else {
     const paint = paints.svgFill ?? paints.background;
@@ -6574,7 +6681,26 @@ export function generateSinglePageFig(
       });
     }
   }
-  const components = [...byName.values()].map((entry) => entry.component);
+  // Modelo do componente no tema em que o site abre (escuro): o
+  // modelo detectado nasce da primeira tela (clara) e o simbolo
+  // light dentro do frame escuro dependia do mode da instancia
+  // alcancar o conteudo — icone do sol renderizou caixinha vazia
+  // no Figma real. Troca o modelo pelo no correspondente da tela
+  // pc escura quando ele existe.
+  const pcScreen = screens.find(
+    (screen) => breakpointOf(screen) === "pc" && screen.themeName === "dark",
+  );
+  const components = [...byName.values()].map((entry) => {
+    const component = entry.component;
+    if (!pcScreen || component.modelTheme === "dark") return component;
+    const darkModel = findCaptureNode(
+      pcScreen.root,
+      (node) => semanticComponentName(node) === component.name,
+    );
+    return darkModel
+      ? { ...component, model: darkModel, modelTheme: "dark" as const }
+      : component;
+  });
   const keptIds = new Set(components.map((component) => component.id));
   const bundle: CaptureBundle = {
     ...rawBundle,

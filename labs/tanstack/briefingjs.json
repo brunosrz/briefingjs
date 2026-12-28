@@ -259,14 +259,14 @@
         ]
       },
       {
-        "name": "trajetoria-briefing",
+        "name": "trajetoria-makefig",
         "breakpoints": ["wide"],
         "themes": ["light"],
         "locales": ["pt-BR"],
         "actions": [
           {
             "type": "click",
-            "selector": "[data-parada=\"briefing\"]"
+            "selector": "[data-parada=\"makefig\"]"
           },
           {
             "type": "wait",
