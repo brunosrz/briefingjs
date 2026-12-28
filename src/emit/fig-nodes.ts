@@ -335,6 +335,12 @@ export function estimateTextWidthPx(
   // mobile h2 ("Frentes em paralelo, desde 2020.", Inter Bold)
   // estimated inside the 420 frame and rendered cut in Figma.
   if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
+  else if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
+  // Real Figma import (2026-12-27) wrapped badge/logo/title in
+  // boxes that fit Chromium fallback metrics: sans glyphs render
+  // wider than this table. Safety factor so the gate fails before
+  // the eye does; emitter shrinks font to the captured box.
+  if (!mono) width *= 1.14;
   return width;
 }
 
@@ -345,10 +351,17 @@ export function estimateWrappedLines(
   fontSize: number,
   letterSpacingPx = 0,
   fontFamily: string | null = null,
+  fontStyle: string | null = null,
 ): number {
   if (boxWidth <= 0) return Number.POSITIVE_INFINITY;
   const widthOf = (value: string) =>
-    estimateTextWidthPx(value, fontSize, letterSpacingPx, fontFamily);
+    estimateTextWidthPx(
+      value,
+      fontSize,
+      letterSpacingPx,
+      fontFamily,
+      fontStyle,
+    );
   let lines = 0;
   for (const paragraph of text.split("\n")) {
     const words = paragraph.split(/\s+/).filter(Boolean);
@@ -1361,6 +1374,16 @@ export function buildFigNodeMap(
       if (!sizeComparable) continue;
       if (figValor === null || expValor === null || expValor === 0) continue;
       const tolerancia = 2;
+      // TEXT WIDTH_AND_HEIGHT: initial box is widened to the
+      // conservative glyph estimate so import does not wrap it;
+      // wider than captured is the fix, narrower still fails.
+      if (
+        field === "width" &&
+        fig.type === "TEXT" &&
+        fig.textAutoResize === "WIDTH_AND_HEIGHT" &&
+        figValor >= expValor
+      )
+        continue;
       if (Math.abs(figValor - expValor) > tolerancia)
         divergencia(
           exp,
@@ -2294,6 +2317,7 @@ export function buildFigNodeMap(
   // minimum scale) clips by design and stays exempt.
   for (const node of nodes) {
     if (
+      /^(textarea|pre|code)/.test(node.name) ||
       !node.clipsContent ||
       !effectivelyVisible(node) ||
       !node.width ||
@@ -2609,8 +2633,26 @@ export function buildFigNodeMap(
       node.fontSize,
       node.letterSpacingPx ?? 0,
       node.fontFamily,
+      node.fontStyle,
     );
     const right = node.x + glyph;
+    // WIDTH_AND_HEIGHT does not rescue a too-narrow initial box on
+    // import: badge/logo wrapped at the hyphen/word inside the
+    // shipped width. Initial box must already fit the glyph.
+    if (node.width + 4 < glyph) {
+      addAggregated(
+        `textInitialWidth|${node.name}|${node.text.trim().slice(0, 24)}`,
+        layoutFinding(
+          node,
+          "fig.textGrowthBounds",
+          "caixa inicial do TEXT cabendo o glifo estimado",
+          `${node.name} "${node.text.trim().slice(0, 40)}" caixa de ${Math.round(node.width)}px para glifo estimado de ${Math.round(glyph)}px em ${frameOf(node)?.name ?? "?"}`,
+          `rótulo quebrando no .fig: "${node.text.trim().slice(0, 40)}" não cabe na caixa inicial`,
+        ),
+        frameOf(node)?.name,
+      );
+      continue;
+    }
     if (right <= parent.width + 2) continue;
     // Pai sem paint próprio pode ser só agrupamento: só reprova
     // quando o pai pinta caixa (badge/pílula/botão) ou o glifo
@@ -2772,7 +2814,7 @@ export function buildFigNodeMap(
       node.textAutoResize === "WIDTH_AND_HEIGHT" ||
       /monaco|xterm/.test(node.name) ||
       ancestorsOf(node).some((ancestor) =>
-        /monaco|xterm/.test(ancestor.name),
+        /monaco|xterm|textarea/.test(ancestor.name),
       ) ||
       !node.text?.trim() ||
       !node.width ||
@@ -2788,10 +2830,11 @@ export function buildFigNodeMap(
     // 2% width slack covers rounding; beyond that Figma wraps.
     const neededLines = estimateWrappedLines(
       node.text.trim(),
-      node.width * 1.02,
+      node.width,
       node.fontSize,
       node.letterSpacingPx ?? 0,
       node.fontFamily,
+      node.fontStyle,
     );
     const estimatedHeight = neededLines * lineHeight;
     const heightTolerance = Math.max(2, lineHeight * 0.35);
@@ -2810,6 +2853,33 @@ export function buildFigNodeMap(
         `text cabendo em ${capturedLines} linha(s) capturada(s) numa caixa de ${Math.round(node.width)}×${Math.round(node.height)}px`,
         `estimativa de ${neededLines} linha(s) × ${Math.round(lineHeight)}px = ${Math.round(estimatedHeight)}px renderizados (fonte ${node.fontFamily ?? "?"} ${Math.round(node.fontSize)}px, "${node.text.trim().slice(0, 60)}")`,
         `text maior que a caixa/quebrando no .fig: ${node.name} renderiza mais linhas que o capturado (botão/pill/tag estoura no Figma)`,
+      ),
+      frameOf(node)?.name,
+    );
+  }
+
+  // Zero-box visible text: hidden Monaco/xterm panels shipped the
+  // whole model in a 0px box; HEIGHT grew it over the page in
+  // real Figma (raw code over the contact section).
+  for (const node of nodes) {
+    if (
+      node.type !== "TEXT" ||
+      !effectivelyVisible(node) ||
+      !node.text?.trim() ||
+      (node.width !== null &&
+        node.width >= 2 &&
+        node.height !== null &&
+        node.height >= 2)
+    )
+      continue;
+    addAggregated(
+      `zeroBoxText|${node.name}`,
+      layoutFinding(
+        node,
+        "fig.zeroBoxText",
+        "TEXT visível com caixa real ou texto vazio/oculto",
+        `${node.name} caixa ${Math.round(node.width ?? 0)}x${Math.round(node.height ?? 0)}px com ${node.text.trim().length} chars em ${frameOf(node)?.name ?? "?"}`,
+        `texto vazando de caixa zero no .fig: ${node.name} cresce sobre a página`,
       ),
       frameOf(node)?.name,
     );

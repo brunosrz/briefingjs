@@ -340,6 +340,7 @@ describe("fig layout mutations (real-Figma defects)", () => {
       "clone-card-visible",
       "carousel-arrow-half-out",
       "badge-text-growth-overflow",
+      "zero-box-editor-text",
     ]);
     for (const result of results) {
       expect(result.caught).toBe(true);

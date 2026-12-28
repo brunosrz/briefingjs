@@ -69,12 +69,17 @@ export const monacoHandler: LibHandler<MonacoState> = {
     // emitter applies to a recognized editor node (21px lines,
     // 13px mono chars), gutter included.
     const allLines = state.code.split("\n");
-    const maxLines = node.rect?.height
-      ? Math.max(1, Math.floor(node.rect.height / 21))
-      : allLines.length;
+    const maxLines =
+      node.rect?.height && node.rect?.width
+        ? Math.max(1, Math.floor(node.rect.height / 21))
+        : node.rect
+          ? 0
+          : allLines.length;
     const maxChars = node.rect?.width
       ? Math.max(8, Math.floor((node.rect.width - 16) / (13 * 0.62)))
-      : Number.POSITIVE_INFINITY;
+      : node.rect
+        ? 0
+        : Number.POSITIVE_INFINITY;
     const lines = allLines
       .slice(0, maxLines)
       .map((line) => line.slice(0, maxChars));

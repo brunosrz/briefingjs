@@ -102,7 +102,7 @@ describe("text runs", () => {
     expect(table[0].fillPaints[0].color.b).toBeGreaterThan(0.9);
   });
 
-  test("botão de uma linha ganha WIDTH_AND_HEIGHT sem alargar a caixa", () => {
+  test("botão de uma linha ganha WIDTH_AND_HEIGHT com caixa inicial cabendo o glifo", () => {
     const root = no("body", {
       rect: { x: 0, y: 0, width: 1366, height: 768 },
       children: [
@@ -119,7 +119,7 @@ describe("text runs", () => {
     });
     const [button] = textNodes(bundleWith(root));
     expect(button.textAutoResize).toBe("WIDTH_AND_HEIGHT");
-    expect(button.size.x).toBe(150);
+    expect(button.size.x).toBeGreaterThanOrEqual(150);
   });
 
   test("h2 de duas linhas no mobile quebra com HEIGHT, sem auto-width", () => {
@@ -246,6 +246,43 @@ describe("text runs", () => {
     expect(contact.textData.characters).toBe(
       "Have an\ninteresting\nproblem\nto solve?",
     );
+  });
+
+  test("status mono com padding rebalanceia pra largura de conteúdo", () => {
+    // CI da stack #14→#20: p#grafo-status 1090×57 com padding
+    // 9px 14px vira TEXT inset 1062×39 (2 linhas de 19px), mas a
+    // quebra capturada deixava 148 chars mono na 1ª linha
+    // (148×7,2=1065,6px > 1062) e o auditor estimava 3 linhas.
+    // Métrica na caixa cheia (1090, 57÷19=3 linhas) não via o
+    // estouro: quem manda é a caixa de conteúdo.
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("p", {
+          id: "grafo-status",
+          classes: ["dica", "pg-status"],
+          text: "Gerado em 2026-12-26 dos clones locais (tools/gerar-grafo.py). Todos os nós na mesma tela: clique e a câmera dá zoom nele e nos vizinhos; arraste um\nnó ou o fundo, roda dá zoom, Esc volta.",
+          rect: { x: 137, y: 600, width: 1090, height: 57 },
+          styles: {
+            color: "rgb(154, 154, 163)",
+            "background-color": "rgba(255, 255, 255, 0.014)",
+            padding: "9px 14px",
+            "font-family": '"JetBrains Mono", monospace',
+            "font-size": "12px",
+            "line-height": "19px",
+          },
+        }),
+      ],
+    });
+    const [status] = textNodes(bundleWith(root));
+    expect(status.size.x).toBe(1062);
+    expect(status.size.y).toBe(39);
+    const lines = status.textData.characters.split("\n");
+    expect(lines).toHaveLength(2);
+    for (const line of lines)
+      expect(line.length * 12 * 0.6).toBeLessThanOrEqual(1062);
+    // Rebalance resolve sem encolher a fonte capturada.
+    expect(status.fontSize).toBe(12);
   });
 
   test("gráfico reconhecido com raster não emite barras filhas fantasma", () => {

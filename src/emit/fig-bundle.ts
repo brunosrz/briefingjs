@@ -3846,10 +3846,17 @@ function resolvePaints(
 // auto-resize de altura, sem folga horizontal.
 interface TextMetrics {
   size: Size;
+  // Caixa de conteúdo (size menos padding): é nela que o TEXT
+  // inset vive e que o auditor mede linhas — métrica na caixa
+  // cheia contava padding como linha de texto (grafo-status:
+  // 57px cheios = 3 linhas, TEXT 39px = 2).
+  contentWidth: number;
+  contentHeight: number;
   fontPx: number;
   glyphWidth: number;
   singleLine: boolean;
   autoWidth: boolean;
+  fontScale: number;
 }
 
 function textMetrics(
@@ -3862,9 +3869,11 @@ function textMetrics(
   const estimatedWidth = (node.text?.trim().length ?? 0) * fontPx * 0.54;
   const tightBox = size.width > 0 && size.width < estimatedWidth * 1.18;
   const lineHeightPx = lineHeightOf(node);
+  const joinedText = runs ? joinTextRuns(runs).characters : (node.text ?? "");
   const singleLine =
     isText &&
     !runs &&
+    !joinedText.includes("\n") &&
     (node.styles["white-space"] === "nowrap" ||
       // Uma linha capturada só: WIDTH_AND_HEIGHT num parágrafo de
       // duas linhas faz o Figma expandi-lo pra uma linha mais larga
@@ -3878,9 +3887,19 @@ function textMetrics(
       (size.height <= lineHeightPx * 2.4 &&
         estimatedWidth <= size.width * 1.3 &&
         hasOwnBoxPaint(node)));
-  const glyphWidth = node.text?.trim()
-    ? estimatedTextWidth(node, node.text.trim())
-    : estimatedWidth;
+  // Figma glyphs render wider than the browser fallback that was
+  // captured (Inter/JetBrains often not loaded at capture time):
+  // 2026-12-27 real import wrapped badge/logo/title inside boxes
+  // that fit in Chromium. Estimate conservatively and shrink the
+  // font to the captured box instead of letting HEIGHT grow over
+  // the next section or WIDTH_AND_HEIGHT wrap at a hyphen.
+  const glyphSafety = /mono|code|courier/i.test(fontOf(node).family)
+    ? 1.04
+    : 1.35;
+  const glyphWidth =
+    (joinedText.trim()
+      ? estimatedTextWidth(node, joinedText.trim())
+      : estimatedWidth) * glyphSafety;
   const autoWidth =
     singleLine &&
     (tightBox ||
@@ -3895,7 +3914,76 @@ function textMetrics(
         (node.text?.trim().length ?? 0) <= 12 &&
         glyphWidth <= size.width * 1.3) ||
       hasOwnBoxPaint(node));
-  return { size, fontPx, glyphWidth, singleLine, autoWidth };
+  const padX =
+    paddingSide(node, "left", size.width) +
+    paddingSide(node, "right", size.width);
+  const contentWidth = Math.max(1, size.width - padX);
+  const padY =
+    paddingSide(node, "top", size.width) +
+    paddingSide(node, "bottom", size.width);
+  const contentHeight = Math.max(1, size.height - padY);
+  let fontScale = 1;
+  if (isText && size.width > 0 && size.height > 0 && joinedText.trim()) {
+    if (singleLine) {
+      if (glyphWidth > contentWidth)
+        fontScale = Math.max(0.55, contentWidth / glyphWidth);
+    } else if (!node.attributes?.["data-briefing-reconhecido"]) {
+      const capturedLines = Math.max(
+        1,
+        Math.round(contentHeight / Math.max(1, lineHeightPx)),
+      );
+      // Greedy wrap under the conservative glyph estimate.
+      // Quebra capturada não é fixa: o rebalance move espaço↔\n
+      // pras linhas da caixa, então a simulação flui as palavras
+      // sem os \n — senão encolhia a fonte por uma quebra que o
+      // rebalance resolve de graça (grafo-status mono).
+      let needed = 1;
+      let current = 0;
+      for (const word of joinedText.trim().split(/\s+/).filter(Boolean)) {
+        const wordWidth = estimatedTextWidth(node, word) * glyphSafety;
+        const spaceWidth =
+          current > 0 ? estimatedTextWidth(node, " ") * glyphSafety : 0;
+        if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
+          needed++;
+          current = wordWidth;
+        } else current += spaceWidth + wordWidth;
+        while (current > contentWidth) {
+          needed++;
+          current -= contentWidth;
+        }
+      }
+      const explicitLines = joinedText.trim().split("\n").length;
+      // One-word label in a tall flex box (nav link): captured
+      // lines include padding height, so wrap simulation sees
+      // room that is not text room. Shrink to content width.
+      if (
+        explicitLines === 1 &&
+        !/\s/.test(joinedText.trim()) &&
+        glyphWidth > contentWidth
+      )
+        fontScale = Math.min(
+          fontScale,
+          Math.max(0.55, contentWidth / glyphWidth),
+        );
+      if (needed > capturedLines)
+        fontScale = Math.max(0.55, capturedLines / needed);
+      // Large display type: even when estimated lines match, the
+      // real Figma metric added a line and overlapped the next
+      // block (hero/contact titles). A small shrink keeps the
+      // captured line count without changing the layout boxes.
+      if (fontPx >= 32) fontScale = Math.min(fontScale, 0.92);
+    }
+  }
+  return {
+    size,
+    contentWidth,
+    contentHeight,
+    fontPx,
+    glyphWidth,
+    singleLine,
+    autoWidth,
+    fontScale,
+  };
 }
 
 function emitTextFields(
@@ -3919,7 +4007,10 @@ function emitTextFields(
     : (node.text ?? "").replaceAll("\0", "");
   if (editorViewport && !joined) {
     const linePx = recognized === "monaco" ? 21 : 18;
-    const maxLines = Math.max(1, Math.floor(metrics.size.height / linePx));
+    const maxLines =
+      metrics.size.height > 0 && metrics.size.width > 0
+        ? Math.max(1, Math.floor(metrics.size.height / linePx))
+        : 0;
     // Folga de glifo: 0,6em exato deixava 1,8px numa caixa de
     // 384px e fallback de símbolo (—, ⇄) quebrava a linha sobre
     // o painel seguinte. Respiro lateral + avanço conservador.
@@ -3936,6 +4027,7 @@ function emitTextFields(
     font.style = figmaFontStyle(font.family, font.style);
     font.size = 13;
   }
+  if (!editorViewport) font.size *= metrics.fontScale;
   // Linha capturada que a métrica estimada da fonte emitida não
   // comporta na largura da caixa (caption medida em fallback,
   // emitida em Inter; h1 com span colorido cuja quebra implícita
@@ -3950,7 +4042,7 @@ function emitTextFields(
     const capturedSegments = characters.split("\n").length;
     const capturedLines = Math.max(
       1,
-      Math.round(metrics.size.height / lineHeightOf(node)),
+      Math.round(metrics.contentHeight / lineHeightOf(node)),
     );
     const wordMatches = [...characters.matchAll(/\S+/g)];
     const singleSeparators = wordMatches.every((match, index) => {
@@ -3997,7 +4089,7 @@ function emitTextFields(
         ...characters.split("\n").map((segment) => widthOf(segment)),
       );
       const excessBreaks = capturedSegments > capturedLines;
-      if (currentMax > metrics.size.width * 1.02 || excessBreaks) {
+      if (currentMax > metrics.contentWidth || excessBreaks) {
         // Partição em exatamente capturedLines linhas minimizando
         // a linha mais larga estimada (DP sobre as palavras).
         type Partition = { maxWidth: number; breaks: number[] };
@@ -4036,12 +4128,11 @@ function emitTextFields(
         const fitsBox =
           best !== null &&
           best !== undefined &&
-          best.maxWidth <= metrics.size.width * 1.02;
+          best.maxWidth <= metrics.contentWidth;
         if (
           best &&
           (fitsBox ||
-            (currentMax > metrics.size.width * 1.02 &&
-              best.maxWidth < currentMax))
+            (currentMax > metrics.contentWidth && best.maxWidth < currentMax))
         ) {
           const breakWords = new Set(best.breaks);
           const chars = [...characters];
@@ -4064,10 +4155,12 @@ function emitTextFields(
     : declaredLineHeight !== null && declaredLineHeight > 0
       ? declaredLineHeight < 4
         ? { value: declaredLineHeight * 100, units: "PERCENT" }
-        : { value: declaredLineHeight, units: "PIXELS" }
+        : { value: declaredLineHeight * metrics.fontScale, units: "PIXELS" }
       : { value: 140, units: "PERCENT" };
   fields.letterSpacing = {
-    value: px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0,
+    value:
+      (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
+      metrics.fontScale,
     units: "PIXELS",
   };
   const alignment = node.styles["text-align"];
@@ -4138,7 +4231,7 @@ function emitTextFields(
         colorKey(runColor ?? {}) === colorKey(paints.currentColor ?? {}) &&
         runFont.family === font.family &&
         runFont.style === font.style &&
-        runFont.size === font.size;
+        runFont.size * metrics.fontScale === font.size;
       if (sameAsBase) continue;
       const key = `${colorKey(runColor ?? {})}|${runFont.family}|${runFont.style}|${runFont.size}`;
       let styleId = seen.get(key);
@@ -4153,7 +4246,7 @@ function emitTextFields(
             style: runFont.style,
             postscript: "",
           },
-          fontSize: runFont.size,
+          fontSize: runFont.size * metrics.fontScale,
         });
       }
       for (let i = start; i < end; i++) ids[i] = styleId;
@@ -4660,7 +4753,9 @@ function wrapTextNode(
   const textY =
     padTop +
     (verticalCenter &&
-    (metrics.singleLine || metrics.glyphWidth <= contentWidth * 1.2)
+    (metrics.singleLine ||
+      contentHeight <= lineHeightPx * 2.4 ||
+      metrics.glyphWidth * metrics.fontScale <= contentWidth * 1.2)
       ? Math.max(0, (contentHeight - lineHeightPx) / 2)
       : 0);
   fields.parentIndex = {
@@ -4676,7 +4771,14 @@ function wrapTextNode(
     m12: textY,
   };
   fields.size = {
-    x: clampFinite(Math.max(1, size.width - padLeft - padRight), 1),
+    x: clampFinite(
+      Math.max(
+        1,
+        size.width - padLeft - padRight,
+        metrics.singleLine ? metrics.glyphWidth * metrics.fontScale + 6 : 1,
+      ),
+      1,
+    ),
     y: clampFinite(Math.max(1, size.height - padTop - padBottom), 1),
   };
   // O inset encolhe a caixa do texto pelo padding: rótulo de uma
@@ -4686,7 +4788,8 @@ function wrapTextNode(
     metrics.singleLine ||
     contentHeight <= lineHeightPx * 1.6 ||
     ((verticalCenter || horizontalCenter) &&
-      metrics.glyphWidth <= contentWidth * 1.2)
+      (contentHeight <= lineHeightPx * 2.4 ||
+        metrics.glyphWidth * metrics.fontScale <= contentWidth * 1.2))
   )
     fields.textAutoResize = "WIDTH_AND_HEIGHT";
   fields.strokePaints = [];
