@@ -108,6 +108,7 @@ const heroDots = () =>
         "radial-gradient(color-mix(in srgb, rgb(228, 228, 231) 16%, transparent) 0.65px, transparent 0.65px)",
       "background-size": "24px 24px",
       opacity: "0.35",
+      "mask-image": "linear-gradient(to bottom, black, transparent 76%)",
     },
   });
 
@@ -134,6 +135,7 @@ describe("fig pattern", () => {
     expect(CSS_PROPERTIES).toContain("background-size");
     expect(CSS_PROPERTIES).toContain("background-position");
     expect(CSS_PROPERTIES).toContain("background-repeat");
+    expect(CSS_PROPERTIES).toContain("mask-image");
   });
 
   test("grade vira background-pattern com os pontos, pai sem gradiente esticado", () => {
@@ -164,6 +166,59 @@ describe("fig pattern", () => {
         paint.type.startsWith("GRADIENT"),
       ),
     ).toBe(false);
+  });
+
+  test("mask-image do hero vira fade GRADIENT_LINEAR nos pontos", () => {
+    const mensagem = decode(bundleWith(rootWith()));
+    const pontos = patternChildOf(mensagem, "div.pontos");
+    expect(pontos).toBeDefined();
+    const paint = pontos.fillPaints[0];
+    expect(paint.type).toBe("GRADIENT_LINEAR");
+    // Topo com o alfa do ponto (color-mix 16%), some em 76% e
+    // continua transparente até o fim da caixa.
+    expect(paint.stops[0].position).toBe(0);
+    expect(paint.stops[0].color.a).toBeCloseTo(0.16, 2);
+    expect(paint.stops[1].position).toBeCloseTo(0.76, 2);
+    expect(paint.stops[1].color.a).toBe(0);
+    expect(paint.stops.at(-1).position).toBe(1);
+    expect(paint.stops.at(-1).color.a).toBe(0);
+    // Sem máscara (grafo) o fill segue sólido.
+    const grafo = patternChildOf(mensagem, "div.grafo");
+    expect(grafo.fillPaints[0].type).toBe("SOLID");
+  });
+
+  test("auditor reprova fade da máscara removido dos pontos", () => {
+    const root = rootWith();
+    const mensagem = decode(bundleWith(root));
+    const graph = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 800, height: 600 },
+          root,
+        },
+      ],
+      components: [],
+      entities: [],
+    };
+    const ok = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(ok.findings.filter((f) => f.field === "fig.pattern")).toHaveLength(
+      0,
+    );
+    for (const node of mensagem.nodeChanges) {
+      if (node.name === "background-pattern")
+        node.fillPaints = [
+          {
+            type: "SOLID",
+            color: { r: 1, g: 1, b: 1, a: 1 },
+            opacity: 0.16,
+            visible: true,
+            blendMode: "NORMAL",
+          },
+        ];
+    }
+    const mutated = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(mutated.findings.some((f) => f.field === "fig.pattern")).toBe(true);
   });
 
   test("brilho radial sem background-size continua gradiente", () => {

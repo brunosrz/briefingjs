@@ -611,6 +611,23 @@ const px = measure;
 // Gradiente CSS -> Paint GRADIENT_* (paradas + transform)
 // ---------------------------------------------------------------------
 
+/** Transform do GRADIENT_LINEAR pro angulo CSS (0 = to top,
+ *  180 = to bottom): u ao longo da direcao, v perpendicular
+ *  (conferido no .fig real: to top = [[0,-1,1],[1,0,0]]). */
+function linearGradientTransform(angle: number): FigTransform {
+  const radians = (angle * Math.PI) / 180;
+  const dx = Math.sin(radians);
+  const dy = -Math.cos(radians);
+  return {
+    m00: dx,
+    m01: dy,
+    m02: 0.5 - 0.5 * (dx + dy),
+    m10: -dy,
+    m11: dx,
+    m12: 0.5 - 0.5 * (-dy + dx),
+  };
+}
+
 interface GradientStop {
   color: Rgba;
   raw: string;
@@ -702,19 +719,7 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   }
   let transform: FigTransform;
   if (kind === "linear") {
-    const radians = (angle * Math.PI) / 180;
-    const dx = Math.sin(radians);
-    const dy = -Math.cos(radians);
-    // u ao longo da direção, v perpendicular (conferido no .fig
-    // real: to top = [[0,-1,1],[1,0,0]]).
-    transform = {
-      m00: dx,
-      m01: dy,
-      m02: 0.5 - 0.5 * (dx + dy),
-      m10: -dy,
-      m11: dx,
-      m12: 0.5 - 0.5 * (-dy + dx),
-    };
+    transform = linearGradientTransform(angle);
   } else {
     transform = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
   }
@@ -753,8 +758,17 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
  *  (stride inteiro) em vez de explodir o blob de geometria. */
 export const MAX_PATTERN_DOTS = 5000;
 
+/** Fade do mask-image linear sobre a grade: paradas de alfa
+ *  (0..1) ao longo do angulo CSS; o fill dos pontos vira
+ *  GRADIENT_LINEAR com a cor do ponto multiplicada pelo alfa. */
+export interface PatternMaskFade {
+  angle: number;
+  stops: { position: number; alpha: number }[];
+}
+
 export interface BackgroundPattern {
   color: Rgba;
+  maskFade: PatternMaskFade | null;
   dotRadius: number;
   stepX: number;
   stepY: number;
@@ -780,6 +794,103 @@ function patternAxisOffset(
     return Number.isFinite(pct) ? ((box - step) * pct) / 100 : null;
   }
   return px(word);
+}
+
+function patternMaskFadeOf(
+  ctx: EmitContext,
+  styles: Record<string, string>,
+  size: Size,
+): PatternMaskFade | null {
+  const raw = styles["mask-image"] ?? styles["-webkit-mask-image"];
+  if (!raw) return null;
+  const layers = splitTopLevel(raw).filter((layer) => layer.trim());
+  if (layers.length !== 1) return null;
+  const layer = (layers[0] ?? "").trim();
+  if (!/^linear-gradient\(/i.test(layer)) return null;
+  const open = layer.indexOf("(");
+  let depth = 1;
+  let cursor = open + 1;
+  while (cursor < layer.length && depth > 0) {
+    if (layer[cursor] === "(") depth++;
+    else if (layer[cursor] === ")") depth--;
+    cursor++;
+  }
+  const parts = splitTopLevel(layer.slice(open + 1, cursor - 1));
+  let angle = 180;
+  let stopIndex = 0;
+  const head = (parts[0] ?? "").trim().toLowerCase();
+  const angleMatch = head.match(/^(-?[\d.]+)deg$/);
+  const directionMatch = head.match(
+    /^to\s+(top|bottom|left|right)(?:\s+(top|bottom|left|right))?$/,
+  );
+  if (angleMatch) {
+    angle = Number(angleMatch[1]);
+    stopIndex = 1;
+  } else if (directionMatch) {
+    const words = [directionMatch[1], directionMatch[2]];
+    const vertical = words.find((w) => w === "top" || w === "bottom");
+    const horizontal = words.find((w) => w === "left" || w === "right");
+    const dx = horizontal === "right" ? 1 : horizontal === "left" ? -1 : 0;
+    const dy = vertical === "bottom" ? 1 : vertical === "top" ? -1 : 0;
+    angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    stopIndex = 1;
+  }
+  const rawStops = parts.slice(stopIndex);
+  if (rawStops.length < 2) return null;
+  // Comprimento da linha do gradiente CSS na caixa.
+  const radians = (angle * Math.PI) / 180;
+  const lineLength =
+    Math.abs(size.width * Math.sin(radians)) +
+    Math.abs(size.height * Math.cos(radians));
+  const stops: { position: number | null; alpha: number }[] = [];
+  for (const rawStop of rawStops) {
+    const match = rawStop
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+(-?[\d.]+)(%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
+      );
+    if (!match?.[1]) return null;
+    const color = styleColor(ctx, match[1].trim());
+    if (!color) return null;
+    const position =
+      match[2] === undefined
+        ? null
+        : match[3] === "%"
+          ? Number(match[2]) / 100
+          : lineLength > 0
+            ? (Number(match[2]) * (match[3] === "px" ? 1 : 16)) / lineLength
+            : null;
+    stops.push({ position, alpha: color.a });
+  }
+  const firstStop = stops[0];
+  if (firstStop && firstStop.position === null) firstStop.position = 0;
+  const lastStop = stops.at(-1);
+  if (lastStop && lastStop.position === null) lastStop.position = 1;
+  for (let i = 0; i < stops.length; i++) {
+    if (stops[i]?.position !== null) continue;
+    let end = i;
+    while (end < stops.length && stops[end]?.position === null) end++;
+    const from = stops[i - 1]?.position ?? 0;
+    const to = stops[end]?.position ?? 1;
+    for (let k = i; k < end; k++) {
+      const stop = stops[k];
+      if (stop)
+        stop.position = from + ((to - from) * (k - i + 1)) / (end - i + 1);
+    }
+  }
+  const resolved = stops.map((stop) => ({
+    position: Math.min(1, Math.max(0, stop.position ?? 0)),
+    alpha: Math.min(1, Math.max(0, stop.alpha)),
+  }));
+  // Mascara sem fade (alfa cheio em tudo) nao muda o fill.
+  if (resolved.every((stop) => stop.alpha >= 1)) return null;
+  const first = resolved[0];
+  if (first && first.position > 0)
+    resolved.unshift({ position: 0, alpha: first.alpha });
+  const last = resolved.at(-1);
+  if (last && last.position < 1)
+    resolved.push({ position: 1, alpha: last.alpha });
+  return { angle, stops: resolved };
 }
 
 export function backgroundPatternOf(
@@ -903,6 +1014,7 @@ export function backgroundPatternOf(
   if (offsetX === null || offsetY === null) return null;
   return {
     color: first.color,
+    maskFade: patternMaskFadeOf(ctx, styles, size),
     dotRadius,
     stepX,
     stepY,
@@ -4805,8 +4917,36 @@ function emitBackgroundPattern(
     !node.hidden,
   );
   // Cor literal capturada, sem colorVar: o sintético não carrega
-  // âncora de mode própria e a cor já é a do tema da tela.
-  fields.fillPaints = [solidPaint(pattern.color)];
+  // âncora de mode própria e a cor já é a do tema da tela. Com
+  // mask-image linear (fade do hero) o fill vira GRADIENT_LINEAR:
+  // mesma cor do ponto, alfa multiplicado pelo alfa da mascara
+  // em cada parada — sem isso os pontos descem com forca
+  // constante onde o site ja apagou a grade.
+  fields.fillPaints = pattern.maskFade
+    ? [
+        {
+          type: "GRADIENT_LINEAR",
+          opacity: 1,
+          visible: true,
+          blendMode: "NORMAL",
+          stops: pattern.maskFade.stops.map((stop) => ({
+            color: {
+              ...pattern.color,
+              a: pattern.color.a * stop.alpha,
+            },
+            position: stop.position,
+          })),
+          stopsVar: pattern.maskFade.stops.map((stop) => ({
+            color: {
+              ...pattern.color,
+              a: pattern.color.a * stop.alpha,
+            },
+            position: stop.position,
+          })),
+          transform: linearGradientTransform(pattern.maskFade.angle),
+        },
+      ]
+    : [solidPaint(pattern.color)];
   fields.strokePaints = [];
   fields.fillGeometry = [
     {

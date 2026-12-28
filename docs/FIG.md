@@ -188,9 +188,13 @@ interna, não importação fiel no Figma.
   acima disso) e o pai fica só com o fundo sólido, sem o
   `GRADIENT_RADIAL` esticado que a grade virava; gate
   `fig.pattern` no auditor confere presença/contagem e reprova
-  grade removida ou pai com gradiente esticado. Camadas
-  múltiplas de fundo e `mask-image` sobre a grade (fade do hero)
-  seguem sem tratamento próprio. Provado por teste sintético e
+  grade removida ou pai com gradiente esticado. O fade
+  `mask-image: linear-gradient(to bottom, black, transparent 76%)`
+  do hero vira `GRADIENT_LINEAR` no fill dos pontos (cor do ponto
+  com alfa multiplicado pelo alfa da máscara em cada parada) e o
+  gate reprova fade removido; camadas múltiplas de fundo e
+  máscara fora da grade seguem sem tratamento próprio. Provado
+  por teste sintético e
   mutação; reimportação no Figma real desta emissão segue
   pendente (login/equipe Vectora).
 - Tracejado (`stroke-dasharray` das arestas do grafo, border
