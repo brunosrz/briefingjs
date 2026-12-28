@@ -84,11 +84,12 @@ describe("text runs", () => {
     const texts = textNodes(bundleWith(root));
     expect(texts).toHaveLength(1);
     const [title] = texts;
-    // Span azul começa na linha seguinte capturada: \n explícito,
-    // senão o Figma requebra com a métrica dele e inventa linha
-    // sobre o parágrafo seguinte.
+    // Quebras capturadas (345px ÷ 86px = 4 linhas) explícitas:
+    // sem elas o Figma requebra com a métrica dele e inventa
+    // linha sobre o parágrafo seguinte. Espaço↔\n preserva os
+    // offsets dos runs coloridos.
     expect(title.textData.characters).toBe(
-      "Transformo ideias complexas em\nsoftware útil.",
+      "Transformo\nideias\ncomplexas em\nsoftware útil.",
     );
     expect(title.textAutoResize).toBe("HEIGHT");
     const ids = title.textData.characterStyleIDs;

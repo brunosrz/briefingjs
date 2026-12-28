@@ -3938,50 +3938,103 @@ function emitTextFields(
   }
   // Linha capturada que a métrica estimada da fonte emitida não
   // comporta na largura da caixa (caption medida em fallback,
-  // emitida em Inter): rebalanceia as palavras nas mesmas linhas
-  // capturadas, senão o Figma inventa linha extra sobre o bloco
-  // seguinte. Só texto de um run — run colorido mantém a quebra.
-  if (
-    !joined &&
-    !editorViewport &&
-    !metrics.autoWidth &&
-    characters.includes("\n")
-  ) {
-    const capturedLines = characters.split("\n").length;
-    const segments = characters.split("\n");
-    const tracking =
-      px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0;
-    const widthOf = (value: string) =>
-      estimateTextWidthPx(value, font.size, tracking, font.family, font.style);
-    const overflows = segments.some(
-      (segment) => widthOf(segment) > metrics.size.width * 1.02,
+  // emitida em Inter; h1 com span colorido cuja quebra implícita
+  // não virou \n): rebalanceia as palavras nas linhas capturadas
+  // (altura ÷ line-height), senão o Figma inventa linha extra
+  // sobre o bloco seguinte. Trocar espaço↔\n preserva o
+  // comprimento e os offsets dos runs coloridos.
+  if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
+    const capturedLines = Math.max(
+      characters.split("\n").length,
+      Math.round(metrics.size.height / lineHeightOf(node)),
     );
-    if (overflows && capturedLines >= 2) {
-      const words = characters.split(/\s+/).filter(Boolean);
-      const totalWidth = words.reduce((sum, word) => sum + widthOf(word), 0);
-      const target = totalWidth / capturedLines;
-      const lines: string[] = [];
-      let current: string[] = [];
-      let currentWidth = 0;
-      words.forEach((word, index) => {
-        const wordWidth = widthOf(word);
-        const remainingWords = words.length - index;
-        const remainingLines = capturedLines - lines.length;
-        if (
-          current.length &&
-          lines.length < capturedLines - 1 &&
-          currentWidth + wordWidth > target &&
-          remainingWords >= remainingLines
-        ) {
-          lines.push(current.join(" "));
-          current = [];
-          currentWidth = 0;
+    const wordMatches = [...characters.matchAll(/\S+/g)];
+    const singleSeparators = wordMatches.every((match, index) => {
+      const start = match.index;
+      if (index === 0) return start === 0;
+      const previous = wordMatches[index - 1];
+      if (!previous) return false;
+      const separatorAt = previous.index + previous[0].length;
+      return (
+        start === separatorAt + 1 &&
+        (characters[separatorAt] === " " || characters[separatorAt] === "\n")
+      );
+    });
+    const lastWord = wordMatches.at(-1);
+    const endsAtWord =
+      lastWord !== undefined &&
+      lastWord.index + lastWord[0].length === characters.length;
+    if (
+      singleSeparators &&
+      endsAtWord &&
+      capturedLines >= 2 &&
+      wordMatches.length >= capturedLines
+    ) {
+      const tracking =
+        px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0;
+      const widthOf = (value: string) =>
+        estimateTextWidthPx(
+          value,
+          font.size,
+          tracking,
+          font.family,
+          font.style,
+        );
+      const wordWidths = wordMatches.map((match) => widthOf(match[0]));
+      const spaceWidth = widthOf(" ");
+      const prefixWidths = [0];
+      for (const wordWidth of wordWidths)
+        prefixWidths.push((prefixWidths.at(-1) ?? 0) + wordWidth);
+      const segmentWidth = (from: number, to: number): number =>
+        (prefixWidths[to] ?? 0) -
+        (prefixWidths[from] ?? 0) +
+        spaceWidth * Math.max(0, to - from - 1);
+      const currentMax = Math.max(
+        ...characters.split("\n").map((segment) => widthOf(segment)),
+      );
+      if (currentMax > metrics.size.width * 1.02) {
+        // Partição em exatamente capturedLines linhas minimizando
+        // a linha mais larga estimada (DP sobre as palavras).
+        type Partition = { maxWidth: number; breaks: number[] };
+        let partitions: (Partition | null)[] = wordMatches.map(
+          (_match, index) => (index === 0 ? { maxWidth: 0, breaks: [] } : null),
+        );
+        partitions.push(null);
+        for (let line = 0; line < capturedLines; line++) {
+          const next: (Partition | null)[] = wordMatches.map(() => null);
+          next.push(null);
+          for (let from = 0; from < wordMatches.length; from++) {
+            const base = partitions[from];
+            if (!base) continue;
+            const remainingLines = capturedLines - line - 1;
+            for (
+              let to = from + 1;
+              to <= wordMatches.length - remainingLines;
+              to++
+            ) {
+              const candidate: Partition = {
+                maxWidth: Math.max(base.maxWidth, segmentWidth(from, to)),
+                breaks:
+                  to < wordMatches.length ? [...base.breaks, to] : base.breaks,
+              };
+              const existing = next[to];
+              if (!existing || candidate.maxWidth < existing.maxWidth)
+                next[to] = candidate;
+            }
+          }
+          partitions = next;
         }
-        current.push(word);
-        currentWidth += wordWidth;
-      });
-      if (current.length) lines.push(current.join(" "));
-      if (lines.length <= capturedLines) characters = lines.join("\n");
+        const best = partitions[wordMatches.length];
+        if (best && best.maxWidth < currentMax) {
+          const breakWords = new Set(best.breaks);
+          const chars = [...characters];
+          wordMatches.forEach((match, index) => {
+            if (index === 0) return;
+            chars[match.index - 1] = breakWords.has(index) ? "\n" : " ";
+          });
+          characters = chars.join("");
+        }
+      }
     }
   }
   fields.fontName = { family: font.family, style: font.style, postscript: "" };
