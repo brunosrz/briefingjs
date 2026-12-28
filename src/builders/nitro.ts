@@ -1953,8 +1953,19 @@ function scriptExtrator(): string {
       };
       checar(cs.clipPath, "clip-path", "clip-path");
       checar(cs.maskImage || cs.webkitMaskImage, "mask", "mask");
-      checar(cs.filter, "filter", "filter");
-      checar(cs.backdropFilter, "filter", "backdrop-filter");
+      // Blur puro tem equivalente fiel no .fig (BACKGROUND/
+      // FOREGROUND_BLUR, gate fig.effects): capturado, não
+      // aproximado. Outra função de filter segue limitação.
+      const checarBlur = (value, label) => {
+        if (!value || value === "none" || value === "normal") return;
+        if (/^blur([d.]+(px|rem|em)?)$/.test(value.trim())) {
+          register(path, tag, "filter", "capturado",
+            label + " (" + value.slice(0, 80) + ") vira effect de blur no .fig");
+          marcas.push("filter:capturado");
+        } else checar(value, "filter", label);
+      };
+      checarBlur(cs.filter, "filter");
+      checarBlur(cs.backdropFilter, "backdrop-filter");
       checar(cs.mixBlendMode, "blend", "mix-blend-mode");
       checar(cs.backgroundBlendMode, "blend", "background-blend-mode");
       if (marcas.length) {

@@ -62,6 +62,21 @@ export interface FigPaint {
   [field: string]: FigValue;
 }
 
+export type FigEffectType =
+  "INNER_SHADOW" | "DROP_SHADOW" | "FOREGROUND_BLUR" | "BACKGROUND_BLUR";
+
+export interface FigEffect {
+  type: FigEffectType;
+  color?: FigColor;
+  offset?: FigVector;
+  radius?: number;
+  visible?: boolean;
+  blendMode?: string;
+  spread?: number;
+  showShadowBehindNode?: boolean;
+  [field: string]: FigValue;
+}
+
 export interface FigFontName {
   family: string;
   style: string;
@@ -83,6 +98,7 @@ export interface FigNodeChange {
   transform?: FigTransform;
   fillPaints?: FigPaint[];
   strokePaints?: FigPaint[];
+  effects?: FigEffect[];
   fontName?: FigFontName;
   textData?: FigRecord;
   symbolData?: FigRecord;
