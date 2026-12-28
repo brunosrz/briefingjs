@@ -310,6 +310,22 @@ describe("substituição nomeada de painel no comparador estrutural", () => {
     const textFinding = named.findings.find((f) => f.field === "fig.text");
     expect(textFinding?.severity).toBe("limitation");
     expect(textFinding?.message).toContain("substitu");
+    // Emissao real: so a variante inicial (tab=editor) e conferida
+    // contra o modelo, e ela contem TODOS os paineis (ocultos
+    // exceto o dela). O painel substituido do grafo mora dentro
+    // do clone tab=editor — vetar pela variante fazia os 9
+    // texto/nome do lab html reprovarem mesmo nomeados. A
+    // identidade e o painel nomeado (data-painel), nao a variante
+    // que contem o clone conferido.
+    const editorVariant = nodes.map((node) =>
+      node.name === "tab=grafo" ? { ...node, name: "tab=editor" } : node,
+    );
+    const inEditor = buildFigNodeMap(editorVariant, {}, reference, undefined, {
+      substitutedPanels: ["grafo"],
+    });
+    expect(
+      inEditor.findings.find((f) => f.field === "fig.text")?.severity,
+    ).toBe("limitation");
     const unnamed = buildFigNodeMap(nodes, {}, reference);
     expect(unnamed.findings.find((f) => f.field === "fig.text")?.severity).toBe(
       "fail",
@@ -322,5 +338,193 @@ describe("substituição nomeada de painel no comparador estrutural", () => {
     expect(
       wrongTab.findings.find((f) => f.field === "fig.text")?.severity,
     ).toBe("fail");
+  });
+});
+
+describe("delta intencional tipado de altura uniforme no comparador", () => {
+  // Cascata real do GHA (lab html, wide): variante uniforme faz a
+  // instancia Playground 828 -> 1060 (+232), empurra Contato e
+  // descendentes +232 e estica main/body/frame +232. O comparador
+  // cobrava o reference puro e reprovava a cascata inteira
+  // (74 tanstack / 77 html). Delta tipado declarado pela emissao
+  // (como substitutedPanels) muda o expected SO na cascata
+  // estrutural: instancia e ancestrais ganham altura, irmaos
+  // abaixo e descendentes ganham y. Delta errado, ausente ou de
+  // outro breakpoint reprova igual — gate nao afrouxa.
+  const figNode = (guid, type, name, parentGuid, extra = {}) => ({
+    guid,
+    type,
+    name,
+    parentGuid,
+    position: "!",
+    width: 100,
+    height: 20,
+    x: 0,
+    y: 0,
+    visible: true,
+    clipsContent: false,
+    stackMode: null,
+    text: null,
+    fontFamily: null,
+    fontStyle: null,
+    runFontFamilies: [],
+    runFonts: [],
+    fontSize: null,
+    lineHeightPx: null,
+    letterSpacingPx: null,
+    fillGeometry: [],
+    strokeGeometry: [],
+    raw: {},
+    ...extra,
+  });
+  const captureNode = (tag, extra = {}) => ({
+    tag,
+    classes: [],
+    styles: {},
+    children: [],
+    ...extra,
+  });
+  const reference = {
+    screens: [
+      {
+        route: "/",
+        size: { name: "wide·dark·pt-BR", width: 1440, height: 900 },
+        root: captureNode("body", {
+          classes: ["underline-links"],
+          rect: { x: 0, y: 0, width: 1440, height: 5407 },
+          children: [
+            captureNode("main", {
+              id: "inicio",
+              rect: { x: 0, y: 0, width: 1440, height: 5263 },
+              children: [
+                captureNode("section", {
+                  classes: ["hero"],
+                  rect: { x: 0, y: 0, width: 1440, height: 1000 },
+                }),
+                captureNode("section", {
+                  id: "playground",
+                  classes: ["playground"],
+                  component: { name: "Playground" },
+                  rect: { x: 32, y: 1000, width: 1376, height: 828 },
+                }),
+                captureNode("section", {
+                  classes: ["contato"],
+                  rect: { x: 0, y: 4464, width: 1440, height: 600 },
+                  children: [
+                    captureNode("p", {
+                      classes: ["eyebrow"],
+                      text: "contato",
+                      rect: { x: 32, y: 4526, width: 100, height: 20 },
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            captureNode("footer", {
+              classes: ["rodape"],
+              rect: { x: 0, y: 5263, width: 1440, height: 144 },
+            }),
+          ],
+        }),
+      },
+    ],
+  };
+  const figTree = (heroShift = 0) => [
+    figNode("1:1", "CANVAS", "briefingjs", null),
+    figNode("1:2", "FRAME", "/ pc", "1:1", { width: 1440, height: 5639 }),
+    figNode("1:3", "FRAME", "body.underline-links", "1:2", {
+      width: 1440,
+      height: 5639,
+    }),
+    figNode("1:4", "FRAME", "main#inicio", "1:3", {
+      width: 1440,
+      height: 5495,
+    }),
+    figNode("1:5", "FRAME", "section.hero", "1:4", {
+      position: "!",
+      width: 1440,
+      height: 1000,
+      y: heroShift,
+    }),
+    figNode("1:6", "INSTANCE", "Playground", "1:4", {
+      position: '"',
+      x: 32,
+      y: 1000,
+      width: 1376,
+      height: 1060,
+    }),
+    figNode("1:7", "FRAME", "section.contato", "1:4", {
+      position: "#",
+      y: 4696,
+      width: 1440,
+      height: 600,
+    }),
+    figNode("1:8", "TEXT", "p.eyebrow", "1:7", {
+      x: 32,
+      y: 62,
+      width: 100,
+      height: 20,
+      text: "contato",
+    }),
+    figNode("1:9", "FRAME", "footer.rodape", "1:3", {
+      position: '"',
+      y: 5495,
+      width: 1440,
+      height: 144,
+    }),
+  ];
+  const geometryFails = (result) =>
+    result.findings.filter(
+      (f) =>
+        f.severity === "fail" &&
+        (f.field === "fig.size.height" || f.field === "fig.rect.y"),
+    );
+  const delta = (deltaPx, breakpoint = "pc") => [
+    {
+      kind: "uniform-variant-height",
+      componentName: "Playground",
+      breakpoint,
+      deltaPx,
+    },
+  ];
+
+  test("delta exato: cascata confere contra reference+delta", async () => {
+    const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
+    const result = buildFigNodeMap(figTree(), {}, reference, undefined, {
+      intentionalDeltas: delta(232),
+    });
+    expect(geometryFails(result)).toEqual([]);
+  });
+
+  test("negativo: sem delta, delta errado e breakpoint errado reprovam", async () => {
+    const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
+    for (const opts of [
+      {},
+      { intentionalDeltas: delta(100) },
+      { intentionalDeltas: delta(232, "mobile") },
+      {
+        intentionalDeltas: [
+          {
+            kind: "uniform-variant-height",
+            componentName: "Outro",
+            breakpoint: "pc",
+            deltaPx: 232,
+          },
+        ],
+      },
+    ]) {
+      const result = buildFigNodeMap(figTree(), {}, reference, undefined, opts);
+      expect(geometryFails(result).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("negativo: no antes do Playground nao ganha o delta", async () => {
+    const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
+    const result = buildFigNodeMap(figTree(232), {}, reference, undefined, {
+      intentionalDeltas: delta(232),
+    });
+    expect(
+      geometryFails(result).some((f) => f.nodeName === "section.hero"),
+    ).toBe(true);
   });
 });

@@ -279,11 +279,30 @@ export interface BundleSiteInput {
  * byte nenhum e devolve as falhas nomeadas com as limitacoes da
  * ponte; verde devolve os bytes do briefingjs.fig.
  */
+/**
+ * Delta geometrico intencional da emissao contra o reference,
+ * dado tipado pro comparador (como substitutedPanels): a altura
+ * uniforme das variantes faz a instancia assumir a altura da
+ * variante mais alta e empurrar a pagina do frame; o comparador
+ * confere a cascata contra reference+delta exato, nunca afrouxa
+ * a tolerancia. Delta errado/ausente reprova igual.
+ */
+export interface UniformVariantHeightDelta {
+  kind: "uniform-variant-height";
+  componentName: string;
+  breakpoint: PageBreakpoint;
+  deltaPx: number;
+}
+
+export type IntentionalGeometryDelta = UniformVariantHeightDelta;
+
 export interface BundleFigResult {
   ok: boolean;
   bytes?: Uint8Array;
   limitations: string[];
   /** Abas com painel da tela de estado: dado tipado, sem regex. */
   substitutedPanels: string[];
+  /** Deltas geometricos intencionais por frame: dado tipado. */
+  intentionalDeltas: IntentionalGeometryDelta[];
   failures: PlanFailure[];
 }

@@ -22,7 +22,9 @@ import type { CaptureBundle } from "../core/model.js";
 import type {
   BundleFigResult,
   GenerationPlan,
+  IntentionalGeometryDelta,
   Interaction,
+  PageBreakpoint,
   PlanComponent,
   VariableCollection,
 } from "../vtypes/components-first.js";
@@ -1401,8 +1403,9 @@ function guidKeyOf(guid: Guid): string {
 function mergePlanMechanics(
   message: { nodeChanges?: FigNodeChange[] },
   plan: GenerationPlan,
-): string[] {
+): { limitations: string[]; intentionalDeltas: IntentionalGeometryDelta[] } {
   const limitations: string[] = [];
+  const intentionalDeltas: IntentionalGeometryDelta[] = [];
   const nodes = (message.nodeChanges ?? []) as NodeRecord[];
   let nextLocal =
     Math.max(0, ...nodes.map((node) => (node.guid as Guid).localID ?? 0)) + 1;
@@ -2258,6 +2261,33 @@ function mergePlanMechanics(
           if (!size) continue;
           const delta = uniformVariantHeight - size.y;
           if (delta <= 0) continue;
+          // Delta intencional declarado tipado pro comparador:
+          // sem ele o gate fig-decodificado cobra o reference
+          // puro e reprova a cascata inteira (instancia,
+          // ancestrais e conteudo empurrado). Frame = ancestral
+          // direto da pagina; breakpoint e o sufixo do nome dele.
+          {
+            let frame: NodeRecord | undefined = instance;
+            while (frame) {
+              const parent = parentOf(frame);
+              if (!parent || parent.type === "CANVAS") break;
+              frame = parent;
+            }
+            const breakpoint = String(frame?.name ?? "").match(
+              / (mobile|tablet|pc)$/,
+            )?.[1] as PageBreakpoint | undefined;
+            if (breakpoint)
+              intentionalDeltas.push({
+                kind: "uniform-variant-height",
+                componentName: "Playground",
+                breakpoint,
+                deltaPx: delta,
+              });
+            else
+              limitations.push(
+                `Playground: instancia com delta de altura uniforme ${Math.round(delta)}px fora de frame mobile/tablet/pc (${String(frame?.name ?? "?")}): delta nao declarado, comparador cobra o reference puro`,
+              );
+          }
           instance.size = { x: size.x, y: uniformVariantHeight };
           let current: NodeRecord | undefined = instance;
           while (current) {
@@ -2542,7 +2572,7 @@ function mergePlanMechanics(
   // (hotspots incluidos), como a instancia nativa carrega.
   stampComponentVersions(nodes);
   applyDerivedSymbolData(nodes);
-  return limitations;
+  return { limitations, intentionalDeltas };
 }
 
 /**
@@ -2573,7 +2603,13 @@ export function generateBundleFig(
     (failure) => !(failure.gate === "interaction.missing" && timingLimitation),
   );
   if (failures.length > 0) {
-    return { ok: false, limitations, substitutedPanels: [], failures };
+    return {
+      ok: false,
+      limitations,
+      substitutedPanels: [],
+      intentionalDeltas: [],
+      failures,
+    };
   }
   // Emissor UNIFICADO: conteudo fiel da pagina unica com a
   // mecanica do plano fundida na mesma mensagem (variantes do
@@ -2590,8 +2626,13 @@ export function generateBundleFig(
       real.images,
       "briefingjs",
     ),
-    limitations: [...limitations, ...real.limitations, ...mechanics],
+    limitations: [
+      ...limitations,
+      ...real.limitations,
+      ...mechanics.limitations,
+    ],
     substitutedPanels: real.substitutedPanels,
+    intentionalDeltas: mechanics.intentionalDeltas,
     failures: [],
   };
 }

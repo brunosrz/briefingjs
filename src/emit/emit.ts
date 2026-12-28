@@ -45,6 +45,7 @@ import {
   scanArtifacts,
 } from "../core/security.js";
 import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   type FigNodeChange,
   type GraphRaw,
@@ -195,6 +196,10 @@ export interface EmitManifest {
   /** Abas com painel da tela de estado, dado tipado pro
    * comparador reler sem regex sobre limitacao. */
   substitutedPanels: string[];
+  /** Deltas geometricos intencionais por frame (altura uniforme
+   * de variante), dado tipado pro comparador conferir a cascata
+   * contra reference+delta exato sem regex sobre limitacao. */
+  intentionalDeltas: IntentionalGeometryDelta[];
   warnings: string[];
   palette: { jpgOptIn: boolean; jpgGenerated: boolean };
   screenshots: {
@@ -901,7 +906,10 @@ export async function emitAll(
       graph,
       reference,
       undefined,
-      { substitutedPanels: unified.substitutedPanels },
+      {
+        substitutedPanels: unified.substitutedPanels,
+        intentionalDeltas: unified.intentionalDeltas,
+      },
     );
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
@@ -944,6 +952,7 @@ export async function emitAll(
             provaTxt: prova,
             figNodeMap,
             substitutedPanels: unified.substitutedPanels,
+            intentionalDeltas: unified.intentionalDeltas,
             ...(opts.screenshots?.length
               ? { screenshots: opts.screenshots }
               : {}),
@@ -1000,6 +1009,7 @@ export async function emitAll(
       thisEmissionReimported: false,
       limitations,
       substitutedPanels: unified.substitutedPanels,
+      intentionalDeltas: unified.intentionalDeltas,
       warnings: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,

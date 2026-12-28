@@ -800,3 +800,28 @@ Altura uniforme ganhou teto de sanidade: painel aceito até 2x a
 altura do painel modelo (real: grafo 716 contra editor 448);
 acima disso a variante corta no teto com limitação nomeada, e o
 teste prova a altura exata (52 + 640 + 20), não só a uniformidade.
+
+A cascata da altura uniforme reprovava no gate `fig-decodificado`
+(build-check do head `2da914f`, run 52402319681: 77 falhas no lab
+html, 74 no tanstack, tudo no frame pc — instância Playground
+828→1060, +232 empurrando Contato/Footer e esticando
+main/body/frame, mais 9 texto/nome de painel substituído no html).
+O comparador cobrava o reference puro, sem o delta intencional.
+Correção no modelo, sem afrouxar tolerância: a emissão declara o
+delta tipado por frame (`intentionalDeltas` no resultado e no
+manifesto, como `substitutedPanels` —
+`{kind: "uniform-variant-height", componentName, breakpoint,
+deltaPx}`) e o comparador deriva a cascata da árvore do
+reference (instância e ancestrais ganham altura; irmãos abaixo e
+descendentes ganham y) conferindo contra reference+delta exato;
+fora da cascata, reference puro. Sem delta, delta errado ou de
+outro breakpoint/componente reprova igual, e nó antes do
+Playground deslocado reprova — negativos em
+`tests/compare-gates.test.mjs`, registro na emissão em
+`tests/unified-emission.test.mjs`. Os 9 texto/nome eram outro
+veto errado: só a variante inicial (`tab=editor`) confere contra
+o modelo e ela contém todos os painéis, então o miolo substituído
+do grafo/pdf mora dentro do clone `tab=editor`; a identidade da
+substituição é o painel nomeado (`data-painel`), não a variante
+que contém o clone conferido. Aba errada nomeada segue reprovando.
+Build-check dos labs segue prova do CI após o push.

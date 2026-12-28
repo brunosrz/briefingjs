@@ -1209,6 +1209,53 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(variants.map((variant) => variant.size.y)).toEqual([912, 912, 912]);
   });
 
+  test("altura uniforme declara delta tipado por frame pro comparador", async () => {
+    // Instancia nasce com a altura da secao capturada (560) e
+    // assume a uniforme (712): +152 empurrando a pagina. Sem o
+    // delta tipado no resultado/manifesto, o comparador cobra o
+    // reference puro e reprova a cascata intencional inteira
+    // (GHA: 74 tanstack / 77 html, tudo no frame pc). Mobile/
+    // tablet expandem a secao com a geometria capturada (sem
+    // instancia), entao nao ha delta neles.
+    const bundle = bundleFixture();
+    const sectionOf = (screen) => screen.root.children[1].children[1];
+    const pcDark = bundle.screens.find(
+      (screen) =>
+        screen.size.name === "wide" &&
+        screen.themeName === "dark" &&
+        screen.language === "pt-BR",
+    );
+    bundle.components = [
+      {
+        id: "playground",
+        name: "Playground",
+        occurrences: 3,
+        modelTheme: "dark",
+        model: JSON.parse(JSON.stringify(sectionOf(pcDark))),
+      },
+    ];
+    for (const screen of bundle.screens)
+      sectionOf(screen).component = "playground";
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundle, undefined, {
+      cssSources: [
+        {
+          path: "css/playground.css",
+          css: ".playground .tabs button { transition: background 0.18s ease; }",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.intentionalDeltas).toEqual([
+      {
+        kind: "uniform-variant-height",
+        componentName: "Playground",
+        breakpoint: "pc",
+        deltaPx: 152,
+      },
+    ]);
+  });
+
   test("quebra de wrap de prosa nao viaja no valor locale; quebra de codigo fica", async () => {
     // Figma real 2026-12-28 (TSElg8bbwQBQzjQjlJAP0p): no painel
     // Graph, a linha "inside" sobrepunha a ultima linha de

@@ -21,6 +21,7 @@ import {
   type FigStructuralFinding,
   figNodesOf,
 } from "../emit/fig-nodes.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   type FigBlob,
   type GraphRawNode,
@@ -224,6 +225,11 @@ export interface CompareOptions {
    * nomeada diverge da casca como limitação. Nunca regex sobre
    * texto livre de limitação. */
   substitutedPanels?: string[];
+  /** Deltas geométricos intencionais da emissão/manifesto
+   * (altura uniforme de variante empurrando a página): a
+   * cascata estrutural confere contra reference+delta exato.
+   * Sem o delta, ou com delta errado, reprova igual. */
+  intentionalDeltas?: IntentionalGeometryDelta[];
 }
 
 const isObj = isJsonObject;
@@ -1562,7 +1568,7 @@ export const COMPARE_TOLERANCES: Record<
   },
   "fig-decodificado": {
     tolerance:
-      "nó a nó estrutural (frame/símbolo/children/name/text/size ±2px, posição ±2px); layout renderizado: text estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao reference, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
+      "nó a nó estrutural (frame/símbolo/children/name/text/size ±2px, posição ±2px); delta geométrico intencional declarado tipado (altura uniforme de variante) confere a cascata contra reference+delta exato, fora dela reference puro; layout renderizado: text estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao reference, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
     justification:
       "round-trip com casamento estrutural prova consistência interna, não importação fiel; os checks de layout pegam o que o olho viu no Figma real (run sobreposto, pill quebrando, carrossel vazando, rodapé cortado, frame vazio, menu aberto, fonte ausente) sem provar a reimportação",
   },
@@ -1726,7 +1732,10 @@ export async function compareAll(
           graph,
           reference,
           imageFormats,
-          { substitutedPanels },
+          {
+            substitutedPanels,
+            intentionalDeltas: opts.intentionalDeltas ?? [],
+          },
         );
         for (const achado of estruturais) {
           const f = finding(

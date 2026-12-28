@@ -61,7 +61,11 @@ import { detectRegistries } from "../detect/registries.js";
 import { collectAssets } from "../emit/assets.js";
 import { decodeFigStrings } from "../emit/emit.js";
 import { emitMergedFig } from "../emit/merged.js";
-import { parseJsonValue } from "../vtypes/index.js";
+import type {
+  IntentionalGeometryDelta,
+  PageBreakpoint,
+} from "../vtypes/components-first.js";
+import { isJsonObject, parseJsonValue } from "../vtypes/index.js";
 
 const AJUDA = `briefingjs — extensão dos sistemas de build: builda o site e, junto, o Figma
 
@@ -497,6 +501,43 @@ async function comandoValidate(options: Opcoes): Promise<number> {
             (tab): tab is string => typeof tab === "string",
           )
         : [];
+    // Deltas intencionais: campo tipado do manifesto, validado
+    // campo a campo na leitura. Entrada invalida cai fora e o
+    // comparador cobra o reference puro (reprova), nunca passe
+    // livre por manifesto adulterado/velho.
+    const intentionalDeltas: IntentionalGeometryDelta[] =
+      manifestRaw !== null &&
+      typeof manifestRaw === "object" &&
+      "intentionalDeltas" in manifestRaw &&
+      Array.isArray(manifestRaw.intentionalDeltas)
+        ? manifestRaw.intentionalDeltas.flatMap(
+            (entry): IntentionalGeometryDelta[] => {
+              if (!isJsonObject(entry)) return [];
+              const record = entry;
+              const breakpoint = record.breakpoint;
+              if (
+                record.kind !== "uniform-variant-height" ||
+                typeof record.componentName !== "string" ||
+                record.componentName === "" ||
+                (breakpoint !== "mobile" &&
+                  breakpoint !== "tablet" &&
+                  breakpoint !== "pc") ||
+                typeof record.deltaPx !== "number" ||
+                !Number.isFinite(record.deltaPx) ||
+                record.deltaPx <= 0
+              )
+                return [];
+              return [
+                {
+                  kind: "uniform-variant-height",
+                  componentName: record.componentName,
+                  breakpoint: breakpoint as PageBreakpoint,
+                  deltaPx: record.deltaPx,
+                },
+              ];
+            },
+          )
+        : [];
     const mapaPath = join(site.outputDir, "fig-node-map.json");
     const figNodeMap = existsSync(mapaPath)
       ? (JSON.parse(readFileSync(mapaPath, "utf8")) as FigNodeMap)
@@ -554,6 +595,7 @@ async function comandoValidate(options: Opcoes): Promise<number> {
       provaTxt,
       figNodeMap,
       substitutedPanels,
+      intentionalDeltas,
       ...(externos.length ? { screenshots: externos } : {}),
     });
     console.log(

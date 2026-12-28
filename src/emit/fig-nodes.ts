@@ -9,6 +9,7 @@
 import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureNode, ImageKind } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   asFigNodeChange,
   type FigGuid,
@@ -1921,6 +1922,12 @@ export function buildFigNodeMap(
      * por construção — limitação nomeada, não falha. Sem o nome,
      * a mesma divergência reprova. */
     substitutedPanels?: string[];
+    /** Deltas geometricos intencionais declarados pela emissao
+     * (altura uniforme de variante empurrando a pagina), dado
+     * tipado: a cascata estrutural confere contra
+     * reference+delta exato. Sem o delta, ou com delta errado,
+     * a mesma geometria reprova — tolerancia nao afrouxa. */
+    intentionalDeltas?: IntentionalGeometryDelta[];
   } = {},
 ): { nodeMap: FigNodeMap; findings: FigStructuralFinding[] } {
   const roots = expectedRoots(graph, reference);
@@ -1952,23 +1959,94 @@ export function buildFigNodeMap(
   const substitutedPanels = opts.substitutedPanels ?? [];
   // Painel substituido casa pela aba nomeada (data-painel do
   // expected), nunca pela classe generica tab-painel: qualquer
-  // painel divergente viraria passe livre. Variante tab=<outra>
-  // tambem nao casa, mesmo com o painel certo no expected.
+  // painel divergente viraria passe livre. A variante que contem
+  // o clone conferido nao veta: so a variante inicial
+  // (tab=editor) confere contra o modelo, e ela contem TODOS os
+  // paineis (ocultos exceto o dela) — o miolo substituido do
+  // grafo/pdf mora dentro do clone tab=editor. Vetar por
+  // tab=<outra> reprovava os 9 texto/nome do lab html mesmo com
+  // a substituicao nomeada. Identidade e o painel nomeado +
+  // ancestral tab-painel no .fig; aba errada nomeada reprova.
   const insideSubstitutedPanel = (fig: FigNode, exp: ExpectedNode): boolean => {
     if (!exp.panelTab || !substitutedPanels.includes(exp.panelTab))
       return false;
     let current: FigNode | undefined = fig;
-    let insidePanel = false;
     const seen = new Set<string>();
     while (current && !seen.has(current.guid)) {
-      if (current.name.includes("tab-painel")) insidePanel = true;
-      const variantTab = current.name.match(/^tab=([\w-]+)$/)?.[1];
-      if (variantTab) return insidePanel && variantTab === exp.panelTab;
+      if (current.name.includes("tab-painel")) return true;
       seen.add(current.guid);
       current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
     }
-    return insidePanel;
+    return false;
   };
+
+  // Cascata do delta intencional, derivada da arvore expected
+  // (reference), nunca da geometria emitida: instancia do
+  // componente nomeado no frame do breakpoint e seus ancestrais
+  // ganham altura; irmaos abaixo dela/de cada ancestral (y do
+  // reference maior, mesma regra do emissor) e descendentes
+  // ganham y. Fora da cascata, expected e o reference puro.
+  // Delta duplicado identico conta uma vez; conflitante, o
+  // primeiro manda e a geometria que seguir o outro reprova.
+  const heightDeltaOf = new Map<ExpectedNode, number>();
+  const yDeltaOf = new Map<ExpectedNode, number>();
+  {
+    const declared = new Map<string, IntentionalGeometryDelta>();
+    for (const delta of opts.intentionalDeltas ?? []) {
+      if (!(delta.deltaPx > 0)) continue;
+      const key = `${delta.kind}:${delta.componentName}:${delta.breakpoint}`;
+      if (!declared.has(key)) declared.set(key, delta);
+    }
+    for (const delta of declared.values()) {
+      for (const screen of roots.screens) {
+        const sizeName = screen.figName.match(
+          /· (mobile|tablet|wide|pc)(?:·|$)/,
+        )?.[1];
+        const breakpoint = sizeName === "wide" ? "pc" : sizeName;
+        if (breakpoint !== delta.breakpoint) continue;
+        const parentOf = new Map<ExpectedNode, ExpectedNode>();
+        const instances: ExpectedNode[] = [];
+        const walk = (node: ExpectedNode): void => {
+          if (node.componentName === delta.componentName) instances.push(node);
+          for (const child of node.children) {
+            parentOf.set(child, node);
+            walk(child);
+          }
+        };
+        walk(screen);
+        for (const instance of instances) {
+          const chain: ExpectedNode[] = [];
+          let current: ExpectedNode | undefined = instance;
+          while (current) {
+            chain.push(current);
+            heightDeltaOf.set(
+              current,
+              (heightDeltaOf.get(current) ?? 0) + delta.deltaPx,
+            );
+            current = parentOf.get(current);
+          }
+          for (const node of chain) {
+            const parent = parentOf.get(node);
+            if (!parent) continue;
+            for (const sibling of parent.children) {
+              if (sibling === node) continue;
+              const below =
+                sibling.y !== null && node.y !== null
+                  ? sibling.y > node.y
+                  : parent.children.indexOf(sibling) >
+                    parent.children.indexOf(node);
+              if (!below) continue;
+              const mark = (entry: ExpectedNode): void => {
+                yDeltaOf.set(entry, (yDeltaOf.get(entry) ?? 0) + delta.deltaPx);
+                for (const child of entry.children) mark(child);
+              };
+              mark(sibling);
+            }
+          }
+        }
+      }
+    }
+  }
   const divergencia = (
     exp: ExpectedNode,
     fig: FigNode,
@@ -2387,14 +2465,19 @@ export function buildFigNodeMap(
         figValor >= expValor
       )
         continue;
-      if (Math.abs(figValor - expValor) > tolerancia)
+      // Altura na cascata do delta intencional confere contra
+      // reference+delta exato (instancia/ancestrais); largura e
+      // altura fora da cascata, reference puro.
+      const deltaPx = field === "height" ? (heightDeltaOf.get(exp) ?? 0) : 0;
+      const expectedValor = expValor + deltaPx;
+      if (Math.abs(figValor - expectedValor) > tolerancia)
         divergencia(
           exp,
           fig,
           `fig.size.${field}`,
-          `${Math.round(expValor)}px`,
+          `${Math.round(expectedValor)}px`,
           `${Math.round(figValor)}px`,
-          `size do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
+          `size do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expectedValor)}px${deltaPx ? ` (reference ${Math.round(expValor)}px + delta intencional ${Math.round(deltaPx)}px)` : ""}, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
         );
     }
   };
@@ -2934,14 +3017,19 @@ export function buildFigNodeMap(
       ["x", abs.x, exp.x],
       ["y", abs.y, exp.y],
     ] as const) {
-      if (Math.abs(figValor - expValor) > 2)
+      // Y na cascata do delta intencional (conteudo empurrado
+      // pela altura uniforme) confere contra reference+delta
+      // exato; x e y fora da cascata, reference puro.
+      const deltaPx = field === "y" ? (yDeltaOf.get(exp) ?? 0) : 0;
+      const expectedValor = expValor + deltaPx;
+      if (Math.abs(figValor - expectedValor) > 2)
         divergencia(
           exp,
           fig,
           `fig.rect.${field}`,
-          `${Math.round(expValor)}px`,
+          `${Math.round(expectedValor)}px`,
           `${Math.round(figValor)}px`,
-          `posição do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px`,
+          `posição do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expectedValor)}px${deltaPx ? ` (reference ${Math.round(expValor)}px + delta intencional ${Math.round(deltaPx)}px)` : ""}, obtido ${Math.round(figValor)}px`,
         );
     }
     const frame = frameOf(fig);
