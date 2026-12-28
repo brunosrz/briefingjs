@@ -281,14 +281,14 @@ export interface BuildOptions extends CapturePreferences {
 // ---------------------------------------------------------------------
 
 /**
- * Frames padrão de captura: mobile 420×840, tablet 768×1024 e
- * wide 1366×768. Congelados — quem precisar mexer, copia antes.
+ * Frames padrão de captura: mobile 390×844, tablet 834×1112 e
+ * wide 1440×900. Congelados — quem precisar mexer, copia antes.
  */
 export const DEFAULT_SIZES: readonly NamedSize[] = Object.freeze(
   [
-    { name: "mobile", width: 420, height: 840 },
-    { name: "tablet", width: 768, height: 1024 },
-    { name: "wide", width: 1366, height: 768 },
+    { name: "mobile", width: 390, height: 844 },
+    { name: "tablet", width: 834, height: 1112 },
+    { name: "wide", width: 1440, height: 900 },
   ].map((size) => Object.freeze(size)),
 );
 

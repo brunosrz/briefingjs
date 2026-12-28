@@ -486,3 +486,22 @@ Regressão histórica em `tests/fig-merged.test.mjs` (removido com a
 suíte antiga; volta via TDD). Importação do arquivo
 unido no Figma real (equipe Vectora) é a prova que falta nesta
 rodada — até lá, **não provado**.
+
+## Fidelidade medida (2026-12-28)
+
+Método adotado do BuilderIO `figma-html` (MIT, © Builder.io, Inc.;
+lib estudada no commit `7fece25`, clonado em
+`~/workspace/repos/builderio/`): captura Chromium grava rect +
+computed style por elemento e texto por text node com Range e
+correção de line-height; emissão usa o medido sem reinterpretar.
+Reimplementado na nossa tipagem, sem cópia cega. Correções desta
+rodada: captura grava `background-clip`, `-webkit-text-fill-color`,
+`text-shadow` e `transform-origin` (título com gradiente e glow);
+emissão pinta o glifo com o gradiente capturado, `text-shadow` e
+`filter: drop-shadow` viram `DROP_SHADOW`, fonte sai no tamanho
+medido (sem encolher por estimativa de glifo nem repartir quebra
+capturada), larguras padrão 390/834/1440. Divergência nomeada:
+o lab html ainda diz `briefing`/`vectora-bot` onde o site real
+atual diz `makefig`/`Vectora Bot` — lab desatualizado em relação
+ao site; atualizar o lab ou aceitar a diferença é decisão do
+Bruno. Fidelidade só se prova reimportando e ele julgando.

@@ -3907,34 +3907,45 @@ function solidPaint(color: Rgba, ref?: VariableRef | null): FigPaint {
 // html real, zero effects no .fig). Raio vai 1:1 do px capturado.
 export function figEffectsOf(styles: Record<string, string>): FigEffect[] {
   const effects: FigEffect[] = [];
-  const shadow = styles["box-shadow"]?.trim();
-  if (shadow && shadow !== "none") {
-    for (const part of splitTopLevel(shadow)) {
-      const tokens = splitSpaces(part.trim());
-      const inset = tokens.includes("inset");
-      const lengths: number[] = [];
-      let color: Rgba | null = null;
-      for (const token of tokens) {
-        if (token === "inset") continue;
-        if (/^-?[\d.]+(px|rem|em)?$/.test(token)) {
-          const value = px(token);
-          if (value !== null) lengths.push(value);
-          continue;
+  // text-shadow (glow do titulo) e filter drop-shadow viram
+  // DROP_SHADOW igual box-shadow, sem spread.
+  const dropShadowFilter = styles.filter?.match(
+    /drop-shadow\(\s*([^)]+)\)/,
+  )?.[1];
+  const shadowSources = [
+    styles["box-shadow"]?.trim(),
+    styles["text-shadow"]?.trim(),
+    dropShadowFilter?.trim(),
+  ];
+  for (const shadow of shadowSources) {
+    if (shadow && shadow !== "none") {
+      for (const part of splitTopLevel(shadow)) {
+        const tokens = splitSpaces(part.trim());
+        const inset = tokens.includes("inset");
+        const lengths: number[] = [];
+        let color: Rgba | null = null;
+        for (const token of tokens) {
+          if (token === "inset") continue;
+          if (/^-?[\d.]+(px|rem|em)?$/.test(token)) {
+            const value = px(token);
+            if (value !== null) lengths.push(value);
+            continue;
+          }
+          color ??= parseCssColor(token);
         }
-        color ??= parseCssColor(token);
+        // Sem cor resolvível (var() sem tema) não inventa sombra.
+        if (lengths.length < 2 || !color) continue;
+        effects.push({
+          type: inset ? "INNER_SHADOW" : "DROP_SHADOW",
+          color,
+          offset: { x: lengths[0] ?? 0, y: lengths[1] ?? 0 },
+          radius: Math.max(0, lengths[2] ?? 0),
+          spread: lengths[3] ?? 0,
+          visible: true,
+          blendMode: "NORMAL",
+          ...(inset ? {} : { showShadowBehindNode: true }),
+        });
       }
-      // Sem cor resolvível (var() sem tema) não inventa sombra.
-      if (lengths.length < 2 || !color) continue;
-      effects.push({
-        type: inset ? "INNER_SHADOW" : "DROP_SHADOW",
-        color,
-        offset: { x: lengths[0] ?? 0, y: lengths[1] ?? 0 },
-        radius: Math.max(0, lengths[2] ?? 0),
-        spread: lengths[3] ?? 0,
-        visible: true,
-        blendMode: "NORMAL",
-        ...(inset ? {} : { showShadowBehindNode: true }),
-      });
     }
   }
   const blurOf = (value: string | undefined): number | null => {
@@ -4688,58 +4699,11 @@ function textMetrics(
     paddingSide(node, "top", size.width) +
     paddingSide(node, "bottom", size.width);
   const contentHeight = Math.max(1, size.height - padY);
-  let fontScale = 1;
-  if (isText && size.width > 0 && size.height > 0 && joinedText.trim()) {
-    if (singleLine) {
-      if (glyphWidth > contentWidth)
-        fontScale = Math.max(0.55, contentWidth / glyphWidth);
-    } else if (!node.attributes?.["data-briefing-reconhecido"]) {
-      const capturedLines = Math.max(
-        1,
-        Math.round(contentHeight / Math.max(1, lineHeightPx)),
-      );
-      // Greedy wrap under the conservative glyph estimate.
-      // Quebra capturada não é fixa: o rebalance move espaço↔\n
-      // pras linhas da caixa, então a simulação flui as palavras
-      // sem os \n — senão encolhia a fonte por uma quebra que o
-      // rebalance resolve de graça (grafo-status mono).
-      let needed = 1;
-      let current = 0;
-      for (const word of joinedText.trim().split(/\s+/).filter(Boolean)) {
-        const wordWidth = estimatedTextWidth(node, word) * glyphSafety;
-        const spaceWidth =
-          current > 0 ? estimatedTextWidth(node, " ") * glyphSafety : 0;
-        if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
-          needed++;
-          current = wordWidth;
-        } else current += spaceWidth + wordWidth;
-        while (current > contentWidth) {
-          needed++;
-          current -= contentWidth;
-        }
-      }
-      const explicitLines = joinedText.trim().split("\n").length;
-      // One-word label in a tall flex box (nav link): captured
-      // lines include padding height, so wrap simulation sees
-      // room that is not text room. Shrink to content width.
-      if (
-        explicitLines === 1 &&
-        !/\s/.test(joinedText.trim()) &&
-        glyphWidth > contentWidth
-      )
-        fontScale = Math.min(
-          fontScale,
-          Math.max(0.55, contentWidth / glyphWidth),
-        );
-      if (needed > capturedLines)
-        fontScale = Math.max(0.55, capturedLines / needed);
-      // Large display type: even when estimated lines match, the
-      // real Figma metric added a line and overlapped the next
-      // block (hero/contact titles). A small shrink keeps the
-      // captured line count without changing the layout boxes.
-      if (fontPx >= 32) fontScale = Math.min(fontScale, 0.92);
-    }
-  }
+  // Medido manda (metodo BuilderIO figma-html): fonte sai no
+  // tamanho capturado. Encolher por estimativa de glifo deixava
+  // titulo menor, header comprimido e densidade compacta demais
+  // na prova real; quebra de linha e o rebalance quem resolve.
+  const fontScale = 1;
   return {
     size,
     contentWidth,
@@ -4826,10 +4790,13 @@ function emitTextFields(
     const endsAtWord =
       lastWord !== undefined &&
       lastWord.index + lastWord[0].length === characters.length;
+    // Quebra capturada com o numero de linhas da caixa e medida:
+    // nao repartir (titulo hero virava outra quebra).
     if (
       singleSeparators &&
       endsAtWord &&
       capturedLines >= 2 &&
+      capturedSegments > capturedLines &&
       wordMatches.length >= capturedLines
     ) {
       // Tracking que vai no .fig é o capturado × fontScale (campo
@@ -5363,9 +5330,17 @@ function emitNode(
   if (paints.image) {
     fields.fillPaints = [paints.image];
   } else if (isText) {
-    fields.fillPaints = paints.currentColor
-      ? [solidPaint(paints.currentColor, paints.currentRef)]
-      : [];
+    // background-clip:text: o gradiente capturado pinta o glifo,
+    // nao a caixa; cor solida transparente nao pode vence-lo.
+    const clipText = /text/.test(
+      `${node.styles["background-clip"] ?? ""} ${node.styles["-webkit-background-clip"] ?? ""}`,
+    );
+    fields.fillPaints =
+      clipText && paints.gradient
+        ? [paints.gradient]
+        : paints.currentColor
+          ? [solidPaint(paints.currentColor, paints.currentRef)]
+          : [];
   } else if (paints.gradient) {
     fields.fillPaints = [
       paints.gradient,
