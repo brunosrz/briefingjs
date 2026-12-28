@@ -249,6 +249,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     for (const action of smart) {
       expect(action.navigationType).toBe("SWAP_STATE");
       expect(action.transitionDuration).toBeCloseTo(0.18, 5);
+      // Figma real 2026-12-28 (head 72fb644): abas nao trocaram.
+      // Reaction real de fixture sempre traz easingFunction (bezier
+      // do preset) junto do easingType; sem ela a action nasce
+      // incompleta. Preset CSS ease = cubic-bezier(.25,.1,.25,1).
+      expect(action.easingFunction).toHaveLength(4);
     }
   });
 
@@ -302,6 +307,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     )) {
       expect(entry.variableField).toBe("TEXT_DATA");
       expect(entry.nodeField).toBe(42);
+    }
+    // Nome de variavel locale vinha do caminho DOM com [0]/[1]
+    // (ex.: topo-inner[0]/a[0]); nome de token do Figma nao aceita
+    // colchete — a colecao Theme, que clicou, usa nomes simples.
+    // Nome emitido so com letras, numeros, /, - e _.
+    for (const variable of nodes.filter((n) => n.type === "VARIABLE")) {
+      expect(variable.name).toMatch(/^[A-Za-z0-9/_-]+$/);
     }
     // Reaction no formato que o Figma escreve: isDeleted e
     // stateManagementVersion presentes (SWAP_STATE das abas nao

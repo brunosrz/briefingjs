@@ -137,17 +137,45 @@ function easingTypeOf(easing: string | undefined): string {
   return "INOUT_CUBIC";
 }
 
-function easingFunctionOf(easing: string | undefined): number[] | undefined {
+function easingFunctionOf(easing: string | undefined): number[] {
   const match = easing?.match(
     /cubic-bezier\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)\s*\)/,
   );
-  if (!match) return undefined;
-  return [
-    Number(match[1]),
-    Number(match[2]),
-    Number(match[3]),
-    Number(match[4]),
-  ];
+  if (match)
+    return [
+      Number(match[1]),
+      Number(match[2]),
+      Number(match[3]),
+      Number(match[4]),
+    ];
+  // O Figma escreve easingFunction (bezier do preset) junto do
+  // easingType em toda reaction real de fixture (OUT_CUBIC =
+  // [0,0,0.58,1]); sem ela o SWAP_STATE das abas nao trocou na
+  // prova real de 2026-12-28 (head 72fb644). Presets CSS:
+  // ease-in .42,0,1,1; ease-out 0,0,.58,1; ease-in-out
+  // .42,0,.58,1; ease .25,.1,.25,1; linear 0,0,1,1.
+  const normalized = (easing ?? "").toLowerCase();
+  if (normalized === "linear") return [0, 0, 1, 1];
+  if (normalized.includes("ease-in-out")) return [0.42, 0, 0.58, 1];
+  if (normalized.includes("ease-out")) return [0, 0, 0.58, 1];
+  if (normalized.includes("ease-in")) return [0.42, 0, 1, 1];
+  if (normalized.includes("ease")) return [0.25, 0.1, 0.25, 1];
+  return [0.42, 0, 0.58, 1];
+}
+
+/**
+ * Nome de variavel no formato que o Figma aceita: o caminho DOM
+ * do locale trazia indice entre colchetes (topo-inner[0]/a[0]) e
+ * a colecao nao resolvia no clique EN, enquanto a Theme (nomes
+ * simples) trocava. Indice vira sufixo -N, qualquer outro
+ * caractere fora de [A-Za-z0-9/_-] vira hifen.
+ */
+function figVariableName(name: string): string {
+  return name
+    .replace(/\[(\d+)\]/g, "-$1")
+    .replace(/[^A-Za-z0-9/_-]+/g, "-")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^\/+|\/+$/g, "");
 }
 
 interface CollectionRefs {
@@ -640,7 +668,7 @@ class PlanEmitter {
           position: position(index * 1000 + variableIndex + 1),
         },
         type: "VARIABLE",
-        name: variable.name,
+        name: figVariableName(variable.name),
         sortPosition: position(variableIndex),
         variableSetID: { guid: setGuid },
         variableResolvedType: resolved,
@@ -1308,7 +1336,7 @@ function mergePlanMechanics(
           position: position(10001 + index),
         },
         type: "VARIABLE",
-        name: variable.name,
+        name: figVariableName(variable.name),
         sortPosition: position(index),
         variableSetID: { guid: localeSetGuid as Guid },
         variableResolvedType: "STRING",

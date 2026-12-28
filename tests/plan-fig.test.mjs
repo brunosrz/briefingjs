@@ -474,8 +474,10 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     for (const hero of heroTexts) {
       const entry = hero.variableConsumptionMap.entries[0];
       expect(entry.variableField).toBe("TEXT_DATA");
+      // Nome emitido sanitizado (hero.title -> hero-title): ponto
+      // nao e caractere de nome de variavel do Figma.
       expect(entry.variableData.value.alias.guid).toEqual(
-        variableByName.get("hero.title"),
+        variableByName.get("hero-title"),
       );
     }
     // Regressao da terceira prova: theme dark/locale en sem efeito

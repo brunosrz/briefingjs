@@ -124,7 +124,17 @@ descoberta. Correção na raiz, em três peças:
   (`isDeleted=false`, `stateManagementVersion=1` presentes, como
   nos `.fig` reais de fixture), que é o formato do `SWAP_STATE`
   das abas; a troca de aba na instância segue prova no Figma
-  real.
+  real. Prova seguinte (head `72fb644`): tema trocou, EN e abas
+  não. Comparação com fixtures reais de protótipo: toda reaction
+  real traz `easingFunction` (bezier do preset) junto do
+  `easingType` — a nossa só emitia pra `cubic-bezier` literal do
+  CSS, e o `ease` das abas saía sem. Presets CSS agora emitem a
+  bezier sempre. E o nome das variáveis locale vinha do caminho
+  DOM com índice entre colchetes (`topo-inner[0]/a[0]`), fora do
+  charset de nome de token; a Theme, que clicou, usa nomes
+  simples. Nome emitido sanitizado (`[0]` vira `-0`, ponto vira
+  hífen), regressões em `tests/unified-emission.test.mjs`.
+  Clique EN/aba segue prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
