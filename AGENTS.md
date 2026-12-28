@@ -1,5 +1,32 @@
 # Instruções para agentes
 
+## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+
+Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
+contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
+tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
+(componente reativo como o Playground é uma seção com variantes por
+aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
+ligadas em todos os nós, sem cor solta; **idioma dentro da página**
+(variável de texto + auto-layout absorvendo diferença de tamanho);
+**animações do código** (Motion ou o sistema que for: duração, easing,
+spring, gatilho) viram **troca de variante com Smart Animate** e
+actions do Figma; **páginas por último e só 3** por rota — mobile,
+tablet e pc — montadas com instâncias. Tema não gera página, idioma
+não gera página, opção de componente não gera página; breakpoint é a
+única coisa que separa página. Nomes de pastas/arquivos do export só
+em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
+
+Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
+checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
+pelo modelo antigo (tela por combinação, as 35 telas), aposentado
+como modelo, e a refatoração entra em um único PR no topo da stack,
+commit a commit em TDD. A suíte de testes do modelo antigo foi
+removida nesse primeiro commit; teste novo entra vermelho antes do
+código. Prova de fidelidade continua sendo o Figma real da emissão
+atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+animação separado do de frame — teste verde não prova export.
+
 ## Escopo do repositório
 
 `briefingjs` é um monorepo Bun/TypeScript. O pacote principal fica na raiz, os adaptadores e pipelines ficam em `src/`, os sites de referência ficam em `labs/` e as emissões de exemplo ficam em `export/`.
@@ -11,12 +38,15 @@ Antes de alterar uma área, consulte o README correspondente e confirme as afirm
 - `scons help`: lista os alvos disponíveis.
 - `scons check`: verificações de qualidade configuradas no SCons.
 - `scons typecheck`: checagem TypeScript.
-- `scons test`: testes do pacote e validadores.
+- `scons test`: testes TDD do modelo novo, descobertos em `tests/` e
+  `tools/*.test.mjs` (sem teste ainda, reporta e passa).
 - `scons build-check --tanstack` ou `scons build-check -- tanstack`: build e verificação de um lab.
 - `scons dev --tanstack` ou `scons dev -- tanstack`: servidor de desenvolvimento do lab.
-- `bun run typecheck` e `bun test ...`: alternativas definidas no `package.json` da raiz.
+- `bun run typecheck` e `bun run test`: alternativas definidas no `package.json` da raiz.
 
-Não rode verificações ou testes sem solicitação explícita. Ao relatar mudanças, informe quais comandos foram executados.
+Rode as verificações pertinentes à mudança (pre-commit, typecheck,
+testes TDD tocados, build-check quando a emissão mudar) e informe
+quais comandos foram executados e o resultado.
 
 ## Organização
 
@@ -27,7 +57,8 @@ Não rode verificações ou testes sem solicitação explícita. Ao relatar muda
 - `src/emit`: geração dos artefatos.
 - `src/compare`: validação e comparação.
 - `src/vtypes`: tipos compartilhados.
-- `tests/`: testes por área e testes de integração.
+- `tests/`: testes TDD do modelo novo (a suíte do modelo antigo foi
+  removida em 2026-12-28; teste novo entra vermelho antes do código).
 - `labs/tanstack`: aplicação de referência React/TanStack, servida com Vite e Nitro.
 - `export/<lab>`: resultados gerados de captura/emissão; trate como saída, não como fonte de implementação.
 
@@ -35,7 +66,9 @@ Não rode verificações ou testes sem solicitação explícita. Ao relatar muda
 
 - Preserve TypeScript estrito e os tipos de domínio existentes; evite `any`.
 - Mantenha a saída normal do builder intacta e trate a emissão do briefingjs conforme os contratos e gates de segurança existentes.
-- Ao mudar comportamento de `src/`, atualize os testes pertinentes quando a tarefa incluir testes e mantenha a documentação relacionada coerente.
+- Ao mudar comportamento de `src/`, siga TDD: teste vermelho primeiro,
+  código depois, no mesmo PR da refatoração; mantenha a documentação
+  relacionada coerente com a ordem de geração acima.
 - Em `labs/tanstack`, preserve a paridade de conteúdo e estados com `labs/html`; verifique dependências em `labs/tanstack/package.json` antes de afirmar que uma biblioteca está em uso.
 - Não edite arquivos gerados em `labs/tanstack/src/routeTree.gen.ts` manualmente. Edite as rotas e deixe o gerador atualizar o arquivo quando o build for solicitado.
 - Não altere artefatos em `export/` para corrigir documentação. As saídas podem ser grandes e conter dados derivados; regenere-as apenas quando isso fizer parte do pedido.

@@ -1,5 +1,32 @@
 # `.fig` direto — estudo, divergências e correção
 
+## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+
+Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
+contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
+tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
+(componente reativo como o Playground é uma seção com variantes por
+aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
+ligadas em todos os nós, sem cor solta; **idioma dentro da página**
+(variável de texto + auto-layout absorvendo diferença de tamanho);
+**animações do código** (Motion ou o sistema que for: duração, easing,
+spring, gatilho) viram **troca de variante com Smart Animate** e
+actions do Figma; **páginas por último e só 3** por rota — mobile,
+tablet e pc — montadas com instâncias. Tema não gera página, idioma
+não gera página, opção de componente não gera página; breakpoint é a
+única coisa que separa página. Nomes de pastas/arquivos do export só
+em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
+
+Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
+checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
+pelo modelo antigo (tela por combinação, as 35 telas), aposentado
+como modelo, e a refatoração entra em um único PR no topo da stack,
+commit a commit em TDD. A suíte de testes do modelo antigo foi
+removida nesse primeiro commit; teste novo entra vermelho antes do
+código. Prova de fidelidade continua sendo o Figma real da emissão
+atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+animação separado do de frame — teste verde não prova export.
+
 O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),
 o briefingjs aproveita o processo de build do projeto e, em vez de
@@ -137,8 +164,8 @@ asset de biblioteca publicada, não variável local — variável
 local é só `guid`, como escreve o exportador provado do FigCraft
 (coleção/variáveis sem `key`, alias e `variableSetID` só por
 `guid`, página interna na sessão de camadas). Corrigido assim,
-mais mode explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão em
-`tests/theme.test.mjs`; a reimportação conferindo painel de
+mais mode explícito por frame (`variableModeBySetMap`, campo 316) e fundo literal do tema da tela, com regressão histórica em
+`tests/theme.test.mjs` (removido com a suíte antiga; volta via TDD); a reimportação conferindo painel de
 variáveis e frame claro era a prova que faltava.
 Terceira rodada: coleção Theme local com 13 variáveis e modes
 Claro/Escuro apareceu e o frame claro tinha mode Claro e fill
@@ -156,7 +183,8 @@ reais, e casamento cor→token pelo mode da tela (no claro,
 `#fafafa` é `--page`, não o `--text` do escuro). Relendo o .fig
 regenerado: body claro `#fafafa` ligado em `page` sem stroke,
 body escuro `#111113` ligado em `page`, `svg#grafico-svg` sem
-fill. Regressão em `tests/theme.test.mjs`; reimportação
+fill. Regressão histórica em `tests/theme.test.mjs` (removido com a
+suíte antiga; volta via TDD); reimportação
 conferindo fundo claro/escuro na tela é a prova que falta.
 As provas abaixo são
 leitura/reescrita/round-trip com o nosso codec — consistência
@@ -306,6 +334,7 @@ Conferência página a página em `src/emit/merged.ts`
 (`verifyMergedFig`): páginas na ordem, frames/componentes por
 página, coleções sem nome repetido, GUID sem duplicata, pai
 existente e contraste por mode, relendo o arquivo emitido.
-Regressão em `tests/fig-merged.test.mjs`. Importação do arquivo
+Regressão histórica em `tests/fig-merged.test.mjs` (removido com a
+suíte antiga; volta via TDD). Importação do arquivo
 unido no Figma real (equipe Vectora) é a prova que falta nesta
 rodada — até lá, **não provado**.

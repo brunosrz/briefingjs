@@ -1,10 +1,38 @@
 # Auditoria — comparador com gabarito, gates e mutação
 
+## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+
+Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
+contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
+tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
+(componente reativo como o Playground é uma seção com variantes por
+aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
+ligadas em todos os nós, sem cor solta; **idioma dentro da página**
+(variável de texto + auto-layout absorvendo diferença de tamanho);
+**animações do código** (Motion ou o sistema que for: duração, easing,
+spring, gatilho) viram **troca de variante com Smart Animate** e
+actions do Figma; **páginas por último e só 3** por rota — mobile,
+tablet e pc — montadas com instâncias. Tema não gera página, idioma
+não gera página, opção de componente não gera página; breakpoint é a
+única coisa que separa página. Nomes de pastas/arquivos do export só
+em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
+
+Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
+checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
+pelo modelo antigo (tela por combinação, as 35 telas), aposentado
+como modelo, e a refatoração entra em um único PR no topo da stack,
+commit a commit em TDD. A suíte de testes do modelo antigo foi
+removida nesse primeiro commit; teste novo entra vermelho antes do
+código. Prova de fidelidade continua sendo o Figma real da emissão
+atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+animação separado do de frame — teste verde não prova export.
+
 Referência: issue #4 (briefingjs como extensão dos sistemas de
 build). Este documento descreve a metade de emissão/comparação:
-`src/core/theme.ts`, `src/core/security.ts`, `src/emit/emit.ts`,
-`src/compare/compare.ts` e os testes em `tests/briefingjs.test.mjs`
-(`bun test tests/briefingjs.test.mjs`).
+`src/core/theme.ts`, `src/core/security.ts`, `src/emit/emit.ts` e
+`src/compare/compare.ts`. Os testes citados ao longo do documento
+seguiam o modelo antigo e foram removidos em 2026-12-28; a auditoria
+do modelo novo ganha testes TDD commit a commit.
 
 ## Princípio: buildar código junto do Figma
 
@@ -17,7 +45,8 @@ path/bytes/sha256 do artefato do motor + `artifacts` Figma).
 `emitAll` recusa escrever dentro da pasta de saída do motor.
 
 O **gabarito** é capturado do site buildado de verdade (artefato do
-motor servido, captura renderizada por rota/breakpoint/tema/estado)
+motor servido, captura renderizada por rota e breakpoint, com tema,
+idioma e estado como mode/variável/variante dentro da página)
 e sai como artefato separado (`reference.json`). Bundle não é
 gabarito de si mesmo; gabarito sem proveniência de build real vira
 limitação no relatório.

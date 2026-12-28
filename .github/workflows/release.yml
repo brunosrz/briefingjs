@@ -27,11 +27,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('bun.lock') }}
 
-      - name: Qualidade, testes e build
+      - name: Qualidade e build
         run: |
           pip install --quiet pre-commit scons
           pre-commit run --all-files
-          scons test
           scons build
           scons build-check
 

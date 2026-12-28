@@ -19,3 +19,10 @@ Motor desta bancada: Vite (Astro), com ilhas de três frameworks no mesmo grafo.
 - xterm
 - pdfjs
 - markdown nativo
+
+> Export deste lab segue a ordem de 2026-12-28 (issue #4):
+> componentes e variantes primeiro, paleta como variáveis/modes,
+> idioma dentro da página, animações como troca de variante com
+> Smart Animate e páginas por último, só 3 (mobile, tablet, pc).
+> Tema, idioma e opção de componente não geram página. Checks em
+> aberto; o modelo antigo de tela por combinação está aposentado.

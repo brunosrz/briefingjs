@@ -1,5 +1,32 @@
 # briefingjs
 
+## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+
+Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
+contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
+tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
+(componente reativo como o Playground é uma seção com variantes por
+aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
+ligadas em todos os nós, sem cor solta; **idioma dentro da página**
+(variável de texto + auto-layout absorvendo diferença de tamanho);
+**animações do código** (Motion ou o sistema que for: duração, easing,
+spring, gatilho) viram **troca de variante com Smart Animate** e
+actions do Figma; **páginas por último e só 3** por rota — mobile,
+tablet e pc — montadas com instâncias. Tema não gera página, idioma
+não gera página, opção de componente não gera página; breakpoint é a
+única coisa que separa página. Nomes de pastas/arquivos do export só
+em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
+
+Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
+checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
+pelo modelo antigo (tela por combinação, as 35 telas), aposentado
+como modelo, e a refatoração entra em um único PR no topo da stack,
+commit a commit em TDD. A suíte de testes do modelo antigo foi
+removida nesse primeiro commit; teste novo entra vermelho antes do
+código. Prova de fidelidade continua sendo o Figma real da emissão
+atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+animação separado do de frame — teste verde não prova export.
+
 **Do código ao Figma, com o contexto do projeto junto.**
 
 briefingjs é uma ferramenta local para transformar aplicações web em
@@ -25,11 +52,13 @@ de uma tela vazia.
 
 ## Como funciona
 
-1. Descobre a aplicação e o sistema de build.
-2. Constrói ou inicia a aplicação conforme a integração disponível.
-3. Captura páginas renderizadas e reúne dados de estrutura, estilos e
-   assets.
-4. Emite `.fig`, bundle, prova, paleta e relatórios para inspeção.
+1. Detecta framework, builder e libs pelos contratos TypeScript.
+2. Constrói ou inicia a aplicação conforme a integração disponível e
+   captura o renderizado com medidas reais.
+3. Gera componentes e variantes, variáveis/modes de paleta e idioma,
+   e interações/animações como troca de variante.
+4. Gera por último as 3 páginas (mobile, tablet, pc) com instâncias e
+   emite `briefingjs.fig`, bundle, prova, paleta e relatórios.
 
 O build normal do site deve continuar intacto. O navegador é necessário
 para afirmar medidas visuais reais; resultados baseados em fetch ou
@@ -70,13 +99,15 @@ scons build-check
 ```
 
 O comando CLI de desenvolvimento também está disponível como
-`bun run build`, `bun run typecheck` e `bun test ...`; os alvos SCons
-documentam o fluxo completo em [`SConstruct`](SConstruct).
+`bun run build`, `bun run typecheck` e `bun run test` (testes TDD do
+modelo novo, descobertos em `tests/`; a suíte antiga foi removida);
+os alvos SCons documentam o fluxo completo em [`SConstruct`](SConstruct).
 
 ## Estrutura
 
 - `src/`: CLI, captura, builders, emissão, comparação e tipos.
-- `tests/`: testes organizados por área.
+- `tests/`: testes TDD do modelo novo, um por comportamento provado
+  (nasce com o primeiro commit de código da refatoração).
 - `labs/`: aplicações de referência por stack.
 - `export/`: artefatos gerados para inspeção, não fontes editáveis.
 - `docs/`: briefing de produto, arquitetura, auditoria e evidências.

@@ -24,7 +24,7 @@ repos:
   - repo: local
     hooks:
       - id: typecheck
-        name: typecheck forte (tsc strict, src + testes)
+        name: typecheck forte (tsc strict)
         entry: scons typecheck
         language: system
         pass_filenames: false
