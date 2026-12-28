@@ -222,7 +222,10 @@ interna, não importação fiel no Figma.
   geometria `fillGeometry` por canto, com longhand
   `border-<canto>-radius` capturado e vencendo o shorthand;
   gate `fig.radius` no auditor reprova canto que arredonda ou
-  achata contra o CSS. Elíptico (`10px 20px / 5px`) sai pelo
+  achata contra o CSS; modelo do componente com rect colapsado
+  0×0 promete o raio sem clamp e o gate clampa pela caixa
+  emitida do símbolo (painel inativo colapsado dos dois lados
+  não promete). Elíptico (`10px 20px / 5px`) sai pelo
   raio horizontal — o Figma só tem um raio por canto. Provado
   por teste sintético e mutação; reimportação no Figma real
   desta emissão segue pendente (login/equipe Vectora).

@@ -438,8 +438,16 @@ interface ExpectedNode {
   borderSides: string[];
   /** Uniform border promised as the frame stroke. */
   borderUniform: boolean;
-  /** Corner radii promised (TL/TR/BR/BL), null = unresolvable. */
-  cornerRadii: [number, number, number, number] | null;
+  /**
+   * Corner radii promised (TL/TR/BR/BL), null = unresolvable.
+   * clampToFig: the expected rect is collapsed/unknown (component
+   * model 0×0), so the promise is unclamped and the gate clamps
+   * it by the emitted box instead of by the missing rect.
+   */
+  cornerRadii: {
+    radii: [number, number, number, number];
+    clampToFig: boolean;
+  } | null;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -703,15 +711,24 @@ function expectedBorder(styles: JsonObject | null): {
 // topo-esquerda/topo-direita/baixo-direita/baixo-esquerda,
 // longhand vencendo, elíptico pelo horizontal, clamp na metade
 // do menor lado. Sem tamanho conhecido e raio em % não há
-// promessa conferível (null), nunca chute.
+// promessa conferível (null), nunca chute. Rect colapsado 0×0
+// (modelo do componente, painel inativo) não é tamanho: clamp
+// por ele prometia 0 e reprovava o raio real do símbolo (99 nós
+// no lab html, 10 no tanstack); a promessa sai sem clamp e o
+// gate clampa pela caixa emitida (clampToFig).
 function expectedCornerRadii(
   styles: JsonObject | null,
   width: number | null,
   height: number | null,
-): [number, number, number, number] | null {
-  if (!styles) return [0, 0, 0, 0];
+): {
+  radii: [number, number, number, number];
+  clampToFig: boolean;
+} | null {
+  if (!styles) return { radii: [0, 0, 0, 0], clampToFig: false };
   const base =
-    width !== null && height !== null ? Math.min(width, height) : null;
+    width !== null && height !== null && width > 0 && height > 0
+      ? Math.min(width, height)
+      : null;
   const radiusValueOf = (token: string | undefined): number | null => {
     if (!token) return 0;
     const percent = token.trim().match(/^(-?[\d.]+)%$/);
@@ -747,7 +764,10 @@ function expectedCornerRadii(
     if (value === null) return null;
     radii.push(base === null ? value : Math.min(value, base / 2));
   }
-  return [radii[0] ?? 0, radii[1] ?? 0, radii[2] ?? 0, radii[3] ?? 0];
+  return {
+    radii: [radii[0] ?? 0, radii[1] ?? 0, radii[2] ?? 0, radii[3] ?? 0],
+    clampToFig: base === null,
+  };
 }
 
 function borderWidthOf(styles: JsonObject | null, side: string): number {
@@ -1358,16 +1378,19 @@ function expectedFromTree(
       ? false
       : expectedBorder(styles).uniform,
     cornerRadii: (() => {
-      const radii = expectedCornerRadii(styles, rect.width, rect.height);
+      const promised = expectedCornerRadii(styles, rect.width, rect.height);
       const scale = transform?.scale ?? 1;
-      return radii === null
+      return promised === null
         ? null
-        : (radii.map((corner) => corner * scale) as [
-            number,
-            number,
-            number,
-            number,
-          ]);
+        : {
+            radii: promised.radii.map((corner) => corner * scale) as [
+              number,
+              number,
+              number,
+              number,
+            ],
+            clampToFig: promised.clampToFig,
+          };
     })(),
   };
 }
@@ -1544,7 +1567,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
-        cornerRadii: [0, 0, 0, 0],
+        cornerRadii: { radii: [0, 0, 0, 0], clampToFig: false },
       });
     }
   } else if (entities.length) {
@@ -1617,7 +1640,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
-        cornerRadii: [0, 0, 0, 0],
+        cornerRadii: { radii: [0, 0, 0, 0], clampToFig: false },
       });
     }
   }
@@ -1687,7 +1710,10 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
               rectOf(model).width,
               rectOf(model).height,
             )
-          : [0, 0, 0, 0],
+          : {
+              radii: [0, 0, 0, 0] as [number, number, number, number],
+              clampToFig: false,
+            },
       });
     }
   } else {
@@ -1749,7 +1775,10 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
               rectOf(model).width,
               rectOf(model).height,
             )
-          : [0, 0, 0, 0],
+          : {
+              radii: [0, 0, 0, 0] as [number, number, number, number],
+              clampToFig: false,
+            },
       });
     }
   }
@@ -2108,8 +2137,16 @@ export function buildFigNodeMap(
     // Radius: raio por canto capturado tem que sair por canto no
     // .fig (aba 7px 7px 0 0 arredondava embaixo lendo o 1º token;
     // blockquote 0 8px 8px 0 arredondava à esquerda). INSTANCE
-    // herda do símbolo, como nos effects.
-    if (fig.type !== "INSTANCE" && exp.cornerRadii !== null) {
+    // herda do símbolo, como nos effects. Rect esperado colapsado
+    // (modelo 0×0) promete sem clamp: clampa pela caixa emitida,
+    // que é o tamanho real do símbolo; os dois colapsados (painel
+    // inativo) não têm caixa pra conferir.
+    const figCollapsed = (fig.width ?? 0) <= 0 || (fig.height ?? 0) <= 0;
+    if (
+      fig.type !== "INSTANCE" &&
+      exp.cornerRadii !== null &&
+      !(exp.cornerRadii.clampToFig && figCollapsed)
+    ) {
       const emitted: [number, number, number, number] = [
         num(fig.raw.rectangleTopLeftCornerRadius) ??
           num(fig.raw.cornerRadius) ??
@@ -2124,7 +2161,12 @@ export function buildFigNodeMap(
           num(fig.raw.cornerRadius) ??
           0,
       ];
-      const promised = exp.cornerRadii;
+      const figLimit = exp.cornerRadii.clampToFig
+        ? Math.min(fig.width ?? 0, fig.height ?? 0) / 2
+        : Number.POSITIVE_INFINITY;
+      const promised = exp.cornerRadii.radii.map((corner) =>
+        Math.min(corner, figLimit),
+      );
       if (
         emitted.some(
           (corner, index) => Math.abs(corner - (promised[index] ?? 0)) > 0.6,

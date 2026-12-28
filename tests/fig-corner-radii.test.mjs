@@ -182,4 +182,69 @@ describe("fig corner radii", () => {
       mutated.findings.filter((f) => f.field === "fig.radius").length,
     ).toBeGreaterThan(0);
   });
+
+  test("modelo colapsado 0×0 promete o raio do símbolo, não zero", () => {
+    // Modelo do componente no grafo tem rect 0×0 e o símbolo sai
+    // com tamanho real: clamp pela promessa colapsada prometia
+    // 0/0/0/0 e reprovava 99 nós do lab html e 10 do tanstack no
+    // CI do PR #45. A promessa sai sem clamp e o gate clampa
+    // pela caixa emitida (pílula 999px vira metade da altura).
+    const root = rootWith();
+    const mensagem = decode(bundleWith(root));
+    const collapsedRoot = structuredClone(root);
+    for (const child of collapsedRoot.children)
+      child.rect = { x: 0, y: 0, width: 0, height: 0 };
+    const graph = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 800, height: 600 },
+          root: collapsedRoot,
+        },
+      ],
+      components: [],
+      entities: [],
+    };
+    const ok = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(ok.findings.filter((f) => f.field === "fig.radius")).toHaveLength(0);
+    const aba = mensagem.nodeChanges.find((n) => n.name === "button.aba");
+    aba.rectangleBottomLeftCornerRadius = 7;
+    aba.rectangleBottomRightCornerRadius = 7;
+    const mutated = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(
+      mutated.findings.filter((f) => f.field === "fig.radius").length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("painel inativo colapsado dos dois lados não promete raio", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 800, height: 600 },
+      children: [
+        no("div", {
+          classes: ["tab-painel"],
+          hidden: true,
+          rect: { x: 0, y: 0, width: 0, height: 0 },
+          styles: {
+            display: "block",
+            "background-color": "rgb(24, 24, 27)",
+            "border-radius": "16px",
+          },
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root));
+    const graph = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 800, height: 600 },
+          root,
+        },
+      ],
+      components: [],
+      entities: [],
+    };
+    const ok = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(ok.findings.filter((f) => f.field === "fig.radius")).toHaveLength(0);
+  });
 });
