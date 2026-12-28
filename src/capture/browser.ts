@@ -171,6 +171,53 @@ function extractPage(config: PageConfig): RouteCapture {
     !color || color === "transparent" || color === "rgba(0, 0, 0, 0)";
   const collapseWhitespace = (text: string): string =>
     text.replace(/\s+/g, " ").trim();
+  // Quebra de linha real do navegador, palavra a palavra via Range:
+  // sem ela a emissão entrega o parágrafo corrido e o Figma requebra
+  // com a métrica da fonte dele (Inter) dentro da caixa medida com a
+  // fonte do ambiente de captura — linha extra no título invadia o
+  // bloco seguinte, porque o resto é posição absoluta sem reflow.
+  // Com \n explícito nas linhas capturadas, a altura volta a ser
+  // linhas × line-height mesmo com métrica um pouco diferente.
+  const lineBrokenText = (
+    textNode: Node,
+    whiteSpace: string,
+    parentLineHeight: string,
+  ): string => {
+    const raw = textNode.textContent ?? "";
+    const collapsed = collapseWhitespace(raw);
+    if (!collapsed || /^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace))
+      return collapsed;
+    const words = [...raw.matchAll(/\S+/g)];
+    if (words.length < 2) return collapsed;
+    const whole = document.createRange();
+    whole.selectNodeContents(textNode);
+    const height = whole.getBoundingClientRect().height;
+    const lh = Number.parseFloat(parentLineHeight);
+    if (Number.isFinite(lh) && lh > 0 && height <= lh * 1.6) return collapsed;
+    const range = document.createRange();
+    const lines: string[] = [];
+    let currentTop: number | null = null;
+    for (const word of words) {
+      const start = word.index ?? 0;
+      range.setStart(textNode, start);
+      range.setEnd(textNode, start + word[0].length);
+      const rect = range.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        // Palavra sem caixa (oculta): mantém no fluxo da linha atual.
+        if (!lines.length) lines.push(word[0]);
+        else lines[lines.length - 1] += ` ${word[0]}`;
+        continue;
+      }
+      const tolerance = Math.max(2, rect.height * 0.4);
+      if (currentTop === null || rect.top > currentTop + tolerance) {
+        lines.push(word[0]);
+        currentTop = rect.top;
+      } else {
+        lines[lines.length - 1] += ` ${word[0]}`;
+      }
+    }
+    return lines.length > 1 ? lines.join("\n") : collapsed;
+  };
   // Retângulo em coordenadas do documento (scroll somado).
   const documentBox = (rect: DOMRect): Box => ({
     x: rect.x + window.scrollX,
@@ -664,7 +711,11 @@ function extractPage(config: PageConfig): RouteCapture {
         parentHidden || (rect.width === 0 && rect.height === 0)
           ? { ...ZERO_BOX }
           : documentBox(rect),
-      text: collapseWhitespace(textNode.textContent ?? ""),
+      text: lineBrokenText(
+        textNode,
+        parentStyle.whiteSpace,
+        parentStyle.lineHeight,
+      ),
       children: [],
     };
     if (parentHidden || isVisibilityHidden(parentStyle)) span.hidden = true;
@@ -766,12 +817,13 @@ function extractPage(config: PageConfig): RouteCapture {
 
     // Texto direto só quando ele é o conteúdo inteiro; misto já
     // virou span acima.
-    const directText = collapseWhitespace(
-      [...element.childNodes]
-        .filter((child) => child.nodeType === Node.TEXT_NODE)
-        .map((child) => child.textContent ?? "")
-        .join(" "),
-    );
+    const directText = [...element.childNodes]
+      .filter((child) => child.nodeType === Node.TEXT_NODE)
+      .map((child) =>
+        lineBrokenText(child, computed.whiteSpace, computed.lineHeight),
+      )
+      .filter(Boolean)
+      .join(" ");
     if (directText && !hasElementChild && !shadow) node.text = directText;
     if (tag === "img") {
       const image = element as HTMLImageElement;

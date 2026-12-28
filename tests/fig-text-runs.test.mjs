@@ -84,8 +84,11 @@ describe("text runs", () => {
     const texts = textNodes(bundleWith(root));
     expect(texts).toHaveLength(1);
     const [title] = texts;
+    // Span azul começa na linha seguinte capturada: \n explícito,
+    // senão o Figma requebra com a métrica dele e inventa linha
+    // sobre o parágrafo seguinte.
     expect(title.textData.characters).toBe(
-      "Transformo ideias complexas em software útil.",
+      "Transformo ideias complexas em\nsoftware útil.",
     );
     expect(title.textAutoResize).toBe("HEIGHT");
     const ids = title.textData.characterStyleIDs;
@@ -156,6 +159,120 @@ describe("text runs", () => {
     expect(body.visible).toBe(true);
     expect(title.textAutoResize).toBe("HEIGHT");
     expect(title.size.x).toBeLessThanOrEqual(386);
+  });
+
+  test("quebra capturada com \\n sobrevive à emissão HEIGHT", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("h1", {
+          text: "Transformo\nideias\ncomplexas em\nsoftware útil.",
+          rect: { x: 137, y: 175, width: 556, height: 345 },
+          styles: { "font-size": "83px", "line-height": "86px" },
+        }),
+      ],
+    });
+    const [title] = textNodes(bundleWith(root));
+    expect(title.textData.characters).toBe(
+      "Transformo\nideias\ncomplexas em\nsoftware útil.",
+    );
+    expect(title.textAutoResize).toBe("HEIGHT");
+  });
+
+  test("gráfico reconhecido com raster não emite barras filhas fantasma", () => {
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("svg", {
+          id: "grafico-svg",
+          attributes: { "data-briefing-reconhecido": "grafico" },
+          image: { src: "grafico.png", data: "QUJD", width: 386, height: 241 },
+          rect: { x: 21, y: 36, width: 386, height: 241 },
+          children: [
+            no("div", {
+              rect: { x: 31, y: 52, width: 34, height: 140 },
+              styles: { "background-color": "rgb(0, 112, 243)" },
+              children: [
+                no("span", {
+                  text: "TypeScript",
+                  rect: { x: 31, y: 192, width: 55, height: 14 },
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+    const { mensagem } = readFig(generateFig(bundleWith(root)), "Message");
+    const chart = mensagem.nodeChanges.find((n) =>
+      n.name.includes("grafico-svg"),
+    );
+    expect(chart.fillPaints[0].type).toBe("IMAGE");
+    const children = mensagem.nodeChanges.filter(
+      (n) => JSON.stringify(n.parentIndex?.guid) === JSON.stringify(chart.guid),
+    );
+    expect(children).toHaveLength(0);
+    expect(
+      mensagem.nodeChanges.some((n) => n.textData?.characters === "TypeScript"),
+    ).toBe(false);
+  });
+
+  test("menu oculto no símbolo nasce oculto com geometria real", () => {
+    const item = (text) =>
+      no("a", {
+        classes: ["labs-item"],
+        text,
+        rect: { x: 0, y: 0, width: 0, height: 0 },
+        hidden: true,
+        styles: {
+          display: "block",
+          padding: "8px 12px",
+          "font-size": "13.6px",
+          "line-height": "21.76px",
+        },
+      });
+    const header = (menuHidden) =>
+      no("header", {
+        classes: ["topo"],
+        component: "topo",
+        rect: { x: 0, y: 0, width: 1366, height: 73 },
+        children: [
+          no("div", {
+            id: "labs-menu",
+            classes: ["labs-menu"],
+            hidden: menuHidden,
+            rect: menuHidden
+              ? { x: 0, y: 0, width: 0, height: 0 }
+              : { x: 694, y: 63, width: 180, height: 130 },
+            styles: {
+              display: menuHidden ? "none" : "block",
+              position: "absolute",
+              "min-width": "180px",
+              padding: "6px",
+            },
+            children: [item("TanStack"), item("HTML"), item("Remix")],
+          }),
+        ],
+      });
+    const bundle = bundleWith(
+      no("body", {
+        rect: { x: 0, y: 0, width: 1366, height: 768 },
+        children: [header(true)],
+      }),
+    );
+    bundle.components = [{ id: "topo", name: "Topo", model: header(true) }];
+    const { mensagem } = readFig(generateFig(bundle), "Message");
+    const menu = mensagem.nodeChanges.find((n) => n.name.includes("labs-menu"));
+    expect(menu.visible).toBe(false);
+    // Caixa real do menu aberto, não o colapso 180×14 do rect 0×0.
+    expect(menu.size.x).toBeGreaterThanOrEqual(180);
+    expect(menu.size.y).toBeGreaterThan(90);
+    const items = mensagem.nodeChanges.filter(
+      (n) => JSON.stringify(n.parentIndex?.guid) === JSON.stringify(menu.guid),
+    );
+    expect(items.length).toBeGreaterThanOrEqual(3);
+    const ys = items.map((n) => n.transform.m12);
+    expect(new Set(ys).size).toBe(ys.length);
   });
 
   test("fonte ausente no Figma mapeia pra equivalente disponível", () => {

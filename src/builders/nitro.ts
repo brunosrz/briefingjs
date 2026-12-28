@@ -2084,6 +2084,48 @@ function scriptExtrator(): string {
     // reaberta pelo filho e vale pelo computed de cada nó).
     // context.clip: caixa de recorte dos ancestrais com overflow
     // hidden/clip/auto/scroll, pra marcar quem o navegador recorta.
+    // Quebra de linha real, palavra a palavra via Range: sem ela o
+    // Figma requebra com a métrica da fonte dele dentro da caixa
+    // medida com a fonte do ambiente e inventa linha sobre o bloco
+    // seguinte. Com \\n explícito a altura é linhas capturadas.
+    function textoComQuebras(noTexto, whiteSpace, lineHeight) {
+      const bruto = noTexto.textContent || "";
+      const colapsado = bruto.replace(/\\s+/g, " ").trim();
+      if (!colapsado || /^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace || ""))
+        return colapsado;
+      const palavras = [...bruto.matchAll(/\\S+/g)];
+      if (palavras.length < 2) return colapsado;
+      // Só multilinha paga Range por palavra: uma linha não tem
+      // quebra pra travar e o custo derrubava a captura inteira.
+      const faixaToda = document.createRange();
+      faixaToda.selectNodeContents(noTexto);
+      const altura = faixaToda.getBoundingClientRect().height;
+      const lh = parseFloat(lineHeight || "");
+      if (Number.isFinite(lh) && lh > 0 && altura <= lh * 1.6)
+        return colapsado;
+      const faixa = document.createRange();
+      const linhas = [];
+      let topoAtual = null;
+      for (const palavra of palavras) {
+        const inicio = palavra.index || 0;
+        faixa.setStart(noTexto, inicio);
+        faixa.setEnd(noTexto, inicio + palavra[0].length);
+        const r = faixa.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) {
+          if (!linhas.length) linhas.push(palavra[0]);
+          else linhas[linhas.length - 1] += " " + palavra[0];
+          continue;
+        }
+        const tolerancia = Math.max(2, r.height * 0.4);
+        if (topoAtual === null || r.top > topoAtual + tolerancia) {
+          linhas.push(palavra[0]);
+          topoAtual = r.top;
+        } else {
+          linhas[linhas.length - 1] += " " + palavra[0];
+        }
+      }
+      return linhas.length > 1 ? linhas.join("\\n") : colapsado;
+    }
     function converter(el, path, deslocX, deslocY, context) {
       const ctx = context ?? { hidden: false, clip: null };
       const tag = el.tagName.toLowerCase();
@@ -2169,7 +2211,7 @@ function scriptExtrator(): string {
       const converterFilhos = (root, dx, dy, textAsSpan) => {
         for (const filho of root.childNodes) {
           if (filho.nodeType === 3) {
-            const text = filho.textContent.replace(/\\s+/g, " ").trim();
+            const text = textoComQuebras(filho, cs.whiteSpace, cs.lineHeight);
             if (text && (temElemento || textAsSpan)) {
               // Range sem o espaço das pontas: "<span>01</span> visão"
               // no HTML e o mesmo texto via JSX têm o espaço em nós
@@ -2286,8 +2328,9 @@ function scriptExtrator(): string {
       placePseudo(depois, "after", el, cs, rect, irmaosReais);
       const textoDireto = [...el.childNodes]
         .filter((n) => n.nodeType === 3)
-        .map((n) => n.textContent)
-        .join(" ").replace(/\\s+/g, " ").trim();
+        .map((n) => textoComQuebras(n, cs.whiteSpace, cs.lineHeight))
+        .filter(Boolean)
+        .join(" ");
       const no = { tag, classes: [...el.classList], styles: estilosDe(cs), rect, children };
       if (el.id) no.id = el.id;
       // [hidden] com display forçado por CSS está visível no
