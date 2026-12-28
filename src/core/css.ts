@@ -944,6 +944,12 @@ export const CSS_PROPERTIES = [
   "text-decoration",
   "white-space",
   "border-radius",
+  // Raio por canto (aba 7px 7px 0 0, blockquote 0 8px 8px 0):
+  // sem os longhands, canto declarado sozinho sumia na captura.
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-bottom-right-radius",
+  "border-bottom-left-radius",
   "border-width",
   "border-color",
   "border-style",

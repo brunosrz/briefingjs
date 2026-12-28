@@ -216,6 +216,16 @@ interna, não importação fiel no Figma.
   não tem miter diagonal. Provado por teste sintético e mutação;
   reimportação no Figma real desta emissão segue pendente
   (login/equipe Vectora).
+- Raio por canto (`border-radius: 7px 7px 0 0` da aba do
+  editor, `0 8px 8px 0` do blockquote, barra de gráfico
+  `6px 6px 0 0`) sai nos `rectangle*CornerRadius` e na
+  geometria `fillGeometry` por canto, com longhand
+  `border-<canto>-radius` capturado e vencendo o shorthand;
+  gate `fig.radius` no auditor reprova canto que arredonda ou
+  achata contra o CSS. Elíptico (`10px 20px / 5px`) sai pelo
+  raio horizontal — o Figma só tem um raio por canto. Provado
+  por teste sintético e mutação; reimportação no Figma real
+  desta emissão segue pendente (login/equipe Vectora).
 - Sem captura de navegador, tamanho/posição dos nós são estimados
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
 - Instância carrega override de texto e de imagem alinhado por

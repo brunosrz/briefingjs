@@ -438,6 +438,8 @@ interface ExpectedNode {
   borderSides: string[];
   /** Uniform border promised as the frame stroke. */
   borderUniform: boolean;
+  /** Corner radii promised (TL/TR/BR/BL), null = unresolvable. */
+  cornerRadii: [number, number, number, number] | null;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -694,6 +696,58 @@ function expectedBorder(styles: JsonObject | null): {
     sides: uniform ? [] : sides.map((side) => side.side),
     uniform,
   };
+}
+
+// Raio por canto que o estilo capturado promete, na mesma regra
+// do emissor (cornerRadiiOf): shorthand 1-4 valores na ordem
+// topo-esquerda/topo-direita/baixo-direita/baixo-esquerda,
+// longhand vencendo, elíptico pelo horizontal, clamp na metade
+// do menor lado. Sem tamanho conhecido e raio em % não há
+// promessa conferível (null), nunca chute.
+function expectedCornerRadii(
+  styles: JsonObject | null,
+  width: number | null,
+  height: number | null,
+): [number, number, number, number] | null {
+  if (!styles) return [0, 0, 0, 0];
+  const base =
+    width !== null && height !== null ? Math.min(width, height) : null;
+  const radiusValueOf = (token: string | undefined): number | null => {
+    if (!token) return 0;
+    const percent = token.trim().match(/^(-?[\d.]+)%$/);
+    if (percent) {
+      if (base === null) return null;
+      return Math.max(0, (Number(percent[1]) / 100) * base);
+    }
+    const value = pxToken(token);
+    return value === null ? 0 : Math.max(0, value);
+  };
+  const horizontal = (str(styles["border-radius"]) ?? "").split("/")[0] ?? "";
+  const tokens = splitStyleSpaces(horizontal.trim());
+  const expanded: (string | undefined)[] =
+    tokens.length === 1
+      ? [tokens[0], tokens[0], tokens[0], tokens[0]]
+      : tokens.length === 2
+        ? [tokens[0], tokens[1], tokens[0], tokens[1]]
+        : tokens.length === 3
+          ? [tokens[0], tokens[1], tokens[2], tokens[1]]
+          : [tokens[0], tokens[1], tokens[2], tokens[3]];
+  const longhands = [
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
+  ] as const;
+  const radii: number[] = [];
+  for (const [index, token] of expanded.entries()) {
+    const longhand = str(styles[longhands[index] ?? ""]);
+    const value = radiusValueOf(
+      longhand ? splitStyleSpaces(longhand.trim())[0] : token,
+    );
+    if (value === null) return null;
+    radii.push(base === null ? value : Math.min(value, base / 2));
+  }
+  return [radii[0] ?? 0, radii[1] ?? 0, radii[2] ?? 0, radii[3] ?? 0];
 }
 
 function borderWidthOf(styles: JsonObject | null, side: string): number {
@@ -1303,6 +1357,18 @@ function expectedFromTree(
     borderUniform: SVG_SHAPE_TAGS.has(str(no.tag) ?? "")
       ? false
       : expectedBorder(styles).uniform,
+    cornerRadii: (() => {
+      const radii = expectedCornerRadii(styles, rect.width, rect.height);
+      const scale = transform?.scale ?? 1;
+      return radii === null
+        ? null
+        : (radii.map((corner) => corner * scale) as [
+            number,
+            number,
+            number,
+            number,
+          ]);
+    })(),
   };
 }
 
@@ -1478,6 +1544,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
+        cornerRadii: [0, 0, 0, 0],
       });
     }
   } else if (entities.length) {
@@ -1550,6 +1617,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: false,
         borderSides: [],
         borderUniform: false,
+        cornerRadii: [0, 0, 0, 0],
       });
     }
   }
@@ -1613,6 +1681,13 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : false,
         borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
         borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
+        cornerRadii: model
+          ? expectedCornerRadii(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : [0, 0, 0, 0],
       });
     }
   } else {
@@ -1668,6 +1743,13 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : false,
         borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
         borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
+        cornerRadii: model
+          ? expectedCornerRadii(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : [0, 0, 0, 0],
       });
     }
   }
@@ -2021,6 +2103,40 @@ export function buildFigNodeMap(
               : "(sem borda)",
           `${emittedSides.length ? `faixas ${emittedSides.map((side) => `border-${side}`).join(", ")}` : "sem faixas"}${hasStroke ? ", com stroke no frame" : ""}`,
           `borda do .fig diverge do estilo capturado em ${exp.figName}: lado some ou sobra no Figma`,
+        );
+    }
+    // Radius: raio por canto capturado tem que sair por canto no
+    // .fig (aba 7px 7px 0 0 arredondava embaixo lendo o 1º token;
+    // blockquote 0 8px 8px 0 arredondava à esquerda). INSTANCE
+    // herda do símbolo, como nos effects.
+    if (fig.type !== "INSTANCE" && exp.cornerRadii !== null) {
+      const emitted: [number, number, number, number] = [
+        num(fig.raw.rectangleTopLeftCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleTopRightCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleBottomRightCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+        num(fig.raw.rectangleBottomLeftCornerRadius) ??
+          num(fig.raw.cornerRadius) ??
+          0,
+      ];
+      const promised = exp.cornerRadii;
+      if (
+        emitted.some(
+          (corner, index) => Math.abs(corner - (promised[index] ?? 0)) > 0.6,
+        )
+      )
+        divergencia(
+          exp,
+          fig,
+          "fig.radius",
+          `cantos TL/TR/BR/BL ${promised.map((c) => c.toFixed(1)).join("/")}`,
+          `cantos TL/TR/BR/BL ${emitted.map((c) => c.toFixed(1)).join("/")}`,
+          `raio por canto do .fig diverge do estilo capturado em ${exp.figName}: canto arredonda ou achata no Figma`,
         );
     }
     // Icon glyph: a visible SVG shape must be a VECTOR with real

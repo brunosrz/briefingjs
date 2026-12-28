@@ -1134,14 +1134,23 @@ function ellipseCommands(
   return commands;
 }
 
+// Raio por canto na ordem do CSS: topo-esquerda, topo-direita,
+// baixo-direita, baixo-esquerda. Aba do editor (7px 7px 0 0) e
+// blockquote (0 8px 8px 0) arredondavam os 4 cantos lendo só o
+// primeiro token do shorthand.
+export type CornerRadii = readonly [number, number, number, number];
+
 function roundedRectCommands(
   x: number,
   y: number,
   width: number,
   height: number,
-  radius: number,
+  radius: number | CornerRadii,
 ): PathCommand[] {
-  if (radius === 0)
+  const radii: CornerRadii =
+    typeof radius === "number" ? [radius, radius, radius, radius] : radius;
+  const [topLeft, topRight, bottomRight, bottomLeft] = radii;
+  if (radii.every((corner) => corner === 0))
     return polylineCommands(
       [
         [x, y],
@@ -1151,47 +1160,50 @@ function roundedRectCommands(
       ],
       true,
     );
-  const k = BEZIER_K * radius;
   const right = x + width;
   const bottom = y + height;
+  const corner = (
+    from: Point,
+    control: Point,
+    to: Point,
+    cornerRadius: number,
+  ): PathCommand =>
+    cornerRadius === 0
+      ? [2, [to]]
+      : [
+          4,
+          [
+            [
+              from[0] + BEZIER_K * (control[0] - from[0]),
+              from[1] + BEZIER_K * (control[1] - from[1]),
+            ],
+            [
+              to[0] + BEZIER_K * (control[0] - to[0]),
+              to[1] + BEZIER_K * (control[1] - to[1]),
+            ],
+            to,
+          ],
+        ];
   return [
-    [1, [[x + radius, y]]],
-    [2, [[right - radius, y]]],
-    [
-      4,
-      [
-        [right - radius + k, y],
-        [right, y + radius - k],
-        [right, y + radius],
-      ],
-    ],
-    [2, [[right, bottom - radius]]],
-    [
-      4,
-      [
-        [right, bottom - radius + k],
-        [right - radius + k, bottom],
-        [right - radius, bottom],
-      ],
-    ],
-    [2, [[x + radius, bottom]]],
-    [
-      4,
-      [
-        [x + radius - k, bottom],
-        [x, bottom - radius + k],
-        [x, bottom - radius],
-      ],
-    ],
-    [2, [[x, y + radius]]],
-    [
-      4,
-      [
-        [x, y + radius - k],
-        [x + radius - k, y],
-        [x + radius, y],
-      ],
-    ],
+    [1, [[x + topLeft, y]]],
+    [2, [[right - topRight, y]]],
+    corner([right - topRight, y], [right, y], [right, y + topRight], topRight),
+    [2, [[right, bottom - bottomRight]]],
+    corner(
+      [right, bottom - bottomRight],
+      [right, bottom],
+      [right - bottomRight, bottom],
+      bottomRight,
+    ),
+    [2, [[x + bottomLeft, bottom]]],
+    corner(
+      [x + bottomLeft, bottom],
+      [x, bottom],
+      [x, bottom - bottomLeft],
+      bottomLeft,
+    ),
+    [2, [[x, y + topLeft]]],
+    corner([x, y + topLeft], [x, y], [x + topLeft, y], topLeft),
     [0, []],
   ];
 }
@@ -2623,6 +2635,10 @@ const SCALED_STYLE_PROPS = [
   "padding-top",
   "padding-bottom",
   "border-radius",
+  "border-top-left-radius",
+  "border-top-right-radius",
+  "border-bottom-right-radius",
+  "border-bottom-left-radius",
   "gap",
   "row-gap",
   "column-gap",
@@ -3710,10 +3726,54 @@ function registerBlob(ctx: EmitContext, bytes: Uint8Array): number {
 function rectangleBlob(
   width: number,
   height: number,
-  radius: number,
+  radius: number | CornerRadii,
 ): Uint8Array {
-  const clamped = Math.max(0, Math.min(radius, width / 2, height / 2));
+  const limit = Math.min(width / 2, height / 2);
+  const radii: CornerRadii =
+    typeof radius === "number" ? [radius, radius, radius, radius] : radius;
+  const clamped: CornerRadii = [
+    Math.max(0, Math.min(radii[0], limit)),
+    Math.max(0, Math.min(radii[1], limit)),
+    Math.max(0, Math.min(radii[2], limit)),
+    Math.max(0, Math.min(radii[3], limit)),
+  ];
   return commandsBlob(roundedRectCommands(0, 0, width, height, clamped), 1);
+}
+
+// Raio por canto do estilo capturado: shorthand de 1-4 valores na
+// ordem topo-esquerda/topo-direita/baixo-direita/baixo-esquerda,
+// longhand do canto vencendo. Elíptico (`10px 20px / 5px` ou
+// longhand `10px 5px`) sai pelo raio horizontal — o Figma só tem
+// um raio por canto. Clampa na metade do menor lado (pílula 999px).
+export function cornerRadiiOf(
+  styles: Record<string, string>,
+  size: Size,
+): CornerRadii {
+  const base = Math.min(size.width, size.height);
+  const limit = base / 2;
+  const radiusValueOf = (token: string | undefined): number =>
+    Math.max(0, Math.min(px(token, { base }) ?? 0, limit));
+  const horizontal = (styles["border-radius"] ?? "").split("/")[0] ?? "";
+  const tokens = splitSpaces(horizontal.trim());
+  const expanded: (string | undefined)[] =
+    tokens.length === 1
+      ? [tokens[0], tokens[0], tokens[0], tokens[0]]
+      : tokens.length === 2
+        ? [tokens[0], tokens[1], tokens[0], tokens[1]]
+        : tokens.length === 3
+          ? [tokens[0], tokens[1], tokens[2], tokens[1]]
+          : [tokens[0], tokens[1], tokens[2], tokens[3]];
+  const longhands = [
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
+  ] as const;
+  const radii = expanded.map((token, index) => {
+    const longhand = styles[longhands[index] ?? ""];
+    return radiusValueOf(longhand ? splitSpaces(longhand.trim())[0] : token);
+  });
+  return [radii[0] ?? 0, radii[1] ?? 0, radii[2] ?? 0, radii[3] ?? 0];
 }
 
 // Referência a um nó VARIABLE local: só o guid. key/assetRef são
@@ -5239,16 +5299,15 @@ function emitNode(
     fields.strokePaints = [];
   }
 
-  const radius =
-    px(splitSpaces(node.styles["border-radius"] ?? "")[0], {
-      base: Math.min(size.width, size.height),
-    }) ?? 0;
-  if (radius > 0) {
-    fields.cornerRadius = radius;
-    fields.rectangleTopLeftCornerRadius = radius;
-    fields.rectangleTopRightCornerRadius = radius;
-    fields.rectangleBottomRightCornerRadius = radius;
-    fields.rectangleBottomLeftCornerRadius = radius;
+  const radius = cornerRadiiOf(node.styles, size);
+  if (radius.some((corner) => corner > 0)) {
+    // cornerRadius é o valor uniforme; canto diferente mora nos
+    // rectangle*CornerRadius (aba só em cima, blockquote à direita).
+    fields.cornerRadius = radius[0];
+    fields.rectangleTopLeftCornerRadius = radius[0];
+    fields.rectangleTopRightCornerRadius = radius[1];
+    fields.rectangleBottomRightCornerRadius = radius[2];
+    fields.rectangleBottomLeftCornerRadius = radius[3];
   }
 
   if (!isText) {
@@ -5474,7 +5533,7 @@ function wrapTextNode(
   runs: TextRun[] | null,
   metrics: TextMetrics,
   paints: ResolvedPaints,
-  radius: number,
+  radius: CornerRadii,
   parentFlex: "row" | "column" | undefined,
 ): boolean {
   const padLeft = paddingSide(node, "left", size.width);
