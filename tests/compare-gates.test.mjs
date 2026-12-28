@@ -130,3 +130,45 @@ describe("gate de nome generico x landmark com proveniencia", () => {
     },
   );
 });
+
+describe("equivalencia entre stacks por variante", () => {
+  const screen = (state, themeName, footerY) => ({
+    route: "/",
+    size: { name: "wide", width: 1440, height: 900 },
+    themeName,
+    language: "pt-BR",
+    state,
+    root: {
+      tag: "body",
+      rect: { x: 0, y: 0, width: 1440, height: footerY + 100 },
+      children: [
+        {
+          tag: "footer",
+          classes: ["rodape"],
+          text: "rodape",
+          rect: { x: 0, y: footerY, width: 1440, height: 100 },
+          children: [],
+        },
+      ],
+    },
+  });
+  test("estado/tema diferentes nao casam entre si", () => {
+    // Mesmo rodape em alturas diferentes por estado (painel mais
+    // alto empurra o rodape): equivalencia e por variante, entao
+    // grafo casa com grafo e editor com editor, sem falha de y.
+    const bundle = {
+      screens: [
+        screen("playground-editor", "dark", 1000),
+        screen("playground-grafo", "dark", 1600),
+        screen("playground-editor", "light", 1000),
+        screen("playground-grafo", "light", 1600),
+      ],
+    };
+    // Ordem de captura invertida na outra stack: sem variante na
+    // chave, o casamento guloso cruza editor com grafo.
+    const invertido = { screens: [...bundle.screens].reverse() };
+    const report = compareApi.compareStacks(bundle, invertido);
+    expect(report.findings.filter((f) => f.severity === "fail")).toEqual([]);
+    expect(report.screens.matched).toBe(4);
+  });
+});

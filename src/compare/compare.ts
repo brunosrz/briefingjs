@@ -79,6 +79,9 @@ export interface GraphNode {
   breakpoint: string | null;
   /** Estado declared da tela (aba/painel/menu...), null = padrão. */
   state: string | null;
+  /** Tema/idioma da tela capturada: identidade da variante. */
+  theme: string | null;
+  locale: string | null;
   section: string | null;
   parentId: string | null;
   /** Identidade preservada da captura (não só id/texto): tag,
@@ -485,6 +488,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     route: string | null;
     breakpoint: string | null;
     state: string | null;
+    theme: string | null;
+    locale: string | null;
     section: string | null;
     hidden: boolean;
   }
@@ -517,6 +522,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       route,
       breakpoint,
       state,
+      theme: ctx.theme,
+      locale: ctx.locale,
       section,
       parentId: s(v.parentId) ?? parentId,
       tag,
@@ -541,7 +548,15 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         walkTree(
           child,
           id,
-          { route, breakpoint, state, section, hidden },
+          {
+            route,
+            breakpoint,
+            state,
+            theme: ctx.theme,
+            locale: ctx.locale,
+            section,
+            hidden,
+          },
           `${id}/${i}`,
         );
     });
@@ -574,6 +589,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         route,
         breakpoint,
         state: state,
+        theme: s(screen.themeName) ?? s(screen.theme),
+        locale: s(screen.language) ?? s(screen.locale),
         section: null,
         parentId: null,
         tag: "",
@@ -603,7 +620,15 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       walkTree(
         screen.root,
         frameId,
-        { route, breakpoint, state: state, section: null, hidden: false },
+        {
+          route,
+          breakpoint,
+          state: state,
+          theme: s(screen.themeName) ?? s(screen.theme),
+          locale: s(screen.language) ?? s(screen.locale),
+          section: null,
+          hidden: false,
+        },
         `${frameId}/root`,
       );
     }
@@ -620,6 +645,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
           route: null,
           breakpoint: null,
           state: null,
+          theme: null,
+          locale: null,
           section: null,
           parentId: null,
           tag: tagOf(comp),
@@ -659,6 +686,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
             route: s(root.route),
             breakpoint: s(root.breakpoint),
             state: s(root.state) ?? s(root.state),
+            theme: null,
+            locale: null,
             section: null,
             hidden: false,
           },
@@ -679,6 +708,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       node.route ??= pai.route;
       node.breakpoint ??= pai.breakpoint;
       node.state ??= pai.state;
+      node.theme ??= pai.theme;
+      node.locale ??= pai.locale;
       if (pai.hidden) node.hidden = true;
       pai = pai.parentId ? byId.get(pai.parentId) : undefined;
     }
@@ -2637,7 +2668,12 @@ function nodeCategory(node: GraphNode): string {
  * seção/papel (compareStacks calcula).
  */
 export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
-  const where = `${node.route ?? "-"}@${normalizeBreakpoint(node.breakpoint)}`;
+  // Variante inteira na identidade: sem tema/idioma/estado, o nó
+  // da tela playground-grafo casava com o da playground-editor da
+  // outra stack e o y abaixo do painel virava divergência falsa.
+  const where =
+    `${node.route ?? "-"}@${normalizeBreakpoint(node.breakpoint)}` +
+    `·${node.theme ?? "-"}·${node.locale ?? "-"}·${node.state ?? "-"}`;
   const category = nodeCategory(node);
   const classes = semanticClasses(node.classes);
   const attrs = identityAttributes(node);
@@ -2701,6 +2737,9 @@ function canvasOrders(nodes: GraphNode[]): Map<string, number> {
     const bucket = [
       node.route ?? "-",
       normalizeBreakpoint(node.breakpoint),
+      node.theme ?? "-",
+      node.locale ?? "-",
+      node.state ?? "-",
       node.section ?? "-",
       papel ?? canvasRole(node),
       node.hidden ? "hidden" : "visivel",
@@ -3059,6 +3098,9 @@ export function compareStacks(
     if ((a.route ?? "-") !== (b.route ?? "-")) return false;
     if (normalizeBreakpoint(a.breakpoint) !== normalizeBreakpoint(b.breakpoint))
       return false;
+    if ((a.theme ?? "-") !== (b.theme ?? "-")) return false;
+    if ((a.locale ?? "-") !== (b.locale ?? "-")) return false;
+    if ((a.state ?? "-") !== (b.state ?? "-")) return false;
     const catA = nodeCategory(a),
       catB = nodeCategory(b);
     if (catA === catB) return true;
