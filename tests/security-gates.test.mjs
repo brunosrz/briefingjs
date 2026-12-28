@@ -403,6 +403,98 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: /Filter, /DecodeParms e /Length indiretos não escapam", () => {
+    const content = Buffer.from(`BT (${segredo}) Tj ET`);
+    const flate = deflateSync(content);
+    const pdfWithObjects = (dict, data, objects = "") =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(`%PDF-1.4\n1 0 obj\n<< ${dict} >>\nstream\n`),
+          data,
+          Buffer.from(`\nendstream\nendobj\n${objects}%%EOF\n`),
+        ]),
+      );
+    // Predictor 15/Sub numa linha só, pra DecodeParms importar.
+    const row = Buffer.alloc(content.length + 1);
+    row[0] = 1;
+    for (let i = 0; i < content.length; i++)
+      row[i + 1] = (content[i] - (i > 0 ? content[i - 1] : 0)) & 0xff;
+    const predicted = deflateSync(row);
+    const parms = `<< /Predictor 15 /Columns ${content.length} >>`;
+    // JPG com "endstream" falso no COM antes do segredo em
+    // UTF-16BE no APP0: sem /Length exato a varredura truncava
+    // no marcador falso e o decodificado nunca via o segredo.
+    const segment = (marker, data) => {
+      const cab = Buffer.alloc(4);
+      cab[0] = 0xff;
+      cab[1] = marker;
+      cab.writeUInt16BE(data.length + 2, 2);
+      return Buffer.concat([cab, data]);
+    };
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8]),
+      segment(0xfe, Buffer.from("endstream")),
+      segment(0xe0, Buffer.from(segredo, "utf16le").swap16()),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const cases = [
+      pdfWithObjects(
+        `/Length ${flate.length} /Filter 5 0 R`,
+        flate,
+        "5 0 obj\n/FlateDecode\nendobj\n",
+      ),
+      pdfWithObjects(
+        `/Length ${flate.length} /Filter 5 0 R`,
+        flate,
+        "5 0 obj\n[/FlateDecode]\nendobj\n",
+      ),
+      pdfWithObjects(
+        `/Length ${flate.length} /Filter [5 0 R]`,
+        flate,
+        "5 0 obj\n/FlateDecode\nendobj\n",
+      ),
+      pdfWithObjects(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms 6 0 R`,
+        predicted,
+        `6 0 obj\n${parms}\nendobj\n`,
+      ),
+      pdfWithObjects(
+        `/Length ${predicted.length} /Filter [/FlateDecode] /DecodeParms [6 0 R]`,
+        predicted,
+        `6 0 obj\n${parms}\nendobj\n`,
+      ),
+      pdfWithObjects(
+        `/Length ${predicted.length} /Filter /FlateDecode /DP ${parms}`,
+        predicted,
+      ),
+      pdfWithObjects(
+        "/Length 7 0 R /Filter /DCTDecode",
+        jpeg,
+        `7 0 obj\n${jpeg.length}\nendobj\n`,
+      ),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWithObjects(
+          "/Length 7 0 R /Filter 5 0 R",
+          deflateSync(Buffer.from("BT (paleta) Tj ET")),
+          "5 0 obj\n/FlateDecode\nendobj\n7 0 obj\n9999\nendobj\n",
+        ),
+      },
+    ]);
+    // /Length indireto além do arquivo cai no marcador
+    // endstream e o conteúdo limpo não vira falso positivo.
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
