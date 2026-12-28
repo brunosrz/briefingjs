@@ -79,6 +79,20 @@ descoberta. Correção na raiz, em três peças:
   vista em kits reais, ainda não é emitida. Cada uma dessas é gate
   de prova no Figma real ou extração de fixture pública, não id
   inventado.
+- `generateBundleFig` (`src/emit/plan-fig.ts`) é o fio ponta a
+  ponta bundle → plano → bytes: gate reprovado não emite byte e
+  devolve falhas nomeadas com as limitações da ponte. Alfa sobre
+  token (`color-mix`/opacity: `--surface` a 70%) casa com a
+  variável e vira `opacity` do paint ligado — token exato com alfa
+  declarado vence token opaco escalado — e cor constante dos dois
+  temas emite paint literal em vez de sumir da página. No bundle
+  real `export/html` isso derrubou as falhas de 8 pra 4
+  (2026-12-28): restam 2 `variable.color` do tema do Monaco
+  (cor de biblioteca sem token do projeto), 1 `locale.overflow`
+  (`pg-titulo` fixo com overflow hidden) e 1
+  `interaction.missing` (animação sem duração/easing capturados);
+  enquanto elas existirem, o bundle real não emite `.fig` novo —
+  nada de verde por omissão.
 
 O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),

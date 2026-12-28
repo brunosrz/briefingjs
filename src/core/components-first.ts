@@ -1109,20 +1109,58 @@ function bundleNodes(
         fills.push({ property, color: lightValue, constant: true });
         continue;
       }
-      const matches = projectTokens.filter(
-        (token) =>
-          sameColor(light, token.light) &&
-          (peer === undefined || sameColor(dark, token.dark)),
+      // Token com alfa aplicado (color-mix/opacity): RGB casa nos
+      // dois temas e a razao de alfa e a mesma; o fill liga na
+      // variavel e a razao vira opacity do paint. Razao diferente
+      // entre temas nao e o mesmo token aplicado: nao casa.
+      const alphaRatio = (
+        color: ParsedColor | null,
+        tokenColor: ParsedColor | null,
+      ): number | null => {
+        if (color === null || tokenColor === null || tokenColor.a === 0) {
+          return null;
+        }
+        if (
+          color.r !== tokenColor.r ||
+          color.g !== tokenColor.g ||
+          color.b !== tokenColor.b
+        ) {
+          return null;
+        }
+        const ratio = color.a / tokenColor.a;
+        return ratio <= 1.001 ? Math.round(ratio * 1000) / 1000 : null;
+      };
+      const matches = projectTokens.flatMap((token) => {
+        const lightRatio = alphaRatio(light, token.light);
+        if (lightRatio === null) return [];
+        if (peer !== undefined) {
+          const darkRatio = alphaRatio(dark, token.dark);
+          if (darkRatio === null || Math.abs(darkRatio - lightRatio) > 0.001) {
+            return [];
+          }
+        }
+        return [{ name: token.name, opacity: lightRatio }];
+      });
+      // Token exato (razao 1, alfa ja declarado nele) vence token
+      // opaco escalado pelo alfa do no; ambiguidade so entre
+      // candidatos da mesma razao vencedora.
+      const bestRatio = Math.max(...matches.map((entry) => entry.opacity), 0);
+      const winners = matches.filter(
+        (entry) => Math.abs(entry.opacity - bestRatio) <= 0.001,
       );
-      const match = matches.length === 1 ? matches[0] : undefined;
+      const match = winners.length === 1 ? winners[0] : undefined;
       if (match !== undefined) {
-        fills.push({ property, variable: match.name });
+        fills.push({
+          property,
+          variable: match.name,
+          ...(match.opacity < 1 ? { opacity: match.opacity } : {}),
+        });
       } else {
         fills.push({ property, color: lightValue });
         unmatched.push(
           `${here} ${property}: ${lightValue} -> ${darkValue ?? "(sem dark)"}${
-            matches.length > 1
-              ? ` (token ambiguo: ${matches.map((token) => token.name).join(", ")})`
+            winners.length > 1
+              ? ` (token ambiguo: ${winners.map((token) => token.name).join(", ")})`
               : ""
           }`,
         );

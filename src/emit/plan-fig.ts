@@ -10,8 +10,15 @@
 // fig-bundle.ts e docs/FIG.md. Prova local e round-trip pelo
 // readFig; fidelidade no Figma real segue prova separada.
 
-import { validateGenerationPlan } from "../core/components-first.js";
+import { parseColor } from "../core/colors.js";
+import {
+  planGeneration,
+  siteInputFromBundle,
+  validateGenerationPlan,
+} from "../core/components-first.js";
+import type { CaptureBundle } from "../core/model.js";
 import type {
+  BundleFigResult,
   GenerationPlan,
   Interaction,
   PlanComponent,
@@ -467,19 +474,39 @@ class PlanEmitter {
           const variableGuid = fill.variable
             ? this.collections.get("palette")?.variableGuids.get(fill.variable)
             : undefined;
-          if (!variableGuid) return [];
+          if (variableGuid) {
+            return [
+              {
+                type: "SOLID",
+                color: { r: 1, g: 1, b: 1, a: 1 },
+                // Alfa sobre o token vira opacity do paint ligado.
+                opacity: fill.opacity ?? 1,
+                visible: true,
+                blendMode: "NORMAL",
+                colorVar: {
+                  value: { alias: { guid: variableGuid } },
+                  dataType: "ALIAS",
+                  resolvedDataType: "COLOR",
+                },
+              },
+            ];
+          }
+          // Constante (igual nos dois temas) emite paint literal:
+          // descartar a cor some com o elemento na pagina.
+          const literal = parseColor(fill.color);
+          if (literal === null) return [];
           return [
             {
               type: "SOLID",
-              color: { r: 1, g: 1, b: 1, a: 1 },
+              color: {
+                r: literal.r / 255,
+                g: literal.g / 255,
+                b: literal.b / 255,
+                a: literal.a,
+              },
               opacity: 1,
               visible: true,
               blendMode: "NORMAL",
-              colorVar: {
-                value: { alias: { guid: variableGuid } },
-                dataType: "ALIAS",
-                resolvedDataType: "COLOR",
-              },
             },
           ];
         }),
@@ -548,4 +575,28 @@ export function generatePlanFig(plan: GenerationPlan): Uint8Array {
     undefined,
     "briefingjs",
   );
+}
+
+/**
+ * Caminho ponta a ponta que o build usa: bundle da captura antiga
+ * -> eixos separados -> plano componentes-primeiro -> bytes do
+ * briefingjs.fig. Gate reprovado nao emite byte: devolve falhas
+ * nomeadas e as limitacoes da ponte pra conta ser honesta.
+ */
+export function generateBundleFig(
+  bundle: CaptureBundle,
+  route?: string,
+): BundleFigResult {
+  const { site, limitations } = siteInputFromBundle(bundle, route);
+  const plan = planGeneration(site);
+  const verdict = validateGenerationPlan(plan);
+  if (!verdict.ok) {
+    return { ok: false, limitations, failures: verdict.failures };
+  }
+  return {
+    ok: true,
+    bytes: generatePlanFig(plan),
+    limitations,
+    failures: [],
+  };
 }

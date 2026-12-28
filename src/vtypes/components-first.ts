@@ -50,6 +50,10 @@ export interface NodeFill {
   property?: "color" | "background-color";
   variable?: string;
   color?: string;
+  // Alfa aplicado sobre o token (color-mix/opacity do CSS): o fill
+  // continua ligado a variavel e o alfa vira opacity do paint.
+  // Ausente = alfa integral do token.
+  opacity?: number;
   // Cor igual nos dois temas: constante do elemento, nao token de
   // tema solto. So cor que muda entre temas exige variavel.
   constant?: boolean;
@@ -246,4 +250,16 @@ export interface BuildResult {
 export interface BundleSiteInput {
   site: SiteInput;
   limitations: string[];
+}
+
+/**
+ * Emissao ponta a ponta bundle -> .fig: gate reprovado nao emite
+ * byte nenhum e devolve as falhas nomeadas com as limitacoes da
+ * ponte; verde devolve os bytes do briefingjs.fig.
+ */
+export interface BundleFigResult {
+  ok: boolean;
+  bytes?: Uint8Array;
+  limitations: string[];
+  failures: PlanFailure[];
 }
