@@ -1,6 +1,8 @@
 // Modelo componentes-primeiro (issue #4, ordem nova): variaveis/modes,
-// componentes/variantes, interacoes e so 3 paginas por rota. Tema,
-// idioma e opcao de componente sao mode/variante, nunca pagina.
+// componentes/variantes, interacoes e uma pagina unica por rota com
+// os componentes e os 3 frames (mobile/tablet/pc) organizados nela
+// (Bruno, 2026-12-28). Tema, idioma e opcao de componente sao
+// mode/variante, nunca pagina nem frame.
 
 import type { Brand } from "./ids.js";
 
@@ -11,7 +13,7 @@ export type VariantName = Brand<string, "VariantName">;
 export type PageBreakpoint = "mobile" | "tablet" | "pc";
 export type ThemeMode = "light" | "dark";
 export type GenerationStep =
-  "detect" | "variables" | "components" | "interactions" | "pages";
+  "detect" | "variables" | "components" | "interactions" | "page";
 
 export interface SiteToken {
   name: string;
@@ -147,11 +149,17 @@ export type Interaction =
       modes: string[];
     };
 
-export interface PlanPage {
+export interface PlanFrame {
   breakpoint: PageBreakpoint;
   axis?: string;
   instances: { component: string }[];
   overflow?: { node: string; clipped: boolean }[];
+}
+
+/** A pagina unica do export: componentes e frames vivem nela. */
+export interface PlanPage {
+  name: string;
+  frames: PlanFrame[];
 }
 
 export interface GenerationPlan {
@@ -160,7 +168,7 @@ export interface GenerationPlan {
   variables: VariableCollection[];
   components: PlanComponent[];
   interactions: Interaction[];
-  pages: PlanPage[];
+  page: PlanPage;
   nodes: PlanNode[];
   surfaces: SiteSurface[];
   tolerances?: { geometryPx: number };

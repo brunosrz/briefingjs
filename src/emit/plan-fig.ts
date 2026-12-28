@@ -1,6 +1,7 @@
 // Emissao .fig do plano componentes-primeiro (issue #4): variaveis
 // com modes, component set com variantes, reactions (Smart Animate
-// e set-variable-mode), binding de texto e so 3 paginas por rota.
+// e set-variable-mode), binding de texto e uma pagina unica com os
+// componentes e os 3 frames organizados nela (Bruno, 2026-12-28).
 //
 // Raiz do bloqueio anterior: o schema kiwi hardcoded era subconjunto
 // sem variant/reaction/binding e o readFig descartava o schema
@@ -409,24 +410,169 @@ class PlanEmitter {
       this.emitCollection(collection, internal, index);
     });
 
-    // Componentes e variantes depois, em pagina propria.
-    const componentsCanvas = this.push(
-      this.rootCanvas("components", documentGuid, 1),
+    // Pagina unica por ultimo (Bruno, 2026-12-28): componentes e
+    // frames mobile/tablet/pc nela, em areas rotuladas e sem
+    // sobreposicao. Nada de pagina por breakpoint/componentes.
+    const pageNode = this.rootCanvas(plan.page.name, documentGuid, 1);
+    const canvas = this.push(pageNode);
+    const gap = 80;
+    const labelHeight = 64;
+
+    // Area de componentes: rotulo, fundo de secao e grade com
+    // espacamento; cada componente nasce no seu lugar da grade.
+    const bounds = plan.components.map((component) =>
+      this.componentBounds(component),
     );
+    const componentsWidth =
+      bounds.reduce((sum, box) => sum + box.width, 0) +
+      gap * Math.max(0, bounds.length - 1);
+    const componentsHeight = Math.max(0, ...bounds.map((box) => box.height));
+    this.sectionArea(
+      canvas,
+      "section/components",
+      0,
+      0,
+      componentsWidth + 64,
+      labelHeight + componentsHeight + 32,
+    );
+    this.textNode(canvas, 0, "label/components", "components", 32, 16, 480, 32);
+    let componentX = 32;
     plan.components.forEach((component, index) => {
-      this.emitComponent(component, componentsCanvas, index);
+      const box = bounds[index] as { width: number; height: number };
+      this.emitComponent(component, canvas, index, {
+        x: componentX,
+        y: labelHeight,
+      });
+      componentX += box.width + gap;
     });
 
-    // Paginas por ultimo, so 3, com instancias e interactions.
+    // Area de frames abaixo dos componentes: mobile, tablet e pc
+    // lado a lado, rotulo por breakpoint, instancias dentro.
     this.resolveTabReactions();
-    plan.pages.forEach((page, pageIndex) => {
-      const canvas = this.push(
-        this.rootCanvas(page.breakpoint, documentGuid, pageIndex + 2),
+    const framesY = labelHeight + componentsHeight + 32 + gap;
+    const frameWidths = plan.page.frames.map(
+      (frame) => PAGE_WIDTHS[frame.breakpoint] ?? 1440,
+    );
+    const framesWidth =
+      frameWidths.reduce((sum, width) => sum + width, 0) +
+      gap * Math.max(0, frameWidths.length - 1);
+    const framesHeight = Math.max(
+      ...plan.page.frames.map((frame) =>
+        this.frameHeight(plan, frame.instances),
+      ),
+    );
+    this.sectionArea(
+      canvas,
+      "section/frames",
+      0,
+      framesY,
+      framesWidth + 64,
+      labelHeight + 48 + framesHeight + 32,
+    );
+    this.textNode(
+      canvas,
+      0,
+      "label/frames",
+      "frames",
+      32,
+      framesY + 16,
+      480,
+      32,
+    );
+    let frameX = 32;
+    plan.page.frames.forEach((frame, frameIndex) => {
+      const width = frameWidths[frameIndex] as number;
+      this.textNode(
+        canvas,
+        0,
+        `label/frame-${frame.breakpoint}`,
+        frame.breakpoint,
+        frameX,
+        framesY + labelHeight,
+        width,
+        24,
       );
-      this.emitPage(plan, page.breakpoint, canvas, page.instances);
+      const frameGuid = this.emitFrame(plan, frame, canvas, {
+        x: frameX,
+        y: framesY + labelHeight + 48,
+      });
+      // Flow starting point no frame pc: a apresentacao abre nele
+      // e os controles de tema/idioma vivem dentro do fluxo.
+      if (frame.breakpoint === "pc") {
+        pageNode.prototypeStartNodeID = frameGuid;
+      }
+      frameX += width + gap;
     });
 
     return this.nodes;
+  }
+
+  // Fundo de area rotulada da pagina unica: nasce antes do
+  // conteudo (atras dele) com fill ligado a paleta em alfa baixo.
+  private sectionArea(
+    canvas: Guid,
+    name: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): void {
+    const fill = this.boundPaint(ACCENT_TOKENS, { r: 0, g: 0.34, b: 1, a: 1 });
+    this.push(
+      this.drawable(
+        {
+          ...this.base(name, "FRAME", canvas, 0),
+          transform: translation(x, y),
+        },
+        width,
+        height,
+        { ...fill, opacity: 0.08 },
+      ),
+    );
+  }
+
+  private componentBounds(component: PlanComponent): {
+    width: number;
+    height: number;
+  } {
+    const isSet =
+      component.properties[0] !== undefined && component.variants.length > 1;
+    const variantWidth = this.variantWidth();
+    const variantHeight = Math.max(
+      240,
+      ...component.variants.map((variant) => variant.height ?? 480),
+    );
+    return isSet
+      ? {
+          width: variantWidth + 40,
+          height: component.variants.length * (variantHeight + 40) + 40,
+        }
+      : { width: variantWidth, height: variantHeight };
+  }
+
+  private variantWidth(): number {
+    return Math.min(
+      640,
+      Math.min(
+        ...(this.plan?.page.frames ?? []).map(
+          (frame) => (PAGE_WIDTHS[frame.breakpoint] ?? 640) - 32,
+        ),
+        640,
+      ),
+    );
+  }
+
+  private frameHeight(
+    plan: GenerationPlan,
+    instances: { component: string }[],
+  ): number {
+    const controls = plan.interactions
+      .filter((interaction) => interaction.type === "set-variable-mode")
+      .reduce((sum, interaction) => sum + interaction.modes.length, 0);
+    const controlsHeight = Math.ceil(controls / 2) * 56 + 16;
+    return (
+      controlsHeight + instances.length * 496 + plan.nodes.length * 136 + 32
+    );
   }
 
   private emitCollection(
@@ -507,6 +653,7 @@ class PlanEmitter {
     component: PlanComponent,
     parent: Guid,
     index: number,
+    origin: { x: number; y: number },
   ): void {
     const property = component.properties[0];
     const isSet = property !== undefined && component.variants.length > 1;
@@ -514,16 +661,8 @@ class PlanEmitter {
     // nao encolhe filho absoluto, entao variante de 640px instanciada
     // no mobile (358px uteis) cortava markdown/pdf/game (segunda
     // prova Figma real, 2026-12-28). Mobile-first e a mesma largura
-    // em toda pagina, sem variante por breakpoint.
-    const variantWidth = Math.min(
-      640,
-      Math.min(
-        ...(this.plan?.pages ?? []).map(
-          (page) => (PAGE_WIDTHS[page.breakpoint] ?? 640) - 32,
-        ),
-        640,
-      ),
-    );
+    // em todo frame, sem variante por breakpoint.
+    const variantWidth = this.variantWidth();
     const refs: ComponentRefs = {
       defaultSymbol: guid(1, 0),
       variantSymbols: new Map(),
@@ -554,7 +693,7 @@ class PlanEmitter {
           {
             ...this.base(component.name, "FRAME", parent, index),
             isStateGroup: true,
-            transform: translation(index * 720, 0),
+            transform: translation(origin.x, origin.y),
             componentPropDefs: [
               {
                 id: propDefId,
@@ -592,8 +731,8 @@ class PlanEmitter {
               variantIndex,
             ),
             transform: translation(
-              isSet ? 20 : index * 720,
-              isSet ? 20 + variantIndex * (variantHeight + 40) : 0,
+              isSet ? 20 : origin.x,
+              isSet ? 20 + variantIndex * (variantHeight + 40) : origin.y,
             ),
             isSymbolPublishable: true,
             isPublishable: true,
@@ -823,12 +962,14 @@ class PlanEmitter {
     };
   }
 
-  private emitPage(
+  private emitFrame(
     plan: GenerationPlan,
-    breakpoint: string,
+    framePlan: { breakpoint: string; instances: { component: string }[] },
     canvas: Guid,
-    instances: { component: string }[],
-  ): void {
+    origin: { x: number; y: number },
+  ): Guid {
+    const breakpoint = framePlan.breakpoint;
+    const instances = framePlan.instances;
     const width = PAGE_WIDTHS[breakpoint] ?? 1440;
     const bg = this.boundPaint(BG_TOKENS, { r: 1, g: 1, b: 1, a: 1 });
     const accent = this.boundPaint(ACCENT_TOKENS, {
@@ -858,14 +999,25 @@ class PlanEmitter {
     }
     const controlRows = Math.ceil(controls.length / 2);
     const controlsHeight = controlRows * 56 + 16;
-    const instancesHeight = instances.length * 496;
-    const nodesHeight = plan.nodes.length * 136;
-    const frameHeight = controlsHeight + instancesHeight + nodesHeight + 32;
+    const frameHeight = this.frameHeight(plan, instances);
 
     const frame = this.push(
       this.drawable(
         {
-          ...this.base(plan.route, "FRAME", canvas, 0),
+          ...this.base(`${plan.route} ${breakpoint}`, "FRAME", canvas, 0),
+          transform: translation(origin.x, origin.y),
+          // Flow starting point so no pc (schema real
+          // prototypeStartingPoint=249): sem ele a apresentacao
+          // nao tem fluxo e o clique de mode nao tem onde valer.
+          ...(breakpoint === "pc"
+            ? {
+                prototypeStartingPoint: {
+                  name: "briefingjs",
+                  description: `${plan.route} pc`,
+                  position: position(0),
+                },
+              }
+            : {}),
         },
         width,
         frameHeight,
@@ -1023,6 +1175,7 @@ class PlanEmitter {
       );
       y += 496;
     });
+    return frame;
   }
 }
 

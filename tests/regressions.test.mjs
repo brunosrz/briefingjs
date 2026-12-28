@@ -87,14 +87,14 @@ describe("regressoes do modelo antigo", () => {
 
   test("bad: mobile com titulo gigante cortado reprova", () => {
     const plan = planGeneration()(siteFixture());
-    plan.pages[0].overflow = [{ node: "hero/title", clipped: true }];
+    plan.page.frames[0].overflow = [{ node: "hero/title", clipped: true }];
     const verdict = validateGenerationPlan()(plan);
-    expect(verdict.failures.map((f) => f.gate)).toContain("page.overflow");
+    expect(verdict.failures.map((f) => f.gate)).toContain("frame.overflow");
   });
 
-  test("happy: terminal e editor sao variantes, nao paginas", () => {
+  test("happy: terminal e editor sao variantes, nao paginas nem frames", () => {
     const plan = planGeneration()(siteFixture());
-    expect(plan.pages.length).toBe(3);
+    expect(plan.page.frames.length).toBe(3);
     const playground = plan.components.find((c) => c.name === "Playground");
     expect(playground.variants.map((v) => v.name)).toEqual(
       expect.arrayContaining(["editor", "terminal"]),

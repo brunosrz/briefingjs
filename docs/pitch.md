@@ -1,6 +1,6 @@
 # briefingjs — pitch
 
-## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+## Ordem de geração — componentes primeiro, página única por último (2026-12-28)
 
 Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
 contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
@@ -11,10 +11,12 @@ ligadas em todos os nós, sem cor solta; **idioma dentro da página**
 (variável de texto + auto-layout absorvendo diferença de tamanho);
 **animações do código** (Motion ou o sistema que for: duração, easing,
 spring, gatilho) viram **troca de variante com Smart Animate** e
-actions do Figma; **páginas por último e só 3** por rota — mobile,
-tablet e pc — montadas com instâncias. Tema não gera página, idioma
-não gera página, opção de componente não gera página; breakpoint é a
-única coisa que separa página. Nomes de pastas/arquivos do export só
+actions do Figma; **página única por último** por rota — uma só,
+com os componentes e os 3 frames (mobile, tablet e pc) organizados
+nela, frames montados com instâncias (Bruno, 2026-12-28). Tema não
+gera página nem frame, idioma não gera página nem frame, opção de
+componente não gera página nem frame; breakpoint só separa frame
+dentro da página única. Nomes de pastas/arquivos do export só
 em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
 
 Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
@@ -24,7 +26,7 @@ como modelo, e a refatoração entra em um único PR no topo da stack,
 commit a commit em TDD. A suíte de testes do modelo antigo foi
 removida nesse primeiro commit; teste novo entra vermelho antes do
 código. Prova de fidelidade continua sendo o Figma real da emissão
-atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+atual, clicando tema, idioma e aba na página única, com veredito de
 animação separado do de frame — teste verde não prova export.
 
 **Do código ao Figma, com o contexto do projeto junto.**
@@ -53,8 +55,8 @@ O fluxo pretendido:
 2. Construir ou iniciar o site e abrir a saída real no navegador.
 3. Gerar componentes e variantes, variáveis/modes e animações do
    código como troca de variante com Smart Animate.
-4. Gerar por último só 3 páginas (mobile, tablet, pc) com instâncias
-   e emitir o documento Figma e dados para inspeção e comparação.
+4. Gerar por último a página única com componentes e 3 frames
+   (mobile, tablet, pc) com instâncias e emitir o documento Figma e dados para inspeção e comparação.
 
 ## O que existe hoje
 
@@ -94,7 +96,7 @@ As entradas `NaN` visíveis são um defeito do resultado atual.
 O critério principal é comparar a emissão lado a lado com o site real.
 Importar o `.fig` e passar testes automatizados não bastam. O trabalho
 prioritário é a refatoração componentes-primeiro (issue #4) com
-prova no Figma real clicando tema, idioma e aba nas 3 páginas.
+prova no Figma real clicando tema, idioma e aba na página única.
 
 O fluxo **Figma → código** é uma direção futura. Não está implementado.
 

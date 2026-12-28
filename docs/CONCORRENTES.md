@@ -1,6 +1,6 @@
 # Concorrentes
 
-## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+## Ordem de geração — componentes primeiro, página única por último (2026-12-28)
 
 Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
 contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
@@ -11,10 +11,12 @@ ligadas em todos os nós, sem cor solta; **idioma dentro da página**
 (variável de texto + auto-layout absorvendo diferença de tamanho);
 **animações do código** (Motion ou o sistema que for: duração, easing,
 spring, gatilho) viram **troca de variante com Smart Animate** e
-actions do Figma; **páginas por último e só 3** por rota — mobile,
-tablet e pc — montadas com instâncias. Tema não gera página, idioma
-não gera página, opção de componente não gera página; breakpoint é a
-única coisa que separa página. Nomes de pastas/arquivos do export só
+actions do Figma; **página única por último** por rota — uma só,
+com os componentes e os 3 frames (mobile, tablet e pc) organizados
+nela, frames montados com instâncias (Bruno, 2026-12-28). Tema não
+gera página nem frame, idioma não gera página nem frame, opção de
+componente não gera página nem frame; breakpoint só separa frame
+dentro da página única. Nomes de pastas/arquivos do export só
 em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
 
 Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
@@ -24,7 +26,7 @@ como modelo, e a refatoração entra em um único PR no topo da stack,
 commit a commit em TDD. A suíte de testes do modelo antigo foi
 removida nesse primeiro commit; teste novo entra vermelho antes do
 código. Prova de fidelidade continua sendo o Figma real da emissão
-atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+atual, clicando tema, idioma e aba na página única, com veredito de
 animação separado do de frame — teste verde não prova export.
 
 Regra: todo mundo que exporta código pra Figma, site pra Figma ou
@@ -113,7 +115,7 @@ HTML, ou design → código — todos por fora do projeto, sem saber como
 ele builda. Ninguém é extensão do sistema de build: plugar no motor
 (Nitro, Turbo, Vite...), aproveitar o processo inteiro e emitir
 Figma como artefato do build, com componentes e variantes primeiro,
-instâncias nas 3 páginas (mobile, tablet, pc), auto-layout,
+instâncias nos 3 frames (mobile, tablet, pc) da página única, auto-layout,
 variáveis/modes e animações do código como troca de variante —
 concorrente que captura DOM por fora entrega página congelada. É aí que o
 builder do briefingjs ataca, e é onde ninguém tá olhando. E sem ser só

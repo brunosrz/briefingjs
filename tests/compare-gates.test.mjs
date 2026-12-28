@@ -16,8 +16,9 @@ describe("comparador e gates com mutacao", () => {
       (p) => p.nodes.push({ id: "m", name: "m", fills: [{ color: "#f00" }] }),
     ],
     [
-      "pages.only-breakpoints",
-      (p) => p.pages.push({ breakpoint: "pc", axis: "theme", instances: [] }),
+      "page.single-frames",
+      (p) =>
+        p.page.frames.push({ breakpoint: "pc", axis: "theme", instances: [] }),
     ],
     [
       "variant.layer-identity",
@@ -34,7 +35,7 @@ describe("comparador e gates com mutacao", () => {
     [
       "component.instance",
       (p) => {
-        p.pages[0].instances = [];
+        p.page.frames[0].instances = [];
       },
     ],
   ])("mutacao plantada %s e capturada pelo gate certo", (gate, mutate) => {

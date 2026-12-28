@@ -131,14 +131,9 @@ describe("emissao ponta a ponta bundle -> .fig componentes-primeiro", () => {
     const pages = mensagem.nodeChanges.filter(
       (entry) => entry.type === "CANVAS" && !entry.internalOnly,
     );
-    // 3 paginas de rota + pagina de componentes; tema/idioma nao
-    // geram pagina.
-    expect(pages.map((entry) => entry.name).sort()).toEqual([
-      "components",
-      "mobile",
-      "pc",
-      "tablet",
-    ]);
+    // Pagina unica com componentes e os 3 frames nela; tema e
+    // idioma nao geram pagina (Bruno, 2026-12-28).
+    expect(pages).toHaveLength(1);
     const paints = mensagem.nodeChanges.flatMap(
       (entry) => entry.fillPaints ?? [],
     );

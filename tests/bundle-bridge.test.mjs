@@ -127,7 +127,7 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     expect(site.themes).toEqual(["light", "dark"]);
     expect(site.locales).toEqual(["pt-BR", "en"]);
     const plan = planGeneration()(site);
-    expect(plan.pages.map((page) => page.breakpoint)).toEqual([
+    expect(plan.page.frames.map((frame) => frame.breakpoint)).toEqual([
       "mobile",
       "tablet",
       "pc",

@@ -26,7 +26,13 @@ describe("seguranca: segredo em artefato bloqueia", () => {
   test("negativo: emissao com segredo recusa escrever o .fig", () => {
     const emitPlan = requireApi(mod, "emitPlan", "emit");
     const result = emitPlan(
-      { pages: [], components: [], variables: [], interactions: [], nodes: [] },
+      {
+        page: { name: "briefingjs", frames: [] },
+        components: [],
+        variables: [],
+        interactions: [],
+        nodes: [],
+      },
       { artifacts: [{ path: "meta.json", content: fakeToken }] },
     );
     expect(result.ok).toBe(false);

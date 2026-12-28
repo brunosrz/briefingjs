@@ -6,7 +6,7 @@ atualizado: 2026-12-28
 
 # briefingjs — visão de produto
 
-## Ordem de geração — componentes primeiro, páginas por último (2026-12-28)
+## Ordem de geração — componentes primeiro, página única por último (2026-12-28)
 
 Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
 contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
@@ -17,10 +17,12 @@ ligadas em todos os nós, sem cor solta; **idioma dentro da página**
 (variável de texto + auto-layout absorvendo diferença de tamanho);
 **animações do código** (Motion ou o sistema que for: duração, easing,
 spring, gatilho) viram **troca de variante com Smart Animate** e
-actions do Figma; **páginas por último e só 3** por rota — mobile,
-tablet e pc — montadas com instâncias. Tema não gera página, idioma
-não gera página, opção de componente não gera página; breakpoint é a
-única coisa que separa página. Nomes de pastas/arquivos do export só
+actions do Figma; **página única por último** por rota — uma só,
+com os componentes e os 3 frames (mobile, tablet e pc) organizados
+nela, frames montados com instâncias (Bruno, 2026-12-28). Tema não
+gera página nem frame, idioma não gera página nem frame, opção de
+componente não gera página nem frame; breakpoint só separa frame
+dentro da página única. Nomes de pastas/arquivos do export só
 em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
 
 Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
@@ -30,7 +32,7 @@ como modelo, e a refatoração entra em um único PR no topo da stack,
 commit a commit em TDD. A suíte de testes do modelo antigo foi
 removida nesse primeiro commit; teste novo entra vermelho antes do
 código. Prova de fidelidade continua sendo o Figma real da emissão
-atual, clicando tema, idioma e aba nas 3 páginas, com veredito de
+atual, clicando tema, idioma e aba na página única, com veredito de
 animação separado do de frame — teste verde não prova export.
 
 **Código ⇄ Figma sem redesenhar.** Código como fonte da verdade, Figma como espelho editável.
@@ -50,7 +52,7 @@ O briefingjs combina a interface renderizada com informações do código e do s
 - **HTML, CSS e JavaScript:** analisar os arquivos e capturar a página renderizada.
 - **Frameworks:** integrar com o sistema de build quando houver um encaixe suportado; builders detectados sem integração própria continuam sendo uma limitação.
 - **Componentes:** identificar componentes reais quando houver evidência suficiente e relacioná-los aos elementos renderizados.
-- **Páginas e estados:** páginas por último e só 3 por rota (mobile, tablet, pc); tema, idioma e estado vivem dentro delas como mode, variável de texto e variante de componente.
+- **Página e estados:** página única por último por rota, com componentes e só 3 frames nela (mobile, tablet, pc); tema, idioma e estado vivem dentro dela como mode, variável de texto e variante de componente.
 - **Tamanhos de tela:** usar navegador e medidas reais para capturar breakpoints, em vez de inventar dimensões.
 - **Volta ao código:** objetivo de produto para uma etapa futura; não declarar como capacidade disponível até existir e ser validada.
 

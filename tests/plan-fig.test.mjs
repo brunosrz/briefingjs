@@ -58,21 +58,83 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     expect(fieldIds.get("componentPropAssignments")).toBe(268);
     expect(fieldIds.get("variableConsumptionMap")).toBe(307);
     expect(fieldIds.get("variantPropSpecs")).toBe(483);
+    expect(fieldIds.get("prototypeStartingPoint")).toBe(249);
+    expect(fieldIds.get("prototypeStartNodeID")).toBe(140);
   });
 
-  test("so 3 paginas de rota (mobile/tablet/pc), tema/idioma/aba nao geram pagina", async () => {
-    const { mensagem } = await emitFixture();
-    const canvases = nodesOf(mensagem).filter(
+  test("pagina unica: componentes e frames mobile/tablet/pc nela, organizados", async () => {
+    const { mensagem, plan } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    const canvases = nodes.filter(
       (node) => node.type === "CANVAS" && !node.internalOnly,
     );
-    const routePages = canvases.filter((node) =>
-      ["mobile", "tablet", "pc"].includes(node.name),
+    // Bruno, 2026-12-28: uma pagina so, tudo nela. components/
+    // mobile/tablet/pc como 4 paginas reprova aqui.
+    expect(canvases).toHaveLength(1);
+    const page = canvases[0];
+    expect(page.name).toBe(plan.page.name);
+    const onPage = (node) =>
+      node.parentIndex?.guid.localID === page.guid.localID;
+    const children = nodes.filter(onPage);
+    // Areas rotuladas de componentes e de frames na mesma pagina.
+    const labels = children
+      .filter((node) => node.type === "TEXT")
+      .map((node) => node.textData.characters);
+    expect(labels).toContain("components");
+    expect(labels).toContain("frames");
+    // Component set mora na pagina unica, nao em pagina propria.
+    const playground = nodes.find(
+      (node) => node.isStateGroup && node.name === "Playground",
     );
-    expect(routePages.map((node) => node.name).sort()).toEqual([
+    expect(onPage(playground)).toBe(true);
+    // Frames mobile/tablet/pc lado a lado, sem sobreposicao, com
+    // rotulo de breakpoint e instancias dentro.
+    const frames = children.filter(
+      (node) =>
+        node.type === "FRAME" &&
+        ["mobile", "tablet", "pc"].some((bp) => node.name.endsWith(bp)),
+    );
+    expect(frames.map((node) => node.name.split(" ").at(-1)).sort()).toEqual([
       "mobile",
       "pc",
       "tablet",
     ]);
+    const boxes = frames
+      .map((node) => ({
+        name: node.name,
+        x: node.transform.m02,
+        y: node.transform.m12,
+        w: node.size.x,
+        h: node.size.y,
+      }))
+      .sort((a, b) => a.x - b.x);
+    for (let i = 1; i < boxes.length; i++) {
+      expect(boxes[i].x).toBeGreaterThanOrEqual(
+        boxes[i - 1].x + boxes[i - 1].w,
+      );
+    }
+    // Frames abaixo da area de componentes, sem cobrir o set.
+    expect(Math.min(...boxes.map((box) => box.y))).toBeGreaterThan(
+      playground.transform.m12 + playground.size.y,
+    );
+    for (const frame of frames) {
+      const instances = nodes.filter(
+        (node) =>
+          node.type === "INSTANCE" &&
+          node.parentIndex?.guid.localID === frame.guid.localID,
+      );
+      expect(instances.length).toBeGreaterThan(0);
+    }
+    // Flow starting point no frame pc (schema real:
+    // prototypeStartingPoint=249, name/description/position) e
+    // prototypeStartNodeID=140 na pagina apontando pra ele.
+    const pc = frames.find((node) => node.name.endsWith("pc"));
+    expect(pc.prototypeStartingPoint?.name).toBeTruthy();
+    expect(page.prototypeStartNodeID).toEqual(pc.guid);
+    // Mode Auto mantido: nenhuma ancora explicita na pagina.
+    for (const node of nodes) {
+      expect(node.variableModeBySetMap).toBeUndefined();
+    }
   });
 
   test("Playground vira component set com variante por aba e identidade de camada", async () => {
@@ -214,9 +276,11 @@ describe("emissao .fig do plano componentes-primeiro", () => {
       expect(text.fontName.family.length).toBeGreaterThan(0);
       expect(text.fillPaints?.length).toBeGreaterThan(0);
     }
-    // Conteudo dentro do frame da pagina, nunca vazando pra baixo.
+    // Conteudo dentro de cada frame da pagina unica, nunca vazando.
     const pageFrames = nodes.filter(
-      (node) => node.type === "FRAME" && node.name === "/",
+      (node) =>
+        node.type === "FRAME" &&
+        ["/ mobile", "/ tablet", "/ pc"].includes(node.name),
     );
     expect(pageFrames).toHaveLength(3);
     for (const frame of pageFrames) {
@@ -459,14 +523,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
   test("barra de abas cabe no mobile sem cortar aba nem rotulo", async () => {
     const { mensagem } = await emitFixture();
     const nodes = nodesOf(mensagem);
-    const mobileCanvas = nodes.find(
-      (node) => node.type === "CANVAS" && node.name === "mobile",
-    );
-    const mobileFrame = nodes.find(
-      (node) =>
-        node.name === "/" &&
-        node.parentIndex.guid.localID === mobileCanvas.guid.localID,
-    );
+    const mobileFrame = nodes.find((node) => node.name === "/ mobile");
     const mobileInstances = nodes.filter(
       (node) =>
         node.type === "INSTANCE" &&
@@ -562,7 +619,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
   test("negativo: plano invalido nao emite .fig", async () => {
     const generatePlanFig = requireGenerate(await loadPlanFig());
     const plan = planGeneration()(siteFixture());
-    plan.pages.push({ breakpoint: "mobile", instances: [] });
+    plan.page.frames.push({ breakpoint: "mobile", instances: [] });
     expect(() => generatePlanFig(plan)).toThrow();
   });
 });

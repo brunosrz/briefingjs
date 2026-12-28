@@ -319,6 +319,13 @@ export const FIG_SCHEMA: KiwiSchema = {
       "PrototypeInteraction",
       "id:GUID=1 event:PrototypeEvent=2 actions:PrototypeAction[]=3 isDeleted:bool=4 stateManagementVersion:int=5",
     ),
+    // Flow starting point (mesma fonte): mensagem no frame inicial
+    // (prototypeStartingPoint=249) e guid dele na pagina
+    // (prototypeStartNodeID=140).
+    messageDefinition(
+      "PrototypeStartingPoint",
+      "name:string=1 description:string=2 position:string=3",
+    ),
     // Binding de texto: variableConsumptionMap=307 no no, entrada
     // com variableField=TEXT_DATA (11) e alias pra variavel STRING.
     messageDefinition(
@@ -379,6 +386,8 @@ export const FIG_SCHEMA: KiwiSchema = {
         "documentColorProfile:DocumentColorProfile=349",
         "variableScopes:VariableScope[]=353 emojiImageSet:EmojiImageSet=391",
         "isStateGroup:bool=225 prototypeInteractions:PrototypeInteraction[]=226",
+        "prototypeStartingPoint:PrototypeStartingPoint=249",
+        "prototypeStartNodeID:GUID=140",
         "stateGroupPropertyValueOrders:StateGroupPropertyValueOrder[]=238",
         "componentPropDefs:ComponentPropDef[]=266",
         "componentPropRefs:ComponentPropRef[]=267",

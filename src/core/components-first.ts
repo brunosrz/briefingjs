@@ -1,7 +1,8 @@
 // Plano de geracao componentes-primeiro: variaveis/modes da paleta e
-// do idioma, componentes com variantes, interacoes do codigo e so 3
-// paginas por rota. O validador reprova o modelo antigo replantado
-// (cor solta, pagina por tema/idioma/estado, camada renomeada).
+// do idioma, componentes com variantes, interacoes do codigo e uma
+// pagina unica por rota com componentes e os 3 frames nela (Bruno,
+// 2026-12-28). O validador reprova o modelo antigo replantado (cor
+// solta, pagina/frame por tema/idioma/estado, camada renomeada).
 
 import { BUILDER_HANDLERS } from "../builders/index.js";
 import { detectBuilder, readPackageJson } from "../detect/detect.js";
@@ -193,17 +194,20 @@ function planInteractions(site: SiteInput): Interaction[] {
 export function planGeneration(site: SiteInput): GenerationPlan {
   const components = planComponents(site);
   return {
-    order: ["detect", "variables", "components", "interactions", "pages"],
+    order: ["detect", "variables", "components", "interactions", "page"],
     route: site.route,
     variables: [paletteCollection(site), localeCollection(site)],
     components,
     interactions: planInteractions(site),
-    pages: PAGE_BREAKPOINTS.map((breakpoint) => ({
-      breakpoint,
-      instances: site.components.map((component) => ({
-        component: component.name,
+    page: {
+      name: "briefingjs",
+      frames: PAGE_BREAKPOINTS.map((breakpoint) => ({
+        breakpoint,
+        instances: site.components.map((component) => ({
+          component: component.name,
+        })),
       })),
-    })),
+    },
     nodes: site.nodes.map((node) => ({ ...node })),
     surfaces: (site.surfaces ?? []).map((surface) => ({ ...surface })),
   };
@@ -312,27 +316,43 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  if ((plan.pages ?? []).length !== PAGE_BREAKPOINTS.length) {
+  // Pagina unica (Bruno, 2026-12-28): plano com lista de paginas
+  // (components/mobile/tablet/pc) e o modelo reprovado replantado.
+  const legacyPages = (plan as { pages?: unknown }).pages;
+  if (legacyPages !== undefined || !plan.page?.name) {
     fail(
-      "pages.only-breakpoints",
-      `${(plan.pages ?? []).length} paginas; o modelo gera so 3 (mobile, tablet, pc)`,
+      "page.single",
+      "plano com mais de uma pagina; o export e uma pagina so com componentes e frames nela",
     );
   }
-  for (const page of plan.pages ?? []) {
+  const frames = plan.page?.frames ?? [];
+  if (
+    frames.length !== PAGE_BREAKPOINTS.length ||
+    PAGE_BREAKPOINTS.some(
+      (breakpoint) =>
+        frames.filter((frame) => frame.breakpoint === breakpoint).length !== 1,
+    )
+  ) {
+    fail(
+      "page.single-frames",
+      `${frames.length} frames na pagina; o modelo gera so 3 (mobile, tablet, pc)`,
+    );
+  }
+  for (const frame of frames) {
     if (
-      page.axis !== undefined ||
-      !PAGE_BREAKPOINTS.includes(page.breakpoint)
+      frame.axis !== undefined ||
+      !PAGE_BREAKPOINTS.includes(frame.breakpoint)
     ) {
       fail(
-        "pages.only-breakpoints",
-        `pagina gerada por ${page.axis ?? page.breakpoint}; so breakpoint separa pagina`,
+        "page.single-frames",
+        `frame gerado por ${frame.axis ?? frame.breakpoint}; so breakpoint separa frame, tema/idioma/estado sao mode/variante`,
       );
     }
-    for (const entry of page.overflow ?? []) {
+    for (const entry of frame.overflow ?? []) {
       if (entry.clipped) {
         fail(
-          "page.overflow",
-          `${entry.node} cortado na pagina ${page.breakpoint}`,
+          "frame.overflow",
+          `${entry.node} cortado no frame ${frame.breakpoint}`,
         );
       }
     }
@@ -456,22 +476,22 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
       );
     }
   }
-  for (const page of plan.pages ?? []) {
+  for (const frame of plan.page?.frames ?? []) {
     for (const component of plan.components ?? []) {
       if (component.nested === true) continue;
       if (
-        !page.instances.some(
+        !frame.instances.some(
           (instance) => instance.component === component.name,
         )
       ) {
         fail(
           "component.instance",
-          `pagina ${page.breakpoint} sem instancia de ${component.name}`,
+          `frame ${frame.breakpoint} sem instancia de ${component.name}`,
           {
             node: component.name,
-            expected: `instancia de ${component.name} na pagina ${page.breakpoint}`,
+            expected: `instancia de ${component.name} no frame ${frame.breakpoint} da pagina unica`,
             actual: "instancia ausente",
-            fix: "montar a pagina com instancias dos componentes gerados, nao copia solta",
+            fix: "montar o frame com instancias dos componentes gerados, nao copia solta",
           },
         );
       }
@@ -889,7 +909,7 @@ export function cliHelp(): string {
     "Uso:",
     "  briefingjs init [folder]     descobre builder/sites e grava briefingjs.json",
     "  briefingjs doctor [folder]   diagnostico legivel",
-    "  briefingjs build [folder]    build normal intacto + briefingjs.fig (componentes primeiro, 3 paginas)",
+    "  briefingjs build [folder]    build normal intacto + briefingjs.fig (componentes primeiro, pagina unica)",
     "  briefingjs validate [folder] comparador com reference sobre artifacts existentes",
     "  briefingjs merge name=folder um .fig so com uma pagina por lab/route/stack",
   ].join("\n");

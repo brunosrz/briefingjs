@@ -44,9 +44,11 @@ function describeInteraction(value: Interaction): string {
   }
 }
 
-// Plano exige ordem e paginas tipadas.
+// Plano exige ordem e pagina unica com frames tipados.
 declare const plan: GenerationPlan;
-const pages: readonly PageBreakpoint[] = plan.pages.map((p) => p.breakpoint);
+const pages: readonly PageBreakpoint[] = plan.page.frames.map(
+  (frame) => frame.breakpoint,
+);
 
 export {
   describeInteraction,

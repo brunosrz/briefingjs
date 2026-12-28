@@ -3,52 +3,62 @@ import { planApi, siteFixture } from "./helpers/contract.mjs";
 
 const { planGeneration, validateGenerationPlan } = await planApi();
 
-describe("paginas por ultimo, so 3", () => {
-  test("ordem de geracao: detect, variaveis, componentes, interacoes, paginas", () => {
+describe("pagina unica por ultimo, 3 frames nela", () => {
+  test("ordem de geracao: detect, variaveis, componentes, interacoes, pagina", () => {
     const plan = planGeneration()(siteFixture());
     expect(plan.order).toEqual([
       "detect",
       "variables",
       "components",
       "interactions",
-      "pages",
+      "page",
     ]);
   });
 
-  test("so 3 paginas por rota: mobile, tablet, pc", () => {
+  test("uma pagina so, com frames mobile, tablet e pc nela", () => {
     const plan = planGeneration()(siteFixture());
-    expect(plan.pages.map((p) => p.breakpoint)).toEqual([
+    expect(plan.pages).toBeUndefined();
+    expect(plan.page.name).toBeTruthy();
+    expect(plan.page.frames.map((frame) => frame.breakpoint)).toEqual([
       "mobile",
       "tablet",
       "pc",
     ]);
   });
 
-  test("pagina monta instancias, nao copias do Playground", () => {
+  test("frame monta instancias, nao copias do Playground", () => {
     const plan = planGeneration()(siteFixture());
-    for (const page of plan.pages) {
-      expect(page.instances).toContainEqual(
+    for (const frame of plan.page.frames) {
+      expect(frame.instances).toContainEqual(
         expect.objectContaining({ component: "Playground" }),
       );
     }
   });
 
   test.each(["theme", "locale", "state"])(
-    "negativo: pagina gerada por %s reprova",
+    "negativo: frame gerado por %s reprova",
     (axis) => {
       const plan = planGeneration()(siteFixture());
-      plan.pages.push({ breakpoint: "pc", axis, instances: [] });
+      plan.page.frames.push({ breakpoint: "pc", axis, instances: [] });
       const verdict = validateGenerationPlan()(plan);
       expect(verdict.ok).toBe(false);
       expect(verdict.failures.map((f) => f.gate)).toContain(
-        "pages.only-breakpoints",
+        "page.single-frames",
       );
     },
   );
 
+  test("negativo: segunda pagina no plano reprova", () => {
+    const plan = planGeneration()(siteFixture());
+    plan.pages = [{ breakpoint: "pc", instances: [] }];
+    const verdict = validateGenerationPlan()(plan);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.failures.map((f) => f.gate)).toContain("page.single");
+  });
+
   test("regressao bad: 35 telas por combinacao reprova", () => {
     const plan = planGeneration()(siteFixture());
-    plan.pages = Array.from({ length: 35 }, (_, i) => ({
+    plan.page.frames = Array.from({ length: 35 }, (_, i) => ({
       breakpoint: ["mobile", "tablet", "pc"][i % 3],
       instances: [],
     }));
@@ -57,7 +67,7 @@ describe("paginas por ultimo, so 3", () => {
 
   test("regressao happy: mesma pagina troca tema, idioma e aba sem pagina nova", () => {
     const plan = planGeneration()(siteFixture());
-    expect(plan.pages.length).toBe(3);
+    expect(plan.page.frames.length).toBe(3);
     expect(plan.interactions.length).toBeGreaterThanOrEqual(3);
   });
 });
