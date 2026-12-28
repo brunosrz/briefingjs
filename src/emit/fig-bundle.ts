@@ -5120,10 +5120,10 @@ function emitTextFields(
   // botão/pílula e truncava rodapé. Uma linha cresce pros lados;
   // multilinha/título cresce pra baixo na largura do pai.
   fields.textAutoResize = metrics.autoWidth ? "WIDTH_AND_HEIGHT" : "HEIGHT";
-  // Caixa inicial do rotulo de uma linha tem que caber o glifo
-  // estimado: WIDTH_AND_HEIGHT nao resgata caixa estreita no
-  // import (rotulo quebrava no hifen/palavra). Alarga a caixa,
-  // ancorando pelo alinhamento.
+  // Rotulo de uma linha cujo glifo estimado nao cabe na caixa
+  // inicial quebra no import (WIDTH_AND_HEIGHT nao resgata caixa
+  // estreita). Encolhe a fonte o minimo pra caber, sem mover a
+  // caixa (posicao capturada manda).
   if (metrics.autoWidth && !characters.includes("\n")) {
     const tracking =
       (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
@@ -5136,14 +5136,12 @@ function emitTextFields(
       font.style,
     );
     const sizeField = fields.size as { x: number; y: number } | undefined;
-    if (sizeField && glyph > sizeField.x) {
-      const delta = glyph - sizeField.x;
-      sizeField.x = glyph;
-      const transform = fields.transform as FigTransform | undefined;
-      if (transform && fields.textAlignHorizontal === "CENTER")
-        transform.m02 -= delta / 2;
-      else if (transform && fields.textAlignHorizontal === "RIGHT")
-        transform.m02 -= delta;
+    if (sizeField && glyph > sizeField.x + 4) {
+      const shrink = sizeField.x / glyph;
+      font.size *= shrink;
+      fields.fontSize = font.size;
+      const spacing = fields.letterSpacing as { value: number };
+      spacing.value *= shrink;
     }
   }
   fields.textCase =
