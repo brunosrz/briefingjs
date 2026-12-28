@@ -293,6 +293,25 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         n.variableConsumptionMap?.entries?.length,
     );
     expect(bound.length).toBeGreaterThan(0);
+    // Regressao Figma real 2026-12-28 (head 816809e): tema clicou
+    // escuro->claro, mas EN nao trocou texto. O nodeField da
+    // entrada e o id do campo do no que segura o valor ligado
+    // (textData=42 no NodeChange); com 0 o Figma ignora o binding.
+    for (const entry of nodes.flatMap(
+      (n) => n.variableConsumptionMap?.entries ?? [],
+    )) {
+      expect(entry.variableField).toBe("TEXT_DATA");
+      expect(entry.nodeField).toBe(42);
+    }
+    // Reaction no formato que o Figma escreve: isDeleted e
+    // stateManagementVersion presentes (SWAP_STATE das abas nao
+    // trocou na instancia sem eles).
+    for (const interaction of nodes.flatMap(
+      (n) => n.prototypeInteractions ?? [],
+    )) {
+      expect(interaction.isDeleted).toBe(false);
+      expect(interaction.stateManagementVersion).toBe(1);
+    }
   });
 
   test("Radix: painel so na tela de estado vira variante mesmo assim", async () => {

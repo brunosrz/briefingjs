@@ -347,7 +347,7 @@ class PlanEmitter {
             variableConsumptionMap: {
               entries: [
                 {
-                  nodeField: 0,
+                  nodeField: 42,
                   variableField: "TEXT_DATA",
                   variableData: {
                     value: { alias: { guid: localeGuid } },
@@ -881,6 +881,8 @@ class PlanEmitter {
     const easingFunction = easingFunctionOf(interaction.easing);
     return {
       id: this.alloc(),
+      isDeleted: false,
+      stateManagementVersion: 1,
       event: { interactionType: "ON_CLICK" },
       actions: [
         {
@@ -952,6 +954,8 @@ class PlanEmitter {
     if (!refs || !modeGuid) return null;
     return {
       id: this.alloc(),
+      isDeleted: false,
+      stateManagementVersion: 1,
       event: { interactionType: "ON_CLICK" },
       actions: [
         {
@@ -1345,7 +1349,7 @@ function mergePlanMechanics(
       node.variableConsumptionMap = {
         entries: [
           {
-            nodeField: 0,
+            nodeField: 42,
             variableField: "TEXT_DATA",
             variableData: {
               value: { alias: { guid: variableGuid } },
@@ -1660,6 +1664,8 @@ function mergePlanMechanics(
           button.prototypeInteractions = [
             {
               id: alloc(),
+              isDeleted: false,
+              stateManagementVersion: 1,
               event: { interactionType: "ON_CLICK" },
               actions: [
                 {
@@ -1709,6 +1715,8 @@ function mergePlanMechanics(
   const lightMode = themeModes.find((mode) => mode.name === "Claro");
   const setModeReaction = (setGuid: Guid, modeGuid: Guid): NodeRecord => ({
     id: alloc(),
+    isDeleted: false,
+    stateManagementVersion: 1,
     event: { interactionType: "ON_CLICK" },
     actions: [
       {

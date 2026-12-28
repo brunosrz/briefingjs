@@ -336,7 +336,11 @@ export const FIG_SCHEMA: KiwiSchema = {
       "name:string=1 description:string=2 position:string=3",
     ),
     // Binding de texto: variableConsumptionMap=307 no no, entrada
-    // com variableField=TEXT_DATA (11) e alias pra variavel STRING.
+    // com variableField=TEXT_DATA (11), alias pra variavel STRING e
+    // nodeField = id do campo do no que segura o valor (textData=42;
+    // com 0 o Figma ignora o binding — prova real 2026-12-28, tema
+    // trocou e idioma nao). Reaction no formato do Figma:
+    // isDeleted=false e stateManagementVersion=1 presentes.
     messageDefinition(
       "VariableDataMapEntry",
       "nodeField:uint=1 variableData:VariableData=2 variableField:VariableField=3",
@@ -7131,7 +7135,7 @@ export function singlePageMessage(
   }
   for (const node of nodes) delete node.variableModeBySetMap;
   limitations.push(
-    "frames iniciais dark/pt-BR com conteudo capturado; tema por mode sem ancora (Escuro inicial) e mecanica de variantes/locale fundida pelo emissor unificado; clique no Figma real segue prova separada (plano Starter sem variable modes em prototipo)",
+    "frames iniciais dark/pt-BR com conteudo capturado; tema por mode sem ancora (Escuro inicial) e mecanica de variantes/locale fundida pelo emissor unificado; tema clicou escuro->claro no Figma real da equipe Vectora em 2026-12-28 (Starter nao bloqueou a action), idioma/aba seguem prova separada",
   );
   return {
     message: message as FigMessage,

@@ -108,17 +108,23 @@ descoberta. Correção na raiz, em três peças:
   Investigação campo a campo contra a emissão antiga, o schema
   grida e a doc oficial: coleções/modes/valores, `colorVar`,
   binding de texto e a action (`SET_VARIABLE_MODE=8`,
-  `targetVariableSetID=27`, `targetVariableModeID=28`) conferem;
-  a causa que explica os dois eixos mortos e as abas vivas é o
-  plano da equipe de prova: a Vectora está no plano gratuito
-  (Starter) e a tabela oficial de planos deixa Starter sem
-  variable modes e sem variáveis/expressões em protótipo (modes
-  são Professional+, até 10 por coleção). Nenhuma emissão faz a
-  action funcionar numa equipe Starter; a emissão antiga
-  recoloria por âncora explícita por frame, não por action. O
-  experimento que decide é importar o mesmo arquivo numa equipe
-  Professional/Education (ou aplicar o mode dark na mão na página
-  e ver a UI bloquear/oferecer upgrade) e clicar theme/locale.
+  `targetVariableSetID=27`, `targetVariableModeID=28`) conferem.
+  Hipótese da época — plano Starter da Vectora sem variable modes
+  em protótipo — foi **refutada pela prova real de 2026-12-28**
+  (head `816809e`): o tema clicou de verdade escuro→claro na
+  mesma equipe Starter. O que não trocou foi idioma (textos
+  seguiram pt) e abas do Playground na instância. Causa do
+  idioma achada no `.fig` decodificado: a entrada do
+  `variableConsumptionMap` ia com `nodeField: 0`; o `nodeField`
+  é o id do campo do nó que segura o valor ligado
+  (`textData=42` no NodeChange, como nos demais campos ligados),
+  e com 0 o Figma ignora o binding. Corrigido pra 42 nos dois
+  emissores, com regressão em `tests/unified-emission.test.mjs`.
+  Reactions passaram a sair no formato que o Figma escreve
+  (`isDeleted=false`, `stateManagementVersion=1` presentes, como
+  nos `.fig` reais de fixture), que é o formato do `SWAP_STATE`
+  das abas; a troca de aba na instância segue prova no Figma
+  real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
@@ -144,10 +150,10 @@ descoberta. Correção na raiz, em três peças:
   `SWAP_STATE` + `SMART_ANIMATE` e a escrita de set-variable-mode
   têm ids confirmados em schema extraído, mas montagem e unidade de
   `transitionDuration` (emitimos segundos) não foram provadas em
-  escrita conferida no Figma real; no binding de texto, o
-  `nodeField` da entrada e a escolha entre
-  `variableConsumptionMap=307` e `parameterConsumptionMap=445` não
-  estão confirmados em fonte lida (emitimos 307); a cópia de
+  escrita conferida no Figma real; no binding de texto, a escolha
+  entre `variableConsumptionMap=307` e
+  `parameterConsumptionMap=445` segue sem confirmação em fonte
+  lida (emitimos 307; `nodeField=42` corrigido acima); a cópia de
   `componentPropDefs` com `parentPropDefId` dentro de cada variante,
   vista em kits reais, ainda não é emitida. Cada uma dessas é gate
   de prova no Figma real ou extração de fixture pública, não id
