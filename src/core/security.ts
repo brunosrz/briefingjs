@@ -519,17 +519,61 @@ interface PdfDecodeParms {
 }
 
 /**
+ * Objetos indiretos do PDF (`n g obj ... endobj`) por "n g":
+ * /Filter, /DecodeParms e /Length podem ser referência
+ * (`5 0 R`) em vez de valor direto — produtor real faz isso e
+ * a varredura chamava o stream de limpo sem decodificar nada.
+ * Revisão incremental sobrescreve: a última ocorrência vence.
+ * Objeto dentro de object stream comprimido não entra aqui
+ * (limitação nomeada; o stream dele é varrido decodificado).
+ */
+function pdfIndirectObjects(bruto: string): ReadonlyMap<string, string> {
+  const objects = new Map<string, string>();
+  for (const match of bruto.matchAll(
+    /(\d+)\s+(\d+)\s+obj\b([\s\S]*?)endobj/g,
+  )) {
+    const body = match[3] ?? "";
+    // Stream binário pode conter "endobj" falso; pro valor
+    // indireto só interessa o que vem antes do stream.
+    const streamAt = body.search(/\bstream(?:\r\n|\n|\r)/);
+    objects.set(
+      `${match[1]} ${match[2]}`,
+      (streamAt >= 0 ? body.slice(0, streamAt) : body).trim(),
+    );
+  }
+  return objects;
+}
+
+/** `5 0 R` vira o corpo do objeto; valor direto passa intacto. */
+function resolvePdfReference(
+  value: string,
+  objects: ReadonlyMap<string, string>,
+): string {
+  const reference = value.trim().match(/^(\d+)\s+(\d+)\s+R$/);
+  if (!reference) return value;
+  return objects.get(`${reference[1]} ${reference[2]}`) ?? value;
+}
+
+/**
  * /DecodeParms do dicionário: um <<...>> pro filtro único ou
  * array alinhado à cadeia de filtros (null = sem parms).
+ * Aceita a abreviação /DP e referência indireta no campo
+ * inteiro ou em cada elemento do array.
  */
 function pdfDecodeParms(
   dict: string,
   filterCount: number,
+  objects: ReadonlyMap<string, string>,
 ): (PdfDecodeParms | null)[] {
-  const field = dict.match(/\/DecodeParms\s*(\[[^\]]*\]|<<[\s\S]*?>>)/)?.[1];
-  if (!field) return Array.from({ length: filterCount }, () => null);
+  const rawField = dict.match(
+    /\/(?:DecodeParms|DP)(?![A-Za-z0-9])\s*(\[[^\]]*\]|<<[\s\S]*?>>|\d+\s+\d+\s+R)/,
+  )?.[1];
+  if (!rawField) return Array.from({ length: filterCount }, () => null);
+  const field = resolvePdfReference(rawField, objects);
   const parts = field.startsWith("[")
-    ? [...field.matchAll(/null|<<[\s\S]*?>>/g)].map((m) => m[0])
+    ? [...field.matchAll(/null|<<[\s\S]*?>>|\d+\s+\d+\s+R/g)].map((m) =>
+        resolvePdfReference(m[0], objects),
+      )
     : [field];
   const numberOf = (text: string, name: string, fallback: number): number =>
     Number(text.match(new RegExp(`/${name}\\s+(\\d+)`))?.[1] ?? fallback);
@@ -622,6 +666,7 @@ function applyPdfPredictor(
  */
 function decodePdfStreams(bytes: Uint8Array): string[] {
   const bruto = new TextDecoder("latin1").decode(bytes);
+  const objects = pdfIndirectObjects(bruto);
   const texts: string[] = [];
   const streamKeyword = /\bstream(?:\r\n|\n|\r)/g;
   for (const match of bruto.matchAll(streamKeyword)) {
@@ -629,10 +674,16 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
     // Dicionário do objeto: do último "obj" até o stream.
     const dictStart = bruto.lastIndexOf("obj", match.index ?? 0);
     const dict = bruto.slice(Math.max(dictStart, 0), match.index);
-    const filterField = dict.match(
-      /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/,
+    const rawFilterField = dict.match(
+      /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+|\d+\s+\d+\s+R)/,
     )?.[1];
-    if (!filterField) continue;
+    if (!rawFilterField) continue;
+    // Referência indireta no campo inteiro ou em elemento do
+    // array resolve pro nome/array do objeto apontado.
+    const filterField = resolvePdfReference(rawFilterField, objects).replace(
+      /\d+\s+\d+\s+R/g,
+      (reference) => resolvePdfReference(reference, objects),
+    );
     const filters: PdfFilter[] = [];
     let known = true;
     for (const name of filterField.matchAll(/\/([A-Za-z0-9]+)/g)) {
@@ -644,9 +695,12 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
       filters.push(filter);
     }
     if (!known || filters.length === 0) continue;
-    // /Length direto recorta exato (binário pode conter
-    // "endstream"); indireto ou ausente cai na busca do marcador.
-    const declaredLength = dict.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/)?.[1];
+    // /Length direto ou indireto recorta exato (binário pode
+    // conter "endstream"); ausente cai na busca do marcador.
+    const rawLength = dict.match(/\/Length\s+(\d+(?:\s+\d+\s+R)?)/)?.[1];
+    const declaredLength = rawLength
+      ? resolvePdfReference(rawLength, objects).match(/^\d+$/)?.[0]
+      : undefined;
     let end = bruto.indexOf("endstream", start);
     if (declaredLength !== undefined) {
       const exactEnd = start + Number(declaredLength);
@@ -664,7 +718,7 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
         trimmed--;
       data = data.subarray(0, trimmed);
     }
-    const parms = pdfDecodeParms(dict, filters.length);
+    const parms = pdfDecodeParms(dict, filters.length, objects);
     for (const [index, filter] of filters.entries()) {
       if (data === null) break;
       const filterParms = parms[index] ?? null;
