@@ -495,6 +495,106 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: /Filter, /DecodeParms e /Length dentro de /ObjStm não escapam", () => {
+    const content = Buffer.from(`BT (${segredo}) Tj ET`);
+    const flate = deflateSync(content);
+    // Object stream: pares "número offset" no cabeçalho (/First
+    // marca onde os corpos começam), corpos sem obj/endobj.
+    const objStm = (entries) => {
+      let header = "";
+      let bodies = "";
+      for (const [num, body] of entries) {
+        header += `${num} ${bodies.length} `;
+        bodies += body;
+      }
+      const compressed = deflateSync(Buffer.from(header + bodies));
+      return Buffer.concat([
+        Buffer.from(
+          `9 0 obj\n<< /Type /ObjStm /N ${entries.length} /First ${header.length} /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`,
+        ),
+        compressed,
+        Buffer.from("\nendstream\nendobj\n"),
+      ]);
+    };
+    const pdfWith = (dict, data, extra = Buffer.alloc(0)) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(`%PDF-1.5\n1 0 obj\n<< ${dict} >>\nstream\n`),
+          data,
+          Buffer.from("\nendstream\nendobj\n"),
+          extra,
+          Buffer.from("%%EOF\n"),
+        ]),
+      );
+    const row = Buffer.alloc(content.length + 1);
+    row[0] = 1;
+    for (let i = 0; i < content.length; i++)
+      row[i + 1] = (content[i] - (i > 0 ? content[i - 1] : 0)) & 0xff;
+    const predicted = deflateSync(row);
+    const segment = (marker, data) => {
+      const cab = Buffer.alloc(4);
+      cab[0] = 0xff;
+      cab[1] = marker;
+      cab.writeUInt16BE(data.length + 2, 2);
+      return Buffer.concat([cab, data]);
+    };
+    const jpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8]),
+      segment(0xfe, Buffer.from("endstream")),
+      segment(0xe0, Buffer.from(segredo, "utf16le").swap16()),
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    const cases = [
+      // /Filter só existe comprimido no object stream.
+      pdfWith(
+        `/Length ${flate.length} /Filter 5 0 R`,
+        flate,
+        objStm([[5, "/FlateDecode"]]),
+      ),
+      // /DecodeParms com predictor só existe comprimido.
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms 6 0 R`,
+        predicted,
+        objStm([[6, `<< /Predictor 15 /Columns ${content.length} >>`]]),
+      ),
+      // /Length comprimido recorta o JPG com "endstream" falso.
+      pdfWith(
+        "/Length 7 0 R /Filter /DCTDecode",
+        jpeg,
+        objStm([[7, String(jpeg.length)]]),
+      ),
+      // Mesmo número solto (isca) e comprimido (real): as duas
+      // leituras são varridas, a isca não esconde o segredo.
+      pdfWith(
+        `/Length ${flate.length} /Filter 5 0 R`,
+        flate,
+        Buffer.concat([
+          Buffer.from("5 0 obj\n/ASCIIHexDecode\nendobj\n"),
+          objStm([[5, "/FlateDecode"]]),
+        ]),
+      ),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const cleanData = deflateSync(Buffer.from("BT (paleta) Tj ET"));
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWith(
+          `/Length ${cleanData.length} /Filter 5 0 R`,
+          cleanData,
+          objStm([[5, "/FlateDecode"]]),
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);

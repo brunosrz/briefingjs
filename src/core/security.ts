@@ -524,8 +524,8 @@ interface PdfDecodeParms {
  * (`5 0 R`) em vez de valor direto — produtor real faz isso e
  * a varredura chamava o stream de limpo sem decodificar nada.
  * Revisão incremental sobrescreve: a última ocorrência vence.
- * Objeto dentro de object stream comprimido não entra aqui
- * (limitação nomeada; o stream dele é varrido decodificado).
+ * Objeto dentro de object stream comprimido entra pela
+ * segunda passada de `decodePdfStreams`.
  */
 function pdfIndirectObjects(bruto: string): ReadonlyMap<string, string> {
   const objects = new Map<string, string>();
@@ -664,10 +664,18 @@ function applyPdfPredictor(
  * os bytes crus seguem varridos pela via raw. Teto de saída
  * contra zip bomb.
  */
-function decodePdfStreams(bytes: Uint8Array): string[] {
+interface PdfDecodedStream {
+  dict: string;
+  text: string;
+}
+
+function decodePdfStreamsOnce(
+  bytes: Uint8Array,
+  objects: ReadonlyMap<string, string>,
+): { texts: string[]; streams: PdfDecodedStream[] } {
   const bruto = new TextDecoder("latin1").decode(bytes);
-  const objects = pdfIndirectObjects(bruto);
   const texts: string[] = [];
+  const streams: PdfDecodedStream[] = [];
   const streamKeyword = /\bstream(?:\r\n|\n|\r)/g;
   for (const match of bruto.matchAll(streamKeyword)) {
     const start = (match.index ?? 0) + match[0].length;
@@ -749,6 +757,7 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
     }
     if (data === null || data.length === 0) continue;
     const text = new TextDecoder("latin1").decode(data);
+    streams.push({ dict, text });
     texts.push(text, ...pdfStringsOf(text));
     // XMP/metadado pode vir em UTF-16 com BOM.
     if (data[0] === 0xfe && data[1] === 0xff)
@@ -756,7 +765,80 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
     else if (data[0] === 0xff && data[1] === 0xfe)
       texts.push(new TextDecoder("utf-16le").decode(data));
   }
-  return texts;
+  return { texts, streams };
+}
+
+/**
+ * Objetos comprimidos num object stream (`/Type /ObjStm`): o
+ * corpo decodificado abre com pares `número offset` (/N pares,
+ * /First = onde os corpos começam) e cada objeto vive sem
+ * `obj`/`endobj`, sempre geração 0. Produtor real (qpdf,
+ * Ghostscript) guarda /Filter, /DecodeParms e /Length aí
+ * dentro — sem extrair, a referência não resolve e o stream
+ * de conteúdo passa limpo sem decodificar.
+ */
+function pdfObjectStreamObjects(
+  streams: readonly PdfDecodedStream[],
+  objects: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  const extracted = new Map<string, string>();
+  const numberField = (dict: string, name: string): number | null => {
+    const raw = dict.match(
+      new RegExp(`/${name}(?![A-Za-z0-9])\\s+(\\d+(?:\\s+\\d+\\s+R)?)`),
+    )?.[1];
+    if (!raw) return null;
+    const resolved = resolvePdfReference(raw, objects);
+    return /^\d+$/.test(resolved.trim()) ? Number(resolved) : null;
+  };
+  for (const { dict, text } of streams) {
+    if (!/\/Type\s*\/ObjStm(?![A-Za-z0-9])/.test(dict)) continue;
+    const count = numberField(dict, "N");
+    const first = numberField(dict, "First");
+    if (count === null || first === null || first > text.length) continue;
+    const header = text.slice(0, first);
+    const pairs = [...header.matchAll(/(\d+)\s+(\d+)/g)].slice(0, count);
+    for (const [index, pair] of pairs.entries()) {
+      const start = first + Number(pair[2]);
+      const next = pairs[index + 1];
+      const end = next ? first + Number(next[2]) : text.length;
+      if (start < first || start > end || end > text.length) continue;
+      extracted.set(`${pair[1]} 0`, text.slice(start, end).trim());
+    }
+  }
+  return extracted;
+}
+
+/**
+ * Duas passadas: a primeira decodifica com os objetos soltos e
+ * extrai os comprimidos do /ObjStm; a segunda resolve
+ * /Filter, /DecodeParms e /Length que apontam pra dentro do
+ * object stream. Se o mesmo número existe solto e comprimido
+ * com corpos diferentes (revisão incremental decide pelo
+ * xref, que a varredura não lê), as duas leituras são
+ * varridas — segredo não escapa pela ambiguidade.
+ */
+function decodePdfStreams(bytes: Uint8Array): string[] {
+  const bruto = new TextDecoder("latin1").decode(bytes);
+  const plain = pdfIndirectObjects(bruto);
+  const firstPass = decodePdfStreamsOnce(bytes, plain);
+  const compressed = pdfObjectStreamObjects(firstPass.streams, plain);
+  if (compressed.size === 0) return firstPass.texts;
+  const texts = new Set(firstPass.texts);
+  const merged = new Map(plain);
+  let conflict = false;
+  for (const [key, body] of compressed) {
+    const existing = merged.get(key);
+    if (existing === undefined) merged.set(key, body);
+    else if (existing !== body) conflict = true;
+  }
+  for (const text of decodePdfStreamsOnce(bytes, merged).texts) texts.add(text);
+  if (conflict) {
+    const compressedWins = new Map(plain);
+    for (const [key, body] of compressed) compressedWins.set(key, body);
+    for (const text of decodePdfStreamsOnce(bytes, compressedWins).texts)
+      texts.add(text);
+  }
+  return [...texts];
 }
 
 export function decodePdfText(bytes: Uint8Array): string[] {
