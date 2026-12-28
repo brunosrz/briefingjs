@@ -12,6 +12,7 @@ import {
 } from "../frameworks/index.js";
 import { handlerFor, LIB_HANDLERS } from "../libs/index.js";
 import type {
+  BundleSiteInput,
   CaptureComparison,
   CapturePlan,
   ContractStatus,
@@ -23,10 +24,15 @@ import type {
   PlanFailure,
   PlanVerdict,
   ProjectDetection,
+  SiteComponent,
   SiteInput,
+  SiteString,
+  SiteToken,
+  ThemeMode,
   VariableCollection,
 } from "../vtypes/components-first.js";
 import { isJsonObject, type JsonValue } from "../vtypes/json.js";
+import type { CaptureBundle, CaptureNode, Screen } from "./model.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
 // Teto declarado de tolerancia geometrica do comparador (2px, o
@@ -833,5 +839,226 @@ export async function runBuild(options: {
   return {
     exitCode: 0,
     message: `projeto detectado: framework ${detection.framework}, builder ${detection.builder}, ${detection.libs.length} libs`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Ponte bundle real -> plano: a captura antiga entrega tela por
+// combinacao (breakpoint x tema x idioma x estado); o plano novo
+// consome os eixos separados. O que o bundle nao prova (estado como
+// tela, animacao sem duracao/easing) vira limitacao nomeada, nunca
+// variante/interacao inventada.
+// ---------------------------------------------------------------------------
+
+function breakpointNameOf(screen: Screen): string {
+  const base = screen.size.name.split("·")[0] ?? screen.size.name;
+  return base === "wide" ? "pc" : base;
+}
+
+function layerNameOf(node: CaptureNode): string {
+  return node.component ?? node.id ?? node.classes[0] ?? node.tag;
+}
+
+function modelLayers(root: CaptureNode): string[] {
+  const layers: string[] = [];
+  const seen = new Set<string>();
+  const stack: CaptureNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === undefined) break;
+    const name = layerNameOf(node);
+    if (!seen.has(name)) {
+      seen.add(name);
+      layers.push(name);
+    }
+    for (let index = node.children.length - 1; index >= 0; index -= 1) {
+      const child = node.children[index];
+      if (child !== undefined) stack.push(child);
+    }
+  }
+  return layers;
+}
+
+function bundleTokens(bundle: CaptureBundle): SiteToken[] {
+  const libraryVars = new Set(bundle.theme.libraryVars ?? []);
+  const names = [
+    ...new Set([
+      ...Object.keys(bundle.theme.light),
+      ...Object.keys(bundle.theme.dark),
+    ]),
+  ].sort();
+  return names.map((name) => ({
+    name,
+    ...(bundle.theme.light[name] !== undefined
+      ? { light: bundle.theme.light[name] }
+      : {}),
+    ...(bundle.theme.dark[name] !== undefined
+      ? { dark: bundle.theme.dark[name] }
+      : {}),
+    origin: libraryVars.has(name) ? ("library" as const) : ("project" as const),
+  }));
+}
+
+function bundleComponents(bundle: CaptureBundle): SiteComponent[] {
+  return bundle.components.map((component) => {
+    const layers = modelLayers(component.model);
+    const variantNames =
+      component.variants !== undefined && component.variants.length > 0
+        ? component.variants
+        : ["default"];
+    return {
+      name: component.name,
+      variants: variantNames.map((name) => ({ name, layers: [...layers] })),
+    };
+  });
+}
+
+// Texto que muda entre idiomas na mesma posicao da arvore (mesmo
+// breakpoint/tema, sem estado) e string traduzivel: vira variavel da
+// colecao locale. Texto igual nos idiomas e literal invariante.
+function bundleStrings(
+  screens: Screen[],
+  locales: string[],
+  limitations: string[],
+): SiteString[] {
+  if (locales.length < 2) return [];
+  const baseLocale = locales[0];
+  if (baseLocale === undefined) return [];
+  const plain = screens.filter((screen) => screen.state === undefined);
+  const base = plain.find((screen) => screen.language === baseLocale);
+  if (base === undefined) return [];
+  const peers = new Map<string, Screen>();
+  for (const locale of locales.slice(1)) {
+    const peer = plain.find(
+      (screen) =>
+        screen.language === locale &&
+        breakpointNameOf(screen) === breakpointNameOf(base) &&
+        screen.themeName === base.themeName,
+    );
+    if (peer === undefined) {
+      limitations.push(
+        `sem tela ${locale} pareada com ${baseLocale} em ${breakpointNameOf(base)}: strings desse idioma nao derivadas`,
+      );
+    } else {
+      peers.set(locale, peer);
+    }
+  }
+  const strings: SiteString[] = [];
+  const usedKeys = new Map<string, number>();
+  const walk = (
+    node: CaptureNode,
+    peerNodes: Map<string, CaptureNode>,
+    path: string,
+  ): void => {
+    const segment = layerNameOf(node);
+    const here = path === "" ? segment : `${path}/${segment}`;
+    const text = node.text?.trim();
+    if (text !== undefined && text !== "") {
+      const values: { [locale: string]: string } = { [baseLocale]: text };
+      let differs = false;
+      for (const [locale, peer] of peerNodes) {
+        const peerText = peer.text?.trim();
+        if (peerText !== undefined && peerText !== "") {
+          values[locale] = peerText;
+          if (peerText !== text) differs = true;
+        }
+      }
+      if (differs && Object.keys(values).length === locales.length) {
+        const count = (usedKeys.get(here) ?? 0) + 1;
+        usedKeys.set(here, count);
+        strings.push({
+          key: count === 1 ? here : `${here}#${count}`,
+          values,
+        });
+      }
+    }
+    node.children.forEach((child, index) => {
+      const childPeers = new Map<string, CaptureNode>();
+      for (const [locale, peer] of peerNodes) {
+        const peerChild = peer.children[index];
+        if (peerChild !== undefined) childPeers.set(locale, peerChild);
+      }
+      walk(child, childPeers, here);
+    });
+  };
+  walk(
+    base.root,
+    new Map([...peers].map(([locale, peer]) => [locale, peer.root])),
+    "",
+  );
+  return strings;
+}
+
+export function siteInputFromBundle(
+  bundle: CaptureBundle,
+  route?: string,
+): BundleSiteInput {
+  const targetRoute = route ?? bundle.screens[0]?.route;
+  const screens = bundle.screens.filter(
+    (screen) => screen.route === targetRoute,
+  );
+  if (targetRoute === undefined || screens.length === 0) {
+    throw new Error(
+      `bundle sem tela da rota ${targetRoute ?? "(nenhuma)"}: plano nao deriva de bundle vazio`,
+    );
+  }
+  const limitations: string[] = [];
+
+  const breakpointWidths = new Map<string, number>();
+  for (const screen of screens) {
+    const name = breakpointNameOf(screen);
+    if (!breakpointWidths.has(name)) {
+      breakpointWidths.set(name, screen.size.width);
+    }
+  }
+  const breakpoints = [...PAGE_BREAKPOINTS, ...breakpointWidths.keys()]
+    .filter(
+      (name, index, all) =>
+        breakpointWidths.has(name) && all.indexOf(name) === index,
+    )
+    .map((name) => ({ name, width: breakpointWidths.get(name) ?? 0 }));
+
+  const themes = (["light", "dark"] as ThemeMode[]).filter((theme) =>
+    screens.some((screen) => screen.themeName === theme),
+  );
+  const locales = [
+    ...new Set(
+      screens
+        .map((screen) => screen.language)
+        .filter((language): language is string => language !== undefined),
+    ),
+  ];
+
+  const states = [
+    ...new Set(
+      screens
+        .map((screen) => screen.state)
+        .filter((state): state is string => state !== undefined),
+    ),
+  ];
+  for (const state of states) {
+    limitations.push(
+      `estado ${state} capturado como tela: variante de componente ainda nao derivada do bundle (captura por componente pendente)`,
+    );
+  }
+  for (const animation of bundle.analysis?.css.animations ?? []) {
+    limitations.push(
+      `animacao ${animation} sem duracao/easing no bundle: interacao Smart Animate nao inventada (timing vem do codigo)`,
+    );
+  }
+
+  return {
+    site: {
+      route: targetRoute,
+      breakpoints,
+      themes,
+      locales,
+      tokens: bundleTokens(bundle),
+      strings: bundleStrings(screens, locales, limitations),
+      components: bundleComponents(bundle),
+      animations: [],
+      nodes: [],
+    },
+    limitations,
   };
 }

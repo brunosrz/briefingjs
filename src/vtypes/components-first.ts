@@ -237,3 +237,9 @@ export interface BuildResult {
   exitCode: number;
   message: string;
 }
+
+/** Ponte bundle real -> entrada do plano, com o que o bundle nao prova. */
+export interface BundleSiteInput {
+  site: SiteInput;
+  limitations: string[];
+}
