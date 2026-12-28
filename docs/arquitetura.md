@@ -380,7 +380,10 @@ metade B (`src/core/security.ts` + emissão); export não pode vazar
 credencial do projeto nem redistribuir asset sem procedência.
 O `emitAll` varre o conjunto completo emitido em quarentena
 (`assertScannedPaths` confere varrido = emitido), com binário
-decodificado: `.fig` via `readFig`, `.aco` UTF-16BE, PDF Tj/TJ,
+decodificado: `.fig` via `readFig` (mensagem do canvas e entradas
+do contêiner — imagem embutida em `images/<sha1>` decodificada
+como PNG/JPG, `meta.json` como texto), `.aco` UTF-16BE, PDF Tj/TJ,
 metadado JPG e chunks de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`,
 comprimidos inclusos) — segredo que só existe depois de
-decodificar também bloqueia a promoção.
+decodificar também bloqueia a promoção. O `merge` varre o `.fig`
+unido do mesmo jeito antes de escrever; bloqueante não grava.

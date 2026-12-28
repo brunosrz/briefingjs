@@ -38,6 +38,7 @@ import {
   type ArtifactInput,
   type AssetInput,
   assertScannedPaths,
+  decodedTextsOf,
   redactSecrets,
   type SecurityOptions,
   type SecurityReport,
@@ -536,12 +537,35 @@ export async function decodeFigImageFormats(
   return formats;
 }
 
-/** Strings do .fig decodificado via readFig (varredura de segredo). */
+/**
+ * Strings do .fig decodificado via readFig (varredura de segredo):
+ * mensagem do canvas + entradas do contêiner. Imagem embutida
+ * (`images/<sha1>`, sem extensão) carrega os bytes verbatim: PNG
+ * com zTXt/iTXt comprimido ou JPG com metadado não existe nos
+ * bytes crus do .fig nem nas strings da mensagem — sem decodificar
+ * a entrada, a varredura chamava o .fig de limpo com token dentro
+ * da imagem. Entrada textual (meta.json) entra como texto.
+ */
 export async function decodeFigStrings(
   figBytes: Uint8Array,
 ): Promise<string[]> {
-  const { mensagem } = readFig(figBytes, "Message");
-  return extractFigStrings(mensagem);
+  const { mensagem, entries } = readFig(figBytes, "Message");
+  const texts = extractFigStrings(mensagem);
+  for (const [name, bytes] of entries ?? []) {
+    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e;
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+    if (isPng || isJpeg) {
+      texts.push(
+        ...decodedTextsOf({
+          path: isPng ? `${name}.png` : `${name}.jpg`,
+          content: bytes,
+        }),
+      );
+    } else if (/\.(json|svg|txt)$/i.test(name)) {
+      texts.push(new TextDecoder().decode(bytes));
+    }
+  }
+  return texts;
 }
 
 // --- adaptação grafo -> bundle antigo (quando não vem bundle) ------

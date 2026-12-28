@@ -271,7 +271,10 @@ Critério de pronto do comparador (§10):
       (`.fig`) varrido por `scanArtifacts`. O `emitAll` varre o
       conjunto completo em quarentena (`assertScannedPaths`:
       varrido = emitido), com `.fig`/`.pdf`/`.aco`/`.jpg` e chunks
-      de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`) decodificados.
+      de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`) decodificados;
+      entradas do `.fig` (imagem embutida `images/<sha1>`, meta.json)
+      decodificadas junto, e o `merge` varre o `.fig` unido antes
+      de escrever (bloqueante não grava).
 - [x] Licença bloqueando redistribuição de asset sem origem:
       `checkAssetLicenses` bloqueante por padrão +
       `redistributionGate()`; origem "unknown"/desconhecida não conta;
