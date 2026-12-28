@@ -101,6 +101,131 @@ describe("fig geometry (decoded .fig vs reference)", () => {
     expect(fields(fixture().findings)).toEqual([]);
   });
 
+  // Handler children (Monaco gutter/code), fused inline runs and
+  // raster-chart children are emitter structure, not unmatched
+  // noise: on the html lab they were 350 fig nodes without a pair
+  // and 428 expected without a fig node, hiding real mismatches.
+  const libFixture = (titleText) => {
+    const nodes = [
+      node(0, "DOCUMENT", "Document", 0, 0, 0, 0, 0),
+      node(1, "CANVAS", "Page 1", 0, 0, 0, 0, 0),
+      node(2, "FRAME", "/ · wide", 1, 0, 0, 1366, 900, {
+        frameMaskDisabled: false,
+      }),
+      node(3, "FRAME", "body", 2, 0, 0, 1366, 900),
+      node(4, "TEXT", "h1", 3, 100, 40, 600, 60, {
+        textData: { characters: titleText },
+      }),
+      node(5, "FRAME", "div.monaco-editor", 3, 100, 140, 600, 210, {
+        frameMaskDisabled: false,
+      }),
+      node(6, "TEXT", "div", 5, 100, 140, 40, 42, {
+        textData: { characters: "1\n2" },
+        fontName: { family: "Roboto Mono", style: "Regular" },
+        fontSize: 12,
+        lineHeight: { value: 21, units: "PIXELS" },
+      }),
+      node(7, "TEXT", "pre.language-typescript", 5, 140, 140, 560, 42, {
+        textData: { characters: "const a = 1;\nconst b = 2;" },
+        fontName: { family: "Roboto Mono", style: "Regular" },
+        fontSize: 13,
+        lineHeight: { value: 21, units: "PIXELS" },
+      }),
+      node(8, "FRAME", "svg#grafo-svg", 3, 100, 400, 600, 300, {
+        frameMaskDisabled: false,
+        fillPaints: [{ type: "IMAGE", visible: true }],
+      }),
+    ];
+    const reference = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 1366, height: 768 },
+          root: {
+            id: "no:body",
+            tag: "body",
+            classes: [],
+            rect: { x: 0, y: 0, width: 1366, height: 900 },
+            children: [
+              {
+                id: "no:h1",
+                tag: "h1",
+                classes: [],
+                text: "Olá mundo",
+                rect: { x: 100, y: 40, width: 600, height: 60 },
+                children: [
+                  {
+                    id: "no:span",
+                    tag: "span",
+                    classes: [],
+                    text: "Olá",
+                    rect: { x: 100, y: 40, width: 80, height: 60 },
+                    children: [],
+                  },
+                  {
+                    id: "no:strong",
+                    tag: "strong",
+                    classes: [],
+                    text: "mundo",
+                    rect: { x: 190, y: 40, width: 140, height: 60 },
+                    children: [],
+                  },
+                ],
+              },
+              {
+                id: "no:monaco",
+                tag: "div",
+                classes: ["monaco-editor"],
+                attributes: {
+                  "data-briefing-reconhecido": "monaco",
+                  "data-briefing-lib-language": "typescript",
+                },
+                text: "const a = 1;\nconst b = 2;",
+                rect: { x: 100, y: 140, width: 600, height: 210 },
+                children: [],
+              },
+              {
+                id: "no:grafo",
+                domId: "grafo-svg",
+                tag: "svg",
+                classes: [],
+                attributes: { "data-briefing-reconhecido": "grafo" },
+                image: { src: "grafo.png", kind: "png", data: "AAAA" },
+                text: "alpha beta",
+                rect: { x: 100, y: 400, width: 600, height: 300 },
+                children: [
+                  {
+                    id: "no:caption",
+                    tag: "figcaption",
+                    classes: [],
+                    text: "Grafo",
+                    rect: { x: 100, y: 400, width: 200, height: 30 },
+                    children: [],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      components: [],
+    };
+    return buildFigNodeMap(figNodesOf({ nodeChanges: nodes }), null, reference);
+  };
+
+  test("lib handler children, fused runs and raster chart match fully", () => {
+    const { nodeMap, findings } = libFixture("Olá mundo");
+    expect(nodeMap.unmatchedFig).toEqual([]);
+    expect(nodeMap.unmatchedExpected).toEqual([]);
+    expect(fields(findings)).toEqual([]);
+  });
+
+  test("mutation: fused TEXT missing an inline run fails fig.text", () => {
+    const { nodeMap, findings } = libFixture("Olá");
+    expect(nodeMap.unmatchedExpected).toEqual([]);
+    expect(fields(findings)).toContain("fig.text");
+  });
+
   test("mutation: subtitle moved over the title fails textOverlap and rect", () => {
     const { findings } = fixture((nodes) => {
       nodes[5].transform.m12 = 180;
