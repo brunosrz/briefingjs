@@ -386,7 +386,8 @@ como PNG/JPG/GIF/WebP/AVIF/ICO/fonte/SVG pelo conteúdo, `meta.json`
 como texto), `.aco` UTF-16BE, PDF Tj/TJ e streams decodificados
 pelos filtros declarados (Flate/LZW/ASCII85/ASCIIHex/RunLength,
 cadeia inclusa, `/Filter`/`DecodeParms`/`Length` indiretos
-(`5 0 R`) e abreviação `/DP` resolvidos, predictor TIFF/PNG
+(`5 0 R`, inclusive objeto comprimido em `/ObjStm`, extraído
+em segunda passada) e abreviação `/DP` resolvidos, predictor TIFF/PNG
 do `DecodeParms` desfeito;
 DCTDecode como JPG embutido — conteúdo e XMP comprimidos
 não escapam), metadado JPG, chunks de
