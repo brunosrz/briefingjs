@@ -24,9 +24,10 @@ checks dela na issue #4 seguem **em aberto** até prova no Figma
 real. A produção (`emitAll`) emite pelo caminho unificado
 (`generateBundleFig`): página única fiel com a mecânica do plano
 fundida na mesma mensagem — Playground como component set com
-variante por aba e reaction plain idêntica à nativa (experimento
-controlado 2026-12-28; timing do CSS registrado no manifesto,
-Smart Animate volta após prova da troca no Figma real), locale como
+variante por aba e hotspot de aba direto no símbolo com Smart
+Animate do timing do CSS (placement do botão interno do
+experimento ampliado nativo 2026-12-28; reaction aninhada não
+trocou nem plain), locale como
 coleção com binding de texto, tema por mode sem âncora explícita
 (Escuro inicial) e reactions nos botões reais de tema/idioma.
 Não há emissor paralelo de tela por combinação no caminho de

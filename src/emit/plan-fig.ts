@@ -764,7 +764,7 @@ class PlanEmitter {
             ...this.base(component.name, "FRAME", parent, index),
             isStateGroup: true,
             isPublishable: true,
-            isSymbolPublishable: true,
+            frameMaskDisabled: false,
             version: "1:1",
             userFacingVersion: "1:1",
             transform: translation(origin.x, origin.y),
@@ -799,7 +799,6 @@ class PlanEmitter {
               isSet ? 20 + variantIndex * (variantHeight + 40) : origin.y,
             ),
             isSymbolPublishable: true,
-            isPublishable: true,
             userFacingVersion: "1:1",
             sharedSymbolVersion: "1:1",
             ...(isSet && refs.propDefId
@@ -1698,8 +1697,12 @@ function mergePlanMechanics(
           { property: "tab", values: [...variantNames] },
         ],
       };
-      group.isSymbolPublishable = true;
+      // Experimento ampliado nativo: set isPublishable sem
+      // isSymbolPublishable, frameMaskDisabled=false. O clone do
+      // simbolo carregava os dois flags e mask true.
+      delete group.isSymbolPublishable;
       group.isPublishable = true;
+      group.frameMaskDisabled = false;
       group.version = "1:1";
       group.userFacingVersion = "1:1";
       nodes.push(group);
@@ -1771,6 +1774,9 @@ function mergePlanMechanics(
           y: variantHeights[variantIndex] as number,
         };
         variantSymbol.variantPropSpecs = [{ propDefId, value: variantName }];
+        // Nativo: variante isSymbolPublishable sem isPublishable.
+        delete variantSymbol.isPublishable;
+        variantSymbol.isSymbolPublishable = true;
         variantSymbol.userFacingVersion = "1:1";
         variantSymbol.sharedSymbolVersion = "1:1";
         variantSymbols.push(variantSymbol);
@@ -1879,16 +1885,41 @@ function mergePlanMechanics(
         void variantTabsBar;
       });
 
-      // Reactions nas abas reais de cada variante, formato plain
-      // identico ao experimento nativo (ver abaixo); timing do
-      // CSS registrado na limitacao, nao na action.
+      // Reactions em hotspot direto no simbolo da variante,
+      // como o BOTAO interno do experimento ampliado nativo
+      // (filho direto do SYMBOL, troca nos dois sentidos com
+      // Smart Animate). Reaction aninhada em div.tabs>button>
+      // TEXT nao trocou na instancia nem com Smart Animate
+      // (d22e45f) nem plain identica a nativa (8f59b38): o
+      // placement e a diferenca restante. Hotspot transparente
+      // sobre o botao real, no topo da variante.
       const tabTimings = new Set<string>();
+      const absoluteWithin = (
+        node: NodeRecord,
+        root: NodeRecord,
+      ): { x: number; y: number } => {
+        let x = 0;
+        let y = 0;
+        let current: NodeRecord | undefined = node;
+        while (current && current !== root) {
+          const transform = current.transform as FigTransform | undefined;
+          x += transform?.m02 ?? 0;
+          y += transform?.m12 ?? 0;
+          const parentGuid = (current.parentIndex as NodeRecord | undefined)
+            ?.guid as Guid | undefined;
+          current = parentGuid
+            ? nodes.find(
+                (entry) =>
+                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+              )
+            : undefined;
+        }
+        return { x, y };
+      };
       variantNames.forEach((fromName, fromIndex) => {
         const variantSymbol = variantSymbols[fromIndex] as NodeRecord;
         const bar = tabsBarOf(variantSymbol);
         if (!bar) return;
-        // Botao de aba nasce FRAME quando tem filho e TEXT quando
-        // e so rotulo: os dois sao clicaveis, na ordem da barra.
         const buttons = childrenOf(bar).filter(
           (node) => node.type === "FRAME" || node.type === "TEXT",
         );
@@ -1907,37 +1938,58 @@ function mergePlanMechanics(
           tabTimings.add(
             `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
           );
-          // Experimento controlado 2026-12-28: abas nao trocaram
-          // no Figma real KbNb4xgfrVvgNtcBinNgl3 nem, ja com
-          // reaction no botao+texto, em xhYypcjd4BSokG3AWqvRlJ
-          // (head d22e45f; EN e tema ok). Ultimo diff contra o
-          // experimento nativo decodificado: la a action e plain
-          // (so transitionNodeID/connectionType/navigationType)
-          // na raiz do simbolo, copiada pra instancia. Raiz nao
-          // serve pras abas — seis alvos distintos num no so —
-          // entao isola-se a variavel transition: mesmo placement
-          // botao+texto, action plain identica a nativa, sem
-          // transitionType/duracao/easing. Timing do CSS fica
-          // registrado na limitacao/manifesto; Smart Animate so
-          // volta depois que a troca plain provar no Figma real.
-          const reaction = (): NodeRecord => ({
-            id: alloc(),
-            isDeleted: false,
-            stateManagementVersion: 1,
-            event: { interactionType: "ON_CLICK" },
-            actions: [
+          const at = absoluteWithin(button, variantSymbol);
+          const size = button.size as { x: number; y: number };
+          nodes.push({
+            guid: alloc(),
+            phase: "CREATED",
+            parentIndex: {
+              guid: variantSymbol.guid as Guid,
+              position: position(1000 + buttonIndex),
+            },
+            type: "FRAME",
+            name: `tab-hotspot-${toName}`,
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: "NORMAL",
+            size: { x: size.x, y: size.y },
+            transform: translation(at.x, at.y),
+            strokeWeight: 0,
+            horizontalConstraint: "MIN",
+            strokeAlign: "INSIDE",
+            strokeJoin: "MITER",
+            verticalConstraint: "MIN",
+            frameMaskDisabled: true,
+            fillPaints: [
               {
-                connectionType: "INTERNAL_NODE",
-                navigationType: "SWAP_STATE",
-                transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
+                type: "SOLID",
+                color: { r: 1, g: 1, b: 1, a: 1 },
+                opacity: 0,
+                visible: true,
+                blendMode: "NORMAL",
+              },
+            ],
+            prototypeInteractions: [
+              {
+                id: alloc(),
+                isDeleted: false,
+                stateManagementVersion: 1,
+                event: { interactionType: "ON_CLICK" },
+                actions: [
+                  {
+                    connectionType: "INTERNAL_NODE",
+                    navigationType: "SWAP_STATE",
+                    transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
+                    transitionType: "SMART_ANIMATE",
+                    transitionDuration: interaction.durationMs / 1000,
+                    easingType: easingTypeOf(interaction.easing),
+                    easingFunction: easingFunctionOf(interaction.easing),
+                  },
+                ],
               },
             ],
           });
-          button.prototypeInteractions = [reaction()];
-          for (const descendant of subtreeOf(button)) {
-            if (descendant === button || descendant.type !== "TEXT") continue;
-            descendant.prototypeInteractions = [reaction()];
-          }
         });
       });
 
@@ -1949,7 +2001,7 @@ function mergePlanMechanics(
       );
       if (tabTimings.size > 0)
         limitations.push(
-          `Playground: reaction de aba plain identica ao experimento nativo (experimento controlado, sem transition); timing do CSS registrado pra reintroduzir Smart Animate apos prova no Figma real: ${[...tabTimings].join(", ")}`,
+          `Playground: hotspot de aba direto no simbolo (placement do botao interno nativo) com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}; clique na instancia segue prova no Figma real`,
         );
     }
   }

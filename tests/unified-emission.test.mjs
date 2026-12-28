@@ -236,10 +236,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
-  test("aba troca variante plain, timing do CSS registrado na limitacao", async () => {
-    // Experimento controlado (Figma real xhYypcjd4BSokG3AWqvRlJ,
-    // head d22e45f): Smart Animate nao trocou; action plain
-    // identica a nativa, timing fora da action e registrado.
+  test("aba troca variante com Smart Animate 180ms do CSS", async () => {
+    // Experimento ampliado nativo 2026-12-28: botao interno
+    // direto no simbolo troca nos dois sentidos com Smart
+    // Animate. Nossa reaction morava aninhada (tabs>button>texto)
+    // e nao trocou no head plain 8f59b38. Hotspot direto no
+    // simbolo, como o BOTAO nativo, com timing do CSS.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundleFixture(), undefined, {
       cssSources: [
@@ -252,9 +254,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(result.ok).toBe(true);
     expect(
       result.limitations.some(
-        (entry) =>
-          entry.includes("plain identica ao experimento nativo") &&
-          entry.includes("180ms"),
+        (entry) => entry.includes("Smart Animate") && entry.includes("180ms"),
       ),
     ).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
@@ -263,15 +263,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       .flatMap((n) => n.prototypeInteractions ?? [])
       .flatMap((interaction) => interaction.actions)
       .filter((action) => action.navigationType === "SWAP_STATE");
-    // Grafo completo: cada variante troca pras outras duas
-    // (fixture: botao e o proprio TEXT do rotulo).
+    // Grafo completo: cada variante troca pras outras duas,
+    // um hotspot por aba alvo.
     expect(swaps.length).toBe(TABS.length * (TABS.length - 1));
     for (const action of swaps) {
-      expect(Object.keys(action).sort()).toEqual([
-        "connectionType",
-        "navigationType",
-        "transitionNodeID",
-      ]);
+      expect(action.transitionType).toBe("SMART_ANIMATE");
+      expect(action.transitionDuration).toBeCloseTo(0.18);
+      expect(action.easingType).toBe("CUSTOM_CUBIC");
+      expect(action.easingFunction[1]).toBeCloseTo(0.1);
+      expect(action.transitionShouldSmartAnimate).toBeUndefined();
     }
   });
 
@@ -389,13 +389,18 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
     const def = set.componentPropDefs[0];
     expect(def.type).toBe("VARIANT");
-    // Layout de set validado no Figma pelo FigCraft: def VARIANT
-    // com initialValue vazio e set publishable nos dois flags
-    // (sem eles o set fica fora da biblioteca e a troca nao
-    // resolve).
+    // Experimento ampliado nativo: set isPublishable sem
+    // isSymbolPublishable e frameMaskDisabled=false; variante
+    // isSymbolPublishable sem isPublishable. Nosso set clonado
+    // do simbolo carregava os dois flags e mask true.
     expect(def.initialValue).toEqual({});
     expect(set.isPublishable).toBe(true);
-    expect(set.isSymbolPublishable).toBe(true);
+    expect(set.isSymbolPublishable).toBeUndefined();
+    expect(set.frameMaskDisabled).toBe(false);
+    for (const variant of nodes.filter((n) => n.variantPropSpecs?.length)) {
+      expect(variant.isSymbolPublishable).toBe(true);
+      expect(variant.isPublishable).toBeUndefined();
+    }
     expect(def.preferredValues).toBeDefined();
     expect(def.varValue?.dataType).toBe("STRING");
     expect(def.varValue?.resolvedDataType).toBe("STRING");
@@ -532,25 +537,14 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(texts).toContain("painel grafo");
   });
 
-  test("reaction da aba mora tambem no texto clicavel, formato plain identico ao nativo", async () => {
-    // Figma real KbNb4xgfrVvgNtcBinNgl3 (head 073cb2c) e
-    // xhYypcjd4BSokG3AWqvRlJ (head d22e45f): abas nao trocaram
-    // nem com reaction no botao+texto e Smart Animate. Ultimo
-    // diff contra o experimento nativo decodificado: la a
-    // action e plain (so transitionNodeID/connectionType/
-    // navigationType, sem transition/duracao/easing) na raiz
-    // do simbolo. Raiz nao serve pras abas (seis alvos distintos
-    // num no so), entao o experimento controlado isola a
-    // variavel transition: mesmo placement botao+texto, action
-    // plain identica a nativa. Timing do CSS segue registrado
-    // na limitacao/manifesto pra reintroduzir Smart Animate
-    // depois que a troca provar no Figma real.
+  test("reaction da aba mora em hotspot direto no simbolo, como o botao nativo", async () => {
+    // Experimento ampliado nativo 2026-12-28: BOTAO1/BOTAO2 sao
+    // filhos diretos do SYMBOL da variante e trocam nos dois
+    // sentidos. Nossa reaction aninhada em div.tabs>button>TEXT
+    // nao trocou na instancia (heads d22e45f e plain 8f59b38).
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
-    const childrenOf = (parent) =>
-      nodes.filter(
-        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
-      );
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
     const swapActions = (n) =>
       (n.prototypeInteractions ?? []).flatMap((interaction) =>
         interaction.actions.filter(
@@ -558,24 +552,18 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         ),
       );
     const owners = nodes.filter((n) => swapActions(n).length > 0);
-    expect(owners.length).toBeGreaterThan(0);
+    expect(owners.length).toBe(TABS.length * (TABS.length - 1));
     for (const owner of owners) {
+      const parent = byGuid.get(key(owner.parentIndex.guid));
+      expect(parent.type).toBe("SYMBOL");
+      expect(parent.variantPropSpecs?.length).toBe(1);
+      expect(owner.name).toStartWith("tab-hotspot-");
       for (const action of swapActions(owner)) {
-        // Plain identico ao nativo: nenhum campo de transition.
-        expect(Object.keys(action).sort()).toEqual([
-          "connectionType",
-          "navigationType",
-          "transitionNodeID",
-        ]);
         expect(action.connectionType).toBe("INTERNAL_NODE");
-      }
-      if (owner.type === "FRAME") {
-        const label = childrenOf(owner).find((n) => n.type === "TEXT");
-        if (label) expect(swapActions(label).length).toBe(1);
+        expect(action.transitionType).toBe("SMART_ANIMATE");
+        expect(action.transitionDuration).toBeCloseTo(0.18);
       }
     }
-    // O rotulo da aba alvo e clicavel: TEXT com SWAP_STATE existe.
-    expect(owners.some((n) => n.type === "TEXT")).toBe(true);
   });
 
   test("locale liga texto duplicado com traducao igual e linha com prefixo literal", async () => {

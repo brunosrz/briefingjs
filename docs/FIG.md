@@ -216,6 +216,24 @@ descoberta. Correção na raiz, em três peças:
   plain idêntica à nativa; timing do CSS registrado na
   limitação/manifesto. Smart Animate só volta depois que a
   troca plain provar clicando no Figma real.
+  Prova seguinte (head `8f59b38` plain): aba seguiu sem trocar.
+  Experimento ampliado nativo baixado em 2026-12-28
+  (`experimento-temporario.fig`, 15 nós): botão interno
+  BOTAO1/BOTAO2 é filho **direto** do SYMBOL da variante e
+  troca nos dois sentidos com Smart Animate na UI, action plain
+  no arquivo (sem transition/duração/easing); raiz da variante
+  padrão também tem reaction, copiada pra instância com o mesmo
+  id. Diff completo contra o nosso head: reaction nossa morava
+  aninhada (`div.tabs>button>TEXT`), set clonado do símbolo
+  carregava `isSymbolPublishable` e `frameMaskDisabled=true`
+  (nativo: set só `isPublishable`, mask false) e variante
+  carregava `isPublishable` (nativo: só `isSymbolPublishable`).
+  Correção: hotspot transparente direto no símbolo sobre cada
+  botão real, flags do set/variante como o nativo, e Smart
+  Animate restaurado com timing do CSS (180ms ease,
+  `CUSTOM_CUBIC` com bezier exata, sem
+  `transitionShouldSmartAnimate`). Clique na instância segue
+  prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
