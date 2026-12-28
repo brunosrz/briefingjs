@@ -189,6 +189,81 @@ describe("varredura enxerga decodificado", () => {
     ).toThrow("fora da varredura: briefingjs-manifest.json");
   });
 
+  test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
+    const chunk = (kind, data) => {
+      const cab = Buffer.alloc(8);
+      cab.writeUInt32BE(data.length, 0);
+      cab.write(kind, 4, "ascii");
+      return Buffer.concat([cab, data, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(1, 0);
+    ihdr.writeUInt32BE(1, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const pngWith = (textChunk) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+          chunk("IHDR", ihdr),
+          textChunk,
+          chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0]))),
+          chunk("IEND", Buffer.alloc(0)),
+        ]),
+      );
+    const casos = [
+      chunk(
+        "zTXt",
+        Buffer.concat([
+          Buffer.from("Comment\0", "latin1"),
+          Buffer.from([0]),
+          deflateSync(Buffer.from(`token ${segredo}`, "latin1")),
+        ]),
+      ),
+      chunk(
+        "iTXt",
+        Buffer.concat([
+          Buffer.from("Comment\0", "latin1"),
+          Buffer.from([1, 0]),
+          Buffer.from("en\0Translated\0", "latin1"),
+          deflateSync(Buffer.from(`token ${segredo}`, "utf8")),
+        ]),
+      ),
+      chunk(
+        "iTXt",
+        Buffer.concat([
+          Buffer.from("Comment\0", "latin1"),
+          Buffer.from([0, 0]),
+          Buffer.from("en\0Translated\0", "latin1"),
+          Buffer.from(`token ${segredo}`, "utf8"),
+        ]),
+      ),
+      chunk("tEXt", Buffer.from(`Comment\0token ${segredo}`, "latin1")),
+    ];
+    for (const [indice, textChunk] of casos.entries()) {
+      const report = scanArtifacts([
+        { path: "screenshots/tela.png", content: pngWith(textChunk) },
+      ]);
+      expect(report.ok).toBe(false);
+      // Comprimido (zTXt/iTXt flag 1) só aparece decodificado;
+      // texto puro também é enxergado nos bytes crus.
+      if (indice < 2)
+        expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    // PNG limpo continua limpo: decodificar não inventa achado.
+    const limpo = scanArtifacts([
+      {
+        path: "screenshots/tela.png",
+        content: pngWith(
+          chunk("tEXt", Buffer.from("Comment\0tela inicial", "latin1")),
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toHaveLength(0);
+  });
+
   test("redactSecrets não republica value", () => {
     const text = redactSecrets(
       `Bearer ${"x".repeat(24)} e ${segredo} API_KEY=value-secreto-123`,
