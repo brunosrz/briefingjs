@@ -248,8 +248,7 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      | { guid: Guid; position: string }
-      | undefined;
+      { guid: Guid; position: string } | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -1827,11 +1826,9 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  | FigTransform
-                  | undefined;
+                  FigTransform | undefined;
                 const ancestorSize = ancestor.size as
-                  | { x: number; y: number }
-                  | undefined;
+                  { x: number; y: number } | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -1862,8 +1859,7 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                | FigTransform
-                | undefined;
+                FigTransform | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
@@ -1883,8 +1879,10 @@ function mergePlanMechanics(
         void variantTabsBar;
       });
 
-      // Reactions nas abas reais de cada variante: Smart Animate
-      // com duracao/easing da interacao do plano (timing do CSS).
+      // Reactions nas abas reais de cada variante, formato plain
+      // identico ao experimento nativo (ver abaixo); timing do
+      // CSS registrado na limitacao, nao na action.
+      const tabTimings = new Set<string>();
       variantNames.forEach((fromName, fromIndex) => {
         const variantSymbol = variantSymbols[fromIndex] as NodeRecord;
         const bar = tabsBarOf(variantSymbol);
@@ -1906,18 +1904,22 @@ function mergePlanMechanics(
               entry.to === toName,
           );
           if (!interaction || interaction.durationMs === undefined) return;
-          const easingFunction = easingFunctionOf(interaction.easing);
-          const durationMs = interaction.durationMs;
-          // Experimento nativo 2026-12-28: reaction na raiz do
-          // simbolo, copiada pra instancia, action plain. A
-          // nossa mora no FRAME transparente do botao dentro da
-          // variante e o clique na apresentacao cai no TEXT do
-          // rotulo — abas Terminal/Grafo nao trocaram no Figma
-          // real KbNb4xgfrVvgNtcBinNgl3. Mesma troca no botao e
-          // em todo TEXT descendente (alvo clicavel), action sem
-          // transitionShouldSmartAnimate (campo que nem o
-          // experimento nativo nem o FigCraft escrevem), mantendo
-          // Smart Animate com duracao/easing do CSS.
+          tabTimings.add(
+            `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
+          );
+          // Experimento controlado 2026-12-28: abas nao trocaram
+          // no Figma real KbNb4xgfrVvgNtcBinNgl3 nem, ja com
+          // reaction no botao+texto, em xhYypcjd4BSokG3AWqvRlJ
+          // (head d22e45f; EN e tema ok). Ultimo diff contra o
+          // experimento nativo decodificado: la a action e plain
+          // (so transitionNodeID/connectionType/navigationType)
+          // na raiz do simbolo, copiada pra instancia. Raiz nao
+          // serve pras abas — seis alvos distintos num no so —
+          // entao isola-se a variavel transition: mesmo placement
+          // botao+texto, action plain identica a nativa, sem
+          // transitionType/duracao/easing. Timing do CSS fica
+          // registrado na limitacao/manifesto; Smart Animate so
+          // volta depois que a troca plain provar no Figma real.
           const reaction = (): NodeRecord => ({
             id: alloc(),
             isDeleted: false,
@@ -1928,10 +1930,6 @@ function mergePlanMechanics(
                 connectionType: "INTERNAL_NODE",
                 navigationType: "SWAP_STATE",
                 transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
-                transitionType: "SMART_ANIMATE",
-                transitionDuration: durationMs / 1000,
-                easingType: easingTypeOf(interaction.easing),
-                ...(easingFunction ? { easingFunction } : {}),
               },
             ],
           });
@@ -1949,6 +1947,10 @@ function mergePlanMechanics(
       limitations.push(
         `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba; geometria interna de painel oculto capturado pode ficar mais estreita que o painel modelo`,
       );
+      if (tabTimings.size > 0)
+        limitations.push(
+          `Playground: reaction de aba plain identica ao experimento nativo (experimento controlado, sem transition); timing do CSS registrado pra reintroduzir Smart Animate apos prova no Figma real: ${[...tabTimings].join(", ")}`,
+        );
     }
   }
 

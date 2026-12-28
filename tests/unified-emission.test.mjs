@@ -236,29 +236,42 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
-  test("aba troca variante com Smart Animate no timing do CSS", async () => {
-    const nodes = await unifiedFig();
-    const actions = nodes
+  test("aba troca variante plain, timing do CSS registrado na limitacao", async () => {
+    // Experimento controlado (Figma real xhYypcjd4BSokG3AWqvRlJ,
+    // head d22e45f): Smart Animate nao trocou; action plain
+    // identica a nativa, timing fora da action e registrado.
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundleFixture(), undefined, {
+      cssSources: [
+        {
+          path: "css/playground.css",
+          css: ".playground .tabs button { transition: background 0.18s ease, color 0.18s ease; }",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(
+      result.limitations.some(
+        (entry) =>
+          entry.includes("plain identica ao experimento nativo") &&
+          entry.includes("180ms"),
+      ),
+    ).toBe(true);
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const swaps = nodes
       .flatMap((n) => n.prototypeInteractions ?? [])
-      .flatMap((interaction) => interaction.actions);
-    const smart = actions.filter(
-      (action) => action.transitionType === "SMART_ANIMATE",
-    );
-    // Grafo completo: cada variante troca pras outras duas.
-    expect(smart.length).toBe(TABS.length * (TABS.length - 1));
-    for (const action of smart) {
-      expect(action.navigationType).toBe("SWAP_STATE");
-      expect(action.transitionDuration).toBeCloseTo(0.18, 5);
-      // Figma real 2026-12-28 (head 72fb644): abas nao trocaram.
-      // Reaction real de fixture sempre traz easingFunction (bezier
-      // do preset) junto do easingType; sem ela a action nasce
-      // incompleta. Preset CSS ease = cubic-bezier(.25,.1,.25,1).
-      expect(action.easingFunction).toHaveLength(4);
-      // CSS ease nao e preset do Figma: bezier .25,.1,.25,1 com
-      // easingType INOUT_CUBIC e par inconsistente (preset
-      // ease-in-out e .42,0,.58,1). Ease sai CUSTOM_CUBIC.
-      expect(action.easingType).toBe("CUSTOM_CUBIC");
-      expect(action.easingFunction[0]).toBeCloseTo(0.25, 5);
+      .flatMap((interaction) => interaction.actions)
+      .filter((action) => action.navigationType === "SWAP_STATE");
+    // Grafo completo: cada variante troca pras outras duas
+    // (fixture: botao e o proprio TEXT do rotulo).
+    expect(swaps.length).toBe(TABS.length * (TABS.length - 1));
+    for (const action of swaps) {
+      expect(Object.keys(action).sort()).toEqual([
+        "connectionType",
+        "navigationType",
+        "transitionNodeID",
+      ]);
     }
   });
 
@@ -519,16 +532,19 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(texts).toContain("painel grafo");
   });
 
-  test("reaction da aba mora tambem no texto clicavel, formato plain + Smart Animate", async () => {
-    // Figma real KbNb4xgfrVvgNtcBinNgl3 (head 073cb2c): abas
-    // Terminal/Grafo nao trocaram. Experimento nativo: reaction
-    // na raiz do simbolo, copiada pra instancia, action plain
-    // (so transitionNodeID/connectionType/navigationType). A
-    // nossa mora no FRAME transparente do botao dentro da
-    // variante e o clique cai no TEXT filho, sem reaction.
-    // Correcao: mesma troca no texto clicavel e action sem
-    // transitionShouldSmartAnimate (campo que o FigCraft nao
-    // escreve), mantendo Smart Animate/duracao/easing do CSS.
+  test("reaction da aba mora tambem no texto clicavel, formato plain identico ao nativo", async () => {
+    // Figma real KbNb4xgfrVvgNtcBinNgl3 (head 073cb2c) e
+    // xhYypcjd4BSokG3AWqvRlJ (head d22e45f): abas nao trocaram
+    // nem com reaction no botao+texto e Smart Animate. Ultimo
+    // diff contra o experimento nativo decodificado: la a
+    // action e plain (so transitionNodeID/connectionType/
+    // navigationType, sem transition/duracao/easing) na raiz
+    // do simbolo. Raiz nao serve pras abas (seis alvos distintos
+    // num no so), entao o experimento controlado isola a
+    // variavel transition: mesmo placement botao+texto, action
+    // plain identica a nativa. Timing do CSS segue registrado
+    // na limitacao/manifesto pra reintroduzir Smart Animate
+    // depois que a troca provar no Figma real.
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const childrenOf = (parent) =>
@@ -545,8 +561,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(owners.length).toBeGreaterThan(0);
     for (const owner of owners) {
       for (const action of swapActions(owner)) {
-        expect(action.transitionType).toBe("SMART_ANIMATE");
-        expect(action.transitionShouldSmartAnimate).toBeUndefined();
+        // Plain identico ao nativo: nenhum campo de transition.
+        expect(Object.keys(action).sort()).toEqual([
+          "connectionType",
+          "navigationType",
+          "transitionNodeID",
+        ]);
+        expect(action.connectionType).toBe("INTERNAL_NODE");
       }
       if (owner.type === "FRAME") {
         const label = childrenOf(owner).find((n) => n.type === "TEXT");

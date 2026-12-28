@@ -204,6 +204,18 @@ descoberta. Correção na raiz, em três peças:
   variável combinada com o literal nas bordas. No bundle real:
   binding 241 → 401 textos, duplicado sem ligar 161 → 0.
   Clique aba/EN dessa emissão segue prova no Figma real.
+  Prova seguinte (head `d22e45f`, arquivo
+  `xhYypcjd4BSokG3AWqvRlJ`): EN cobertura alta e tema ok, abas
+  seguiram sem trocar mesmo com reaction no botão+texto.
+  Experimento controlado: último diff contra o nativo
+  decodificado é a action plain (só
+  `transitionNodeID`/`connectionType`/`navigationType`, sem
+  transition/duração/easing) na raiz do símbolo. Raiz não serve
+  pras abas (seis alvos distintos num nó só), então isola-se a
+  variável transition: mesmo placement botão+texto, action
+  plain idêntica à nativa; timing do CSS registrado na
+  limitação/manifesto. Smart Animate só volta depois que a
+  troca plain provar clicando no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
