@@ -72,6 +72,7 @@ function localeCollection(site: SiteInput): VariableCollection {
     variables: site.strings.map((entry) => ({
       name: entry.key,
       values: { ...entry.values },
+      ...(entry.preserveLineBreaks ? { preserveLineBreaks: true } : {}),
     })),
   };
 }
@@ -878,7 +879,26 @@ function bundleStrings(
     peerNodes: Map<string, CaptureNode>,
     here: string,
     collectKeys: boolean,
+    inheritedLineBreaks = false,
   ): void => {
+    // Quebra e conteudo em codigo/terminal/pre (white-space pre*,
+    // editor reconhecido): fica no valor. Em prosa a quebra
+    // capturada e wrap da geometria daquele idioma; viajar no
+    // valor requebrava na caixa base e a linha extra sobrepunha
+    // o bloco seguinte (Graph inside/languages, Figma real
+    // 2026-12-28). Quem decide e o fato tipado da captura,
+    // herdado do ancestral editor/terminal.
+    const recognized = node.attributes?.["data-briefingjs-reconhecido"];
+    const preserveLineBreaks =
+      inheritedLineBreaks ||
+      node.tag === "pre" ||
+      node.tag === "code" ||
+      node.tag === "textarea" ||
+      recognized === "monaco" ||
+      recognized === "xterm" ||
+      /^(pre|pre-wrap|pre-line|break-spaces)$/.test(
+        node.styles["white-space"] ?? "",
+      );
     const sources: {
       suffix: string;
       read: (n: CaptureNode) => string | undefined;
@@ -913,7 +933,13 @@ function bundleStrings(
           count === 1 && source.suffix === ""
             ? here
             : `${here}${source.suffix}#${count}`;
-        strings.push({ key, values });
+        strings.push({
+          key,
+          values,
+          ...(preserveLineBreaks && source.suffix === ""
+            ? { preserveLineBreaks: true }
+            : {}),
+        });
         if (collectKeys && source.suffix === "") {
           const queue = keysByPath.get(here) ?? [];
           queue.push(key);
@@ -945,6 +971,7 @@ function bundleStrings(
         childPeers,
         `${here}/${layerNameOf(child)}[${index}]`,
         collectKeys,
+        preserveLineBreaks,
       );
     });
   };

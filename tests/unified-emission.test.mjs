@@ -1209,6 +1209,64 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(variants.map((variant) => variant.size.y)).toEqual([912, 912, 912]);
   });
 
+  test("quebra de wrap de prosa nao viaja no valor locale; quebra de codigo fica", async () => {
+    // Figma real 2026-12-28 (TSElg8bbwQBQzjQjlJAP0p): no painel
+    // Graph, a linha "inside" sobrepunha a ultima linha de
+    // "languages". O dd base (pt) quebrava apos "C/C++" numa
+    // caixa de 197,7px; o valor en trazia a quebra da geometria
+    // en (dt mais estreito, dd mais largo: "C/C++ (2088)," na
+    // primeira linha). Aplicado na caixa base, o Figma requebrava
+    // pra 3 linhas e a extra caia sobre "inside", porque o resto
+    // e posicao absoluta sem reflow. Quebra de wrap e layout da
+    // geometria de origem, nao conteudo: valor de prosa colapsa
+    // e o Figma quebra na caixa do no. Quebra de codigo/terminal
+    // (pre, white-space pre*) e conteudo e fica.
+    const bundle = bundleFixture();
+    for (const entry of bundle.screens) {
+      const main = entry.root.children[1];
+      const en = entry.language === "en";
+      main.children.push(
+        node("dd", {
+          text: en
+            ? "TypeScript (3577), C/C++ (2088),\nC++ (1689)"
+            : "TypeScript (3577), C/C++\n(2088), C++ (1689)",
+          rect: rect(32, 900, 197.71875, 43.5),
+          styles: {
+            display: "block",
+            color: "rgb(250, 250, 250)",
+            "font-size": "13.6px",
+            "line-height": "21.76px",
+          },
+        }),
+        node("pre", {
+          text: en ? "line one\nline two" : "linha um\nlinha dois",
+          rect: rect(32, 960, 300, 40),
+          styles: {
+            display: "block",
+            color: "rgb(250, 250, 250)",
+            "white-space": "pre-wrap",
+          },
+        }),
+      );
+    }
+    const nodes = await unifiedFig(bundle);
+    const valuesOf = (needle) =>
+      nodes
+        .filter((n) => n.type === "VARIABLE")
+        .flatMap((n) =>
+          (n.variableDataValues?.entries ?? []).map(
+            (entry) => entry.variableData?.value?.textValue,
+          ),
+        )
+        .filter((value) => typeof value === "string" && value.includes(needle));
+    const prose = valuesOf("TypeScript (3577)");
+    expect(prose.length).toBeGreaterThan(0);
+    for (const value of prose) expect(value).not.toContain("\n");
+    expect(prose).toContain("TypeScript (3577), C/C++ (2088), C++ (1689)");
+    const code = valuesOf("line one");
+    expect(code).toContain("line one\nline two");
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");

@@ -25,6 +25,12 @@ export interface SiteToken {
 export interface SiteString {
   key: string;
   values: { [locale: string]: string };
+  // Quebra de linha e conteudo (codigo, terminal, pre): fica no
+  // valor da variavel. Ausente = prosa: a quebra capturada e wrap
+  // da geometria daquele idioma e nao viaja no valor, senao o
+  // Figma requebra na caixa base e a linha extra sobrepoe o
+  // bloco seguinte (painel Graph, Figma real 2026-12-28).
+  preserveLineBreaks?: boolean;
 }
 
 export interface SiteVariant {
@@ -108,6 +114,7 @@ export interface SiteInput {
 export interface PlanVariable {
   name: string;
   values: { [mode: string]: string };
+  preserveLineBreaks?: boolean;
 }
 
 export interface VariableCollection {

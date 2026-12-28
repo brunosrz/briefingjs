@@ -166,15 +166,20 @@ function easingFunctionOf(easing: string | undefined): number[] {
   return [0.42, 0, 0.58, 1];
 }
 
-// Valor de variavel STRING e conteudo, nao layout: quebra de
-// linha capturada por breakpoint vira um espaco. Com \n o painel
-// do Figma colava as palavras ("ideiascomplexas", prova real
-// H14lYtv1ZhHF86rrg0nA7C, 2026-12-28).
-function normalizeVariableText(text: string): string {
-  // Quebra de linha e conteudo em texto interno (codigo do
-  // editor, saida do terminal): colapsar tudo numa linha so
-  // destruia o miolo ao trocar de idioma. Espaco dentro da
-  // linha colapsa; a linha fica.
+// Valor de variavel STRING e conteudo, nao layout. Em prosa a
+// quebra capturada e wrap da geometria daquele idioma (dt mais
+// estreito no en, dd mais largo): viajar no valor requebrava na
+// caixa base do Figma e a linha extra sobrepunha o bloco
+// seguinte (Graph inside/languages, prova real
+// TSElg8bbwQBQzjQjlJAP0p, 2026-12-28) — colapsa pra um espaco e
+// o Figma quebra na caixa do no. So quebra de conteudo
+// (codigo/terminal/pre, fato tipado preserveLineBreaks da
+// captura) fica: colapsar destruia o miolo ao trocar de idioma.
+function normalizeVariableText(
+  text: string,
+  preserveLineBreaks = false,
+): string {
+  if (!preserveLineBreaks) return text.replace(/\s+/g, " ").trim();
   return text
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
@@ -793,7 +798,12 @@ class PlanEmitter {
                 resolvedDataType: "COLOR",
               }
             : {
-                value: { textValue: normalizeVariableText(raw) },
+                value: {
+                  textValue: normalizeVariableText(
+                    raw,
+                    variable.preserveLineBreaks,
+                  ),
+                },
                 dataType: "STRING",
                 resolvedDataType: "STRING",
               },
@@ -1506,6 +1516,7 @@ function mergePlanMechanics(
               value: {
                 textValue: normalizeVariableText(
                   variable.values[mode] ?? variable.values[baseMode] ?? "",
+                  variable.preserveLineBreaks,
                 ),
               },
               dataType: "STRING",
