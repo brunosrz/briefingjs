@@ -926,6 +926,10 @@ export const CSS_PROPERTIES = [
   "background-size",
   "background-position",
   "background-repeat",
+  // Fade da grade do hero (mask-image linear black->transparent):
+  // sem capturar, os pontos saem com forca constante ate embaixo.
+  "mask-image",
+  "-webkit-mask-image",
   "opacity",
   "visibility",
   "transform",

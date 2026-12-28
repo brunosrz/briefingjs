@@ -432,6 +432,8 @@ interface ExpectedNode {
   dashPattern: number[];
   /** Dot-grid points the captured styles promise (0 = none). */
   patternDots: number;
+  /** mask-image linear fade promised over the dot grid. */
+  patternMaskFade: boolean;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -1026,6 +1028,45 @@ function expectedPatternDots(
   return cols * rows;
 }
 
+// Fade prometido: mask-image de camada unica linear-gradient com
+// alguma parada de alfa < 1 (hero: black -> transparent 76%). O
+// emissor escreve GRADIENT_LINEAR no fill do background-pattern;
+// sem ele os pontos descem com forca constante.
+function expectedPatternMaskFade(styles: JsonObject | null): boolean {
+  if (!styles) return false;
+  const raw = str(styles["mask-image"]) ?? str(styles["-webkit-mask-image"]);
+  if (!raw) return false;
+  const layers = splitTopLevel(raw).filter((layer) => layer.trim());
+  if (layers.length !== 1) return false;
+  const layer = (layers[0] ?? "").trim();
+  if (!/^linear-gradient\(/i.test(layer)) return false;
+  const open = layer.indexOf("(");
+  let depth = 1;
+  let cursor = open + 1;
+  while (cursor < layer.length && depth > 0) {
+    if (layer[cursor] === "(") depth++;
+    else if (layer[cursor] === ")") depth--;
+    cursor++;
+  }
+  const parts = splitTopLevel(layer.slice(open + 1, cursor - 1));
+  const head = (parts[0] ?? "").trim().toLowerCase();
+  const stopIndex =
+    /^-?[\d.]+deg$/.test(head) ||
+    /^to\s+(top|bottom|left|right)(\s+(top|bottom|left|right))?$/.test(head)
+      ? 1
+      : 0;
+  const rawStops = parts.slice(stopIndex);
+  if (rawStops.length < 2) return false;
+  return rawStops.some((rawStop) => {
+    const match = rawStop
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+-?[\d.]+(?:%|px|rem|em)(?:\s+-?[\d.]+(?:%|px|rem|em))?)?$/,
+      );
+    return match?.[1] ? patternStopAlpha(match[1]) < 1 : false;
+  });
+}
+
 function expectedFromTree(
   no: FigNodeChange,
   componentNames: Map<string, string>,
@@ -1138,6 +1179,7 @@ function expectedFromTree(
       rect.width === null ? null : rect.width * (transform?.scale ?? 1),
       rect.height === null ? null : rect.height * (transform?.scale ?? 1),
     ),
+    patternMaskFade: expectedPatternMaskFade(styles),
   };
 }
 
@@ -1310,6 +1352,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         effectTypes: [],
         dashPattern: [],
         patternDots: 0,
+        patternMaskFade: false,
       });
     }
   } else if (entities.length) {
@@ -1379,6 +1422,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         effectTypes: [],
         dashPattern: [],
         patternDots: 0,
+        patternMaskFade: false,
       });
     }
   }
@@ -1437,6 +1481,9 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
               rectOf(model).height,
             )
           : 0,
+        patternMaskFade: model
+          ? expectedPatternMaskFade(stylesOf(model))
+          : false,
       });
     }
   } else {
@@ -1487,6 +1534,9 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
               rectOf(model).height,
             )
           : 0,
+        patternMaskFade: model
+          ? expectedPatternMaskFade(stylesOf(model))
+          : false,
       });
     }
   }
@@ -1754,9 +1804,30 @@ export function buildFigNodeMap(
       ).some(
         (paint) => paint.type === "GRADIENT_RADIAL" && paint.visible !== false,
       );
+      const fadePromised = promised > 0 && exp.patternMaskFade;
+      const fadeEmitted = patternChildren.some((child) =>
+        (Array.isArray(child.raw.fillPaints)
+          ? child.raw.fillPaints.filter(isObj)
+          : []
+        ).some((paint) => {
+          if (paint.type !== "GRADIENT_LINEAR" || paint.visible === false)
+            return false;
+          const alphas = (
+            Array.isArray(paint.stops) ? paint.stops.filter(isObj) : []
+          ).map((stop) => (isObj(stop.color) ? (num(stop.color.a) ?? 1) : 1));
+          // Fade de verdade varia o alfa entre as paradas; alfa
+          // baixo constante e so a cor do ponto, nao mascara.
+          return (
+            alphas.length >= 2 &&
+            Math.max(...alphas) > 0 &&
+            Math.min(...alphas) <= Math.max(...alphas) * 0.9
+          );
+        }),
+      );
       if (
         Math.abs(emittedDots - promised) > tolerance ||
-        (promised > 0 && stretched)
+        (promised > 0 && stretched) ||
+        (fadePromised && !fadeEmitted)
       )
         divergencia(
           exp,
@@ -1765,7 +1836,7 @@ export function buildFigNodeMap(
           promised > 0
             ? `background-pattern com ~${promised} pontos, pai sem GRADIENT_RADIAL`
             : "(sem grade de pontinhos)",
-          `${emittedDots} ponto(s) em ${patternChildren.length} background-pattern${stretched ? ", pai com GRADIENT_RADIAL esticado" : ""}`,
+          `${emittedDots} ponto(s) em ${patternChildren.length} background-pattern${stretched ? ", pai com GRADIENT_RADIAL esticado" : ""}${fadePromised && !fadeEmitted ? ", sem o fade do mask-image" : ""}`,
           `grade de pontinhos do .fig diverge do estilo capturado em ${exp.figName}: pontinhos somem ou viram borrão no Figma`,
         );
     }
