@@ -1853,6 +1853,12 @@ function recognizedViewportText(exp: ExpectedNode, figText: string): boolean {
 }
 
 function score(fig: FigNode, exp: ExpectedNode): number {
+  // Id diferente e identidade diferente (painel radix
+  // content-editor x content-markdown): prefixo de tag nao casa
+  // um painel com o outro, cada um fica nao-casado nomeado.
+  const figId = fig.name.match(/#([\w-]+)/)?.[1];
+  const expId = exp.figName.match(/#([\w-]+)/)?.[1];
+  if (figId && expId && figId !== expId) return 0;
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
   else if (exp.componentName && fig.name === exp.componentName) pontos += 4;

@@ -663,6 +663,7 @@ interface Occurrence {
   node: CaptureNode;
   ancestors: CaptureNode[];
   theme?: "light" | "dark";
+  state?: string;
 }
 
 const COLOR_PROPERTIES = [
@@ -701,6 +702,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     node: CaptureNode,
     ancestors: CaptureNode[],
     theme: Occurrence["theme"],
+    state: string | undefined,
   ): void => {
     // Subárvore de um ou dois nós é folha, não componente; body,
     // html e main são a tela/região da página, não um pedaço dela
@@ -714,11 +716,16 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     ) {
       const key = signature(node, signatures);
       const group = groups.get(key) ?? [];
-      group.push({ node, ancestors, ...(theme ? { theme } : {}) });
+      group.push({
+        node,
+        ancestors,
+        ...(theme ? { theme } : {}),
+        ...(state ? { state } : {}),
+      });
       groups.set(key, group);
     }
     for (const child of node.children) {
-      visit(child, [...ancestors, node], theme);
+      visit(child, [...ancestors, node], theme, state);
     }
   };
   for (const screen of screens) {
@@ -730,6 +737,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
         : screen.themeName === "dark" || screen.themeName === "escuro"
           ? "dark"
           : undefined,
+      screen.state,
     );
   }
 
@@ -786,11 +794,25 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
 
     // Mestre na mediana das larguras reais: a primeira ocorrência
     // pode ser o breakpoint maior e fingir um sistema fixo que as
-    // outras instâncias não têm.
+    // outras instâncias não têm. Componente semântico (Header,
+    // Playground...) nasce da tela base escura mais larga, como o
+    // site abre e como a emissão monta o símbolo: mestre de tela
+    // de estado (aba markdown ativa) fazia o comparador cobrar
+    // painel/sombra/altura de outro estado contra a variante
+    // inicial do component set.
     const byWidth = [...group].sort(
       (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
     );
-    const master = byWidth[Math.floor(byWidth.length / 2)] as Occurrence;
+    const semanticMaster = group
+      .filter(
+        (occurrence) =>
+          semanticComponentName(occurrence.node) !== null &&
+          occurrence.state === undefined &&
+          occurrence.theme === "dark",
+      )
+      .sort((a, b) => (b.node.rect?.width ?? 0) - (a.node.rect?.width ?? 0))[0];
+    const master =
+      semanticMaster ?? (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
 
     const named = nameComponent(
       master.node,
