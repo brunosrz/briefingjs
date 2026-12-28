@@ -300,8 +300,12 @@ export const FIG_SCHEMA: KiwiSchema = {
       "boolValue:bool=1 textValue:TextData=2 guidValue:GUID=3 floatValue:float=4",
     ),
     messageDefinition(
+      "ComponentPropPreferredValues",
+      "stringValues:string[]=1",
+    ),
+    messageDefinition(
       "ComponentPropDef",
-      "id:GUID=1 name:string=2 initialValue:ComponentPropValue=3 sortPosition:string=4 parentPropDefId:GUID=5 type:ComponentPropType=6 isDeleted:bool=7 varValue:VariableData=9 description:string=11",
+      "id:GUID=1 name:string=2 initialValue:ComponentPropValue=3 sortPosition:string=4 parentPropDefId:GUID=5 type:ComponentPropType=6 isDeleted:bool=7 preferredValues:ComponentPropPreferredValues=8 varValue:VariableData=9 description:string=11",
     ),
     messageDefinition(
       "ComponentPropRef",

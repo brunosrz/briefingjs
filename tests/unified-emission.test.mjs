@@ -182,11 +182,11 @@ function bundleFixture() {
   };
 }
 
-async function unifiedFig() {
+async function unifiedFig(bundle = bundleFixture()) {
   const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
   // Captura com reduced-motion zera a transition; o timing vem
   // da analise do CSS do codigo (.playground .tabs button).
-  const result = generateBundleFig(bundleFixture(), undefined, {
+  const result = generateBundleFig(bundle, undefined, {
     cssSources: [
       {
         path: "css/playground.css",
@@ -324,6 +324,80 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(interaction.isDeleted).toBe(false);
       expect(interaction.stateManagementVersion).toBe(1);
     }
+  });
+
+  test("variante no formato que o Figma escreve: propDef sem initialValue de texto, instancia sem assignment", async () => {
+    // Figma real 2026-12-28 (fwOTSuxqiAQh8U6Hz3bMxF): interaction
+    // SWAP_STATE existia no painel mas a aba nao trocava na
+    // apresentacao. Formato real (schema grida + FigCraft): a
+    // definicao VARIANT do set nasce com initialValue vazio,
+    // preferredValues e varValue STRING vazio; o valor da variante
+    // quem diz e o symbolID da instancia — assignment de texto pra
+    // definicao VARIANT nao existe no formato real.
+    const nodes = await unifiedFig();
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    const def = set.componentPropDefs[0];
+    expect(def.type).toBe("VARIANT");
+    expect(def.initialValue?.textValue).toBeUndefined();
+    expect(def.preferredValues).toBeDefined();
+    expect(def.varValue?.dataType).toBe("STRING");
+    expect(def.varValue?.resolvedDataType).toBe("STRING");
+    // Nenhuma instancia recebe assignment pra definicao VARIANT.
+    for (const node of nodes)
+      for (const assignment of node.componentPropAssignments ?? [])
+        expect(assignment.defID).not.toEqual(def.id);
+  });
+
+  test("titulo de dois spans traduziveis liga numa variavel combinada", async () => {
+    // Figma real 2026-12-28: texto hero nao mostrava variavel
+    // ligada. Causa no .fig decodificado: o h1 fiel funde dois
+    // spans traduziveis num TEXT so, e o binding casava por texto
+    // base exato de UMA string — titulo nunca ligava. O no fundido
+    // liga numa variavel combinada com os valores dos dois spans
+    // em cada idioma.
+    const bundle = bundleFixture();
+    for (const entry of bundle.screens) {
+      const main = entry.root.children[1];
+      const h1 = main.children[0];
+      const en = entry.language === "en";
+      delete h1.text;
+      h1.children = [
+        node("span", {
+          text: en ? "I turn ideas into" : "Transformo ideias em",
+          rect: rect(32, 96, 300, 72),
+          styles: { display: "inline", color: "rgb(250, 250, 250)" },
+        }),
+        node("span", {
+          text: en ? "useful software." : "software util.",
+          rect: rect(340, 96, 200, 72),
+          styles: { display: "inline", color: "rgb(250, 250, 250)" },
+        }),
+      ];
+    }
+    const nodes = await unifiedFig(bundle);
+    const title = nodes.find(
+      (n) =>
+        n.type === "TEXT" &&
+        String(n.textData?.characters ?? "").includes("Transformo") &&
+        String(n.textData?.characters ?? "").includes("software util."),
+    );
+    expect(title).toBeDefined();
+    const entry = title.variableConsumptionMap?.entries?.[0];
+    expect(entry).toBeDefined();
+    expect(entry.nodeField).toBe(42);
+    const variable = nodes.find(
+      (n) =>
+        n.type === "VARIABLE" &&
+        n.guid.sessionID === entry.variableData.value.alias.guid.sessionID &&
+        n.guid.localID === entry.variableData.value.alias.guid.localID,
+    );
+    const values = variable.variableDataValues.entries.map(
+      (value) => value.variableData.value.textValue,
+    );
+    expect(values[0]).toContain("Transformo ideias em");
+    expect(values[0]).toContain("software util.");
+    expect(values[1]).toContain("I turn ideas into");
+    expect(values[1]).toContain("useful software.");
   });
 
   test("Radix: painel so na tela de estado vira variante mesmo assim", async () => {

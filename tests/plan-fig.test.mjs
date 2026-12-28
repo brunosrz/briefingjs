@@ -175,19 +175,31 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     }
   });
 
-  test("instancia na pagina aponta pro simbolo da variante com assignment", async () => {
+  test("instancia aponta pro simbolo da variante, sem assignment", async () => {
+    // Formato real: quem diz a variante e o symbolID; assignment
+    // de texto pra definicao VARIANT nao existe e prendia a troca
+    // de aba na apresentacao (Figma real 2026-12-28).
     const { mensagem } = await emitFixture();
     const nodes = nodesOf(mensagem);
-    const instances = nodes.filter((node) => node.type === "INSTANCE");
-    expect(instances.length).toBeGreaterThan(0);
-    const playground = instances.find(
-      (node) => node.componentPropAssignments?.length,
+    const variants = nodes.filter((node) => node.variantPropSpecs?.length);
+    expect(variants.length).toBeGreaterThan(0);
+    const variantGuids = new Set(
+      variants.map((node) => `${node.guid.sessionID}:${node.guid.localID}`),
+    );
+    const playground = nodes.find(
+      (node) =>
+        node.type === "INSTANCE" &&
+        variantGuids.has(
+          `${node.symbolData.symbolID.sessionID}:${node.symbolData.symbolID.localID}`,
+        ),
     );
     expect(playground).toBeDefined();
-    expect(playground.symbolData.symbolID).toBeDefined();
-    expect(
-      playground.componentPropAssignments[0].value.textValue.characters,
-    ).toBeDefined();
+    expect(playground.componentPropAssignments ?? []).toEqual([]);
+    const set = nodes.find((node) => node.isStateGroup);
+    const def = set.componentPropDefs[0];
+    expect(def.initialValue?.textValue).toBeUndefined();
+    expect(def.preferredValues).toBeDefined();
+    expect(def.varValue?.dataType).toBe("STRING");
   });
 
   test("troca de aba vira reaction Smart Animate com duracao/easing do codigo", async () => {

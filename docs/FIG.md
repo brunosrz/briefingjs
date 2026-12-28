@@ -135,6 +135,29 @@ descoberta. Correção na raiz, em três peças:
   simples. Nome emitido sanitizado (`[0]` vira `-0`, ponto vira
   hífen), regressões em `tests/unified-emission.test.mjs`.
   Clique EN/aba segue prova no Figma real.
+  Prova seguinte (head `d390ae2`, arquivo
+  `fwOTSuxqiAQh8U6Hz3bMxF`): interactions EN e Terminal existiam
+  no painel Protótipo, mas o hero não mostrava variável ligada e
+  a aba não trocava na apresentação. Causas achadas no `.fig`
+  decodificado, não no formato do binding (entrada
+  `variableConsumptionMap=307`, `nodeField=42`,
+  `variableField=TEXT_DATA`, alias STRING e scopes
+  `TEXT_CONTENT` conferem com schema grida e FigCraft;
+  `parameterConsumptionMap=445` é mapa de prop de componente,
+  não de variável): (1) o h1 fiel funde dois spans traduzíveis
+  num TEXT só e o binding casava texto base exato de uma string
+  — hero nunca ligava. Binding agora casa texto normalizado
+  (quebra de linha muda por breakpoint) e nó fundido de vários
+  spans liga numa variável combinada com os valores de todos os
+  spans em cada idioma; ambíguo segue literal nomeado. (2) A
+  definição VARIANT do set nascia com `initialValue` de texto e
+  a instância com assignment de texto pra ela — nenhum dos dois
+  existe no formato real: definição nasce com `initialValue`
+  vazio, `preferredValues=8` presente e `varValue` STRING vazio,
+  e quem diz a variante é o `symbolID` da instância, sem
+  assignment. Regressões em `tests/unified-emission.test.mjs` e
+  `tests/plan-fig.test.mjs`; clique EN/aba segue prova no Figma
+  real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

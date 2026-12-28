@@ -178,6 +178,29 @@ function figVariableName(name: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
+// Definicao VARIANT do component set no formato que o Figma
+// escreve (schema grida + FigCraft, prova real 2026-12-28
+// fwOTSuxqiAQh8U6Hz3bMxF): initialValue vazio, preferredValues
+// presente e varValue STRING vazio. initialValue com textValue da
+// variante inicial e assignment de texto na instancia nao existem
+// no formato real — quem diz a variante e o symbolID da instancia,
+// e com assignment a aba nao trocava na apresentacao.
+function variantPropDef(id: Guid, name: string): NodeRecord {
+  return {
+    id,
+    name,
+    type: "VARIANT",
+    sortPosition: position(0),
+    initialValue: {},
+    preferredValues: {},
+    varValue: {
+      value: { textValue: "" },
+      dataType: "STRING",
+      resolvedDataType: "STRING",
+    },
+  };
+}
+
 interface CollectionRefs {
   setGuid: Guid;
   modeGuids: Map<string, Guid>;
@@ -216,8 +239,7 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      | { guid: Guid; position: string }
-      | undefined;
+      { guid: Guid; position: string } | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -723,17 +745,7 @@ class PlanEmitter {
             ...this.base(component.name, "FRAME", parent, index),
             isStateGroup: true,
             transform: translation(origin.x, origin.y),
-            componentPropDefs: [
-              {
-                id: propDefId,
-                name: property.name,
-                type: "VARIANT",
-                sortPosition: position(0),
-                initialValue: {
-                  textValue: { characters: refs.defaultVariant },
-                },
-              },
-            ],
+            componentPropDefs: [variantPropDef(propDefId, property.name)],
             stateGroupPropertyValueOrders: [
               {
                 property: property.name,
@@ -1187,19 +1199,8 @@ class PlanEmitter {
               controls.length + plan.nodes.length + index,
             ),
             transform: translation(16, y),
+            // Sem assignment: variante quem diz e o symbolID.
             symbolData: { symbolID: refs.defaultSymbol },
-            ...(refs.propDefId
-              ? {
-                  componentPropAssignments: [
-                    {
-                      defID: refs.propDefId,
-                      value: {
-                        textValue: { characters: refs.defaultVariant },
-                      },
-                    },
-                  ],
-                }
-              : {}),
           },
           Math.min(contentWidth, refs.width),
           480,
@@ -1325,7 +1326,25 @@ function mergePlanMechanics(
       })),
     });
     const baseMode = localeCollection.modes[0] as string;
-    const variableByBaseText = new Map<string, Guid | null>();
+    // Binding por identidade de texto normalizado: a captura quebra
+    // linha por breakpoint (\n muda) e o no fiel funde spans
+    // traduziveis num TEXT so (h1 hero = dois spans). Casar texto
+    // base exato deixava o hero sem binding — prova real
+    // 2026-12-28, editor nao mostrava variavel no hero. No de um
+    // span liga na variavel dele; no fundido de varios spans liga
+    // numa variavel combinada com os valores de todos os spans em
+    // cada idioma. Ambiguo (mesmo texto, traducoes diferentes, ou
+    // duas segmentacoes) nao liga: limitacao nomeada, sem chute.
+    const normalizeText = (text: string): string =>
+      text.replace(/\s+/g, " ").trim();
+    interface LocaleVariable {
+      guid: Guid;
+      name: string;
+      values: { [mode: string]: string };
+      baseNormalized: string;
+    }
+    const localeVariables: LocaleVariable[] = [];
+    const variableByBaseText = new Map<string, LocaleVariable | null>();
     localeCollection.variables.forEach((variable, index) => {
       const variableGuid = alloc();
       nodes.push({
@@ -1357,22 +1376,112 @@ function mergePlanMechanics(
       });
       const baseText = variable.values[baseMode];
       if (baseText) {
-        // Mesmo texto base traduzindo pra valores diferentes e
-        // ambiguo: nao liga em nenhum, nomeia a limitacao.
-        const existing = variableByBaseText.get(baseText);
+        const entry: LocaleVariable = {
+          guid: variableGuid,
+          name: variable.name,
+          values: variable.values,
+          baseNormalized: normalizeText(baseText),
+        };
+        localeVariables.push(entry);
+        const existing = variableByBaseText.get(entry.baseNormalized);
         variableByBaseText.set(
-          baseText,
-          existing === undefined ? variableGuid : null,
+          entry.baseNormalized,
+          existing === undefined ? entry : null,
         );
       }
     });
+    // Segmentacao do texto normalizado em variaveis conhecidas, na
+    // ordem, cobrindo tudo: devolve a unica segmentacao com 2+
+    // partes, ou null se nenhuma ou mais de uma.
+    const segmentationsOf = (normalized: string): LocaleVariable[][] => {
+      const found: LocaleVariable[][] = [];
+      const walk = (rest: string, acc: LocaleVariable[]): void => {
+        if (found.length > 1) return;
+        if (rest === "") {
+          if (acc.length > 1) found.push([...acc]);
+          return;
+        }
+        for (const variable of localeVariables) {
+          const base = variable.baseNormalized;
+          if (!base) continue;
+          if (rest === base) walk("", [...acc, variable]);
+          else if (rest.startsWith(`${base} `))
+            walk(rest.slice(base.length + 1), [...acc, variable]);
+        }
+      };
+      walk(normalized, []);
+      return found;
+    };
+    const combinedByKey = new Map<string, Guid>();
+    let combinedCount = 0;
+    const combinedVariable = (
+      parts: LocaleVariable[],
+      separator: string,
+    ): Guid => {
+      const key = parts.map((part) => part.name).join("+");
+      const existing = combinedByKey.get(key);
+      if (existing) return existing;
+      const variableGuid = alloc();
+      combinedCount++;
+      nodes.push({
+        guid: variableGuid,
+        phase: "CREATED",
+        parentIndex: {
+          guid: internal.guid as Guid,
+          position: position(
+            10001 + localeCollection.variables.length + combinedCount,
+          ),
+        },
+        type: "VARIABLE",
+        name: figVariableName(
+          `${parts[0]?.name ?? "locale"}-combinada-${combinedCount}`,
+        ),
+        sortPosition: position(
+          localeCollection.variables.length + combinedCount,
+        ),
+        variableSetID: { guid: localeSetGuid as Guid },
+        variableResolvedType: "STRING",
+        variableDataValues: {
+          entries: localeCollection.modes.map((mode) => ({
+            modeID: localeModeGuids.get(mode) as Guid,
+            variableData: {
+              value: {
+                textValue: parts
+                  .map(
+                    (part) => part.values[mode] ?? part.values[baseMode] ?? "",
+                  )
+                  .join(separator),
+              },
+              dataType: "STRING",
+              resolvedDataType: "STRING",
+            },
+          })),
+        },
+        variableScopes: ["TEXT_CONTENT"],
+      });
+      combinedByKey.set(key, variableGuid);
+      return variableGuid;
+    };
     let bound = 0;
+    let boundCombined = 0;
     for (const node of nodes) {
       if (node.type !== "TEXT") continue;
       if (String(node.name).startsWith("label/")) continue;
       const characters = (node.textData as NodeRecord | undefined)?.characters;
       if (typeof characters !== "string") continue;
-      const variableGuid = variableByBaseText.get(characters);
+      const normalized = normalizeText(characters);
+      if (!normalized) continue;
+      let variableGuid = variableByBaseText.get(normalized)?.guid;
+      if (!variableGuid) {
+        const segmentations = segmentationsOf(normalized);
+        if (segmentations.length === 1) {
+          variableGuid = combinedVariable(
+            segmentations[0] as LocaleVariable[],
+            characters.includes("\n") ? "\n" : " ",
+          );
+          boundCombined++;
+        }
+      }
       if (!variableGuid) continue;
       node.variableConsumptionMap = {
         entries: [
@@ -1390,7 +1499,7 @@ function mergePlanMechanics(
       bound++;
     }
     limitations.push(
-      `locale: colecao ${localeCollection.modes.join("/")} com ${localeCollection.variables.length} variaveis e binding em ${bound} textos fieis por texto base exato; texto sem par exato segue literal`,
+      `locale: colecao ${localeCollection.modes.join("/")} com ${localeCollection.variables.length} variaveis (+${combinedCount} combinadas de spans fundidos) e binding em ${bound} textos fieis (${boundCombined} combinados) por texto normalizado; texto ambiguo ou sem par segue literal`,
     );
   }
 
@@ -1470,17 +1579,7 @@ function mergePlanMechanics(
         name: "Playground",
         size: { x: symbolSize.x + 40, y: groupHeight },
         isStateGroup: true,
-        componentPropDefs: [
-          {
-            id: propDefId,
-            name: "tab",
-            type: "VARIANT",
-            sortPosition: position(0),
-            initialValue: {
-              textValue: { characters: variantNames[0] as string },
-            },
-          },
-        ],
+        componentPropDefs: [variantPropDef(propDefId, "tab")],
         stateGroupPropertyValueOrders: [
           { property: "tab", values: [...variantNames] },
         ],
@@ -1609,11 +1708,9 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  | FigTransform
-                  | undefined;
+                  FigTransform | undefined;
                 const ancestorSize = ancestor.size as
-                  | { x: number; y: number }
-                  | undefined;
+                  { x: number; y: number } | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -1644,8 +1741,7 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                | FigTransform
-                | undefined;
+                FigTransform | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
@@ -1712,21 +1808,9 @@ function mergePlanMechanics(
         });
       });
 
-      // Instancias existentes apontam pra variante inicial com
-      // assignment da propriedade tab.
-      for (const node of nodes) {
-        if (node.type !== "INSTANCE") continue;
-        const symbolData = node.symbolData as NodeRecord | undefined;
-        const target = symbolData?.symbolID as Guid | undefined;
-        if (!target || guidKeyOf(target) !== guidKeyOf(symbol.guid as Guid))
-          continue;
-        node.componentPropAssignments = [
-          {
-            defID: propDefId,
-            value: { textValue: { characters: variantNames[0] as string } },
-          },
-        ];
-      }
+      // Instancia existente ja aponta pra variante inicial pelo
+      // symbolID; assignment de texto pra definicao VARIANT nao
+      // existe no formato real e prendia a troca de aba.
       limitations.push(
         `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba; geometria interna de painel oculto capturado pode ficar mais estreita que o painel modelo`,
       );
