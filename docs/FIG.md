@@ -277,6 +277,24 @@ descoberta. Correção na raiz, em três peças:
   hotspot `SCALE`/`autoRename`. Regressões em
   `tests/unified-emission.test.mjs` e `tests/plan-fig.test.mjs`;
   clique na instância segue prova no Figma real.
+  Troca destravou e o conteúdo não (Figma real
+  `qwz0NqNATzgiN1icXvjMVQ`, head `047ae45`): sair do editor
+  esvaziava o painel, voltar restaurava, destaque ficava no
+  Editor e terminal/grafo/jogo nasciam vazios. Causa no `.fig`
+  decodificado, não no derivado (que só cobre o símbolo atual
+  da instância, como o nativo): painel mostrado com
+  descendentes `visible=false` (ocultos por ancestral na
+  captura, guard `ownVisible===0` não ligava porque borda/
+  status seguiam visíveis), geometria interna estreita
+  (terminal 463, pdf 826 contra 1092 do modelo) e clone de
+  variante herdando fill/effects do botão ativo e fill do
+  rótulo ativo do editor em todas as variantes. Correção:
+  painel mostrado liga todos os descendentes e escala a
+  geometria horizontal pra largura do modelo; cada variante
+  reaplica estilo ativo na própria aba e inativo nas outras
+  antes de clonar hotspots. Regressão em
+  `tests/unified-emission.test.mjs`; conteúdo clicando segue
+  prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

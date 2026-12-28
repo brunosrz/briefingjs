@@ -343,7 +343,8 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      { guid: Guid; position: string } | undefined;
+      | { guid: Guid; position: string }
+      | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -1819,9 +1820,40 @@ function mergePlanMechanics(
 
       const originalSubtree = subtreeOf(symbol);
       const visiblePanel = panels.find((panel) => panel.visible !== false);
-      const visiblePattern = visiblePanel
-        ? subtreeOf(visiblePanel).map((node) => node.visible !== false)
-        : [];
+      // Destaque da aba no modelo: botao ativo (fill/effects) e
+      // rotulo ativo (fill) contra os inativos. Clone de variante
+      // herdava o destaque do editor em todas (Figma real
+      // qwz0NqNATzgiN1icXvjMVQ, head 047ae45: trocar de aba
+      // mantinha Editor destacado) — cada variante reaplica
+      // ativo na propria aba e inativo nas outras, antes dos
+      // hotspots clonarem o rotulo.
+      const modelButtons = childrenOf(tabsBar).filter(
+        (node) => node.type === "FRAME" || node.type === "TEXT",
+      );
+      const activeButtonIndex = Math.max(
+        0,
+        panels.findIndex((panel) => panel.visible !== false),
+      );
+      const tabStyleOf = (button: NodeRecord | undefined) => {
+        if (!button) return undefined;
+        const label = subtreeOf(button).find(
+          (node) => node.type === "TEXT" && node.visible !== false,
+        );
+        const cloneField = <T>(value: T | undefined): T | undefined =>
+          value === undefined
+            ? undefined
+            : (JSON.parse(JSON.stringify(value)) as T);
+        return {
+          buttonFill: cloneField(button.fillPaints),
+          buttonStroke: cloneField(button.strokePaints),
+          buttonEffects: cloneField(button.effects),
+          labelFill: cloneField(label?.fillPaints),
+        };
+      };
+      const activeTabStyle = tabStyleOf(modelButtons[activeButtonIndex]);
+      const inactiveTabStyle = tabStyleOf(
+        modelButtons.find((_, index) => index !== activeButtonIndex),
+      );
       const variantSymbols: NodeRecord[] = [];
 
       variantNames.forEach((variantName, variantIndex) => {
@@ -1895,21 +1927,32 @@ function mergePlanMechanics(
               JSON.stringify(visiblePanel.transform),
             );
             const descendants = subtreeOf(panel);
-            // Padrao de visibilidade do painel modelo so quando o
-            // painel mostrado nasceu oculto por inteiro (html: todo
-            // painel no DOM, ocultos com descendente invisivel).
-            // Painel unido da tela de estado (Radix) ja traz a
-            // visibilidade real dos filhos: aplicar o padrao por
-            // indice ligava datalist/oculto interno de outro painel.
-            const ownVisible = descendants.filter(
-              (descendant) =>
-                descendant !== panel && descendant.visible !== false,
-            ).length;
-            if (ownVisible === 0) {
-              descendants.forEach((descendant, index) => {
-                descendant.visible =
-                  visiblePattern[index] ?? descendant.visible !== false;
-              });
+            // Descendente de painel inativo nasce visible=false
+            // na captura (oculto por ancestral, nao por estado
+            // proprio) e a restauracao do simbolo mantem isso.
+            // Mostrar o painel sem ligar os descendentes esvazia
+            // a variante (Figma real qwz0NqNATzgiN1icXvjMVQ, head
+            // 047ae45: sair do editor apagava terminal/grafo/jogo,
+            // voltar restaurava). Painel mostrado = descendente
+            // visivel; oculto interno sem caixa (datalist) segue
+            // sem desenhar pelo tamanho 0. Geometria capturada
+            // mais estreita que o painel modelo (terminal 463,
+            // pdf 826 contra 1092) escala na horizontal pra
+            // largura do modelo, posicao e caixa juntas.
+            const scaleX = ownSize.x > 0 ? modelSize.x / ownSize.x : 1;
+            for (const descendant of descendants) {
+              descendant.visible = true;
+              if (descendant === panel) continue;
+              if (Math.abs(scaleX - 1) > 0.01) {
+                const transform = descendant.transform as
+                  | FigTransform
+                  | undefined;
+                if (transform) transform.m02 *= scaleX;
+                const size = descendant.size as
+                  | { x: number; y: number }
+                  | undefined;
+                if (size) size.x *= scaleX;
+              }
             }
             panel.visible = true;
             // Ancestrais ate o simbolo abraçam o painel mostrado:
@@ -1929,9 +1972,11 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  FigTransform | undefined;
+                  | FigTransform
+                  | undefined;
                 const ancestorSize = ancestor.size as
-                  { x: number; y: number } | undefined;
+                  | { x: number; y: number }
+                  | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -1962,7 +2007,8 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                FigTransform | undefined;
+                | FigTransform
+                | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
@@ -1979,7 +2025,36 @@ function mergePlanMechanics(
             }
           }
         });
-        void variantTabsBar;
+        // Destaque na aba da variante, inativo nas outras.
+        if (activeTabStyle && inactiveTabStyle && variantTabsBar) {
+          const buttons = childrenOf(variantTabsBar).filter(
+            (node) => node.type === "FRAME" || node.type === "TEXT",
+          );
+          buttons.forEach((button, buttonIndex) => {
+            const style =
+              buttonIndex === variantIndex ? activeTabStyle : inactiveTabStyle;
+            const cloneField = <T>(value: T): T =>
+              JSON.parse(JSON.stringify(value)) as T;
+            if (style.buttonFill === undefined) delete button.fillPaints;
+            else button.fillPaints = cloneField(style.buttonFill);
+            if (style.buttonStroke === undefined) delete button.strokePaints;
+            else button.strokePaints = cloneField(style.buttonStroke);
+            if (style.buttonEffects === undefined) delete button.effects;
+            else button.effects = cloneField(style.buttonEffects);
+            const label = subtreeOf(button).find(
+              (node) => node.type === "TEXT" && node.visible !== false,
+            );
+            // Botao so texto (sem frame): fill e a cor do
+            // rotulo, nao o fundo.
+            if (label === button) {
+              if (style.labelFill === undefined) delete button.fillPaints;
+              else button.fillPaints = cloneField(style.labelFill);
+            } else if (label) {
+              if (style.labelFill === undefined) delete label.fillPaints;
+              else label.fillPaints = cloneField(style.labelFill);
+            }
+          });
+        }
       });
 
       // Reactions em hotspot TEXT direto no simbolo da
@@ -2110,7 +2185,7 @@ function mergePlanMechanics(
       // symbolID; assignment de texto pra definicao VARIANT nao
       // existe no formato real e prendia a troca de aba.
       limitations.push(
-        `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba; geometria interna de painel oculto capturado pode ficar mais estreita que o painel modelo`,
+        `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba com descendentes visiveis, geometria escalada pra largura do painel modelo e destaque na aba da variante`,
       );
       if (tabTimings.size > 0)
         limitations.push(

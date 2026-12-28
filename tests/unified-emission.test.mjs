@@ -100,7 +100,14 @@ function screen(sizeName, width, themeName, language) {
                       rect: rect(32 + index * 104, 240, 96, 36),
                       styles: {
                         display: "block",
-                        color: text,
+                        // Aba ativa (editor) com destaque proprio,
+                        // como no site: fundo + rotulo azuis.
+                        color:
+                          index === 0
+                            ? "rgb(143, 199, 255)"
+                            : "rgb(161, 161, 170)",
+                        "background-color":
+                          index === 0 ? "rgb(35, 35, 41)" : "transparent",
                         "transition-duration": "0s",
                         "transition-timing-function": "ease",
                       },
@@ -111,7 +118,10 @@ function screen(sizeName, width, themeName, language) {
                   node("div", {
                     classes: ["tab-painel", "pg-janela"],
                     ...(index > 0 ? { hidden: true } : {}),
-                    rect: rect(32, 292, width - 64, 420),
+                    // Painel oculto capturado mais estreito que o
+                    // modelo (terminal/pdf reais), descendente
+                    // oculto junto (ancestorHidden da captura).
+                    rect: rect(32, 292, index > 0 ? 400 : width - 64, 420),
                     styles: {
                       display: index > 0 ? "none" : "block",
                       color: text,
@@ -119,7 +129,15 @@ function screen(sizeName, width, themeName, language) {
                     children: [
                       node("p", {
                         text: `painel ${tab}`,
-                        rect: rect(48, 308, 240, 24),
+                        ...(index > 0 ? { hidden: true } : {}),
+                        rect: rect(48, 308, index > 0 ? 200 : 240, 24),
+                        styles: { display: "block", color: text },
+                      }),
+                      // Descendente visivel mesmo no painel oculto
+                      // (borda/status reais): ownVisible > 0.
+                      node("span", {
+                        text: `borda ${tab}`,
+                        rect: rect(48, 340, 120, 16),
                         styles: { display: "block", color: text },
                       }),
                     ],
@@ -233,6 +251,52 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(visible).toHaveLength(1);
       const texts = childrenOf(visible[0]).map((n) => n.textData?.characters);
       expect(texts).toContain(`painel ${tab}`);
+      // Conteudo do painel mostrado visivel de verdade: no
+      // Figma real (qwz0NqNATzgiN1icXvjMVQ, head 047ae45) sair
+      // do editor esvaziava o painel — o painel ligava, mas os
+      // descendentes capturados ocultos seguiam visible=false.
+      const shownText = childrenOf(visible[0]).find(
+        (n) => n.textData?.characters === `painel ${tab}`,
+      );
+      expect(shownText.visible === false).toBe(false);
+      // Geometria do painel oculto estreito escala pra largura
+      // do painel modelo, nao fica espremida a esquerda.
+      if (tab !== TABS[0]) expect(shownText.transform.m02).toBeGreaterThan(40);
+      // Destaque acompanha a variante: so a aba da variante tem
+      // fundo de ativa e rotulo azul; as outras, inativas —
+      // inclusive o hotspot sobre o rotulo do editor.
+      const subtree = (root) => {
+        const out = [];
+        const walk = (entry) => {
+          out.push(entry);
+          for (const child of childrenOf(entry)) walk(child);
+        };
+        walk(root);
+        return out;
+      };
+      const bar = subtree(variant).find((n) =>
+        String(n.name).includes(".tabs"),
+      );
+      const buttons = childrenOf(bar);
+      buttons.forEach((button, buttonIndex) => {
+        const label = subtree(button).find((n) => n.type === "TEXT");
+        const active = TABS[buttonIndex] === tab;
+        // Botao com frame: fundo escuro de ativa; botao so
+        // texto: fill e a cor azul do rotulo ativo.
+        const activeFill =
+          button.fillPaints?.length > 0 &&
+          (Math.abs(button.fillPaints[0].color.r - 0.137) < 0.01 ||
+            Math.abs(button.fillPaints[0].color.r - 0.561) < 0.01);
+        expect(activeFill).toBe(active);
+        expect(label.fillPaints[0].color.b).toBeCloseTo(active ? 1 : 0.667, 2);
+      });
+      for (const hotspot of subtree(variant).filter((n) =>
+        n.name.startsWith("tab-hotspot-"),
+      )) {
+        // Hotspot so existe pra aba alvo != variante: rotulo
+        // sempre com cor de inativa.
+        expect(hotspot.fillPaints[0].color.b).toBeCloseTo(0.667, 2);
+      }
     }
   });
 
