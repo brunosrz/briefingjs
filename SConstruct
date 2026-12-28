@@ -420,6 +420,7 @@ def fazer_test(target, source, env):
             "tests/fig-dash.test.mjs",
             "tests/fig-effects.test.mjs",
             "tests/fig-pattern.test.mjs",
+            "tests/fig-border-sides.test.mjs",
         ],
         ["node", "--test", "tests/compiled-bin.test.mjs"],
     ]

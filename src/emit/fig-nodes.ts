@@ -434,6 +434,10 @@ interface ExpectedNode {
   patternDots: number;
   /** mask-image linear fade promised over the dot grid. */
   patternMaskFade: boolean;
+  /** Non-uniform border sides promised as border-<side> strips. */
+  borderSides: string[];
+  /** Uniform border promised as the frame stroke. */
+  borderUniform: boolean;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -583,10 +587,119 @@ function paddingSideOf(styles: JsonObject | null, side: string): number {
   return expanded[index] ?? 0;
 }
 
-function borderSideOf(styles: JsonObject | null): number {
-  const style = str(styles?.["border-style"]);
-  if (style === "none" || style === "hidden") return 0;
-  return pxToken(styles?.["border-width"]) ?? 0;
+// Borda por lado que o estilo capturado promete, na mesma regra
+// do emissor (borderSidesOf/uniformBorder): lista computada
+// topo/direita/baixo/esquerda com longhand do lado vencendo;
+// uniforme nos 4 lados promete stroke do frame, parcial ou
+// diferente promete faixa sintética border-<lado> por lado.
+const BORDER_SIDES = ["top", "right", "bottom", "left"] as const;
+
+interface ExpectedBorderSide {
+  side: string;
+  width: number;
+  style: string;
+  color: string;
+}
+
+function splitStyleSpaces(text: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const char of text) {
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    if (/\s/.test(char) && depth === 0) {
+      if (current) parts.push(current);
+      current = "";
+    } else current += char;
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+
+function expandBoxValues(values: string[]): (string | undefined)[] {
+  if (values.length === 1) return [values[0], values[0], values[0], values[0]];
+  if (values.length === 2) return [values[0], values[1], values[0], values[1]];
+  if (values.length === 3) return [values[0], values[1], values[2], values[1]];
+  return [values[0], values[1], values[2], values[3]];
+}
+
+function expectedBorderSides(styles: JsonObject | null): ExpectedBorderSide[] {
+  if (!styles) return [];
+  const widths = expandBoxValues(
+    splitStyleSpaces(str(styles["border-width"]) ?? ""),
+  );
+  const borderStyles = expandBoxValues(
+    splitStyleSpaces(str(styles["border-style"]) ?? ""),
+  );
+  const colors = expandBoxValues(
+    splitStyleSpaces(str(styles["border-color"]) ?? ""),
+  );
+  const keywordWidth = (value: string | undefined): number =>
+    value === "thin"
+      ? 1
+      : value === "medium"
+        ? 3
+        : value === "thick"
+          ? 5
+          : (pxToken(value) ?? 0);
+  return BORDER_SIDES.flatMap((side, index) => {
+    const width = keywordWidth(
+      str(styles[`border-${side}-width`]) ?? widths[index],
+    );
+    const style = (
+      str(styles[`border-${side}-style`]) ??
+      borderStyles[index] ??
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const color = (
+      str(styles[`border-${side}-color`]) ??
+      colors[index] ??
+      ""
+    ).trim();
+    const transparent =
+      !color ||
+      color.toLowerCase() === "transparent" ||
+      /^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/i.test(color);
+    if (
+      width <= 0 ||
+      !style ||
+      style === "none" ||
+      style === "hidden" ||
+      transparent
+    )
+      return [];
+    return [{ side, width, style, color }];
+  });
+}
+
+function expectedBorder(styles: JsonObject | null): {
+  sides: string[];
+  uniform: boolean;
+} {
+  const sides = expectedBorderSides(styles);
+  const [first] = sides;
+  const uniform =
+    sides.length === 4 &&
+    first !== undefined &&
+    sides.every(
+      (side) =>
+        side.width === first.width &&
+        side.style === first.style &&
+        side.color.toLowerCase() === first.color.toLowerCase(),
+    );
+  return {
+    sides: uniform ? [] : sides.map((side) => side.side),
+    uniform,
+  };
+}
+
+function borderWidthOf(styles: JsonObject | null, side: string): number {
+  return (
+    expectedBorderSides(styles).find((entry) => entry.side === side)?.width ?? 0
+  );
 }
 
 const NON_TEXT_TAGS = new Set(
@@ -655,8 +768,13 @@ function childTransform(
       const extent = Math.max(...rights) - contentLeft;
       const padLeft = paddingSideOf(parentStyles, "left");
       const padRight = paddingSideOf(parentStyles, "right");
-      const borderSide = borderSideOf(parentStyles);
-      const innerWidth = parentRect.width - padLeft - padRight - borderSide * 2;
+      const borderLeft = borderWidthOf(parentStyles, "left");
+      const innerWidth =
+        parentRect.width -
+        padLeft -
+        padRight -
+        borderLeft -
+        borderWidthOf(parentStyles, "right");
       const single = members.length === 1;
       const singleRow = single || Math.max(...tops) < Math.min(...bottoms);
       if (innerWidth > 0 && extent > innerWidth + 2 && singleRow) {
@@ -665,7 +783,7 @@ function childTransform(
         if (scale >= minScale && scale < 1) {
           fitted = true;
           localScale = scale;
-          const innerLeft = borderSide + padLeft;
+          const innerLeft = borderLeft + padLeft;
           const targetLeft =
             parentRect.x + innerLeft + (innerWidth - extent * scale) / 2;
           localX = (value) => targetLeft + (value - contentLeft) * scale;
@@ -785,16 +903,15 @@ function expectedDashPattern(
     )
       return values.length % 2 === 1 ? [...values, ...values] : values;
   }
-  const borderStyle = styles
-    ? str(styles["border-style"])?.trim().toLowerCase()
-    : null;
-  const borderWidth = styles
-    ? Number.parseFloat(str(styles["border-width"]) ?? "")
-    : Number.NaN;
-  if (borderWidth > 0 && borderStyle === "dashed")
-    return [borderWidth * 3, borderWidth * 2];
-  if (borderWidth > 0 && borderStyle === "dotted")
-    return [0.01, borderWidth * 2];
+  // Só borda uniforme traceja via dashPattern do frame; parcial
+  // traceja na geometria da faixa border-<lado> (gate fig.border).
+  const border = expectedBorder(styles);
+  if (border.uniform) {
+    const [side] = expectedBorderSides(styles);
+    if (side && side.style === "dashed")
+      return [side.width * 3, side.width * 2];
+    if (side && side.style === "dotted") return [0.01, side.width * 2];
+  }
   return [];
 }
 
@@ -1180,6 +1297,12 @@ function expectedFromTree(
       rect.height === null ? null : rect.height * (transform?.scale ?? 1),
     ),
     patternMaskFade: expectedPatternMaskFade(styles),
+    borderSides: SVG_SHAPE_TAGS.has(str(no.tag) ?? "")
+      ? []
+      : expectedBorder(styles).sides,
+    borderUniform: SVG_SHAPE_TAGS.has(str(no.tag) ?? "")
+      ? false
+      : expectedBorder(styles).uniform,
   };
 }
 
@@ -1353,6 +1476,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         dashPattern: [],
         patternDots: 0,
         patternMaskFade: false,
+        borderSides: [],
+        borderUniform: false,
       });
     }
   } else if (entities.length) {
@@ -1423,6 +1548,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         dashPattern: [],
         patternDots: 0,
         patternMaskFade: false,
+        borderSides: [],
+        borderUniform: false,
       });
     }
   }
@@ -1484,6 +1611,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: model
           ? expectedPatternMaskFade(stylesOf(model))
           : false,
+        borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
+        borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
       });
     }
   } else {
@@ -1537,6 +1666,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         patternMaskFade: model
           ? expectedPatternMaskFade(stylesOf(model))
           : false,
+        borderSides: model ? expectedBorder(stylesOf(model)).sides : [],
+        borderUniform: model ? expectedBorder(stylesOf(model)).uniform : false,
       });
     }
   }
@@ -1840,6 +1971,46 @@ export function buildFigNodeMap(
           `grade de pontinhos do .fig diverge do estilo capturado em ${exp.figName}: pontinhos somem ou viram borrão no Figma`,
         );
     }
+    // Border: borda uniforme promete stroke visível no frame;
+    // parcial/diferente promete faixa border-<lado> por lado e
+    // nenhum stroke nos 4 lados (border-bottom do header sumia
+    // lendo o 1º token da lista computada, border-top virava 4
+    // lados). INSTANCE herda do símbolo, como nos effects.
+    if (fig.type !== "INSTANCE") {
+      const stripChildren = (childrenOf.get(fig.guid) ?? []).filter(
+        (child) =>
+          child.type === "VECTOR" &&
+          /^border-(top|right|bottom|left)$/.test(child.name),
+      );
+      const emittedSides = stripChildren
+        .map((child) => child.name.replace("border-", ""))
+        .sort();
+      const promisedSides = [...exp.borderSides].sort();
+      const strokePaints = (
+        Array.isArray(fig.raw.strokePaints)
+          ? fig.raw.strokePaints.filter(isObj)
+          : []
+      ).filter((paint) => paint.visible !== false);
+      const hasStroke =
+        strokePaints.length > 0 && (num(fig.raw.strokeWeight) ?? 0) > 0;
+      if (
+        emittedSides.join(",") !== promisedSides.join(",") ||
+        (exp.borderUniform && !hasStroke) ||
+        (promisedSides.length > 0 && hasStroke)
+      )
+        divergencia(
+          exp,
+          fig,
+          "fig.border",
+          exp.borderUniform
+            ? "stroke uniforme no frame"
+            : promisedSides.length
+              ? `faixas ${promisedSides.map((side) => `border-${side}`).join(", ")}, sem stroke nos 4 lados`
+              : "(sem borda)",
+          `${emittedSides.length ? `faixas ${emittedSides.map((side) => `border-${side}`).join(", ")}` : "sem faixas"}${hasStroke ? ", com stroke no frame" : ""}`,
+          `borda do .fig diverge do estilo capturado em ${exp.figName}: lado some ou sobra no Figma`,
+        );
+    }
     // Icon glyph: a visible SVG shape must be a VECTOR with real
     // decoded geometry and a visible paint. A FRAME with a border
     // stroke rendered as an empty square in real Figma while every
@@ -2020,6 +2191,17 @@ export function buildFigNodeMap(
       // part of the parent's background, not a graph node. The
       // fig.pattern gate counts its dots against the promise.
       if (child.type === "VECTOR" && child.name === "background-pattern") {
+        map[child.guid] = exp.id;
+        casados.add(child.guid);
+        return false;
+      }
+      // Border strip: synthetic VECTOR on one edge of the parent
+      // box, part of the parent's border, not a graph node. The
+      // fig.border gate checks the promised sides.
+      if (
+        child.type === "VECTOR" &&
+        /^border-(top|right|bottom|left)$/.test(child.name)
+      ) {
         map[child.guid] = exp.id;
         casados.add(child.guid);
         return false;
@@ -3696,6 +3878,8 @@ export function buildFigNodeMap(
       // Dot grid spans the box but paints only the dots: it is not
       // a covering background layer for theme purposes.
       if (candidate.name === "background-pattern") return false;
+      // Border strip spans one edge only: not a covering layer.
+      if (/^border-(top|right|bottom|left)$/.test(candidate.name)) return false;
       if (
         !effectivelyVisible(candidate) ||
         node.width === null ||

@@ -947,6 +947,21 @@ export const CSS_PROPERTIES = [
   "border-width",
   "border-color",
   "border-style",
+  // Borda por lado (border-bottom do header, border-top do
+  // footer): sem os longhands, o computed "0px 0px 1px" perdia o
+  // lado na emissão e a borda sumia ou virava os 4 lados.
+  "border-top-width",
+  "border-top-style",
+  "border-top-color",
+  "border-right-width",
+  "border-right-style",
+  "border-right-color",
+  "border-bottom-width",
+  "border-bottom-style",
+  "border-bottom-color",
+  "border-left-width",
+  "border-left-style",
+  "border-left-color",
   "box-shadow",
   "overflow",
   "overflow-x",
@@ -1027,14 +1042,15 @@ function expandShorthand(property: string, value: string): [string, string][] {
     }
     return expanded;
   }
-  if (
-    property === "border" ||
-    /^border-(top|right|bottom|left)$/.test(property)
-  ) {
+  const borderSide = property.match(/^border-(top|right|bottom|left)$/)?.[1];
+  if (property === "border" || borderSide) {
+    // Shorthand de um lado expande só pros longhands daquele lado:
+    // virar border-width/style/color genérico pintava os 4 lados.
+    const prefix = borderSide ? `border-${borderSide}` : "border";
     if (value === "0" || value === "none" || value === "0px") {
       return [
-        ["border-width", "0px"],
-        ["border-style", "none"],
+        [`${prefix}-width`, "0px"],
+        [`${prefix}-style`, "none"],
       ];
     }
     const expanded: [string, string][] = [];
@@ -1042,13 +1058,15 @@ function expandShorthand(property: string, value: string): [string, string][] {
     const style = value.match(
       /\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b/,
     )?.[1];
-    if (width) expanded.push(["border-width", width]);
-    if (style) expanded.push(["border-style", style]);
+    if (width) expanded.push([`${prefix}-width`, width]);
+    if (style) expanded.push([`${prefix}-style`, style]);
     const color = value
       .replace(width ?? "", "")
       .replace(style ?? "", "")
       .trim();
-    if (color) expanded.push(["border-color", color]);
+    // Sem cor declarada a borda é currentColor (regra do CSS);
+    // sem registrar, a emissão descartava a borda por falta de cor.
+    expanded.push([`${prefix}-color`, color || "currentcolor"]);
     return expanded;
   }
   const logical = property.match(
