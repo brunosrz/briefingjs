@@ -1141,7 +1141,12 @@ function extractPage(config: PageConfig): RouteCapture {
 // para o topo. Sem isso o que está abaixo da dobra sai opacity 0.
 async function settlePage(): Promise<void> {
   try {
-    await document.fonts.ready;
+    // Teto de 5s: fonte travada na rede mantém fonts.ready
+    // pendente pra sempre e pendurava a captura (CI do PR #34).
+    await Promise.race([
+      document.fonts.ready,
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
   } catch {
     // Sem Font Loading API: segue sem esperar fonte.
   }

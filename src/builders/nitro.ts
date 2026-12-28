@@ -106,6 +106,7 @@ import {
   parseSitemapRoutes,
   type ScreenSignature,
   screenSignature,
+  signatureDivergence,
 } from "./capture-extras.js";
 import {
   type BuilderHandler,
@@ -137,6 +138,7 @@ export {
   parseSitemapRoutes,
   type ScreenSignature,
   screenSignature,
+  signatureDivergence,
 } from "./capture-extras.js";
 
 // ---------------------------------------------------------------------------
@@ -1363,8 +1365,16 @@ function scriptAssert(setup: VariantSetup): string {
   })()`;
 }
 
-const ASSENTAR_PAGINA = `(async () => {
-  try { await document.fonts.ready; } catch {}
+export const ASSENTAR_PAGINA = `(async () => {
+  // fonts.ready sem teto pendura a captura inteira quando uma
+  // fonte trava na rede (CI do PR #34: screen nunca terminou e o
+  // build-check estourou 30min). Teto de 5s, segue com fallback.
+  try {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
+  } catch {}
   const height = document.documentElement.scrollHeight;
   const passo = Math.max(300, window.innerHeight * 0.8);
   for (let y = 0; y < height; y += passo) {
@@ -1373,6 +1383,46 @@ const ASSENTAR_PAGINA = `(async () => {
   }
   window.scrollTo(0, 0);
   await new Promise((r) => setTimeout(r, 200));
+})()`;
+
+/**
+ * Pré-carrega TODAS as @font-face antes das ações de estado.
+ * document.fonts.ready só espera as fontes já em uso: fonte que
+ * só o estado usa (JetBrains Mono no canvas do jogo) nascia no
+ * clique e o primeiro desenho saía com fallback numa captura e
+ * com a fonte real na repetida (cache quente) — divergência de
+ * determinismo sem mudança de layout (playground-jogo mobile,
+ * CI do PR #33). Teto de 5s: fonte quebrada não trava a captura,
+ * quem chama registra limitação nomeada.
+ */
+export const ESPERAR_FONTES = `(async () => {
+  const faces = [...document.fonts];
+  let carregadas = 0;
+  const cargas = faces.map((face) =>
+    face.load().then(
+      () => { carregadas++; },
+      () => {},
+    ),
+  );
+  const cargasOk = await Promise.race([
+    Promise.allSettled(cargas).then(() => true),
+    new Promise((r) => setTimeout(() => r(false), 5000)),
+  ]);
+  // O ready final também tem teto: face.load() travada mantém
+  // document.fonts.ready pendente pra sempre, e aguardá-lo sem
+  // teto anulava o limite de 5s acima (hang do CI do PR #34).
+  let readyOk = true;
+  try {
+    readyOk = await Promise.race([
+      document.fonts.ready.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), 1000)),
+    ]);
+  } catch { readyOk = false; }
+  return {
+    total: faces.length,
+    carregadas,
+    completo: cargasOk && readyOk,
+  };
 })()`;
 
 /**
@@ -3460,6 +3510,17 @@ export async function captureProduction(
         );
         await pagina.goto(url);
         await pagina.evaluate(ASSENTAR_PAGINA);
+        const fontes = await pagina.evaluate<{
+          total: number;
+          carregadas: number;
+          completo: boolean;
+        }>(ESPERAR_FONTES);
+        if (!fontes.completo)
+          warnings.push(
+            `fontes não pré-carregaram em ${screen.route} (${screen.variantName}): ` +
+              `${fontes.carregadas}/${fontes.total} em 5s — canvas/texto do estado pode ` +
+              "sair com fallback, limitação nomeada",
+          );
         const declaracao = await pagina.evaluate<{
           lang: string | null;
           themeName: string | null;
@@ -3651,6 +3712,7 @@ export async function captureProduction(
             );
             await paginaRepetida.goto(url);
             await paginaRepetida.evaluate(ASSENTAR_PAGINA);
+            await paginaRepetida.evaluate(ESPERAR_FONTES);
             await paginaRepetida.evaluate(scriptAssert(setup));
             if (screen.state) {
               await paginaRepetida.evaluate(scriptAcoes(screen.state));
@@ -3677,7 +3739,8 @@ export async function captureProduction(
               const divergencia =
                 `determinismo: repetição divergiu em ${screen.route} (${screen.variantName}): ` +
                 `signature ${signature.hash.slice(0, 12)} != ${assinaturaRepetida.hash.slice(0, 12)} ` +
-                "(text/imagens/fontes/animações/canvas/árvore) — limitação nomeada";
+                `(diverge: ${signatureDivergence(signature, assinaturaRepetida).join(", ") || "hash"}) ` +
+                "— limitação nomeada";
               repeatDivergencias.push(divergencia);
               warnings.push(divergencia);
             }
