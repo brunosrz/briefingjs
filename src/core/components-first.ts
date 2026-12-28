@@ -19,9 +19,11 @@ import type {
   DetectedLib,
   GenerationPlan,
   Interaction,
+  NodeFill,
   PageBreakpoint,
   PlanComponent,
   PlanFailure,
+  PlanNode,
   PlanVerdict,
   ProjectDetection,
   SiteComponent,
@@ -32,6 +34,7 @@ import type {
   VariableCollection,
 } from "../vtypes/components-first.js";
 import { isJsonObject, type JsonValue } from "../vtypes/json.js";
+import { parseColor } from "./colors.js";
 import type { CaptureBundle, CaptureNode, Screen } from "./model.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
@@ -306,10 +309,19 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
 
   for (const node of plan.nodes ?? []) {
     for (const fill of node.fills ?? []) {
-      if (fill.color !== undefined || !fill.variable) {
+      if (
+        fill.constant !== true &&
+        (fill.color !== undefined || !fill.variable)
+      ) {
         fail(
           "variable.color",
           `${node.name} tem cor literal fora de variavel da paleta`,
+          {
+            node: node.id,
+            expected: "fill ligado a variavel da paleta (ou constante)",
+            actual: `${fill.property ?? "fill"}: ${fill.color ?? "(sem variavel)"}`,
+            fix: "declarar o token no tema do projeto ou ligar o fill na variavel existente",
+          },
         );
       }
     }
@@ -916,17 +928,25 @@ function bundleComponents(bundle: CaptureBundle): SiteComponent[] {
 // Texto que muda entre idiomas na mesma posicao da arvore (mesmo
 // breakpoint/tema, sem estado) e string traduzivel: vira variavel da
 // colecao locale. Texto igual nos idiomas e literal invariante.
+interface BundleStrings {
+  strings: SiteString[];
+  // Chaves por caminho de camada, na ordem da caminhada: o no do
+  // payload liga no stringKey da mesma posicao, sem casar por texto.
+  keysByPath: Map<string, string[]>;
+}
+
 function bundleStrings(
   screens: Screen[],
   locales: string[],
   limitations: string[],
-): SiteString[] {
-  if (locales.length < 2) return [];
+): BundleStrings {
+  const empty: BundleStrings = { strings: [], keysByPath: new Map() };
+  if (locales.length < 2) return empty;
   const baseLocale = locales[0];
-  if (baseLocale === undefined) return [];
+  if (baseLocale === undefined) return empty;
   const plain = screens.filter((screen) => screen.state === undefined);
   const base = plain.find((screen) => screen.language === baseLocale);
-  if (base === undefined) return [];
+  if (base === undefined) return empty;
   const peers = new Map<string, Screen>();
   for (const locale of locales.slice(1)) {
     const peer = plain.find(
@@ -944,6 +964,7 @@ function bundleStrings(
     }
   }
   const strings: SiteString[] = [];
+  const keysByPath = new Map<string, string[]>();
   const usedKeys = new Map<string, number>();
   const walk = (
     node: CaptureNode,
@@ -966,10 +987,11 @@ function bundleStrings(
       if (differs && Object.keys(values).length === locales.length) {
         const count = (usedKeys.get(here) ?? 0) + 1;
         usedKeys.set(here, count);
-        strings.push({
-          key: count === 1 ? here : `${here}#${count}`,
-          values,
-        });
+        const key = count === 1 ? here : `${here}#${count}`;
+        strings.push({ key, values });
+        const queue = keysByPath.get(here) ?? [];
+        queue.push(key);
+        keysByPath.set(here, queue);
       }
     }
     node.children.forEach((child, index) => {
@@ -986,7 +1008,182 @@ function bundleStrings(
     new Map([...peers].map(([locale, peer]) => [locale, peer.root])),
     "",
   );
-  return strings;
+  return { strings, keysByPath };
+}
+
+// Payload dos nos a partir da tela base (pc, idioma base, sem
+// estado) caminhada em paralelo com a mesma tela no tema escuro:
+// cor que muda entre temas e casa com o par light/dark de um token
+// do projeto vira fill ligado a variavel; cor igual nos dois temas
+// e constante do elemento; cor de tema sem token (ou token ambiguo)
+// fica literal com limitacao nomeada e o gate variable.color morde.
+// Cor herdada nao vira paint proprio: so entra se o no tem texto ou
+// a cor difere do pai.
+const FILL_PROPERTIES = ["color", "background-color"] as const;
+
+type ParsedColor = { r: number; g: number; b: number; a: number };
+
+function sameColor(a: ParsedColor | null, b: ParsedColor | null): boolean {
+  return (
+    a !== null &&
+    b !== null &&
+    a.r === b.r &&
+    a.g === b.g &&
+    a.b === b.b &&
+    a.a === b.a
+  );
+}
+
+function bundleNodes(
+  screens: Screen[],
+  tokens: SiteToken[],
+  keysByPath: Map<string, string[]>,
+  limitations: string[],
+): PlanNode[] {
+  const plain = screens.filter((screen) => screen.state === undefined);
+  const base =
+    plain.find(
+      (screen) =>
+        breakpointNameOf(screen) === "pc" && screen.themeName === "light",
+    ) ??
+    plain.find((screen) => screen.themeName === "light") ??
+    plain[0];
+  if (base === undefined) return [];
+  const peer = plain.find(
+    (screen) =>
+      screen !== base &&
+      screen.themeName === "dark" &&
+      breakpointNameOf(screen) === breakpointNameOf(base) &&
+      screen.language === base.language,
+  );
+  if (peer === undefined && base.themeName === "light") {
+    limitations.push(
+      "sem tela dark pareada com a base: constante de cor nao provada, fill sem token fica literal",
+    );
+  }
+  const projectTokens = tokens
+    .filter((token) => token.origin !== "library")
+    .map((token) => ({
+      name: token.name,
+      light: parseColor(token.light),
+      dark: parseColor(token.dark),
+    }))
+    .filter((token) => token.light !== null || token.dark !== null);
+
+  const nodes: PlanNode[] = [];
+  const unmatched: string[] = [];
+  let hiddenSkipped = 0;
+  const walk = (
+    node: CaptureNode,
+    peerNode: CaptureNode | undefined,
+    layerPath: string,
+    idPath: string,
+    parentColor: string | undefined,
+  ): void => {
+    if (node.hidden === true) {
+      hiddenSkipped += 1;
+      return;
+    }
+    const segment = layerNameOf(node);
+    const here = layerPath === "" ? segment : `${layerPath}/${segment}`;
+    const fills: NodeFill[] = [];
+    for (const property of FILL_PROPERTIES) {
+      const lightValue = node.styles[property];
+      if (lightValue === undefined) continue;
+      const light = parseColor(lightValue);
+      if (light !== null && light.a === 0) continue;
+      if (
+        property === "color" &&
+        parentColor === lightValue &&
+        (node.text === undefined || node.text.trim() === "")
+      ) {
+        continue;
+      }
+      const darkValue = peerNode?.styles[property];
+      const dark = parseColor(darkValue);
+      const changes =
+        peer !== undefined &&
+        !sameColor(light, dark) &&
+        lightValue !== darkValue;
+      if (!changes && peer !== undefined) {
+        fills.push({ property, color: lightValue, constant: true });
+        continue;
+      }
+      const matches = projectTokens.filter(
+        (token) =>
+          sameColor(light, token.light) &&
+          (peer === undefined || sameColor(dark, token.dark)),
+      );
+      const match = matches.length === 1 ? matches[0] : undefined;
+      if (match !== undefined) {
+        fills.push({ property, variable: match.name });
+      } else {
+        fills.push({ property, color: lightValue });
+        unmatched.push(
+          `${here} ${property}: ${lightValue} -> ${darkValue ?? "(sem dark)"}${
+            matches.length > 1
+              ? ` (token ambiguo: ${matches.map((token) => token.name).join(", ")})`
+              : ""
+          }`,
+        );
+      }
+    }
+    const text = node.text?.trim();
+    const stringKey =
+      text !== undefined && text !== ""
+        ? keysByPath.get(here)?.shift()
+        : undefined;
+    const display = node.styles.display ?? "";
+    nodes.push({
+      id: idPath === "" ? segment : idPath,
+      name: segment,
+      ...(fills.length > 0 ? { fills } : {}),
+      ...(text !== undefined && text !== ""
+        ? {
+            text: stringKey !== undefined ? { stringKey } : { value: text },
+          }
+        : {}),
+      layout: {
+        mode:
+          display === "flex" ||
+          display === "inline-flex" ||
+          display === "grid" ||
+          display === "inline-grid"
+            ? "auto"
+            : "fixed",
+        ...(node.styles["flex-direction"] !== undefined
+          ? { direction: node.styles["flex-direction"] }
+          : {}),
+        ...(node.rect !== undefined
+          ? { width: node.rect.width, height: node.rect.height }
+          : {}),
+        ...(node.styles.overflow !== undefined
+          ? { overflow: node.styles.overflow }
+          : {}),
+      },
+    });
+    node.children.forEach((child, index) => {
+      walk(
+        child,
+        peerNode?.children[index],
+        here,
+        `${idPath === "" ? segment : idPath}/${layerNameOf(child)}[${index}]`,
+        node.styles.color,
+      );
+    });
+  };
+  walk(base.root, peer?.root, "", "", undefined);
+  if (unmatched.length > 0) {
+    limitations.push(
+      `${unmatched.length} cor(es) de tema sem token do projeto (fill literal, gate variable.color reprova): ${unmatched.slice(0, 5).join("; ")}${unmatched.length > 5 ? "; ..." : ""}`,
+    );
+  }
+  if (hiddenSkipped > 0) {
+    limitations.push(
+      `${hiddenSkipped} subarvore(s) oculta(s) fora do payload: estado fechado vira variante, nao no da pagina`,
+    );
+  }
+  return nodes;
 }
 
 export function siteInputFromBundle(
@@ -1047,17 +1244,19 @@ export function siteInputFromBundle(
     );
   }
 
+  const tokens = bundleTokens(bundle);
+  const { strings, keysByPath } = bundleStrings(screens, locales, limitations);
   return {
     site: {
       route: targetRoute,
       breakpoints,
       themes,
       locales,
-      tokens: bundleTokens(bundle),
-      strings: bundleStrings(screens, locales, limitations),
+      tokens,
+      strings,
       components: bundleComponents(bundle),
       animations: [],
-      nodes: [],
+      nodes: bundleNodes(screens, tokens, keysByPath, limitations),
     },
     limitations,
   };

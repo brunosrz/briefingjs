@@ -217,6 +217,95 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     ]);
   });
 
+  // Payload real dos nos: cor que muda entre temas e casa com o par
+  // light/dark de um token vira fill ligado a variavel; cor igual nos
+  // dois temas e constante (nao e token); cor de tema sem token e
+  // limitacao nomeada e o gate variable.color morde.
+  function styledBundle() {
+    const bundle = bundleFixture();
+    bundle.theme.light["--text"] = "#18181b";
+    bundle.theme.dark["--text"] = "#fafafa";
+    bundle.theme.light["--bg-soft"] = "rgba(255, 255, 255, 0.78)";
+    bundle.theme.dark["--bg-soft"] = "rgba(16, 20, 24, 0.78)";
+    for (const screen of bundle.screens) {
+      const dark = screen.themeName === "dark";
+      const body = screen.root;
+      const header = body.children[0];
+      const title = header.children[0];
+      const fixed = body.children[1];
+      body.styles = {
+        "background-color": dark ? "rgb(16, 20, 24)" : "rgb(255, 255, 255)",
+        color: dark ? "rgb(250, 250, 250)" : "rgb(24, 24, 27)",
+        display: "block",
+      };
+      header.styles = {
+        display: "flex",
+        "flex-direction": "row",
+        "background-color": dark
+          ? "color(srgb 0.0627 0.0784 0.0941 / 0.78)"
+          : "color(srgb 1 1 1 / 0.78)",
+      };
+      title.styles = {
+        color: dark ? "rgb(250, 250, 250)" : "rgb(24, 24, 27)",
+        overflow: "visible",
+      };
+      fixed.styles = {
+        color: "rgb(251, 191, 36)",
+        "background-color": dark ? "rgb(4, 5, 6)" : "rgb(1, 2, 3)",
+      };
+    }
+    return bundle;
+  }
+
+  test("no real: fill de tema ligado a variavel, constante marcada, texto com stringKey", () => {
+    const siteInputFromBundle = requireApi(
+      mod,
+      "siteInputFromBundle",
+      "components-first",
+    );
+    const { site } = siteInputFromBundle(styledBundle());
+    expect(site.nodes.length).toBeGreaterThan(0);
+    const fills = site.nodes.flatMap((entry) => entry.fills ?? []);
+    expect(fills).toContainEqual({
+      property: "background-color",
+      variable: "--bg",
+    });
+    expect(fills).toContainEqual({ property: "color", variable: "--text" });
+    // color(srgb ...) com alfa casa com o token rgba: parser CSS Color 4.
+    expect(fills).toContainEqual({
+      property: "background-color",
+      variable: "--bg-soft",
+    });
+    expect(fills).toContainEqual({
+      property: "color",
+      color: "rgb(251, 191, 36)",
+      constant: true,
+    });
+    const title = site.nodes.find((entry) => entry.name === "titulo");
+    expect(title.text.stringKey).toContain("titulo");
+    const fixed = site.nodes.find((entry) => entry.name === "fixo");
+    expect(fixed.text.value).toBe("briefingjs");
+    const header = site.nodes.find((entry) => entry.name === "topo");
+    expect(header.layout.mode).toBe("auto");
+  });
+
+  test("negativo: cor de tema sem token e limitacao nomeada e gate morde; constante nao", () => {
+    const siteInputFromBundle = requireApi(
+      mod,
+      "siteInputFromBundle",
+      "components-first",
+    );
+    const { site, limitations } = siteInputFromBundle(styledBundle());
+    expect(limitations.join("\n")).toContain("sem token");
+    const verdict = validateGenerationPlan()(planGeneration()(site));
+    const colorFailures = verdict.failures.filter(
+      (failure) => failure.gate === "variable.color",
+    );
+    // So o background sem token reprova; a constante amarela nao.
+    expect(colorFailures.length).toBe(1);
+    expect(colorFailures[0].node).toContain("fixo");
+  });
+
   test("negativo: rota sem tela no bundle falha nomeando a rota", () => {
     const siteInputFromBundle = requireApi(
       mod,

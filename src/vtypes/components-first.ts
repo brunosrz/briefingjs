@@ -47,8 +47,12 @@ export interface SiteAnimation {
 }
 
 export interface NodeFill {
+  property?: "color" | "background-color";
   variable?: string;
   color?: string;
+  // Cor igual nos dois temas: constante do elemento, nao token de
+  // tema solto. So cor que muda entre temas exige variavel.
+  constant?: boolean;
 }
 
 export interface NodeText {
