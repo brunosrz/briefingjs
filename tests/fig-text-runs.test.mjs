@@ -248,6 +248,63 @@ describe("text runs", () => {
     );
   });
 
+  test("rebalance mede tracking emitido (escalado), não o capturado", () => {
+    // Lab html tablet·en: h2.contato-titulo 576×79, fonte 41,6px
+    // encolhida pra 38,27 (display ≥32px × 0,92) e tracking
+    // emitido -0,765px (capturado -0,832 × 0,92). Medindo a linha
+    // capturada com o tracking capturado, ela "cabia" por 0,07px
+    // (575,93 ≤ 576) e o rebalance não disparava; com o tracking
+    // que vai no .fig ela estima 578px, o Figma quebra pra 3
+    // linhas e o auditor fig-decodificado reprova textOverflow.
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 768, height: 1024 },
+      children: [
+        no("h2", {
+          classes: ["contato-titulo"],
+          rect: { x: 30.7, y: 5674, width: 576, height: 79 },
+          styles: {
+            color: "rgb(24, 24, 27)",
+            "font-family": "Inter, ui-sans-serif, system-ui, sans-serif",
+            "font-size": "41.6px",
+            "line-height": "39.52px",
+            "letter-spacing": "-0.832px",
+            "font-weight": "700",
+          },
+          children: [
+            no("span", {
+              text: "Have an interesting problem",
+              rect: { x: 30.7, y: 5665, width: 572.5, height: 56 },
+              styles: {
+                color: "rgb(24, 24, 27)",
+                "font-size": "41.6px",
+                display: "inline",
+              },
+            }),
+            no("span", {
+              text: "to solve?",
+              rect: { x: 30.7, y: 5704.6, width: 174.3, height: 56 },
+              styles: {
+                color: "rgb(0, 112, 243)",
+                "font-size": "41.6px",
+                display: "inline",
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+    const [title] = textNodes(bundleWith(root));
+    expect(title.fontSize).toBeCloseTo(38.27, 1);
+    expect(title.letterSpacing.value).toBeCloseTo(-0.765, 2);
+    // 2 linhas que cabem na caixa, offsets dos runs preservados.
+    expect(title.textData.characters).toBe(
+      "Have an interesting\nproblem to solve?",
+    );
+    expect(title.textData.characterStyleIDs).toHaveLength(
+      title.textData.characters.length,
+    );
+  });
+
   test("status mono com padding rebalanceia pra largura de conteúdo", () => {
     // CI da stack #14→#20: p#grafo-status 1090×57 com padding
     // 9px 14px vira TEXT inset 1062×39 (2 linhas de 19px), mas a
