@@ -382,8 +382,10 @@ O `emitAll` varre o conjunto completo emitido em quarentena
 (`assertScannedPaths` confere varrido = emitido), com binário
 decodificado: `.fig` via `readFig` (mensagem do canvas e entradas
 do contêiner — imagem embutida em `images/<sha1>` decodificada
-como PNG/JPG, `meta.json` como texto), `.aco` UTF-16BE, PDF Tj/TJ,
-metadado JPG e chunks de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`,
+como PNG/JPG/GIF/WebP/SVG pelo conteúdo, `meta.json` como texto),
+`.aco` UTF-16BE, PDF Tj/TJ, metadado JPG, chunks de texto PNG
+(`tEXt`/`zTXt`/`iTXt`/`eXIf`), extensões de texto GIF (comentário
+partido em sub-blocos remontado) e chunks `EXIF`/`XMP ` do WebP,
 comprimidos inclusos) — segredo que só existe depois de
 decodificar também bloqueia a promoção. O `merge` varre o `.fig`
 unido do mesmo jeito antes de escrever; bloqueante não grava.

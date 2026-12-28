@@ -265,6 +265,146 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toHaveLength(0);
   });
 
+  test("GIF/WebP: segredo em comentário partido e EXIF UTF-16 não escapa", () => {
+    const subBlocks = (data) => {
+      const parts = [];
+      for (let i = 0; i < data.length; i += 8) {
+        const part = data.subarray(i, i + 8);
+        parts.push(Buffer.from([part.length]), part);
+      }
+      parts.push(Buffer.from([0]));
+      return Buffer.concat(parts);
+    };
+    // GIF89a 1x1 sem tabela global + extensão de comentário com o
+    // segredo partido em sub-blocos de 8 bytes: contíguo ele não
+    // existe nos bytes crus, só remontado.
+    const gifWith = (comment) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from("GIF89a", "latin1"),
+          Buffer.from([1, 0, 1, 0, 0, 0, 0]),
+          Buffer.from([0x21, 0xfe]),
+          subBlocks(Buffer.from(comment, "latin1")),
+          Buffer.from([0x3b]),
+        ]),
+      );
+    const gifReport = scanArtifacts([
+      { path: "imagens/banner.gif", content: gifWith(`token ${segredo}`) },
+    ]);
+    expect(gifReport.ok).toBe(false);
+    expect(gifReport.findings.some((f) => f.via === "decoded")).toBe(true);
+    expect(JSON.stringify(gifReport)).not.toContain(segredo);
+
+    const riffChunk = (kind, data) => {
+      const cab = Buffer.alloc(8);
+      cab.write(kind, 0, "latin1");
+      cab.writeUInt32LE(data.length, 4);
+      return Buffer.concat([
+        cab,
+        data,
+        ...(data.length % 2 ? [Buffer.alloc(1)] : []),
+      ]);
+    };
+    const webpWith = (chunk) => {
+      const body = Buffer.concat([Buffer.from("WEBP", "latin1"), chunk]);
+      const cab = Buffer.alloc(8);
+      cab.write("RIFF", 0, "latin1");
+      cab.writeUInt32LE(body.length, 4);
+      return new Uint8Array(Buffer.concat([cab, body]));
+    };
+    const casos = [
+      // EXIF em UTF-16LE: o segredo não existe em ASCII nos crus.
+      riffChunk("EXIF", Buffer.from(`token ${segredo}`, "utf16le")),
+      riffChunk(
+        "XMP ",
+        Buffer.from(`<x:xmpmeta>token ${segredo}</x:xmpmeta>`, "utf8"),
+      ),
+    ];
+    for (const [indice, chunk] of casos.entries()) {
+      const report = scanArtifacts([
+        { path: "imagens/foto.webp", content: webpWith(chunk) },
+      ]);
+      expect(report.ok).toBe(false);
+      if (indice === 0)
+        expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    // GIF/WebP limpos continuam limpos.
+    const limpo = scanArtifacts([
+      { path: "imagens/banner.gif", content: gifWith("banner inicial") },
+      {
+        path: "imagens/foto.webp",
+        content: webpWith(riffChunk("XMP ", Buffer.from("<x:xmpmeta/>"))),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toHaveLength(0);
+  });
+
+  test(".fig: segredo em GIF/WebP embutidos não escapa da varredura", async () => {
+    const subBlocks = (data) => {
+      const parts = [];
+      for (let i = 0; i < data.length; i += 8) {
+        const part = data.subarray(i, i + 8);
+        parts.push(Buffer.from([part.length]), part);
+      }
+      parts.push(Buffer.from([0]));
+      return Buffer.concat(parts);
+    };
+    const gif = Buffer.concat([
+      Buffer.from("GIF89a", "latin1"),
+      Buffer.from([1, 0, 1, 0, 0, 0, 0]),
+      Buffer.from([0x21, 0xfe]),
+      subBlocks(Buffer.from(`token ${segredo}`, "latin1")),
+      Buffer.from([0x3b]),
+    ]);
+    const exif = Buffer.from(`token ${segredo}`, "utf16le");
+    const exifChunk = Buffer.alloc(8);
+    exifChunk.write("EXIF", 0, "latin1");
+    exifChunk.writeUInt32LE(exif.length, 4);
+    const webpBody = Buffer.concat([
+      Buffer.from("WEBP", "latin1"),
+      exifChunk,
+      exif,
+    ]);
+    const riff = Buffer.alloc(8);
+    riff.write("RIFF", 0, "latin1");
+    riff.writeUInt32LE(webpBody.length, 4);
+    const webp = Buffer.concat([riff, webpBody]);
+    for (const [src, bytes] of [
+      ["/banner.gif", gif],
+      ["/foto.webp", webp],
+    ]) {
+      const bundle = bundleAntigo();
+      bundle.screens[0].root.children = [
+        {
+          tag: "img",
+          classes: [],
+          styles: {},
+          rect: { x: 0, y: 0, width: 100, height: 100 },
+          children: [],
+          image: {
+            src,
+            data: bytes.toString("base64"),
+            width: 1,
+            height: 1,
+          },
+        },
+      ];
+      const fig = generateFig(bundle);
+      const report = scanArtifacts([
+        {
+          path: "briefingjs.fig",
+          content: fig,
+          decodedTexts: await decodeFigStrings(fig),
+        },
+      ]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+  });
+
   test(".fig: segredo em PNG embutido (zTXt) não escapa da varredura", async () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
