@@ -366,6 +366,7 @@ function pdfStringsOf(bruto: string): string[] {
 
 type PdfFilter =
   | "FlateDecode"
+  | "LZWDecode"
   | "ASCII85Decode"
   | "ASCIIHexDecode"
   | "RunLengthDecode"
@@ -374,6 +375,8 @@ type PdfFilter =
 const PDF_FILTER_ALIASES: ReadonlyMap<string, PdfFilter> = new Map([
   ["FlateDecode", "FlateDecode"],
   ["Fl", "FlateDecode"],
+  ["LZWDecode", "LZWDecode"],
+  ["LZW", "LZWDecode"],
   ["ASCII85Decode", "ASCII85Decode"],
   ["A85", "ASCII85Decode"],
   ["ASCIIHexDecode", "ASCIIHexDecode"],
@@ -453,15 +456,169 @@ function decodeRunLength(data: Uint8Array): Uint8Array {
 }
 
 /**
+ * LZW do PDF: códigos MSB-first de 9 a 12 bits, clear=256,
+ * EOD=257, tabela a partir de 258. EarlyChange=1 (padrão) alarga
+ * o código um passo antes do limite; =0 alarga no limite.
+ * Teto de saída contra zip bomb, igual ao Flate.
+ */
+function decodeLzw(data: Uint8Array, earlyChange: number): Uint8Array | null {
+  const maxOutput = 64 * 1024 * 1024;
+  const out: number[] = [];
+  let table: Uint8Array[] = [];
+  let codeLength = 9;
+  let previous: Uint8Array | null = null;
+  const reset = (): void => {
+    table = Array.from({ length: 256 }, (_, i) => Uint8Array.of(i));
+    table.push(new Uint8Array(), new Uint8Array()); // 256/257 reservados
+    codeLength = 9;
+    previous = null;
+  };
+  reset();
+  let bitBuffer = 0;
+  let bitCount = 0;
+  let pos = 0;
+  for (;;) {
+    while (bitCount < codeLength && pos < data.length) {
+      bitBuffer = (bitBuffer << 8) | (data[pos] ?? 0);
+      pos++;
+      bitCount += 8;
+    }
+    if (bitCount < codeLength) break;
+    bitCount -= codeLength;
+    const code = (bitBuffer >> bitCount) & ((1 << codeLength) - 1);
+    bitBuffer &= (1 << bitCount) - 1;
+    if (code === 256) {
+      reset();
+      continue;
+    }
+    if (code === 257) break;
+    let entry: Uint8Array;
+    if (code < table.length) {
+      entry = table[code] ?? new Uint8Array();
+    } else if (code === table.length && previous !== null) {
+      entry = Uint8Array.of(...previous, previous[0] ?? 0);
+    } else return null;
+    for (const byte of entry) out.push(byte);
+    if (out.length > maxOutput) return null;
+    if (previous !== null && table.length < 4096) {
+      table.push(Uint8Array.of(...previous, entry[0] ?? 0));
+      if (codeLength < 12 && table.length === (1 << codeLength) - earlyChange)
+        codeLength++;
+    }
+    previous = entry;
+  }
+  return Uint8Array.from(out);
+}
+
+interface PdfDecodeParms {
+  predictor: number;
+  columns: number;
+  colors: number;
+  bitsPerComponent: number;
+  earlyChange: number;
+}
+
+/**
+ * /DecodeParms do dicionário: um <<...>> pro filtro único ou
+ * array alinhado à cadeia de filtros (null = sem parms).
+ */
+function pdfDecodeParms(
+  dict: string,
+  filterCount: number,
+): (PdfDecodeParms | null)[] {
+  const field = dict.match(/\/DecodeParms\s*(\[[^\]]*\]|<<[\s\S]*?>>)/)?.[1];
+  if (!field) return Array.from({ length: filterCount }, () => null);
+  const parts = field.startsWith("[")
+    ? [...field.matchAll(/null|<<[\s\S]*?>>/g)].map((m) => m[0])
+    : [field];
+  const numberOf = (text: string, name: string, fallback: number): number =>
+    Number(text.match(new RegExp(`/${name}\\s+(\\d+)`))?.[1] ?? fallback);
+  return Array.from({ length: filterCount }, (_, i) => {
+    const part = parts[i];
+    if (!part || part === "null") return null;
+    return {
+      predictor: numberOf(part, "Predictor", 1),
+      columns: numberOf(part, "Columns", 1),
+      colors: numberOf(part, "Colors", 1),
+      bitsPerComponent: numberOf(part, "BitsPerComponent", 8),
+      earlyChange: numberOf(part, "EarlyChange", 1),
+    };
+  });
+}
+
+/**
+ * Predictor do DecodeParms, aplicado depois de Flate/LZW:
+ * 2 = diferença horizontal TIFF; 10–15 = PNG, cada linha com
+ * byte de algoritmo explícito (None/Sub/Up/Average/Paeth).
+ * Sem desfazer, o stream inflado é lixo e o token não existe
+ * nem no decodificado.
+ */
+function applyPdfPredictor(
+  data: Uint8Array,
+  parms: PdfDecodeParms,
+): Uint8Array | null {
+  const { predictor, columns, colors, bitsPerComponent } = parms;
+  if (predictor <= 1) return data;
+  const rowLength = Math.ceil((colors * columns * bitsPerComponent) / 8);
+  const bytesPerPixel = Math.max(1, Math.ceil((colors * bitsPerComponent) / 8));
+  if (rowLength <= 0) return null;
+  if (predictor === 2) {
+    const out = Uint8Array.from(data);
+    for (let row = 0; row * rowLength < out.length; row++) {
+      const base = row * rowLength;
+      for (let i = bytesPerPixel; i < rowLength; i++) {
+        const at = base + i;
+        if (at >= out.length) break;
+        out[at] = ((out[at] ?? 0) + (out[at - bytesPerPixel] ?? 0)) & 0xff;
+      }
+    }
+    return out;
+  }
+  if (predictor < 10 || predictor > 15) return null;
+  const stride = rowLength + 1;
+  const out = new Uint8Array(Math.ceil(data.length / stride) * rowLength);
+  let written = 0;
+  for (let start = 0; start < data.length; start += stride) {
+    const algorithm = data[start] ?? 0;
+    const row = data.subarray(start + 1, start + 1 + rowLength);
+    const previousRow =
+      written >= rowLength
+        ? out.subarray(written - rowLength, written)
+        : new Uint8Array(rowLength);
+    for (let i = 0; i < row.length; i++) {
+      const left =
+        i >= bytesPerPixel ? (out[written + i - bytesPerPixel] ?? 0) : 0;
+      const up = previousRow[i] ?? 0;
+      const upLeft =
+        i >= bytesPerPixel ? (previousRow[i - bytesPerPixel] ?? 0) : 0;
+      let add = 0;
+      if (algorithm === 1) add = left;
+      else if (algorithm === 2) add = up;
+      else if (algorithm === 3) add = Math.floor((left + up) / 2);
+      else if (algorithm === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left);
+        const pb = Math.abs(p - up);
+        const pc = Math.abs(p - upLeft);
+        add = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+      } else if (algorithm !== 0) return null;
+      out[written + i] = ((row[i] ?? 0) + add) & 0xff;
+    }
+    written += row.length;
+  }
+  return out.subarray(0, written);
+}
+
+/**
  * Streams do PDF decodificados pelos filtros declarados no
  * dicionário (/Filter único ou cadeia, ex.: ASCII85+Flate). PDF
  * de verdade comprime conteúdo e metadado XMP em FlateDecode:
  * sem inflar, token em Tj ou no XMP não existe nos bytes crus e
  * a varredura chamava o PDF de limpo. DCTDecode é JPG embutido:
  * o metadado dele entra pela mesma via do .jpg. Filtro não
- * decodificado aqui (LZW/CCITT/JBIG2/JPX, predictor de
- * DecodeParms) encerra aquele stream — os bytes crus seguem
- * varridos pela via raw. Teto de saída contra zip bomb.
+ * decodificado aqui (CCITT/JBIG2/JPX) encerra aquele stream —
+ * os bytes crus seguem varridos pela via raw. Teto de saída
+ * contra zip bomb.
  */
 function decodePdfStreams(bytes: Uint8Array): string[] {
   const bruto = new TextDecoder("latin1").decode(bytes);
@@ -507,8 +664,10 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
         trimmed--;
       data = data.subarray(0, trimmed);
     }
-    for (const filter of filters) {
+    const parms = pdfDecodeParms(dict, filters.length);
+    for (const [index, filter] of filters.entries()) {
       if (data === null) break;
+      const filterParms = parms[index] ?? null;
       if (filter === "FlateDecode") {
         const opts = { maxOutputLength: 64 * 1024 * 1024 };
         try {
@@ -520,6 +679,12 @@ function decodePdfStreams(bytes: Uint8Array): string[] {
             data = null;
           }
         }
+        if (data !== null && filterParms)
+          data = applyPdfPredictor(data, filterParms);
+      } else if (filter === "LZWDecode") {
+        data = decodeLzw(data, filterParms?.earlyChange ?? 1);
+        if (data !== null && filterParms)
+          data = applyPdfPredictor(data, filterParms);
       } else if (filter === "ASCII85Decode") data = decodeAscii85(data);
       else if (filter === "ASCIIHexDecode") data = decodeAsciiHex(data);
       else if (filter === "RunLengthDecode") data = decodeRunLength(data);

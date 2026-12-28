@@ -268,6 +268,141 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: LZW e predictor do DecodeParms não escapam", () => {
+    const pdfWithStream = (dictExtra, data) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(
+            `%PDF-1.4\n1 0 obj\n<< /Length ${data.length} ${dictExtra} >>\nstream\n`,
+          ),
+          data,
+          Buffer.from("\nendstream\nendobj\n%%EOF\n"),
+        ]),
+      );
+    // Encoder LZW do PDF (MSB-first, clear=256, EOD=257); a
+    // largura do código acompanha a tabela do decodificador.
+    const lzwEncode = (data, earlyChange = 1) => {
+      const dict = new Map();
+      for (let i = 0; i < 256; i++) dict.set(String.fromCharCode(i), i);
+      let next = 258;
+      const codes = [256];
+      let word = "";
+      for (const byte of data) {
+        const char = String.fromCharCode(byte);
+        if (dict.has(word + char)) {
+          word += char;
+          continue;
+        }
+        codes.push(dict.get(word));
+        if (next < 4096) dict.set(word + char, next++);
+        word = char;
+      }
+      if (word) codes.push(dict.get(word));
+      codes.push(257);
+      const out = [];
+      let acc = 0;
+      let accBits = 0;
+      let tableSize = 258;
+      let length = 9;
+      let first = true;
+      for (const code of codes) {
+        acc = (acc << length) | code;
+        accBits += length;
+        while (accBits >= 8) {
+          accBits -= 8;
+          out.push((acc >> accBits) & 0xff);
+        }
+        acc &= (1 << accBits) - 1;
+        if (code === 256) {
+          tableSize = 258;
+          length = 9;
+          first = true;
+          continue;
+        }
+        if (first) {
+          first = false;
+          continue;
+        }
+        tableSize++;
+        if (tableSize >= (1 << length) - earlyChange && length < 12) length++;
+      }
+      if (accBits > 0) out.push((acc << (8 - accBits)) & 0xff);
+      return Buffer.from(out);
+    };
+    const columns = 16;
+    const pngRows = (content, algorithm) => {
+      const parts = [];
+      let previous = Buffer.alloc(columns);
+      for (let i = 0; i < content.length; i += columns) {
+        const row = content.subarray(i, i + columns);
+        const filtered = Buffer.alloc(row.length);
+        for (let j = 0; j < row.length; j++) {
+          const left = j > 0 ? row[j - 1] : 0;
+          const up = previous[j] ?? 0;
+          const add =
+            algorithm === 1
+              ? left
+              : algorithm === 2
+                ? up
+                : Math.floor((left + up) / 2);
+          filtered[j] = (row[j] - add) & 0xff;
+        }
+        parts.push(Buffer.from([algorithm]), filtered);
+        previous = Buffer.from(row);
+      }
+      return Buffer.concat(parts);
+    };
+    const tiffRows = (content) => {
+      const out = Buffer.from(content);
+      for (let i = 0; i < out.length; i++)
+        if (i % columns !== 0) out[i] = (content[i] - content[i - 1]) & 0xff;
+      return out;
+    };
+    // Repetido pra tabela LZW passar de 512 e alargar o código.
+    const content = Buffer.from(`BT (${segredo}) Tj ET `.repeat(40));
+    const cases = [
+      pdfWithStream("/Filter /LZWDecode", lzwEncode(content)),
+      pdfWithStream(
+        "/Filter /LZWDecode /DecodeParms << /EarlyChange 0 >>",
+        lzwEncode(content, 0),
+      ),
+      pdfWithStream(
+        `/Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns ${columns} >>`,
+        deflateSync(pngRows(content, 1)),
+      ),
+      pdfWithStream(
+        `/Filter /LZWDecode /DecodeParms << /Predictor 12 /Columns ${columns} >>`,
+        lzwEncode(pngRows(content, 2)),
+      ),
+      pdfWithStream(
+        `/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns ${columns} >>`,
+        deflateSync(tiffRows(content)),
+      ),
+      // DecodeParms em array alinhado à cadeia de filtros.
+      pdfWithStream(
+        `/Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 13 /Columns ${columns} >>]`,
+        Buffer.from(`${deflateSync(pngRows(content, 3)).toString("hex")}>`),
+      ),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWithStream(
+          "/Filter /LZWDecode",
+          lzwEncode(Buffer.from("BT (paleta) Tj ET")),
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
