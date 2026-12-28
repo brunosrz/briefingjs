@@ -1103,9 +1103,47 @@ function bundleComponents(
 // botao da aba), nunca inventado. Captura com reduced-motion zera
 // a duracao: sem timing provado, limitacao nomeada e nenhuma
 // interacao fingida.
+export interface BundleCssSource {
+  path?: string;
+  css: string;
+}
+
+// Timing da aba no CSS do codigo: a captura roda com
+// reduced-motion e zera a transition computada, mas a regra
+// .playground .tabs button do projeto declara duracao/easing.
+// Bloco @media reduced-motion nao e a regra base: fora da busca.
+function tabTimingFromCss(
+  cssSources: BundleCssSource[],
+): { durationMs: number; easing?: string } | null {
+  for (const source of cssSources) {
+    const withoutReduced = source.css.replace(
+      /@media[^{]*prefers-reduced-motion[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g,
+      "",
+    );
+    const rule = withoutReduced.match(
+      /\.playground\s+\.tabs\s+button\s*\{([^}]*)\}/,
+    );
+    if (!rule) continue;
+    const transition = (rule[1] ?? "").match(/transition\s*:\s*([^;]+);/);
+    if (!transition) continue;
+    const first = (transition[1] ?? "").split(",")[0] ?? "";
+    const duration = first.match(/(\d+(?:\.\d+)?)(ms|s)\b/);
+    if (!duration) continue;
+    const value = Number.parseFloat(duration[1] ?? "0");
+    const durationMs = Math.round(duration[2] === "s" ? value * 1000 : value);
+    if (!(durationMs > 0)) continue;
+    const easing = first.match(
+      /cubic-bezier\([^)]*\)|ease-in-out|ease-out|ease-in|ease|linear/,
+    )?.[0];
+    return { durationMs, ...(easing ? { easing } : {}) };
+  }
+  return null;
+}
+
 function bundleAnimations(
   screens: Screen[],
   limitations: string[],
+  cssSources: BundleCssSource[] = [],
 ): SiteInput["animations"] {
   const tabs = tabVariants(screens);
   if (tabs.length < 2) return [];
@@ -1131,6 +1169,15 @@ function bundleAnimations(
       break;
     }
   }
+  let source = "transition capturada do botao da aba";
+  if (durationMs === undefined) {
+    const fromCss = tabTimingFromCss(cssSources);
+    if (fromCss) {
+      durationMs = fromCss.durationMs;
+      easing = fromCss.easing;
+      source = "transition da regra .playground .tabs button no CSS do codigo";
+    }
+  }
   if (durationMs === undefined) {
     limitations.push(
       "troca de aba do Playground sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado, timing precisa vir da analise do CSS do codigo",
@@ -1145,7 +1192,7 @@ function bundleAnimations(
       to: tabs[1] as string,
       durationMs,
       ...(easing ? { easing } : {}),
-      source: "transition capturada do botao da aba",
+      source,
     },
   ];
 }
@@ -1470,6 +1517,7 @@ function bundleNodes(
 export function siteInputFromBundle(
   bundle: CaptureBundle,
   route?: string,
+  cssSources: BundleCssSource[] = [],
 ): BundleSiteInput {
   const targetRoute = route ?? bundle.screens[0]?.route;
   const screens = bundle.screens.filter(
@@ -1536,7 +1584,7 @@ export function siteInputFromBundle(
       tokens,
       strings,
       components: bundleComponents(bundle, screens),
-      animations: bundleAnimations(screens, limitations),
+      animations: bundleAnimations(screens, limitations, cssSources),
       nodes: bundleNodes(screens, tokens, keysByPath, limitations),
     },
     limitations,

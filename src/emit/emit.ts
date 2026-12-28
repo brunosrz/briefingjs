@@ -56,7 +56,6 @@ import {
   type RunMetadata,
 } from "../vtypes/index.js";
 import { collectAssets } from "./assets.js";
-import { generateFig } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
 import {
   buildFigNodeMap,
@@ -65,6 +64,7 @@ import {
   type FigNodeMap,
   figNodesOf,
 } from "./fig-nodes.js";
+import { generateBundleFig } from "./plan-fig.js";
 import { generateProof } from "./proof.js";
 import { generateReport, generateReportPdf } from "./report.js";
 
@@ -868,7 +868,24 @@ export async function emitAll(
     write("theme.json", `${JSON.stringify(theme, null, 2)}\n`);
     const prova = generateProof(captureBundle);
     write("proof.txt", prova);
-    const figBytes = generateFig(captureBundle);
+    // Emissor unificado ponta a ponta: producao emite o mesmo
+    // caminho fiel componentes-primeiro (pagina unica, variantes,
+    // locale, reactions). Gate reprovado nao emite byte nem cai
+    // pro emissor antigo de telas por combinacao.
+    const unified = generateBundleFig(captureBundle, undefined, {
+      cssSources:
+        typeof opts.cssSources === "string"
+          ? [{ css: opts.cssSources }]
+          : (opts.cssSources ?? []),
+    });
+    if (!unified.ok || !unified.bytes) {
+      throw new Error(
+        `emissao briefingjs recusada pelos gates do plano: ${unified.failures
+          .map((failure) => `${failure.gate} (${failure.message})`)
+          .join("; ")}`,
+      );
+    }
+    const figBytes = unified.bytes;
     const figStrings = await decodeFigStrings(figBytes).catch(
       () => [] as string[],
     );
@@ -947,6 +964,7 @@ export async function emitAll(
       ...(opts.assets ?? []),
     ];
     const limitations = [
+      ...unified.limitations,
       ...(opts.limitations ?? []),
       ...(Array.isArray(captureBundle.warnings)
         ? captureBundle.warnings.filter(

@@ -6785,10 +6785,21 @@ export interface SinglePageFig {
   components: string[];
 }
 
-export function generateSinglePageFig(
+/** Mensagem fiel da pagina unica antes de virar bytes: o emissor
+ * unificado (plan-fig) funde a mecanica do plano (variantes,
+ * locale, reactions) nesta mesma mensagem — um caminho so. */
+export interface SinglePageMessage {
+  message: FigMessage;
+  images: Map<string, Uint8Array> | undefined;
+  limitations: string[];
+  frames: string[];
+  components: string[];
+}
+
+export function singlePageMessage(
   rawBundle: CaptureBundle,
   route?: string,
-): SinglePageFig {
+): SinglePageMessage {
   const limitations: string[] = [];
   const targetRoute = route ?? rawBundle.screens[0]?.route;
   const plain = rawBundle.screens.filter(
@@ -7013,21 +7024,52 @@ export function generateSinglePageFig(
     labelX += size.x + gap;
   }
 
+  // Tema clicavel na pagina unica: mode explicito ancorado em todo
+  // no (variableModeBySetMap) vence a action set-variable-mode e
+  // mata o clique (doc oficial Figma). A pagina unica nasce no
+  // tema em que o site abre (escuro): Escuro vira o primeiro mode
+  // da colecao (o inicial no Auto) e nenhuma ancora sobra — o
+  // clique troca pra Claro e alcanca todo paint ligado.
+  const themeSet = nodes.find((node) => node.type === "VARIABLE_SET");
+  if (themeSet && Array.isArray(themeSet.variableSetModes)) {
+    const modes = themeSet.variableSetModes as FigNodeChange[];
+    modes.sort((a, b) =>
+      String(a.name) === "Escuro" ? -1 : String(b.name) === "Escuro" ? 1 : 0,
+    );
+    modes.forEach((mode, index) => {
+      mode.sortPosition = siblingPosition(index);
+    });
+  }
+  for (const node of nodes) delete node.variableModeBySetMap;
   limitations.push(
-    "frames iniciais dark/pt-BR com conteudo capturado; tema/idioma clicando e variantes do Playground com Smart Animate seguem prova separada (plano Starter sem variable modes em prototipo, binding de locale e component set de variantes pendentes)",
+    "frames iniciais dark/pt-BR com conteudo capturado; tema por mode sem ancora (Escuro inicial) e mecanica de variantes/locale fundida pelo emissor unificado; clique no Figma real segue prova separada (plano Starter sem variable modes em prototipo)",
   );
+  return {
+    message: message as FigMessage,
+    images: lastContext?.images,
+    limitations,
+    frames: frameNames,
+    components: symbols.map((symbol) => String(symbol.name)),
+  };
+}
+
+export function generateSinglePageFig(
+  rawBundle: CaptureBundle,
+  route?: string,
+): SinglePageFig {
+  const single = singlePageMessage(rawBundle, route);
   return {
     bytes: writeFig(
       FIG_SCHEMA,
       "Message",
-      message as FigMessage,
+      single.message,
       101,
-      lastContext?.images,
+      single.images,
       "briefingjs",
     ),
-    limitations,
-    frames: frameNames,
-    components: symbols.map((symbol) => String(symbol.name)),
+    limitations: single.limitations,
+    frames: single.frames,
+    components: single.components,
   };
 }
 

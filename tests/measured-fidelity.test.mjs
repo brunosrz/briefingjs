@@ -600,16 +600,20 @@ describe("modelo dark do componente", () => {
     walk(symbol);
     const circle = descendants.find((e) => e.name === "circle");
     expect(circle.fillPaints[0].color.r).toBeGreaterThan(0.9);
-    // Heranca de mode nao e honrada na importacao: simbolo sem
-    // ancora resolve no primeiro mode (Claro) e o sol escuro
-    // sumia na caixinha do header pc, mesmo com a instancia
-    // ancorada no Escuro. Simbolo e descendentes ancoram no
-    // tema do modelo, igual aos nos inline da tela.
+    // Pagina unica clicavel: ancora explicita de mode vence a
+    // action set-variable-mode, entao nenhum no ancora. O sol
+    // nao some porque Escuro e o primeiro mode da colecao Theme
+    // (inicial no Auto, site abre escuro) e o modelo do simbolo
+    // nasce da tela escura com paint claro.
     for (const entry of descendants) {
-      const entries = entry.variableModeBySetMap?.entries ?? [];
-      expect(entries.length).toBe(1);
-      // Mode Escuro = segundo mode da colecao Theme (2:2).
-      expect(entries[0].variableModeID.localID).toBe(2);
+      expect(entry.variableModeBySetMap).toBeUndefined();
     }
+    const theme = nodes.find(
+      (e) => e.type === "VARIABLE_SET" && e.name === "Theme",
+    );
+    expect(theme.variableSetModes.map((mode) => mode.name)).toEqual([
+      "Escuro",
+      "Claro",
+    ]);
   });
 });

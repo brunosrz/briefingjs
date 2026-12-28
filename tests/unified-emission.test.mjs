@@ -1,0 +1,321 @@
+// Emissao unificada (Bruno, 2026-12-28): um caminho so emitido
+// pela producao. O .fig fiel da pagina unica carrega a mecanica do
+// plano no mesmo arquivo: Playground como component set com
+// variante por aba e Smart Animate com timing do CSS, colecao
+// locale com binding de texto, tema por mode sem ancora explicita
+// (ancora vence a action set-variable-mode) e reactions nos
+// botoes reais de tema/idioma. emitAll (CLI/build) emite esse
+// mesmo caminho, nunca o emissor antigo de 35 telas.
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+function node(tag, extra = {}) {
+  return { tag, classes: [], styles: {}, children: [], ...extra };
+}
+function rect(x, y, width, height) {
+  return { x, y, width, height };
+}
+
+const TABS = ["editor", "terminal", "grafo"];
+
+function screen(sizeName, width, themeName, language) {
+  const dark = themeName === "dark";
+  const page = dark ? "rgb(17, 17, 19)" : "rgb(250, 250, 250)";
+  const text = dark ? "rgb(250, 250, 250)" : "rgb(24, 24, 27)";
+  return {
+    route: "/",
+    title: "briefingjs",
+    size: { name: sizeName, width, height: 900 },
+    themeName,
+    language,
+    root: node("body", {
+      rect: rect(0, 0, width, 1600),
+      styles: { "background-color": page, color: text, display: "block" },
+      children: [
+        node("header", {
+          classes: ["topo"],
+          rect: rect(0, 0, width, 64),
+          styles: { display: "flex", color: text },
+          children: [
+            node("button", {
+              id: "botao-tema",
+              classes: ["seletor-idioma"],
+              text: "tema",
+              rect: rect(width - 160, 16, 32, 32),
+              styles: { display: "block", color: text },
+            }),
+            node("button", {
+              id: "seletor-idioma",
+              classes: ["seletor-idioma"],
+              rect: rect(width - 120, 16, 80, 32),
+              styles: { display: "flex", color: text },
+              children: [
+                node("span", {
+                  id: "idioma-pt",
+                  text: "PT",
+                  rect: rect(width - 116, 20, 24, 20),
+                  styles: { display: "block", color: text },
+                }),
+                node("span", {
+                  id: "idioma-en",
+                  text: "EN",
+                  rect: rect(width - 84, 20, 24, 20),
+                  styles: { display: "block", color: text },
+                }),
+              ],
+            }),
+          ],
+        }),
+        node("main", {
+          rect: rect(0, 64, width, 1536),
+          styles: { display: "block", color: text },
+          children: [
+            node("h1", {
+              text: language === "en" ? "Useful software." : "Software util.",
+              rect: rect(32, 96, 480, 72),
+              styles: {
+                display: "block",
+                color: text,
+                "font-size": "48px",
+                overflow: "visible",
+              },
+            }),
+            node("section", {
+              id: "playground",
+              classes: ["secao", "playground"],
+              rect: rect(32, 240, width - 64, 560),
+              styles: { display: "block", color: text },
+              children: [
+                node("div", {
+                  classes: ["tabs"],
+                  attributes: { role: "tablist" },
+                  rect: rect(32, 240, 320, 40),
+                  styles: { display: "flex", color: text },
+                  children: TABS.map((tab, index) =>
+                    node("button", {
+                      attributes: { role: "tab", "data-aba": tab },
+                      text: tab,
+                      rect: rect(32 + index * 104, 240, 96, 36),
+                      styles: {
+                        display: "block",
+                        color: text,
+                        "transition-duration": "0s",
+                        "transition-timing-function": "ease",
+                      },
+                    }),
+                  ),
+                }),
+                ...TABS.map((tab, index) =>
+                  node("div", {
+                    classes: ["tab-painel", "pg-janela"],
+                    ...(index > 0 ? { hidden: true } : {}),
+                    rect: rect(32, 292, width - 64, 420),
+                    styles: {
+                      display: index > 0 ? "none" : "block",
+                      color: text,
+                    },
+                    children: [
+                      node("p", {
+                        text: `painel ${tab}`,
+                        rect: rect(48, 308, 240, 24),
+                        styles: { display: "block", color: text },
+                      }),
+                    ],
+                  }),
+                ),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  };
+}
+
+function bundleFixture() {
+  const screens = [];
+  for (const [size, width] of [
+    ["mobile", 390],
+    ["tablet", 834],
+    ["wide", 1440],
+  ]) {
+    for (const theme of ["light", "dark"]) {
+      for (const language of ["pt-BR", "en"]) {
+        screens.push(screen(size, width, theme, language));
+      }
+    }
+  }
+  return {
+    version: 1,
+    generatedAt: "2026-12-28T00:00:00.000Z",
+    captureMode: "browser",
+    project: {
+      folder: "labs/html",
+      name: "briefingjs",
+      framework: "html",
+      packageManager: null,
+      devScript: null,
+    },
+    theme: {
+      light: { "--page": "#fafafa", "--text": "#18181b" },
+      dark: { "--page": "#111113", "--text": "#fafafa" },
+      libraryVars: [],
+    },
+    components: [],
+    library: [],
+    screens,
+    analysis: {
+      meta: {},
+      resources: [],
+      css: {
+        sheets: 1,
+        rules: 10,
+        hoverRules: 0,
+        reducedMotion: false,
+        breakpoints: [640],
+        animations: [],
+      },
+    },
+    warnings: [],
+  };
+}
+
+async function unifiedFig() {
+  const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+  // Captura com reduced-motion zera a transition; o timing vem
+  // da analise do CSS do codigo (.playground .tabs button).
+  const result = generateBundleFig(bundleFixture(), undefined, {
+    cssSources: [
+      {
+        path: "css/playground.css",
+        css: ".playground .tabs button { transition: background 0.18s ease, color 0.18s ease; } @media (prefers-reduced-motion: reduce) { .playground .tabs button { transition: none; } }",
+      },
+    ],
+  });
+  expect(result.failures).toEqual([]);
+  expect(result.ok).toBe(true);
+  const { readFig } = await import("../src/emit/fig-file.ts");
+  return readFig(result.bytes, "Message").mensagem.nodeChanges;
+}
+
+describe("emissao unificada fiel + mecanica num caminho so", () => {
+  test("Playground fiel vira component set, variante por aba, painel certo visivel", async () => {
+    const nodes = await unifiedFig();
+    const pages = nodes.filter((n) => n.type === "CANVAS" && !n.internalOnly);
+    expect(pages).toHaveLength(1);
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    expect(set).toBeDefined();
+    expect(set.componentPropDefs[0].name).toBe("tab");
+    expect(set.stateGroupPropertyValueOrders[0].values).toEqual(TABS);
+    const variants = nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    );
+    expect(variants.map((v) => v.name).sort()).toEqual(
+      TABS.map((tab) => `tab=${tab}`).sort(),
+    );
+    // Conteudo fiel dentro da variante: painel da aba visivel,
+    // os outros ocultos, texto real do painel presente.
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const childrenOf = (parent) =>
+      nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
+      );
+    for (const variant of variants) {
+      const tab = variant.name.slice("tab=".length);
+      const panels = childrenOf(variant).filter((n) =>
+        String(n.name).includes("tab-painel"),
+      );
+      expect(panels).toHaveLength(TABS.length);
+      const visible = panels.filter((panel) => panel.visible !== false);
+      expect(visible).toHaveLength(1);
+      const texts = childrenOf(visible[0]).map((n) => n.textData?.characters);
+      expect(texts).toContain(`painel ${tab}`);
+    }
+  });
+
+  test("aba troca variante com Smart Animate no timing do CSS", async () => {
+    const nodes = await unifiedFig();
+    const actions = nodes
+      .flatMap((n) => n.prototypeInteractions ?? [])
+      .flatMap((interaction) => interaction.actions);
+    const smart = actions.filter(
+      (action) => action.transitionType === "SMART_ANIMATE",
+    );
+    // Grafo completo: cada variante troca pras outras duas.
+    expect(smart.length).toBe(TABS.length * (TABS.length - 1));
+    for (const action of smart) {
+      expect(action.navigationType).toBe("SWAP_STATE");
+      expect(action.transitionDuration).toBeCloseTo(0.18, 5);
+    }
+  });
+
+  test("tema sem ancora, Escuro inicial, reaction nos botoes reais", async () => {
+    const nodes = await unifiedFig();
+    for (const entry of nodes)
+      expect(entry.variableModeBySetMap).toBeUndefined();
+    const theme = nodes.find(
+      (n) => n.type === "VARIABLE_SET" && n.name === "Theme",
+    );
+    expect(theme.variableSetModes.map((mode) => mode.name)).toEqual([
+      "Escuro",
+      "Claro",
+    ]);
+    const modeActions = nodes
+      .flatMap((n) =>
+        (n.prototypeInteractions ?? []).flatMap((interaction) =>
+          interaction.actions.map((action) => ({ node: n, action })),
+        ),
+      )
+      .filter(({ action }) => action.connectionType === "SET_VARIABLE_MODE");
+    const targets = modeActions.map(({ node: entry }) => entry.name);
+    expect(targets.some((name) => name.includes("botao-tema"))).toBe(true);
+    expect(targets.some((name) => name.includes("idioma-pt"))).toBe(true);
+    expect(targets.some((name) => name.includes("idioma-en"))).toBe(true);
+  });
+
+  test("locale vira colecao com binding no texto fiel", async () => {
+    const nodes = await unifiedFig();
+    const locale = nodes.find(
+      (n) => n.type === "VARIABLE_SET" && n.name === "locale",
+    );
+    expect(locale).toBeDefined();
+    expect(locale.variableSetModes.map((mode) => mode.name)).toEqual([
+      "pt-BR",
+      "en",
+    ]);
+    const bound = nodes.filter(
+      (n) =>
+        n.type === "TEXT" &&
+        n.textData?.characters === "Software util." &&
+        n.variableConsumptionMap?.entries?.length,
+    );
+    expect(bound.length).toBeGreaterThan(0);
+  });
+
+  test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
+    const { emitAll } = await import("../src/emit/emit.ts");
+    const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");
+    const result = await emitAll(bundleFixture(), null, null, outDir, {});
+    expect(result.files).toContain("briefingjs.fig");
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(
+      readFileSync(join(outDir, "briefingjs.fig")),
+      "Message",
+    ).mensagem.nodeChanges;
+    const pages = nodes.filter((n) => n.type === "CANVAS" && !n.internalOnly);
+    expect(pages).toHaveLength(1);
+    const frames = nodes.filter(
+      (n) =>
+        n.type === "FRAME" &&
+        n.parentIndex?.guid.localID === pages[0].guid.localID &&
+        / (mobile|tablet|pc)$/.test(String(n.name)),
+    );
+    expect(frames).toHaveLength(3);
+    expect(nodes.some((n) => n.isStateGroup && n.name === "Playground")).toBe(
+      true,
+    );
+  });
+});

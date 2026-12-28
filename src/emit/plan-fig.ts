@@ -13,6 +13,7 @@
 
 import { parseColor } from "../core/colors.js";
 import {
+  type BundleCssSource,
   planGeneration,
   siteInputFromBundle,
   validateGenerationPlan,
@@ -30,7 +31,7 @@ import type {
   FigNodeChange,
   FigTransform,
 } from "../vtypes/fig.js";
-import { FIG_SCHEMA, generateSinglePageFig } from "./fig-bundle.js";
+import { FIG_SCHEMA, singlePageMessage } from "./fig-bundle.js";
 import { writeFig } from "./fig-file.js";
 
 type Guid = FigGuidParts;
@@ -1209,6 +1210,435 @@ export function generatePlanFig(plan: GenerationPlan): Uint8Array {
   );
 }
 
+// ------------------------------------------------------------------
+// Emissor unificado: a mecanica do plano (variantes, locale,
+// reactions) fundida na mensagem FIEL da pagina unica — um caminho
+// so, sem desenho sintetico paralelo. O simbolo Playground real
+// vira component set clonando a propria subarvore fiel por aba
+// (painel da aba visivel, os outros ocultos), o locale do plano
+// vira colecao com binding nos textos fieis e os botoes reais de
+// tema/idioma recebem a action set-variable-mode.
+// ------------------------------------------------------------------
+
+type NodeRecord = FigNodeChange & { [key: string]: unknown };
+
+function guidKeyOf(guid: Guid): string {
+  return `${guid.sessionID}:${guid.localID}`;
+}
+
+function mergePlanMechanics(
+  message: { nodeChanges?: FigNodeChange[] },
+  plan: GenerationPlan,
+): string[] {
+  const limitations: string[] = [];
+  const nodes = (message.nodeChanges ?? []) as NodeRecord[];
+  let nextLocal =
+    Math.max(0, ...nodes.map((node) => (node.guid as Guid).localID ?? 0)) + 1;
+  let nextModeLocal =
+    Math.max(
+      2,
+      ...nodes.flatMap((node) =>
+        Array.isArray(node.variableSetModes)
+          ? (node.variableSetModes as NodeRecord[]).map(
+              (mode) => (mode.id as Guid).localID ?? 0,
+            )
+          : [],
+      ),
+    ) + 1;
+  const alloc = (): Guid => guid(1, nextLocal++);
+  const childrenOf = (parent: NodeRecord): NodeRecord[] =>
+    nodes.filter(
+      (node) =>
+        node.parentIndex !== undefined &&
+        guidKeyOf((node.parentIndex as NodeRecord).guid as Guid) ===
+          guidKeyOf(parent.guid as Guid),
+    );
+  const subtreeOf = (root: NodeRecord): NodeRecord[] => {
+    const out: NodeRecord[] = [];
+    const walk = (node: NodeRecord): void => {
+      out.push(node);
+      for (const child of childrenOf(node)) walk(child);
+    };
+    walk(root);
+    return out;
+  };
+
+  // --- Locale: colecao do plano + binding no texto fiel ---
+  const localeCollection = plan.variables.find(
+    (collection) => collection.name === "locale",
+  );
+  const internal = nodes.find(
+    (node) => node.type === "CANVAS" && node.internalOnly,
+  );
+  let localeSetGuid: Guid | null = null;
+  const localeModeGuids = new Map<string, Guid>();
+  if (localeCollection && internal && localeCollection.modes.length > 1) {
+    localeSetGuid = alloc();
+    for (const mode of localeCollection.modes)
+      localeModeGuids.set(mode, guid(2, nextModeLocal++));
+    nodes.push({
+      guid: localeSetGuid,
+      phase: "CREATED",
+      parentIndex: {
+        guid: internal.guid as Guid,
+        position: position(10000),
+      },
+      type: "VARIABLE_SET",
+      name: "locale",
+      sortPosition: position(1),
+      variableSetModes: localeCollection.modes.map((mode, index) => ({
+        id: localeModeGuids.get(mode) as Guid,
+        name: mode,
+        sortPosition: position(index),
+      })),
+    });
+    const baseMode = localeCollection.modes[0] as string;
+    const variableByBaseText = new Map<string, Guid | null>();
+    localeCollection.variables.forEach((variable, index) => {
+      const variableGuid = alloc();
+      nodes.push({
+        guid: variableGuid,
+        phase: "CREATED",
+        parentIndex: {
+          guid: internal.guid as Guid,
+          position: position(10001 + index),
+        },
+        type: "VARIABLE",
+        name: variable.name,
+        sortPosition: position(index),
+        variableSetID: { guid: localeSetGuid as Guid },
+        variableResolvedType: "STRING",
+        variableDataValues: {
+          entries: localeCollection.modes.map((mode) => ({
+            modeID: localeModeGuids.get(mode) as Guid,
+            variableData: {
+              value: {
+                textValue:
+                  variable.values[mode] ?? variable.values[baseMode] ?? "",
+              },
+              dataType: "STRING",
+              resolvedDataType: "STRING",
+            },
+          })),
+        },
+        variableScopes: ["TEXT_CONTENT"],
+      });
+      const baseText = variable.values[baseMode];
+      if (baseText) {
+        // Mesmo texto base traduzindo pra valores diferentes e
+        // ambiguo: nao liga em nenhum, nomeia a limitacao.
+        const existing = variableByBaseText.get(baseText);
+        variableByBaseText.set(
+          baseText,
+          existing === undefined ? variableGuid : null,
+        );
+      }
+    });
+    let bound = 0;
+    for (const node of nodes) {
+      if (node.type !== "TEXT") continue;
+      if (String(node.name).startsWith("label/")) continue;
+      const characters = (node.textData as NodeRecord | undefined)?.characters;
+      if (typeof characters !== "string") continue;
+      const variableGuid = variableByBaseText.get(characters);
+      if (!variableGuid) continue;
+      node.variableConsumptionMap = {
+        entries: [
+          {
+            nodeField: 0,
+            variableField: "TEXT_DATA",
+            variableData: {
+              value: { alias: { guid: variableGuid } },
+              dataType: "ALIAS",
+              resolvedDataType: "STRING",
+            },
+          },
+        ],
+      };
+      bound++;
+    }
+    limitations.push(
+      `locale: colecao ${localeCollection.modes.join("/")} com ${localeCollection.variables.length} variaveis e binding em ${bound} textos fieis por texto base exato; texto sem par exato segue literal`,
+    );
+  }
+
+  // --- Playground fiel -> component set com variante por aba ---
+  const playground = plan.components.find(
+    (component) => component.name === "Playground",
+  );
+  const symbol = nodes.find(
+    (node) => node.type === "SYMBOL" && node.name === "Playground",
+  );
+  const variantNames =
+    playground?.variants.map((variant) => variant.name) ?? [];
+  if (symbol && variantNames.length > 1) {
+    const directChildren = childrenOf(symbol);
+    const panels = directChildren.filter((node) =>
+      String(node.name).includes("tab-painel"),
+    );
+    const tabsBar = directChildren.find((node) =>
+      String(node.name).includes(".tabs"),
+    );
+    if (panels.length !== variantNames.length || !tabsBar) {
+      limitations.push(
+        `Playground sem component set: ${panels.length} paineis fieis pra ${variantNames.length} variantes do plano (ou sem barra de abas) — nao invento variante sem painel real`,
+      );
+    } else {
+      const symbolSize = symbol.size as { x: number; y: number };
+      const symbolTransform = symbol.transform as FigTransform;
+      const propDefId = alloc();
+      const groupHeight = variantNames.length * (symbolSize.y + 40) + 40;
+      const group: NodeRecord = {
+        ...JSON.parse(JSON.stringify(symbol)),
+        guid: alloc(),
+        type: "FRAME",
+        name: "Playground",
+        size: { x: symbolSize.x + 40, y: groupHeight },
+        isStateGroup: true,
+        componentPropDefs: [
+          {
+            id: propDefId,
+            name: "tab",
+            type: "VARIANT",
+            sortPosition: position(0),
+            initialValue: {
+              textValue: { characters: variantNames[0] as string },
+            },
+          },
+        ],
+        stateGroupPropertyValueOrders: [
+          { property: "tab", values: [...variantNames] },
+        ],
+      };
+      delete group.isSymbolPublishable;
+      delete group.isPublishable;
+      nodes.push(group);
+      // Empurra o que estava abaixo do simbolo na pagina: o set
+      // empilhado e mais alto que o simbolo unico.
+      const extraHeight = groupHeight - symbolSize.y;
+      const canvasGuid = (symbol.parentIndex as NodeRecord).guid as Guid;
+      for (const node of nodes) {
+        if (node === group || node === symbol) continue;
+        const parent = node.parentIndex as NodeRecord | undefined;
+        if (!parent || guidKeyOf(parent.guid as Guid) !== guidKeyOf(canvasGuid))
+          continue;
+        const transform = node.transform as FigTransform | undefined;
+        if (transform && transform.m12 > symbolTransform.m12)
+          transform.m12 += extraHeight;
+      }
+
+      const originalSubtree = subtreeOf(symbol);
+      const visiblePanel = panels.find((panel) => panel.visible !== false);
+      const visiblePattern = visiblePanel
+        ? subtreeOf(visiblePanel).map((node) => node.visible !== false)
+        : [];
+      const variantSymbols: NodeRecord[] = [];
+
+      variantNames.forEach((variantName, variantIndex) => {
+        let variantSymbol: NodeRecord;
+        let variantPanels: NodeRecord[];
+        let variantTabsBar: NodeRecord;
+        if (variantIndex === 0) {
+          variantSymbol = symbol;
+          variantPanels = panels;
+          variantTabsBar = tabsBar;
+        } else {
+          const remap = new Map<string, Guid>();
+          const clones = originalSubtree.map((node) => {
+            const clone = JSON.parse(JSON.stringify(node)) as NodeRecord;
+            const newGuid = alloc();
+            remap.set(guidKeyOf(node.guid as Guid), newGuid);
+            clone.guid = newGuid;
+            return clone;
+          });
+          clones.forEach((clone, index) => {
+            const original = originalSubtree[index] as NodeRecord;
+            const parent = original.parentIndex as NodeRecord | undefined;
+            if (parent) {
+              const mapped = remap.get(guidKeyOf(parent.guid as Guid));
+              clone.parentIndex = {
+                guid: mapped ?? (parent.guid as Guid),
+                position: parent.position as string,
+              };
+            }
+          });
+          nodes.push(...clones);
+          variantSymbol = clones[0] as NodeRecord;
+          const cloneChildren = clones.filter(
+            (clone) =>
+              clone.parentIndex !== undefined &&
+              guidKeyOf((clone.parentIndex as NodeRecord).guid as Guid) ===
+                guidKeyOf(variantSymbol.guid as Guid),
+          );
+          variantPanels = cloneChildren.filter((node) =>
+            String(node.name).includes("tab-painel"),
+          );
+          variantTabsBar = cloneChildren.find((node) =>
+            String(node.name).includes(".tabs"),
+          ) as NodeRecord;
+        }
+        variantSymbol.parentIndex = {
+          guid: group.guid as Guid,
+          position: position(variantIndex),
+        };
+        variantSymbol.name = `tab=${variantName}`;
+        variantSymbol.transform = translation(
+          20,
+          20 + variantIndex * (symbolSize.y + 40),
+        );
+        variantSymbol.variantPropSpecs = [{ propDefId, value: variantName }];
+        variantSymbols.push(variantSymbol);
+
+        // Painel da aba visivel com a geometria do painel modelo;
+        // os outros ocultos. Descendentes do painel mostrado
+        // herdam o padrao de visibilidade do painel modelo.
+        variantPanels.forEach((panel, panelIndex) => {
+          const shown = panelIndex === variantIndex;
+          panel.visible = shown;
+          if (shown && visiblePanel && panel !== visiblePanel) {
+            const ownSize = panel.size as { x: number; y: number };
+            const modelSize = visiblePanel.size as { x: number; y: number };
+            panel.size = {
+              x: modelSize.x,
+              y: Math.max(ownSize.y, modelSize.y),
+            };
+            panel.transform = JSON.parse(
+              JSON.stringify(visiblePanel.transform),
+            );
+            const descendants = subtreeOf(panel);
+            descendants.forEach((descendant, index) => {
+              descendant.visible =
+                visiblePattern[index] ?? descendant.visible !== false;
+            });
+            panel.visible = true;
+          }
+        });
+        void variantTabsBar;
+      });
+
+      // Reactions nas abas reais de cada variante: Smart Animate
+      // com duracao/easing da interacao do plano (timing do CSS).
+      variantNames.forEach((fromName, fromIndex) => {
+        const variantSymbol = variantSymbols[fromIndex] as NodeRecord;
+        const bar = childrenOf(variantSymbol).find((node) =>
+          String(node.name).includes(".tabs"),
+        );
+        if (!bar) return;
+        // Botao de aba nasce FRAME quando tem filho e TEXT quando
+        // e so rotulo: os dois sao clicaveis, na ordem da barra.
+        const buttons = childrenOf(bar).filter(
+          (node) => node.type === "FRAME" || node.type === "TEXT",
+        );
+        buttons.forEach((button, buttonIndex) => {
+          const toName = variantNames[buttonIndex];
+          if (!toName || toName === fromName) return;
+          const interaction = plan.interactions.find(
+            (
+              entry,
+            ): entry is Extract<Interaction, { type: "change-variant" }> =>
+              entry.type === "change-variant" &&
+              entry.from === fromName &&
+              entry.to === toName,
+          );
+          if (!interaction || interaction.durationMs === undefined) return;
+          const easingFunction = easingFunctionOf(interaction.easing);
+          button.prototypeInteractions = [
+            {
+              id: alloc(),
+              event: { interactionType: "ON_CLICK" },
+              actions: [
+                {
+                  connectionType: "INTERNAL_NODE",
+                  navigationType: "SWAP_STATE",
+                  transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
+                  transitionType: "SMART_ANIMATE",
+                  transitionShouldSmartAnimate: true,
+                  transitionDuration: interaction.durationMs / 1000,
+                  easingType: easingTypeOf(interaction.easing),
+                  ...(easingFunction ? { easingFunction } : {}),
+                },
+              ],
+            },
+          ];
+        });
+      });
+
+      // Instancias existentes apontam pra variante inicial com
+      // assignment da propriedade tab.
+      for (const node of nodes) {
+        if (node.type !== "INSTANCE") continue;
+        const symbolData = node.symbolData as NodeRecord | undefined;
+        const target = symbolData?.symbolID as Guid | undefined;
+        if (!target || guidKeyOf(target) !== guidKeyOf(symbol.guid as Guid))
+          continue;
+        node.componentPropAssignments = [
+          {
+            defID: propDefId,
+            value: { textValue: { characters: variantNames[0] as string } },
+          },
+        ];
+      }
+      limitations.push(
+        `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba; geometria interna de painel oculto capturado pode ficar mais estreita que o painel modelo`,
+      );
+    }
+  }
+
+  // --- Reactions nos botoes reais de tema/idioma ---
+  const themeSet = nodes.find(
+    (node) => node.type === "VARIABLE_SET" && node.name === "Theme",
+  );
+  const themeModes = Array.isArray(themeSet?.variableSetModes)
+    ? (themeSet.variableSetModes as NodeRecord[])
+    : [];
+  const lightMode = themeModes.find((mode) => mode.name === "Claro");
+  const setModeReaction = (setGuid: Guid, modeGuid: Guid): NodeRecord => ({
+    id: alloc(),
+    event: { interactionType: "ON_CLICK" },
+    actions: [
+      {
+        connectionType: "SET_VARIABLE_MODE",
+        targetVariableSetID: { guid: setGuid },
+        targetVariableModeID: modeGuid,
+      },
+    ],
+  });
+  let themeReactions = 0;
+  let localeReactions = 0;
+  for (const node of nodes) {
+    const name = String(node.name);
+    if (themeSet && lightMode && name.includes("botao-tema")) {
+      node.prototypeInteractions = [
+        setModeReaction(themeSet.guid as Guid, lightMode.id as Guid),
+      ];
+      themeReactions++;
+    }
+    if (localeSetGuid && name.includes("idioma-pt")) {
+      const mode = localeModeGuids.get("pt-BR");
+      if (mode) {
+        node.prototypeInteractions = [setModeReaction(localeSetGuid, mode)];
+        localeReactions++;
+      }
+    }
+    if (localeSetGuid && name.includes("idioma-en")) {
+      const mode = localeModeGuids.get("en");
+      if (mode) {
+        node.prototypeInteractions = [setModeReaction(localeSetGuid, mode)];
+        localeReactions++;
+      }
+    }
+  }
+  if (themeReactions > 0)
+    limitations.push(
+      `tema: ${themeReactions} botao(oes) real(is) com set-variable-mode pra Claro (site abre Escuro); voltar pra Escuro pelo mesmo botao exige toggle condicional, pendente nomeado`,
+    );
+  if (localeReactions > 0)
+    limitations.push(
+      `idioma: ${localeReactions} controle(s) real(is) PT/EN com set-variable-mode da colecao locale`,
+    );
+  return limitations;
+}
+
 /**
  * Caminho ponta a ponta que o build usa: bundle da captura antiga
  * -> eixos separados -> plano componentes-primeiro -> bytes do
@@ -1218,8 +1648,13 @@ export function generatePlanFig(plan: GenerationPlan): Uint8Array {
 export function generateBundleFig(
   bundle: CaptureBundle,
   route?: string,
+  options: { cssSources?: BundleCssSource[] } = {},
 ): BundleFigResult {
-  const { site, limitations } = siteInputFromBundle(bundle, route);
+  const { site, limitations } = siteInputFromBundle(
+    bundle,
+    route,
+    options.cssSources ?? [],
+  );
   const plan = planGeneration(site);
   const verdict = validateGenerationPlan(plan);
   // Timing de aba sem prova no bundle e limitacao nomeada, nao
@@ -1234,14 +1669,22 @@ export function generateBundleFig(
   if (failures.length > 0) {
     return { ok: false, limitations, failures };
   }
-  // Emissao REAL do conteudo capturado na pagina unica, nao o
-  // desenho sintetico do plano: o print do Figma tem que mostrar o
-  // mesmo site da URL original.
-  const real = generateSinglePageFig(bundle, route);
+  // Emissor UNIFICADO: conteudo fiel da pagina unica com a
+  // mecanica do plano fundida na mesma mensagem (variantes do
+  // Playground, locale, reactions). Nao ha segundo desenho.
+  const real = singlePageMessage(bundle, route);
+  const mechanics = mergePlanMechanics(real.message, plan);
   return {
     ok: true,
-    bytes: real.bytes,
-    limitations: [...limitations, ...real.limitations],
+    bytes: writeFig(
+      FIG_SCHEMA,
+      "Message",
+      real.message,
+      101,
+      real.images,
+      "briefingjs",
+    ),
+    limitations: [...limitations, ...real.limitations, ...mechanics],
     failures: [],
   };
 }

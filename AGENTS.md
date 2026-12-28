@@ -20,10 +20,15 @@ dentro da página única. Nomes de pastas/arquivos do export só
 em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
 
 Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
-checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
-pelo modelo antigo (tela por combinação, as 35 telas), aposentado
-como modelo, e a refatoração entra em um único PR no topo da stack,
-commit a commit em TDD. A suíte de testes do modelo antigo foi
+checks dela na issue #4 seguem **em aberto** até prova no Figma
+real. A produção (`emitAll`) emite pelo caminho unificado
+(`generateBundleFig`): página única fiel com a mecânica do plano
+fundida na mesma mensagem — Playground como component set com
+variante por aba e Smart Animate no timing do CSS, locale como
+coleção com binding de texto, tema por mode sem âncora explícita
+(Escuro inicial) e reactions nos botões reais de tema/idioma.
+Não há emissor paralelo de tela por combinação no caminho de
+produção; gate do plano reprovado não emite byte. A suíte de testes do modelo antigo foi
 removida nesse primeiro commit; teste novo entra vermelho antes do
 código. Prova de fidelidade continua sendo o Figma real da emissão
 atual, clicando tema, idioma e aba na página única, com veredito de
