@@ -6,6 +6,7 @@
 // (extra no .fig ou expected ausente) é limitação declared, nunca
 // passe disfarçado: o gate só passa com tudo casado e igual.
 
+import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureNode, ImageKind } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
 import {
@@ -73,6 +74,8 @@ export interface FigPathGeometry {
   commandsBlob: number | null;
   valid: boolean;
   commandCount: number;
+  /** Move commands: subpath count (dots of a background-pattern). */
+  subpaths: number;
   bounds: { x: number; y: number; width: number; height: number } | null;
   /** Single axis-aligned rectangle outline (the fallback shape). */
   rectangle: boolean;
@@ -108,6 +111,7 @@ function decodePathGeometry(
     commandsBlob,
     valid: false,
     commandCount: 0,
+    subpaths: 0,
     bounds: null,
     rectangle: false,
   };
@@ -146,6 +150,7 @@ function decodePathGeometry(
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
   base.bounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  base.subpaths = moves;
   base.valid = true;
   // Rectangle fallback: one subpath, straight segments only, the
   // four bounds corners visited in perimeter order.
@@ -425,6 +430,8 @@ interface ExpectedNode {
   effectTypes: string[];
   /** Dash pattern the captured styles promise (empty = solid). */
   dashPattern: number[];
+  /** Dot-grid points the captured styles promise (0 = none). */
+  patternDots: number;
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -829,6 +836,196 @@ function expectedEffectTypes(styles: JsonObject | null): string[] {
   return types;
 }
 
+// Pontos da grade que o estilo capturado promete, na mesma regra
+// do emissor (backgroundPatternOf/patternDotCenters): camada única
+// de radial-gradient com parada visível de raio absoluto pequeno,
+// última transparente, background-size em px e repetição. O gate
+// compara presença/contagem aproximada com o filho sintético
+// background-pattern; teto de 5000 pontos por stride, igual lá.
+const MAX_PATTERN_DOTS = 5000;
+
+function patternStopAlpha(raw: string): number {
+  const color = raw.trim().toLowerCase();
+  if (color === "transparent") return 0;
+  const rgba = color.match(
+    /^(?:rgba|hsla)\(\s*[^,]+,[^,]+,[^,]+,\s*([\d.]+%?)\s*\)$/,
+  );
+  if (rgba?.[1])
+    return rgba[1].endsWith("%")
+      ? Number.parseFloat(rgba[1]) / 100
+      : Number.parseFloat(rgba[1]);
+  const srgb = color.match(/^color\(\s*srgb\s+[^/)]+\/\s*([\d.]+%?)\s*\)$/);
+  if (srgb?.[1])
+    return srgb[1].endsWith("%")
+      ? Number.parseFloat(srgb[1]) / 100
+      : Number.parseFloat(srgb[1]);
+  if (/^color-mix\(/.test(color)) {
+    // color-mix(cor N%, transparent): alfa proporcional a N.
+    const mix = color.match(/([\d.]+)%\s*,\s*transparent\s*\)$/);
+    if (mix?.[1]) return Number.parseFloat(mix[1]) / 100;
+    if (/transparent\s+([\d.]+)%/.test(color)) {
+      const pct = Number.parseFloat(
+        color.match(/transparent\s+([\d.]+)%/)?.[1] ?? "0",
+      );
+      return 1 - pct / 100;
+    }
+    return 0.5;
+  }
+  return 1;
+}
+
+function expectedPatternDots(
+  styles: JsonObject | null,
+  width: number | null,
+  height: number | null,
+): number {
+  if (!styles || !width || !height || width <= 0 || height <= 0) return 0;
+  const image = str(styles["background-image"]);
+  const sizeRaw = str(styles["background-size"]);
+  if (!image || !sizeRaw) return 0;
+  const layers = splitTopLevel(image).filter((layer) => layer.trim());
+  if (layers.length !== 1) return 0;
+  const layer = (layers[0] ?? "").trim();
+  if (!/^radial-gradient\(/i.test(layer)) return 0;
+  const sizeTokens = (splitTopLevel(sizeRaw)[0] ?? "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const stepX = pxToken(sizeTokens[0]);
+  const stepY = sizeTokens[1] === undefined ? stepX : pxToken(sizeTokens[1]);
+  if (!stepX || !stepY || stepX <= 0 || stepY <= 0) return 0;
+  if (width <= stepX && height <= stepY) return 0;
+  const repeat = (
+    splitTopLevel(str(styles["background-repeat"]) ?? "")[0] ?? ""
+  )
+    .trim()
+    .toLowerCase();
+  const repeatX = repeat !== "no-repeat" && repeat !== "repeat-y";
+  const repeatY = repeat !== "no-repeat" && repeat !== "repeat-x";
+  if (!repeatX && !repeatY) return 0;
+
+  const open = layer.indexOf("(");
+  let depth = 1;
+  let cursor = open + 1;
+  while (cursor < layer.length && depth > 0) {
+    if (layer[cursor] === "(") depth++;
+    else if (layer[cursor] === ")") depth--;
+    cursor++;
+  }
+  const parts = splitTopLevel(layer.slice(open + 1, cursor - 1));
+  const head = (parts[0] ?? "").trim().toLowerCase();
+  const hasHead =
+    /^(circle|ellipse|closest|farthest|at\s)/.test(head) || /\bat\s/.test(head);
+  const rawStops = parts.slice(hasHead ? 1 : 0);
+  if (rawStops.length < 2 || rawStops.length > 3) return 0;
+  const stops: { alpha: number; positionPx: number | null }[] = [];
+  for (const rawStop of rawStops) {
+    const match = rawStop
+      .trim()
+      .match(
+        /^([\s\S]+?)(?:\s+(-?[\d.]+)(px|rem|em)(?:\s+-?[\d.]+(?:px|rem|em))?)?$/,
+      );
+    if (!match?.[1]) return 0;
+    stops.push({
+      alpha: patternStopAlpha(match[1]),
+      positionPx:
+        match[2] === undefined
+          ? null
+          : Number(match[2]) * (match[3] === "px" ? 1 : 16),
+    });
+  }
+  const first = stops[0];
+  const last = stops.at(-1);
+  if (!first || !last || first.alpha <= 0 || last.alpha > 0) return 0;
+  const visiblePositions = stops
+    .filter((stop) => stop.alpha > 0 && stop.positionPx !== null)
+    .map((stop) => stop.positionPx as number);
+  const dotRadius = visiblePositions.length
+    ? Math.max(...visiblePositions)
+    : last.positionPx;
+  if (
+    dotRadius === null ||
+    dotRadius <= 0 ||
+    dotRadius > Math.min(stepX, stepY) / 2
+  )
+    return 0;
+
+  let atX = stepX / 2;
+  let atY = stepY / 2;
+  const atMatch = hasHead ? head.match(/\bat\s+([\s\S]+)$/) : null;
+  if (atMatch?.[1]) {
+    const tokens = atMatch[1].trim().split(/\s+/).filter(Boolean);
+    const axis = (token: string | undefined, step: number): number | null => {
+      if (token === undefined || token === "center") return step / 2;
+      if (token === "left" || token === "top") return 0;
+      if (token === "right" || token === "bottom") return step;
+      if (token.endsWith("%")) {
+        const pct = Number.parseFloat(token);
+        return Number.isFinite(pct) ? (step * pct) / 100 : null;
+      }
+      return pxToken(token);
+    };
+    const parsedX = axis(tokens[0], stepX);
+    const parsedY = axis(tokens[1], stepY);
+    if (parsedX === null || parsedY === null) return 0;
+    atX = parsedX;
+    atY = parsedY;
+  }
+  const positionTokens = (
+    splitTopLevel(str(styles["background-position"]) ?? "")[0] ?? ""
+  )
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  const axisOffset = (
+    token: string | undefined,
+    box: number,
+    step: number,
+  ): number | null => {
+    if (token === undefined) return 0;
+    if (token === "left" || token === "top") return 0;
+    if (token === "center") return (box - step) / 2;
+    if (token === "right" || token === "bottom") return box - step;
+    if (token.endsWith("%")) {
+      const pct = Number.parseFloat(token);
+      return Number.isFinite(pct) ? ((box - step) * pct) / 100 : null;
+    }
+    return pxToken(token);
+  };
+  const offsetX = axisOffset(positionTokens[0], width, stepX);
+  const offsetY = axisOffset(
+    positionTokens[1] ?? (positionTokens.length ? "center" : undefined),
+    height,
+    stepY,
+  );
+  if (offsetX === null || offsetY === null) return 0;
+
+  const axisCount = (
+    firstCenter: number,
+    step: number,
+    box: number,
+    repeatAxis: boolean,
+  ): number => {
+    if (!repeatAxis) return 1;
+    const start =
+      firstCenter + Math.ceil((-dotRadius - firstCenter) / step) * step;
+    let count = 0;
+    for (let center = start; center - dotRadius < box; center += step) count++;
+    return count;
+  };
+  let cols = axisCount(offsetX + atX, stepX, width, repeatX);
+  let rows = axisCount(offsetY + atY, stepY, height, repeatY);
+  const total = cols * rows;
+  if (total > MAX_PATTERN_DOTS) {
+    const stride = Math.ceil(Math.sqrt(total / MAX_PATTERN_DOTS));
+    cols = Math.ceil(cols / stride);
+    rows = Math.ceil(rows / stride);
+  }
+  return cols * rows;
+}
+
 function expectedFromTree(
   no: FigNodeChange,
   componentNames: Map<string, string>,
@@ -936,6 +1133,11 @@ function expectedFromTree(
     recognized,
     effectTypes: expectedEffectTypes(styles),
     dashPattern: expectedDashPattern(styles, no.attributes),
+    patternDots: expectedPatternDots(
+      styles,
+      rect.width === null ? null : rect.width * (transform?.scale ?? 1),
+      rect.height === null ? null : rect.height * (transform?.scale ?? 1),
+    ),
   };
 }
 
@@ -1107,6 +1309,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         recognized: null,
         effectTypes: [],
         dashPattern: [],
+        patternDots: 0,
       });
     }
   } else if (entities.length) {
@@ -1175,6 +1378,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         recognized: null,
         effectTypes: [],
         dashPattern: [],
+        patternDots: 0,
       });
     }
   }
@@ -1226,6 +1430,13 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         dashPattern: model
           ? expectedDashPattern(stylesOf(model), model.attributes)
           : [],
+        patternDots: model
+          ? expectedPatternDots(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : 0,
       });
     }
   } else {
@@ -1269,6 +1480,13 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         dashPattern: model
           ? expectedDashPattern(stylesOf(model), model.attributes)
           : [],
+        patternDots: model
+          ? expectedPatternDots(
+              stylesOf(model),
+              rectOf(model).width,
+              rectOf(model).height,
+            )
+          : 0,
       });
     }
   }
@@ -1508,6 +1726,49 @@ export function buildFigNodeMap(
           `dashPattern do .fig diverge do estilo capturado em ${exp.figName}: tracejado some ou sobra no Figma`,
         );
     }
+    // Pattern: grade de pontinhos capturada (radial-gradient
+    // repetido com background-size) tem que existir como filho
+    // background-pattern com a contagem prometida, e o pai não
+    // pode carregar o GRADIENT_RADIAL esticado que a grade virava
+    // antes. INSTANCE herda do símbolo, como nos effects.
+    if (fig.type !== "INSTANCE") {
+      const patternChildren = (childrenOf.get(fig.guid) ?? []).filter(
+        (child) =>
+          child.type === "VECTOR" && child.name === "background-pattern",
+      );
+      const emittedDots = patternChildren.reduce(
+        (sum, child) =>
+          sum +
+          child.fillGeometry.reduce(
+            (inner, geometry) => inner + geometry.subpaths,
+            0,
+          ),
+        0,
+      );
+      const promised = exp.patternDots;
+      const tolerance = Math.max(2, Math.ceil(promised * 0.1));
+      const stretched = (
+        Array.isArray(fig.raw.fillPaints)
+          ? fig.raw.fillPaints.filter(isObj)
+          : []
+      ).some(
+        (paint) => paint.type === "GRADIENT_RADIAL" && paint.visible !== false,
+      );
+      if (
+        Math.abs(emittedDots - promised) > tolerance ||
+        (promised > 0 && stretched)
+      )
+        divergencia(
+          exp,
+          fig,
+          "fig.pattern",
+          promised > 0
+            ? `background-pattern com ~${promised} pontos, pai sem GRADIENT_RADIAL`
+            : "(sem grade de pontinhos)",
+          `${emittedDots} ponto(s) em ${patternChildren.length} background-pattern${stretched ? ", pai com GRADIENT_RADIAL esticado" : ""}`,
+          `grade de pontinhos do .fig diverge do estilo capturado em ${exp.figName}: pontinhos somem ou viram borrão no Figma`,
+        );
+    }
     // Icon glyph: a visible SVG shape must be a VECTOR with real
     // decoded geometry and a visible paint. A FRAME with a border
     // stroke rendered as an empty square in real Figma while every
@@ -1680,6 +1941,14 @@ export function buildFigNodeMap(
         return false;
       }
       if (child.type === "RECTANGLE" && child.name === "screen-background") {
+        map[child.guid] = exp.id;
+        casados.add(child.guid);
+        return false;
+      }
+      // Dot-grid layer: synthetic VECTOR behind the real children,
+      // part of the parent's background, not a graph node. The
+      // fig.pattern gate counts its dots against the promise.
+      if (child.type === "VECTOR" && child.name === "background-pattern") {
         map[child.guid] = exp.id;
         casados.add(child.guid);
         return false;
@@ -3353,6 +3622,9 @@ export function buildFigNodeMap(
     // bound to a variable or diverges from the screen theme
     // fails, in every themed screen.
     const coversFrame = (candidate: FigNode): boolean => {
+      // Dot grid spans the box but paints only the dots: it is not
+      // a covering background layer for theme purposes.
+      if (candidate.name === "background-pattern") return false;
       if (
         !effectivelyVisible(candidate) ||
         node.width === null ||
