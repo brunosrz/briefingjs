@@ -473,10 +473,12 @@ describe("defeitos reimportacao hero", () => {
         (e.textData?.characters ?? "").includes("Transformo"),
     );
     expect(hero.textData.characters.split("\n").length).toBe(3);
-    // Linha do meio estimada em 693px numa caixa de 700: sem
-    // margem o Figma requebra pra 4a linha sobre o paragrafo.
-    expect(hero.fontSize).toBeLessThan(70.056);
-    expect(hero.fontSize).toBeGreaterThan(66);
+    // Linha do meio estimada em 693px numa caixa de 700: margem
+    // de 3% (fonte 68,63) ainda requebrou no Figma real pra 4a
+    // linha "util." sobre o paragrafo — a metrica real e >3,1%
+    // mais larga que a estimativa. Margem de 8% (alvo 92%).
+    expect(hero.fontSize).toBeLessThan(66);
+    expect(hero.fontSize).toBeGreaterThan(63);
   });
 });
 
@@ -554,5 +556,16 @@ describe("modelo dark do componente", () => {
     walk(symbol);
     const circle = descendants.find((e) => e.name === "circle");
     expect(circle.fillPaints[0].color.r).toBeGreaterThan(0.9);
+    // Heranca de mode nao e honrada na importacao: simbolo sem
+    // ancora resolve no primeiro mode (Claro) e o sol escuro
+    // sumia na caixinha do header pc, mesmo com a instancia
+    // ancorada no Escuro. Simbolo e descendentes ancoram no
+    // tema do modelo, igual aos nos inline da tela.
+    for (const entry of descendants) {
+      const entries = entry.variableModeBySetMap?.entries ?? [];
+      expect(entries.length).toBe(1);
+      // Mode Escuro = segundo mode da colecao Theme (2:2).
+      expect(entries[0].variableModeID.localID).toBe(2);
+    }
   });
 });

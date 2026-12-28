@@ -3118,6 +3118,14 @@ function unrotatedSize(width: number, height: number, angle: number): Size {
   };
 }
 
+// Chromium serializa align-items:flex-end como "flow-end" no
+// computed style capturado; self-end e o align-self equivalente.
+function isEndAlign(value: string | undefined): boolean {
+  return ["flex-end", "end", "flow-end", "self-end"].includes(
+    (value ?? "").trim(),
+  );
+}
+
 // Distribuição do espaço livre no eixo principal (justify-content).
 function justifyDistribution(
   justify: string | undefined,
@@ -3125,8 +3133,7 @@ function justifyDistribution(
   itemCount: number,
 ): { start: number; extraGap: number } {
   if (justify === "center") return { start: free / 2, extraGap: 0 };
-  if (justify === "flex-end" || justify === "end")
-    return { start: free, extraGap: 0 };
+  if (isEndAlign(justify)) return { start: free, extraGap: 0 };
   if (justify === "space-between" && itemCount > 1)
     return { start: 0, extraGap: free / (itemCount - 1) };
   if (justify === "space-around" && itemCount) {
@@ -3486,16 +3493,14 @@ function measureNode(
             fill: !(
               justifySelf === "center" ||
               justifySelf === "start" ||
-              justifySelf === "end" ||
               justifySelf === "flex-start" ||
-              justifySelf === "flex-end"
+              isEndAlign(justifySelf)
             ),
           });
           let x = (columnX[column] ?? originX) + childMargin.left;
           if (box.width < itemWidth) {
             if (justifySelf === "center") x += (itemWidth - box.width) / 2;
-            else if (justifySelf === "end" || justifySelf === "flex-end")
-              x += itemWidth - box.width;
+            else if (isEndAlign(justifySelf)) x += itemWidth - box.width;
           }
           rowItems.push({ node: child, x, box, margin: childMargin });
           column += span;
@@ -3517,8 +3522,7 @@ function measureNode(
             item.box.height = rowHeight - item.margin.top - item.margin.bottom;
           let itemY = y + item.margin.top;
           if (align === "center") itemY += (rowHeight - item.box.height) / 2;
-          else if (align === "end" || align === "flex-end")
-            itemY += rowHeight - item.box.height;
+          else if (isEndAlign(align)) itemY += rowHeight - item.box.height;
           placed.push({ node: item.node, x: item.x, y: itemY, box: item.box });
         }
         y += rowHeight + rowGap;
@@ -3638,8 +3642,11 @@ function measureNode(
           ),
         );
         for (const item of line) {
+          const alignSelf = item.node.styles["align-self"];
           const align =
-            item.node.styles["align-self"] ?? node.styles["align-items"];
+            alignSelf && alignSelf !== "auto"
+              ? alignSelf
+              : node.styles["align-items"];
           if (
             (!align || align === "stretch" || align === "normal") &&
             !item.node.styles.height &&
@@ -3648,8 +3655,7 @@ function measureNode(
             item.box.height = lineHeight - item.margin.top - item.margin.bottom;
           let itemY = y + item.margin.top;
           if (align === "center") itemY += (lineHeight - item.box.height) / 2;
-          else if (align === "flex-end" || align === "end")
-            itemY += lineHeight - item.box.height;
+          else if (isEndAlign(align)) itemY += lineHeight - item.box.height;
           if (item.margin.autoTop && cssHeight !== null)
             itemY = Math.max(itemY, cssHeight - padBottom - item.box.height);
           placed.push({
@@ -3708,7 +3714,7 @@ function measureNode(
             (item.margin.autoLeft && item.margin.autoRight)
           )
             x = originX + (innerWidth - item.box.width) / 2;
-          else if (align === "flex-end" || align === "end")
+          else if (isEndAlign(align))
             x = originX + innerWidth - item.box.width - item.margin.right;
         }
         placed.push({
@@ -4928,8 +4934,10 @@ function emitTextFields(
   // Linha capturada colada na largura da caixa (titulo tablet:
   // 693px estimados numa caixa de 700) requebra no Figma, cuja
   // metrica e mais larga, e a linha extra cai sobre o bloco
-  // seguinte. Encolhe o minimo pra linha respirar 3%, mantendo
-  // as quebras capturadas.
+  // seguinte. Margem de 3% (fonte 68,63) ainda requebrou no
+  // Figma real: a metrica real e >3,1% mais larga que a
+  // estimativa. Alvo 92% da caixa, mantendo as quebras.
+  const glyphMargin = 0.92;
   if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
     const tracking =
       px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0;
@@ -4946,8 +4954,8 @@ function emitTextFields(
           ),
         ),
     );
-    if (widest > metrics.contentWidth * 0.97) {
-      glyphShrink = (metrics.contentWidth * 0.97) / Math.max(1, widest);
+    if (widest > metrics.contentWidth * glyphMargin) {
+      glyphShrink = (metrics.contentWidth * glyphMargin) / Math.max(1, widest);
       font.size *= glyphShrink;
     }
   }
@@ -5075,13 +5083,14 @@ function emitTextFields(
           });
           characters = chars.join("");
           // Margem de glifo: particao estimada colada na largura
-          // (693 numa caixa de 700) requebra no Figma pra linha
-          // extra sobre o bloco seguinte (titulo tablet). Encolhe
-          // o minimo pra linha respirar 3%.
-          if (best.maxWidth > metrics.contentWidth * 0.97) {
-            glyphShrink =
-              (metrics.contentWidth * 0.97) / Math.max(1, best.maxWidth);
-            font.size *= glyphShrink;
+          // requebra no Figma pra linha extra sobre o bloco
+          // seguinte. Mesmo alvo de 92% da quebra capturada;
+          // acumula com o shrink anterior pro letter-spacing.
+          if (best.maxWidth > metrics.contentWidth * glyphMargin) {
+            const shrink =
+              (metrics.contentWidth * glyphMargin) / Math.max(1, best.maxWidth);
+            glyphShrink *= shrink;
+            font.size *= shrink;
           }
         }
       }
@@ -6372,6 +6381,17 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         if (emitted) emitted.visible = false;
       }
     }
+    // Mode ancorado no simbolo e em todo descendente, igual aos
+    // nos inline da tela: heranca de mode nao e honrada na
+    // importacao e o mode da instancia nao alcanca o conteudo do
+    // simbolo — sem ancora o simbolo resolve no primeiro mode
+    // (Claro) e o sol escuro sumia na caixinha do header pc.
+    if (variableNames.length)
+      for (const emitted of ctx.nodes.slice(nodesBefore))
+        emitted.variableModeBySetMap = modeMapFor(
+          collectionLocal,
+          ctx.currentTheme,
+        );
     const symbol = ctx.nodes[nodesBefore];
     if (symbol) {
       symbol.type = "SYMBOL";
@@ -6526,8 +6546,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
     // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias
-    // também: o mode da instância governa o conteúdo do símbolo.
-    // Símbolos ficam sem âncora (são o modelo).
+    // também; o conteúdo do símbolo ancora no tema do modelo
+    // (acima), porque o mode da instância não o alcança.
     if (variableNames.length && screenTheme)
       for (const emitted of ctx.nodes.slice(nodesBeforeRoot))
         emitted.variableModeBySetMap = modeMapFor(collectionLocal, screenTheme);

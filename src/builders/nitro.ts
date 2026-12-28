@@ -2042,11 +2042,23 @@ function scriptExtrator(): string {
       const isGrid = display === "grid" || display === "inline-grid";
       const rowDirection = parentStyle.flexDirection !== "column" &&
         parentStyle.flexDirection !== "column-reverse";
-      const align = parentStyle.alignItems;
+      // Chromium serializa align-items:flex-end como "flow-end"
+      // no computed style: aceitar so flex-end/end punha o ponto
+      // do monograma no topo do pai. align-self vence o pai.
+      const isEndAlign = (value) =>
+        ["flex-end", "end", "flow-end", "self-end"].includes(
+          String(value || "").trim(),
+        );
+      const alignSelf = style.alignSelf;
+      const align =
+        alignSelf && alignSelf !== "auto" ? alignSelf : parentStyle.alignItems;
       const justify = parentStyle.justifyContent;
       const placeItems = parentStyle.placeItems || "";
-      const centeredCross = align === "center" || placeItems.includes("center");
-      const endCross = align === "flex-end" || align === "end";
+      const centeredCross =
+        align === "center" ||
+        align === "self-center" ||
+        placeItems.includes("center");
+      const endCross = isEndAlign(align);
       // Texto direto do pai (botão "Rodar" sem elemento filho):
       // o Range dá o retângulo real do glifo.
       let textRect = null;
@@ -2104,7 +2116,7 @@ function scriptExtrator(): string {
           if (justify === "center" && rightEdge !== null) {
             const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
             x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
-          } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
+          } else if (isEndAlign(justify) && rightEdge !== null) {
             x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
           }
         } else {
