@@ -1018,7 +1018,13 @@ function bundleNodes(
       // Token com alfa aplicado (color-mix/opacity): RGB casa nos
       // dois temas e a razao de alfa e a mesma; o fill liga na
       // variavel e a razao vira opacity do paint. Razao diferente
-      // entre temas nao e o mesmo token aplicado: nao casa.
+      // entre temas nao e o mesmo token aplicado: nao casa. A
+      // tolerancia cobre a quantizacao do alfa pra byte quando o
+      // tema extraido grava o token em hex de 8 digitos (rgba
+      // 0,10 vira #..1a = 0,102; 0,12 vira #..1f = 0,122): a razao
+      // difere ~0,004 entre temas sem ser outro token. Token
+      // opaco escalado pelo alfa do no difere na ordem do proprio
+      // alfa (0,10 x 0,12), bem acima da tolerancia.
       const alphaRatio = (
         color: ParsedColor | null,
         tokenColor: ParsedColor | null,
@@ -1041,7 +1047,7 @@ function bundleNodes(
         if (lightRatio === null) return [];
         if (peer !== undefined) {
           const darkRatio = alphaRatio(dark, token.dark);
-          if (darkRatio === null || Math.abs(darkRatio - lightRatio) > 0.001) {
+          if (darkRatio === null || Math.abs(darkRatio - lightRatio) > 0.01) {
             return [];
           }
         }

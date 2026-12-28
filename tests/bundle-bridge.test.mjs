@@ -309,6 +309,37 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     expect(colorFailures[0].node).toContain("fixo");
   });
 
+  // Regressao (CI build-check tanstack, run 52352520804): token
+  // com alfa declarado em rgba vira hex de 8 digitos na extracao
+  // do tema (#0070f31a / #3399ff1f); o alfa quantiza pra byte
+  // (0,102 / 0,122) e a razao capturada/token difere entre temas
+  // por ~0,004. Quantizacao nao e outro token: casa na variavel.
+  test("token com alfa quantizado em byte hex casa na variavel", () => {
+    const siteInputFromBundle = requireApi(
+      mod,
+      "siteInputFromBundle",
+      "components-first",
+    );
+    const bundle = styledBundle();
+    bundle.theme.light["--blue-soft"] = "#0070f31a";
+    bundle.theme.dark["--blue-soft"] = "#3399ff1f";
+    for (const screen of bundle.screens) {
+      const fixed = screen.root.children[1];
+      fixed.styles["background-color"] =
+        screen.themeName === "dark"
+          ? "rgba(51, 153, 255, 0.12)"
+          : "rgba(0, 112, 243, 0.1)";
+    }
+    const { site } = siteInputFromBundle(bundle);
+    const fixed = site.nodes.find((entry) => entry.name === "fixo");
+    expect(fixed.fills).toContainEqual(
+      expect.objectContaining({
+        property: "background-color",
+        variable: "--blue-soft",
+      }),
+    );
+  });
+
   // Regressao (bundle real do lab html): paineis irmaos com o mesmo
   // nome de camada (tab-painel/pg-topo/pg-titulo) colidiam no caminho
   // sem indice; o titulo visivel do editor herdava a string do painel
