@@ -13,7 +13,7 @@
       {
         "name": "playground-editor",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {
@@ -29,7 +29,7 @@
       {
         "name": "playground-terminal",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {
@@ -45,7 +45,7 @@
       {
         "name": "playground-grafo",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {
@@ -65,7 +65,7 @@
       {
         "name": "playground-markdown",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {
@@ -81,7 +81,7 @@
       {
         "name": "playground-pdf",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {
@@ -97,7 +97,7 @@
       {
         "name": "playground-jogo",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light"],
+        "themes": ["light", "dark"],
         "locales": ["pt-BR"],
         "actions": [
           {

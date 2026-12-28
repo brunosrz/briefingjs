@@ -6878,6 +6878,113 @@ export function singlePageMessage(
       ? { ...component, model: darkModel, modelTheme: "dark" as const }
       : component;
   });
+  // Painéis do Playground que só existem na tela de estado
+  // (Radix monta só o painel ativo): a variante de cada aba
+  // precisa do painel real capturado no estado escuro largo,
+  // unido ao modelo como painel oculto. Sem isso o component
+  // set nascia só no lab html, onde todo painel está no DOM.
+  const playgroundComponent = components.find(
+    (component) => component.name === "Playground",
+  );
+  if (playgroundComponent) {
+    const model = cloneCaptureNode(playgroundComponent.model, new Set());
+    const panelParentOf = (
+      root: CaptureNode,
+    ): { parent: CaptureNode; panels: CaptureNode[] } | null => {
+      const walk = (node: CaptureNode): CaptureNode | null => {
+        if (node.children.some((child) => child.classes.includes("tab-painel")))
+          return node;
+        for (const child of node.children) {
+          const found = walk(child);
+          if (found) return found;
+        }
+        return null;
+      };
+      const parent = walk(root);
+      return parent
+        ? {
+            parent,
+            panels: parent.children.filter((child) =>
+              child.classes.includes("tab-painel"),
+            ),
+          }
+        : null;
+    };
+    const target = panelParentOf(model);
+    if (target && target.panels.length > 0) {
+      const anchor = target.panels[0] as CaptureNode;
+      const identityOf = (panel: CaptureNode, state?: string): string =>
+        panel.attributes?.["data-painel"] ??
+        panel.id?.match(/content-([\w-]+)$/)?.[1] ??
+        state?.replace(/^playground-/, "") ??
+        "";
+      const present = new Set(target.panels.map((panel) => identityOf(panel)));
+      const shiftRects = (node: CaptureNode, dx: number, dy: number): void => {
+        if (node.rect) {
+          node.rect = {
+            ...node.rect,
+            x: node.rect.x + dx,
+            y: node.rect.y + dy,
+          };
+        }
+        for (const child of node.children) shiftRects(child, dx, dy);
+      };
+      for (const screen of rawBundle.screens) {
+        if (!screen.state?.startsWith("playground-")) continue;
+        if (screen.themeName !== "dark" || breakpointOf(screen) !== "pc")
+          continue;
+        const tab = screen.state.replace(/^playground-/, "");
+        if (present.has(tab)) continue;
+        const section = findCaptureNode(
+          screen.root,
+          (node) =>
+            node.classes.includes("playground") || node.id === "playground",
+        );
+        const source = section ? panelParentOf(section) : null;
+        const panel = source?.panels.find(
+          (candidate) => identityOf(candidate, screen.state) === tab,
+        );
+        if (!panel) continue;
+        const clone = cloneCaptureNode(panel, new Set());
+        clone.hidden = true;
+        if (clone.rect && anchor.rect) {
+          shiftRects(
+            clone,
+            anchor.rect.x - clone.rect.x,
+            anchor.rect.y - clone.rect.y,
+          );
+        }
+        target.parent.children.push(clone);
+        present.add(tab);
+        limitations.push(
+          `painel ${tab} do Playground unido ao modelo a partir da tela de estado escura (so o painel ativo estava no DOM base)`,
+        );
+      }
+      // Ordem das abas: painel unido entra na posicao da aba,
+      // nao no fim, pra variante casar painel com aba pelo indice.
+      const tabOrder = rawBundle.screens
+        .filter((screen) => screen.state?.startsWith("playground-"))
+        .map((screen) => screen.state?.replace(/^playground-/, "") ?? "");
+      const orderedTabs = [...new Set(tabOrder)];
+      if (orderedTabs.length > 1) {
+        const panels = target.parent.children.filter((child) =>
+          child.classes.includes("tab-painel"),
+        );
+        const sorted = [...panels].sort(
+          (a, b) =>
+            orderedTabs.indexOf(identityOf(a)) -
+            orderedTabs.indexOf(identityOf(b)),
+        );
+        let panelIndex = 0;
+        target.parent.children = target.parent.children.map((child) =>
+          child.classes.includes("tab-painel")
+            ? (sorted[panelIndex++] as CaptureNode)
+            : child,
+        );
+      }
+      playgroundComponent.model = model;
+    }
+  }
   const keptIds = new Set(components.map((component) => component.id));
   const bundle: CaptureBundle = {
     ...rawBundle,

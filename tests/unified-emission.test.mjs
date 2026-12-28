@@ -295,6 +295,76 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(bound.length).toBeGreaterThan(0);
   });
 
+  test("Radix: painel so na tela de estado vira variante mesmo assim", async () => {
+    // TanStack/Radix monta so o painel ativo dentro de um wrapper
+    // sem classe; os outros paineis so existem nas telas de
+    // estado playground-<aba> escuras. O component set tem que
+    // nascer com o painel real de cada aba.
+    const bundle = bundleFixture();
+    const findSection = (root) =>
+      root.classes?.includes("playground")
+        ? root
+        : root.children.map(findSection).find(Boolean);
+    for (const entry of bundle.screens) {
+      const section = findSection(entry.root);
+      const [tabs, firstPanel] = section.children;
+      firstPanel.attributes = { "data-painel": "editor" };
+      section.children = [
+        node("div", {
+          rect: rect(32, 240, entry.size.width - 64, 560),
+          styles: { display: "block" },
+          children: [tabs, firstPanel],
+        }),
+      ];
+    }
+    for (const tab of ["terminal", "grafo"]) {
+      const state = JSON.parse(
+        JSON.stringify(
+          bundle.screens.find(
+            (entry) =>
+              entry.size.name === "wide" &&
+              entry.themeName === "dark" &&
+              entry.language === "pt-BR",
+          ),
+        ),
+      );
+      state.state = `playground-${tab}`;
+      state.size = { ...state.size, name: `wide·dark·pt-BR·playground-${tab}` };
+      const panel = findSection(state.root).children[0].children[1];
+      panel.attributes = { "data-painel": tab };
+      panel.children[0].text = `painel ${tab}`;
+      bundle.screens.push(state);
+    }
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundle, undefined, {
+      cssSources: [
+        {
+          path: "css/playground.css",
+          css: ".playground .tabs button { transition: background 0.18s ease; }",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    expect(set).toBeDefined();
+    const variants = nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    );
+    expect(variants.map((v) => v.name).sort()).toEqual([
+      "tab=editor",
+      "tab=grafo",
+      "tab=terminal",
+    ]);
+    const texts = nodes
+      .filter((n) => n.type === "TEXT")
+      .map((n) => n.textData?.characters);
+    expect(texts).toContain("painel terminal");
+    expect(texts).toContain("painel grafo");
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");

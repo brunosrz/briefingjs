@@ -1372,13 +1372,24 @@ function mergePlanMechanics(
   const variantNames =
     playground?.variants.map((variant) => variant.name) ?? [];
   if (symbol && variantNames.length > 1) {
-    const directChildren = childrenOf(symbol);
-    const panels = directChildren.filter((node) =>
-      String(node.name).includes("tab-painel"),
-    );
-    const tabsBar = directChildren.find((node) =>
-      String(node.name).includes(".tabs"),
-    );
+    // Painel/barra podem morar num wrapper (Tabs.Root do Radix
+    // renderiza div sem classe): busca na subarvore, sem entrar
+    // em painel aninhado.
+    const panelsOf = (root: NodeRecord): NodeRecord[] => {
+      const found: NodeRecord[] = [];
+      const walk = (node: NodeRecord): void => {
+        for (const child of childrenOf(node)) {
+          if (String(child.name).includes("tab-painel")) found.push(child);
+          else walk(child);
+        }
+      };
+      walk(root);
+      return found;
+    };
+    const tabsBarOf = (root: NodeRecord): NodeRecord | undefined =>
+      subtreeOf(root).find((node) => String(node.name).includes(".tabs"));
+    const panels = panelsOf(symbol);
+    const tabsBar = tabsBarOf(symbol);
     if (panels.length !== variantNames.length || !tabsBar) {
       limitations.push(
         `Playground sem component set: ${panels.length} paineis fieis pra ${variantNames.length} variantes do plano (ou sem barra de abas) — nao invento variante sem painel real`,
@@ -1484,18 +1495,8 @@ function mergePlanMechanics(
           });
           nodes.push(...clones);
           variantSymbol = clones[0] as NodeRecord;
-          const cloneChildren = clones.filter(
-            (clone) =>
-              clone.parentIndex !== undefined &&
-              guidKeyOf((clone.parentIndex as NodeRecord).guid as Guid) ===
-                guidKeyOf(variantSymbol.guid as Guid),
-          );
-          variantPanels = cloneChildren.filter((node) =>
-            String(node.name).includes("tab-painel"),
-          );
-          variantTabsBar = cloneChildren.find((node) =>
-            String(node.name).includes(".tabs"),
-          ) as NodeRecord;
+          variantPanels = panelsOf(variantSymbol);
+          variantTabsBar = tabsBarOf(variantSymbol) as NodeRecord;
         }
         variantSymbol.parentIndex = {
           guid: group.guid as Guid,
@@ -1577,9 +1578,7 @@ function mergePlanMechanics(
       // com duracao/easing da interacao do plano (timing do CSS).
       variantNames.forEach((fromName, fromIndex) => {
         const variantSymbol = variantSymbols[fromIndex] as NodeRecord;
-        const bar = childrenOf(variantSymbol).find((node) =>
-          String(node.name).includes(".tabs"),
-        );
+        const bar = tabsBarOf(variantSymbol);
         if (!bar) return;
         // Botao de aba nasce FRAME quando tem filho e TEXT quando
         // e so rotulo: os dois sao clicaveis, na ordem da barra.
