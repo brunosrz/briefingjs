@@ -5736,6 +5736,11 @@ function emitNode(
     y,
     !node.hidden,
   );
+  // Tag tipada da captura viaja com o no fig (interno, nao
+  // serializa): overlay nativo (datalist) se reconhece pela
+  // tag, nao por regex sobre o nome seletor — datalist sem
+  // id/classe escapava do padrao e desenhava (Akane).
+  fields.sourceTag = node.tag;
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
       guid: fields.guid as FigGuidParts,

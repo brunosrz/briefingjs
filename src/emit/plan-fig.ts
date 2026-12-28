@@ -1874,13 +1874,26 @@ function mergePlanMechanics(
       // (grafo/pdf) transbordava sobre a secao seguinte no Figma
       // real (2026-12-28, PDF cobrindo o titulo de contato).
       // Todas abraçam o painel mais alto; a instancia e
-      // redimensionada pra essa altura abaixo.
+      // redimensionada pra essa altura abaixo. Teto de sanidade
+      // (Akane): painel com altura capturada errada nao
+      // uniformiza o absurdo — altura de painel aceita ate 2x
+      // a do painel modelo (real: grafo 716 contra editor 448);
+      // acima disso corta no teto com limitacao nomeada.
+      const modelPanelHeight = modelPanel
+        ? (modelPanel.size as { x: number; y: number }).y
+        : symbolSize.y;
+      const panelHeightCeiling = modelPanelHeight * 2;
+      const sanePanelHeights = panels.map((panel, index) => {
+        const height = (panel.size as { x: number; y: number }).y;
+        if (height <= panelHeightCeiling) return height;
+        limitations.push(
+          `painel ${variantNames[index] ?? index} do Playground com altura capturada ${Math.round(height)}px acima do teto de sanidade ${Math.round(panelHeightCeiling)}px (2x o painel modelo ${Math.round(modelPanelHeight)}px): variante cortada no teto, altura capturada nao confiavel`,
+        );
+        return panelHeightCeiling;
+      });
       const uniformVariantHeight = Math.max(
         symbolSize.y,
-        ...panels.map(
-          (panel) =>
-            modelPanelY + (panel.size as { x: number; y: number }).y + 20,
-        ),
+        ...sanePanelHeights.map((height) => modelPanelY + height + 20),
       );
       const variantHeights = variantNames.map(() => uniformVariantHeight);
       const variantTops: number[] = [];
@@ -2028,7 +2041,12 @@ function mergePlanMechanics(
             const modelSize = visiblePanel.size as { x: number; y: number };
             panel.size = {
               x: modelSize.x,
-              y: Math.max(ownSize.y, modelSize.y),
+              // Mesmo teto da altura uniforme: painel absurdo
+              // nao vaza da variante cortada.
+              y: Math.min(
+                Math.max(ownSize.y, modelSize.y),
+                sanePanelHeights[panelIndex] as number,
+              ),
             };
             panel.transform = JSON.parse(
               JSON.stringify(visiblePanel.transform),
@@ -2050,10 +2068,14 @@ function mergePlanMechanics(
             // Overlay nativo nao renderizado (datalist e suas
             // options) nunca liga: forcar visible desenhava a
             // lista de 934 options sobre o painel do grafo no
-            // Figma real (2026-12-28). Tamanho capturado nao e 0.
+            // Figma real (2026-12-28). Quem decide e a tag
+            // tipada da captura (sourceTag), nao regex sobre o
+            // nome: datalist sem id/classe escapava do padrao
+            // de nome e div com nome de datalist apagava junto
+            // (revisao Akane 2026-12-28).
             const nativeOverlay = new Set<NodeRecord>();
             for (const descendant of descendants) {
-              if (/^datalist[#.[]/.test(String(descendant.name)))
+              if (descendant.sourceTag === "datalist")
                 for (const entry of subtreeOf(descendant))
                   nativeOverlay.add(entry);
             }

@@ -162,6 +162,31 @@ function screen(sizeName, width, themeName, language) {
                                 }),
                               ],
                             }),
+                            // Fora do padrao de nome: datalist sem
+                            // id nem classe (nome fig e so
+                            // "datalist"). Quem decide e a tag
+                            // tipada da captura, nao regex de nome
+                            // (revisao Akane 2026-12-28).
+                            node("datalist", {
+                              rect: rect(48, 400, 170, 9000),
+                              styles: { display: "none", color: text },
+                              children: [
+                                node("option", {
+                                  text: "segredo-sem-id",
+                                  rect: rect(48, 400, 300, 26),
+                                  styles: { display: "block", color: text },
+                                }),
+                              ],
+                            }),
+                            // Negativo inverso: div com nome de
+                            // datalist desenha normalmente.
+                            node("div", {
+                              id: "datalist-falso",
+                              classes: ["datalist"],
+                              text: "datalist falso visivel",
+                              rect: rect(48, 440, 300, 26),
+                              styles: { display: "block", color: text },
+                            }),
                           ]
                         : []),
                     ],
@@ -1127,26 +1152,61 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
     );
-    // Altura uniforme: trocar de aba nao pode transbordar a
-    // instancia nem cobrir a secao seguinte.
+    // Altura uniforme E certa: painel modelo (editor) comeca a
+    // 52px do topo do simbolo (secao 240, painel 292) e o painel
+    // mais alto (grafo) tem 640 — variante abraça 52+640+20.
+    // Uniformizar altura errada tambem reprova (Akane).
     const heights = variants.map((variant) => variant.size.y);
-    expect(new Set(heights).size).toBe(1);
-    // Datalist e options nunca desenham, nem na variante do grafo.
-    for (const variant of variants) {
-      for (const entry of subtree(variant)) {
-        if (
-          /^datalist[#.[]/.test(String(entry.name)) ||
-          entry.name === "option"
-        )
-          expect(effectivelyVisible(entry)).toBe(false);
-      }
-    }
+    expect(heights).toEqual([712, 712, 712]);
     const graph = variants.find((variant) => variant.name === "tab=grafo");
     const graphTexts = subtree(graph)
       .filter(effectivelyVisible)
       .map((entry) => entry.textData?.characters);
     expect(graphTexts).toContain("painel grafo");
+    // Options de datalist nunca desenham: nem a com id, nem a
+    // do datalist sem id/classe fora do padrao de nome.
     expect(graphTexts).not.toContain("no-secreto — caminho");
+    expect(graphTexts).not.toContain("segredo-sem-id");
+    // Div com nome de datalist nao e overlay: desenha.
+    expect(graphTexts).toContain("datalist falso visivel");
+  });
+
+  test("painel com altura absurda nao uniformiza a variante: teto de sanidade", async () => {
+    // Painel capturado com altura errada (24844, a do datalist
+    // real) nao pode virar altura de todas as variantes nem da
+    // instancia. Teto: 2x a altura do painel modelo (editor
+    // 420) — variante no maximo 52 + 840 + 20, com limitacao
+    // nomeada, nunca silencioso.
+    const bundle = bundleFixture();
+    for (const screen of bundle.screens) {
+      const walk = (entry) => {
+        if (entry.classes?.includes("tab-painel") && entry.rect?.height === 640)
+          entry.rect = { ...entry.rect, height: 24844 };
+        for (const child of entry.children ?? []) walk(child);
+      };
+      walk(screen.root);
+    }
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundle, undefined, {
+      cssSources: [
+        {
+          path: "css/playground.css",
+          css: ".playground .tabs button { transition: background 0.18s ease; }",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.limitations.some((entry) => entry.includes("teto"))).toBe(
+      true,
+    );
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    const variants = nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    );
+    expect(variants.map((variant) => variant.size.y)).toEqual([912, 912, 912]);
   });
 
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {

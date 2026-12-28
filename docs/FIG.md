@@ -758,3 +758,14 @@ a instância nascia com a do editor, então grafo/pdf cobriam o
 conteúdo abaixo — altura uniforme pela variante mais alta,
 instância redimensionada empurrando irmãos e ancestrais. Clique
 nos dois sentidos segue prova no Figma real.
+
+Revisão da Akane sobre esse bloco: datalist detectado por regex
+de nome era heurística com ponto cego compartilhado com o teste
+(datalist sem id/classe escapava). Agora a tag tipada da captura
+viaja com o nó fig (`sourceTag`, interno, fora do schema) e quem
+decide overlay é a tag; negativo nos dois sentidos no teste
+(datalist sem id não desenha, div com nome de datalist desenha).
+Altura uniforme ganhou teto de sanidade: painel aceito até 2x a
+altura do painel modelo (real: grafo 716 contra editor 448);
+acima disso a variante corta no teto com limitação nomeada, e o
+teste prova a altura exata (52 + 640 + 20), não só a uniformidade.

@@ -105,6 +105,11 @@ export interface FigNodeChange {
   symbolData?: FigRecord;
   variableSetModes?: FigVariableMode[];
   variableModeBySetMap?: FigRecord;
+  /** Tag tipada do nó capturado que originou este nó fig.
+   * Interno da emissão (fora do schema kiwi, não serializa):
+   * quem decide comportamento por elemento lê a tag, nunca
+   * regex sobre o nome seletor. */
+  sourceTag?: string;
   visible?: boolean;
   opacity?: number;
   [field: string]: FigValue;
