@@ -1976,7 +1976,19 @@ export function buildFigNodeMap(
     // nenhum stroke nos 4 lados (border-bottom do header sumia
     // lendo o 1º token da lista computada, border-top virava 4
     // lados). INSTANCE herda do símbolo, como nos effects.
-    if (fig.type !== "INSTANCE") {
+    // Caixa colapsada 0×0 (painel inativo oculto na tela) não tem
+    // comprimento pra faixa: o emissor pula o lado de comprimento
+    // zero e cobrar aqui reprovava 490 nós ocultos do lab html.
+    // O símbolo/modelo mantém o tamanho real e segue conferido.
+    // Texto casado dentro do wrapper colapsado de mesmo nome idem.
+    const parentFig = fig.parentGuid ? byGuid.get(fig.parentGuid) : undefined;
+    const collapsedBox =
+      (fig.width ?? 0) <= 0 ||
+      (fig.height ?? 0) <= 0 ||
+      (fig.type === "TEXT" &&
+        parentFig?.name === fig.name &&
+        ((parentFig.width ?? 0) <= 0 || (parentFig.height ?? 0) <= 0));
+    if (fig.type !== "INSTANCE" && !collapsedBox) {
       const stripChildren = (childrenOf.get(fig.guid) ?? []).filter(
         (child) =>
           child.type === "VECTOR" &&

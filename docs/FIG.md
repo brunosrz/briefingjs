@@ -208,7 +208,9 @@ interna, não importação fiel no Figma.
   header, `border-top` do footer, aba ativa) vira faixa VECTOR
   sintética `border-<lado>` encostada na borda da caixa, sem
   stroke nos 4 lados; uniforme segue stroke do frame. Gate
-  `fig.border` no auditor confere lados prometidos × emitidos.
+  `fig.border` no auditor confere lados prometidos × emitidos;
+  caixa colapsada 0×0 (painel inativo oculto) não promete faixa
+  de comprimento zero — o símbolo mantém o tamanho real.
   Dashed/dotted segmenta a faixa; double/groove/ridge/inset/
   outset saem sólidos e canto entre lados de cores diferentes
   não tem miter diagonal. Provado por teste sintético e mutação;

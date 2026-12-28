@@ -186,6 +186,66 @@ describe("fig border sides", () => {
     expect(sides[0].fillPaints[0].color.b).toBeCloseTo(1, 2);
   });
 
+  test("painel inativo oculto 0×0 não promete faixa de comprimento zero", () => {
+    // No lab html os painéis inativos do playground colapsam pra
+    // 0×0 na tela: o emissor pula a faixa sem comprimento e o
+    // gate cobrava 490 nós ocultos. O símbolo mantém tamanho
+    // real e segue conferido; a caixa colapsada, não.
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 800, height: 600 },
+      children: [
+        no("div", {
+          classes: ["pg-topo"],
+          hidden: true,
+          rect: { x: 0, y: 0, width: 0, height: 0 },
+          styles: {
+            display: "flex",
+            "border-width": "0px 0px 1px",
+            "border-style": "none none solid",
+            "border-bottom-width": "1px",
+            "border-bottom-style": "solid",
+            "border-bottom-color": "rgb(43, 43, 49)",
+          },
+          children: [
+            no("span", {
+              classes: ["pg-titulo"],
+              text: "editor",
+              hidden: true,
+              rect: { x: 0, y: 0, width: 0, height: 0 },
+              styles: { "font-size": "13px" },
+            }),
+          ],
+        }),
+        no("p", {
+          classes: ["dica"],
+          text: "status",
+          hidden: true,
+          rect: { x: 0, y: 0, width: 0, height: 0 },
+          styles: {
+            "font-size": "12px",
+            "border-top-width": "1px",
+            "border-top-style": "solid",
+            "border-top-color": "rgb(43, 43, 49)",
+          },
+        }),
+      ],
+    });
+    const mensagem = decode(bundleWith(root));
+    const graph = {
+      screens: [
+        {
+          route: "/",
+          size: { name: "wide", width: 800, height: 600 },
+          root,
+        },
+      ],
+      components: [],
+      entities: [],
+    };
+    const ok = buildFigNodeMap(figNodesOf(mensagem), null, graph);
+    expect(ok.findings.filter((f) => f.field === "fig.border")).toHaveLength(0);
+  });
+
   test("auditor reprova .fig sem a faixa de borda prometida", () => {
     const root = rootWith();
     const mensagem = decode(bundleWith(root));
