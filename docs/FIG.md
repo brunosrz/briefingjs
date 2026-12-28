@@ -759,6 +759,20 @@ substituído diverge da casca do DOM base por construção: com a
 substituição nomeada no manifesto vira limitação nomeada no
 comparador estrutural; sem o nome, a mesma divergência reprova.
 
+Sem casca na base (React/Radix só monta o painel ativo; base
+light do tanstack só tem o editor), o pareamento estado×base não
+achava o painel do estado e o miolo voltava a ligar no token —
+22 falhas `color-token-theme` no build-check do head `d7ed939`
+(run 52401823317). A prova passa a vir de testemunha: nó da base
+no mesmo contexto estrutural (tag+classes dos ancestrais e do
+nó, sem id nem nome) com o mesmo valor literal já provado
+constante entre os temas transfere a constância; testemunha com
+o mesmo valor sem prova veta, contexto diferente não transfere,
+e cor própria diferente da cadeia (prévia markdown com token)
+continua trocando com o tema. Regressão vermelha→verde com
+negativos em `tests/component-detection.test.mjs`; build-check
+dos labs segue prova do CI após o push, não deste parágrafo.
+
 ## Toggle de tema, datalist e altura de variante (2026-12-28)
 
 Prova no Figma real do head `9be164f`: tema ia pro Claro e não

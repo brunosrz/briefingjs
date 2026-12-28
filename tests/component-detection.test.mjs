@@ -210,4 +210,176 @@ describe("constância de cor estado dark × base light", () => {
       "color",
     );
   });
+
+  test("painel ausente na base do outro tema herda a constancia provada do painel irmao de mesmo contexto", () => {
+    // TanStack/Radix: so o painel ativo existe no DOM. A base
+    // light so tem o editor; o estado dark do grafo nao tem casca
+    // pra parear, e o miolo ligava no token de texto e sumia no
+    // Claro (22 color-token-theme no build-check 52401823317).
+    // A prova existe na base: o painel editor, mesmo contexto
+    // estrutural (tag+classes dos ancestrais e do no), tem cor e
+    // fundo iguais nos dois temas. O painel do estado, com os
+    // mesmos valores literais nesse contexto, e constante; o
+    // miolo herda pela cadeia, e quem tem cor propria diferente
+    // (previa markdown com token de tema, badge em outro
+    // contexto) nao herda nada.
+    const WHITE = "rgb(250, 250, 250)";
+    const MUTED = "rgb(154, 154, 163)";
+    const panel = (tab, children) =>
+      node("div", {
+        id: `radix-content-${tab}`,
+        classes: ["tab-painel", "pg-janela"],
+        attributes: { "data-painel": tab },
+        styles: { color: WHITE, "background-color": "rgb(21, 21, 24)" },
+        children,
+      });
+    const topo = () =>
+      node("div", {
+        classes: ["pg-topo"],
+        children: [
+          node("span", {
+            classes: ["pg-titulo"],
+            text: "~/playground",
+            styles: { color: MUTED },
+          }),
+          node("span", {
+            classes: ["badge"],
+            text: "ao vivo",
+            styles: { color: WHITE },
+          }),
+        ],
+      });
+    const page = (themeName, state, panelNode, titleColor) => ({
+      route: "/",
+      title: "lab",
+      size: { name: "wide", width: 1366, height: 800 },
+      themeName,
+      language: "pt-BR",
+      ...(state ? { state } : {}),
+      root: node("body", {
+        children: [
+          node("h1", { text: "Titulo", styles: { color: titleColor } }),
+          node("section", {
+            id: "playground",
+            classes: ["playground"],
+            children: [node("div", { children: [panelNode] })],
+          }),
+        ],
+      }),
+    });
+    const editorPanel = () =>
+      panel("editor", [
+        topo(),
+        node("p", { text: "codigo", styles: { color: WHITE } }),
+      ]);
+    const grafoPanel = panel("grafo", [
+      topo(),
+      node("button", { text: "Vectora", styles: { color: WHITE } }),
+      node("h3", { text: "brunosrz", styles: { color: WHITE } }),
+      // Previa com cor propria de token: dentro da janela
+      // constante, mas a cor dela troca com o tema no site real
+      // (var(--muted)/var(--text) computados) — nao e constante,
+      // e o titulo branco dentro dela tambem nao herda a janela.
+      node("div", {
+        classes: ["markdown-saida"],
+        styles: { color: "rgb(161, 161, 170)" },
+        children: [node("h3", { text: "Previa", styles: { color: WHITE } })],
+      }),
+      // Mesma tag+classe+cor do badge provado constante no topo,
+      // mas em outro contexto ancestral (card claro): contexto
+      // diferente nao transfere constancia.
+      node("div", {
+        classes: ["card-claro"],
+        styles: { color: "rgb(24, 24, 27)" },
+        children: [
+          node("span", {
+            classes: ["badge"],
+            text: "badge",
+            styles: { color: WHITE },
+          }),
+        ],
+      }),
+    ]);
+    const light = page("light", undefined, editorPanel(), "rgb(24, 24, 27)");
+    const dark = page("dark", undefined, editorPanel(), WHITE);
+    const darkState = page("dark", "playground-grafo", grafoPanel, WHITE);
+    annotateConstantColors([light, dark, darkState]);
+    const statePanel = darkState.root.children[1].children[0].children[0];
+    expect(statePanel.constantColors).toContain("color");
+    expect(statePanel.constantColors).toContain("background-color");
+    // Miolo na cadeia da janela e titulo do topo provado pelo
+    // painel irmao no mesmo contexto: constantes.
+    expect(statePanel.children[1].constantColors).toContain("color");
+    expect(statePanel.children[2].constantColors).toContain("color");
+    expect(statePanel.children[0].children[0].constantColors).toContain(
+      "color",
+    );
+    // Negativos: cor propria de token e badge fora do contexto.
+    const preview = statePanel.children[3];
+    expect(preview.constantColors ?? []).not.toContain("color");
+    expect(preview.children[0].constantColors ?? []).not.toContain("color");
+    const badge = statePanel.children[4].children[0];
+    expect(badge.constantColors ?? []).not.toContain("color");
+    expect(darkState.root.children[0].constantColors ?? []).not.toContain(
+      "color",
+    );
+  });
+
+  test("sem prova no painel irmao, painel ausente na base nao vira constante", () => {
+    // Mesmo desenho, mas o painel da base muda de cor com o
+    // tema: nao ha constancia provada pra transferir, e o
+    // painel do estado continua ligando no token.
+    const panel = (tab, color, children) =>
+      node("div", {
+        id: `radix-content-${tab}`,
+        classes: ["tab-painel", "pg-janela"],
+        attributes: { "data-painel": tab },
+        styles: { color, "background-color": "rgb(21, 21, 24)" },
+        children,
+      });
+    const page = (themeName, state, panelNode) => ({
+      route: "/",
+      title: "lab",
+      size: { name: "wide", width: 1366, height: 800 },
+      themeName,
+      language: "pt-BR",
+      ...(state ? { state } : {}),
+      root: node("body", {
+        children: [
+          node("section", {
+            classes: ["playground"],
+            children: [node("div", { children: [panelNode] })],
+          }),
+        ],
+      }),
+    });
+    const light = page(
+      "light",
+      undefined,
+      panel("editor", "rgb(24, 24, 27)", []),
+    );
+    const dark = page(
+      "dark",
+      undefined,
+      panel("editor", "rgb(250, 250, 250)", []),
+    );
+    const darkState = page(
+      "dark",
+      "playground-grafo",
+      panel("grafo", "rgb(24, 24, 27)", [
+        node("button", {
+          text: "Vectora",
+          styles: { color: "rgb(24, 24, 27)" },
+        }),
+      ]),
+    );
+    annotateConstantColors([light, dark, darkState]);
+    const statePanel = darkState.root.children[0].children[0].children[0];
+    // Fundo igual nos dois temas no painel irmao: transfere.
+    expect(statePanel.constantColors).toContain("background-color");
+    // Cor do painel irmao troca com o tema: nao transfere, e o
+    // miolo na cor dele nao herda constancia nenhuma.
+    expect(statePanel.constantColors ?? []).not.toContain("color");
+    expect(statePanel.children[0].constantColors ?? []).not.toContain("color");
+  });
 });

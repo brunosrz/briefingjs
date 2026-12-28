@@ -684,18 +684,111 @@ const COLOR_PROPERTIES = [
 // herança: cor igual à do ancestral constante sem intermediário
 // de cor própria diferente (texto do miolo na janela escura).
 // Mesma cor com origem diferente não herda.
+//
+// Nó sem par nenhum na base do outro tema (React/Radix só monta
+// o painel ativo: a base light não tem casca do painel do estado
+// dark) ainda pode ter prova: uma testemunha na base, no mesmo
+// contexto estrutural (tag+classes dos ancestrais e do nó — o
+// contexto de seletor que decide o estilo, sem id nem nome), com
+// o mesmo valor literal já provado constante entre os temas.
+// Painel irmão de aba é a testemunha da janela; badge de mesma
+// classe em outro contexto não transfere, e testemunha com o
+// mesmo valor sem constância provada veta a transferência.
+interface ConstantWitness {
+  styles: CaptureNode["styles"];
+  constantColors: string[];
+}
+
+type WitnessIndex = Map<string, ConstantWitness[]>;
+
+function contextKeyOf(node: CaptureNode, ancestors: CaptureNode[]): string {
+  return [...ancestors, node]
+    .map((entry) => `${entry.tag}|${entry.classes.join(".")}`)
+    .join(">");
+}
+
+function witnessIndexOf(root: CaptureNode): WitnessIndex {
+  const index: WitnessIndex = new Map();
+  const visit = (node: CaptureNode, ancestors: CaptureNode[]): void => {
+    const key = contextKeyOf(node, ancestors);
+    const witnesses = index.get(key) ?? [];
+    // Snapshot: a anotação do estado também marca a base, e a
+    // prova transferida é a que existia antes deste pareamento,
+    // nunca a que ele mesmo acabou de criar.
+    witnesses.push({
+      styles: node.styles,
+      constantColors: [...(node.constantColors ?? [])],
+    });
+    index.set(key, witnesses);
+    for (const child of node.children) visit(child, [...ancestors, node]);
+  };
+  visit(root, []);
+  return index;
+}
+
+function markConstant(node: CaptureNode, property: string): void {
+  node.constantColors = [
+    ...new Set([...(node.constantColors ?? []), property]),
+  ];
+}
+
+// Subárvore sem par no outro tema: constância só por testemunha
+// de mesmo contexto ou pela cadeia de herança do ancestral
+// constante. Cor própria diferente quebra a cadeia pros filhos,
+// mas filho ainda pode ter testemunha própria no contexto dele.
+function annotateUnmatched(
+  node: CaptureNode,
+  shouldMark: boolean,
+  inheritedColor: string | null,
+  witnesses: WitnessIndex | undefined,
+  ancestors: CaptureNode[],
+): void {
+  if (shouldMark && witnesses) {
+    const candidates = witnesses.get(contextKeyOf(node, ancestors)) ?? [];
+    for (const property of COLOR_PROPERTIES) {
+      const value = node.styles[property];
+      if (!value || value.includes("var(")) continue;
+      const proven = candidates.some(
+        (candidate) =>
+          candidate.styles[property] === value &&
+          candidate.constantColors.includes(property),
+      );
+      const vetoed = candidates.some(
+        (candidate) =>
+          candidate.styles[property] === value &&
+          !candidate.constantColors.includes(property),
+      );
+      if (proven && !vetoed) markConstant(node, property);
+    }
+  }
+  const color = node.styles.color;
+  let chain: string | null;
+  if (color && node.constantColors?.includes("color")) {
+    chain = color;
+  } else if (!color) {
+    chain = inheritedColor;
+  } else if (color === inheritedColor) {
+    if (shouldMark && !color.includes("var(")) markConstant(node, "color");
+    chain = inheritedColor;
+  } else {
+    chain = null;
+  }
+  for (const child of node.children)
+    annotateUnmatched(child, shouldMark, chain, witnesses, [
+      ...ancestors,
+      node,
+    ]);
+}
+
 function annotateConstantPair(
   a: CaptureNode,
   b: CaptureNode,
   markA: boolean,
   markB: boolean,
   inherited: { a: string | null; b: string | null },
+  witness?: { index: WitnessIndex; ancestors: CaptureNode[] },
 ): void {
-  const mark = (node: CaptureNode, property: string): void => {
-    node.constantColors = [
-      ...new Set([...(node.constantColors ?? []), property]),
-    ];
-  };
+  const mark = markConstant;
   for (const property of COLOR_PROPERTIES) {
     const mine = a.styles[property];
     if (mine && mine === b.styles[property] && !mine.includes("var(")) {
@@ -729,29 +822,36 @@ function annotateConstantPair(
     queue.push(child);
     queues.set(keyOf(child), queue);
   }
-  const propagate = (
-    node: CaptureNode,
-    shouldMark: boolean,
-    inheritedColor: string | null,
-  ): void => {
-    const color = node.styles.color;
-    if (color && color !== inheritedColor) return;
-    if (shouldMark && color && !color.includes("var(")) mark(node, "color");
-    for (const child of node.children)
-      propagate(child, shouldMark, inheritedColor);
-  };
   const pairedB = new Set<CaptureNode>();
   for (const child of a.children) {
     const counterpart = queues.get(keyOf(child))?.shift();
     if (counterpart) {
       pairedB.add(counterpart);
-      annotateConstantPair(child, counterpart, markA, markB, chain);
+      annotateConstantPair(
+        child,
+        counterpart,
+        markA,
+        markB,
+        chain,
+        witness
+          ? { index: witness.index, ancestors: [...witness.ancestors, a] }
+          : undefined,
+      );
     } else {
-      propagate(child, markA, chain.a);
+      annotateUnmatched(
+        child,
+        markA,
+        chain.a,
+        witness?.index,
+        witness ? [...witness.ancestors, a] : [],
+      );
     }
   }
+  // Lado da base nao recebe testemunha: ele e a fonte da prova,
+  // e o estado nao prova constancia da base.
   for (const child of b.children)
-    if (!pairedB.has(child)) propagate(child, markB, chain.b);
+    if (!pairedB.has(child))
+      annotateUnmatched(child, markB, chain.b, undefined, []);
 }
 
 function markConstantColors(master: CaptureNode, other: CaptureNode): void {
@@ -764,7 +864,10 @@ function markConstantColors(master: CaptureNode, other: CaptureNode): void {
 // tela nova e explodir o bundle. A casca do painel na base
 // light prova que a janela é escura constante; o miolo que só
 // existe inicializado no estado dark herda essa constância em
-// vez de ligar no token de texto e inverter no Claro.
+// vez de ligar no token de texto e inverter no Claro. Sem casca
+// na base (só o painel ativo no DOM), a prova vem da testemunha
+// de mesmo contexto estrutural já constante na base — o painel
+// irmão ativo nos dois temas.
 export function annotateConstantColors(screens: Screen[]): void {
   const breakpointOf = (screen: Screen): string =>
     screen.size.name.split("·")[0] ?? screen.size.name;
@@ -809,10 +912,14 @@ export function annotateConstantColors(screens: Screen[]): void {
         themeOf(candidate) !== theme,
     );
     if (base)
-      annotateConstantPair(screen.root, base.root, true, true, {
-        a: null,
-        b: null,
-      });
+      annotateConstantPair(
+        screen.root,
+        base.root,
+        true,
+        true,
+        { a: null, b: null },
+        { index: witnessIndexOf(base.root), ancestors: [] },
+      );
   }
 }
 
