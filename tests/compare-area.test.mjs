@@ -653,6 +653,48 @@ describe("labs: contraste da janela, reset único e locale", () => {
     );
   });
 
+  test("override de especificidade só nos 4 CSS dos labs html/tanstack", () => {
+    // Justificativa: os 40 warnings de noDescendingSpecificity
+    // (20 por lab: 6 em geral.css + 14 em playground.css) comparam
+    // seletores de subárvores disjuntas do site de referência
+    // (.topo-nav > a:hover × .card a; .tabs button[aria-selected]
+    // × botões de .editor-abas/.grafo-trilha/.grafo-zoom/
+    // .pdf-controles; #grafo-detalhe h3/p/a × .markdown-saida e
+    // .jogo-info), onde a ordem é por componente, não por
+    // especificidade. Reordenar por especificidade espalharia
+    // cada componente pelo arquivo e, no playground, desfaria o
+    // nesting do playground.less (o playground.css do html é
+    // compilado dele; o do tanstack é a cópia espelhada), além de
+    // mexer na cascata onde há sobreposição real (th/td genéricos
+    // × .dados-grade th/td, .tabs/.editor-abas entre geral.css e
+    // playground.css). Baixar a especificidade com :where() ou
+    // inflar a dos seletores fracos mudaria quem vence essas
+    // disputas. Por isso a regra é desligada só nestes 4 arquivos
+    // — nem global, nem labs/**/*.css: CSS novo de lab (ex.:
+    // labs/tanstack/src/styles.css) continua lintado pela regra.
+    const biomeConfig = JSON.parse(ler("../biome.json"));
+    // Regra não desligada globalmente: preset recomendado intacto.
+    expect(biomeConfig.linter.rules.preset).toBe("recommended");
+    expect(
+      biomeConfig.linter.rules.style.noDescendingSpecificity,
+    ).toBeUndefined();
+    expect(biomeConfig.overrides).toHaveLength(1);
+    const [override] = biomeConfig.overrides;
+    expect([...override.includes].sort()).toEqual([
+      "labs/html/css/geral.css",
+      "labs/html/css/playground.css",
+      "labs/tanstack/src/geral.css",
+      "labs/tanstack/src/playground.css",
+    ]);
+    // Só esta regra, só desligada: nenhuma outra regra afrouxada.
+    expect(override.linter.rules).toEqual({
+      style: { noDescendingSpecificity: "off" },
+    });
+    // Os 4 arquivos existem e seguem sendo o par espelhado.
+    for (const path of override.includes)
+      expect(ler(`../${path}`).length).toBeGreaterThan(0);
+  });
+
   test("lab html sem CDN: playground local, versões iguais às do tanstack", () => {
     const index = ler("../labs/html/index.html");
     const main = ler("../labs/html/js/main.js");
