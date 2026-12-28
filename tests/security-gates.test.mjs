@@ -459,6 +459,200 @@ describe("varredura enxerga decodificado", () => {
     expect(JSON.stringify(report)).not.toContain(segredo);
   });
 
+  test("AVIF/ICO: segredo em item Exif UTF-16 e PNG do favicon não escapa", async () => {
+    const box = (type, data) => {
+      const cab = Buffer.alloc(8);
+      cab.writeUInt32BE(8 + data.length, 0);
+      cab.write(type, 4, "latin1");
+      return Buffer.concat([cab, data]);
+    };
+    // AVIF de verdade: Exif/XMP são itens do meta — tipo no
+    // infe, bytes onde o iloc aponta (mdat). EXIF em UTF-16LE
+    // não existe em ASCII nos crus.
+    const avifWith = (exifText, xmpText) => {
+      const exif = Buffer.concat([
+        Buffer.alloc(4),
+        Buffer.from(exifText, "utf16le"),
+      ]);
+      const xmp = Buffer.from(xmpText, "utf8");
+      const infe = (itemId, itemType, nome) =>
+        box(
+          "infe",
+          Buffer.concat([
+            Buffer.from([2, 0, 0, 0]), // version 2 + flags
+            (() => {
+              const b = Buffer.alloc(4);
+              b.writeUInt16BE(itemId, 0);
+              b.writeUInt16BE(0, 2); // protection index
+              return b;
+            })(),
+            Buffer.from(itemType, "latin1"),
+            Buffer.from(`${nome}\0`, "latin1"),
+          ]),
+        );
+      const iinf = box(
+        "iinf",
+        Buffer.concat([
+          Buffer.from([0, 0, 0, 0, 0, 2]), // version 0 + entry_count 2
+          infe(1, "Exif", "exif"),
+          infe(2, "mime", "xmp"),
+        ]),
+      );
+      // iloc v1: offset/length/base de 4 bytes, sem index.
+      const ilocEntry = (itemId, offset, length) => {
+        const b = Buffer.alloc(2 + 2 + 2 + 4 + 2 + 4 + 4);
+        let p = 0;
+        b.writeUInt16BE(itemId, p);
+        p += 2;
+        b.writeUInt16BE(0, p); // construction_method: arquivo
+        p += 2;
+        b.writeUInt16BE(0, p); // data_reference_index
+        p += 2;
+        b.writeUInt32BE(0, p); // base_offset
+        p += 4;
+        b.writeUInt16BE(1, p); // extent_count
+        p += 2;
+        b.writeUInt32BE(offset, p);
+        p += 4;
+        b.writeUInt32BE(length, p);
+        return b;
+      };
+      const ftyp = box("ftyp", Buffer.from("avif\0\0\0\0avifmif1", "latin1"));
+      const ilocPlaceholder = box(
+        "iloc",
+        Buffer.concat([
+          Buffer.from([1, 0, 0, 0, 0x44, 0x40, 0, 2]),
+          ilocEntry(1, 0, exif.length),
+          ilocEntry(2, 0, xmp.length),
+        ]),
+      );
+      const meta = box(
+        "meta",
+        Buffer.concat([Buffer.alloc(4), iinf, ilocPlaceholder]),
+      );
+      const mdatStart = ftyp.length + meta.length + 8;
+      const iloc = box(
+        "iloc",
+        Buffer.concat([
+          Buffer.from([1, 0, 0, 0, 0x44, 0x40, 0, 2]),
+          ilocEntry(1, mdatStart, exif.length),
+          ilocEntry(2, mdatStart + exif.length, xmp.length),
+        ]),
+      );
+      const metaFinal = box(
+        "meta",
+        Buffer.concat([Buffer.alloc(4), iinf, iloc]),
+      );
+      return Buffer.concat([
+        ftyp,
+        metaFinal,
+        box("mdat", Buffer.concat([exif, xmp])),
+      ]);
+    };
+    const chunk = (kind, data) => {
+      const cab = Buffer.alloc(8);
+      cab.writeUInt32BE(data.length, 0);
+      cab.write(kind, 4, "ascii");
+      return Buffer.concat([cab, data, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(1, 0);
+    ihdr.writeUInt32BE(1, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const pngWith = (comment) =>
+      Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk("IHDR", ihdr),
+        chunk(
+          "zTXt",
+          Buffer.concat([
+            Buffer.from("Comment\0\0", "latin1"),
+            deflateSync(Buffer.from(comment, "latin1")),
+          ]),
+        ),
+        chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0]))),
+        chunk("IEND", Buffer.alloc(0)),
+      ]);
+    const icoWith = (png) => {
+      const head = Buffer.alloc(6);
+      head.writeUInt16LE(1, 2); // tipo ícone
+      head.writeUInt16LE(1, 4); // uma imagem
+      const entry = Buffer.alloc(16);
+      entry[0] = 1;
+      entry[1] = 1;
+      entry.writeUInt16LE(1, 4);
+      entry.writeUInt16LE(32, 6);
+      entry.writeUInt32LE(png.length, 8);
+      entry.writeUInt32LE(22, 12);
+      return Buffer.concat([head, entry, png]);
+    };
+    const casos = [
+      ["imagens/foto.avif", avifWith(`token ${segredo}`, "<x:xmpmeta/>")],
+      [
+        "imagens/foto.avif",
+        avifWith("foto limpa", `<x:xmpmeta>token ${segredo}</x:xmpmeta>`),
+      ],
+      ["favicon.ico", icoWith(pngWith(`token ${segredo}`))],
+    ];
+    for (const [indice, [path, bytes]] of casos.entries()) {
+      const report = scanArtifacts([{ path, content: new Uint8Array(bytes) }]);
+      expect(report.ok).toBe(false);
+      // XMP em texto puro também é enxergado nos bytes crus (a
+      // deduplicação fica com a via raw); UTF-16 e zTXt só
+      // aparecem decodificados.
+      if (indice !== 1)
+        expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    // Limpos continuam limpos.
+    const limpo = scanArtifacts([
+      {
+        path: "imagens/foto.avif",
+        content: new Uint8Array(avifWith("foto inicial", "<x:xmpmeta/>")),
+      },
+      {
+        path: "favicon.ico",
+        content: new Uint8Array(icoWith(pngWith("icone inicial"))),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toHaveLength(0);
+    // Embutidos no .fig (images/<sha1>, sem extensão) idem.
+    for (const [src, bytes] of [
+      ["/foto.avif", avifWith(`token ${segredo}`, "<x:xmpmeta/>")],
+      ["/favicon.ico", icoWith(pngWith(`token ${segredo}`))],
+    ]) {
+      const bundle = bundleAntigo();
+      bundle.screens[0].root.children = [
+        {
+          tag: "img",
+          classes: [],
+          styles: {},
+          rect: { x: 0, y: 0, width: 100, height: 100 },
+          children: [],
+          image: {
+            src,
+            data: bytes.toString("base64"),
+            width: 1,
+            height: 1,
+          },
+        },
+      ];
+      const fig = generateFig(bundle);
+      const report = scanArtifacts([
+        {
+          path: "briefingjs.fig",
+          content: fig,
+          decodedTexts: await decodeFigStrings(fig),
+        },
+      ]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+  });
+
   test("merge: segredo no bundle bloqueia e não escreve o .fig unido", async () => {
     const raiz = mkdtempSync(join(tmpdir(), "briefingjs-merge-scan-"));
     const pastas = [];
