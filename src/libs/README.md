@@ -33,7 +33,7 @@ Um arquivo por lib, interface `detect`/`extract`/`emit`, tipos na
 união discriminada em `src/vtypes/libs.ts`, registro central em
 `index.ts` com prioridade declarada (menor primeiro). A captura
 colapsa componentes de lib num nó com texto extraído e grava o
-estado real em atributos `data-briefing-lib-*`; a emissão consulta
+estado real em atributos `data-briefingjs-lib-*`; a emissão consulta
 o registro antes do caminho genérico aproximado.
 
 ## Inventário labs html + tanstack
@@ -63,7 +63,7 @@ Fonte: `package.json` de cada lab + `docs/STACKS-DE-TESTE.md` +
 validação, dados, i18n, datas): elas mudam o que o frame do
 Figma mostra, então o estado entra tipado na união discriminada
 em `src/vtypes/libs.ts`. Libs sem superfície própria detectam
-pelo papel declarado na captura (`data-briefing-reconhecido`),
+pelo papel declarado na captura (`data-briefingjs-reconhecido`),
 nunca por classe genérica que roubaria nó de outra lib.
 Placeholder = stack planejada nos docs, lab ainda sem deps/site;
 handler por convenção, sem prova de captura real.

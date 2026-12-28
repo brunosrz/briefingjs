@@ -746,7 +746,7 @@ function extractPage(config: PageConfig): RouteCapture {
     const hidden =
       state.ancestorHidden ||
       displayNone ||
-      element.hasAttribute("data-briefing-clone") ||
+      element.hasAttribute("data-briefingjs-clone") ||
       (tag === "dialog" && !(element as HTMLDialogElement).open);
     // Fora do documento (inteiro acima/à esquerda da origem):
     // oculto, mas sem propagar — filho pode voltar para dentro.
@@ -846,7 +846,7 @@ function extractPage(config: PageConfig): RouteCapture {
     }
     if (!hidden) {
       const mark = clippedMark(box, state.clip);
-      if (mark) attributes["data-briefing-clipped"] = mark;
+      if (mark) attributes["data-briefingjs-clipped"] = mark;
     }
     if (Object.keys(attributes).length) node.attributes = attributes;
     return node;

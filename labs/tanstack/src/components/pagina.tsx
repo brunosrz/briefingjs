@@ -511,7 +511,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
             <figure className="grafico">
               <div
                 style={{ width: "100%", aspectRatio: "320 / 200" }}
-                data-briefing-reconhecido="grafico"
+                data-briefingjs-reconhecido="grafico"
                 role="img"
                 aria-label={t(
                   idioma,

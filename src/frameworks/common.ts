@@ -119,7 +119,7 @@ export function frameworkFrame(
     tag: "section",
     classes: ["framework-frame", `framework-${state.kind}`],
     styles: { overflow: "hidden" },
-    attributes: { "data-briefing-framework": state.kind },
+    attributes: { "data-briefingjs-framework": state.kind },
     children,
   };
 }

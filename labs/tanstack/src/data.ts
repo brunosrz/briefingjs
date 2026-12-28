@@ -18,10 +18,10 @@ export const projetos = [
     stack: "TanStack + Rust",
   },
   {
-    nome: "makefig",
-    repo: "makefig",
-    img: "/imagens/makefig.svg",
-    alt: "Logo do makefig",
+    nome: "briefingjs",
+    repo: "briefingjs",
+    img: "/imagens/briefingjs.svg",
+    alt: "Logo do briefingjs",
     badges: ["figma"],
     texto:
       "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.",
@@ -132,11 +132,11 @@ export const frentes = [
     href: "https://github.com/brunosrz/bau-de-berries",
   },
   {
-    id: "makefig",
+    id: "briefingjs",
     marco: "desde dez/2026 · ativa",
     marcoEn: "since Dec 2026 · active",
-    titulo: "makefig — uma frente entre várias",
-    tituloEn: "makefig — one front among several",
+    titulo: "briefingjs — uma frente entre várias",
+    tituloEn: "briefingjs — one front among several",
     inicio: 92,
     texto:
       "A frente mais nova: código ⇄ Figma sem redesenhar — builder que builda o app inteiro, plugin, extensões de navegador e VS Code, com prova em texto antes de abrir o arquivo. Importante, mas uma entre várias: nem de longe é o produto principal.",
@@ -156,7 +156,7 @@ export const linguagens = [
   { nome: "Rust", repos: 1 },
 ];
 
-export const markdownPadrao = `# makefig
+export const markdownPadrao = `# briefingjs
 
 **Código ⇄ Figma**, sem redesenhar.
 

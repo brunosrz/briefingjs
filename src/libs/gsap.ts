@@ -1,6 +1,6 @@
 // GSAP handling (labs/vue-nuxt real dep, labs/astro planned):
 // animation is state (targets, duration, easing, progress), not
-// pixels; capture enrichment writes it into data-briefing-lib-*
+// pixels; capture enrichment writes it into data-briefingjs-lib-*
 // attributes, emit keeps it as selectable text beside the frame.
 
 import type { GsapState } from "../vtypes/libs.js";
@@ -11,17 +11,17 @@ export const gsapHandler: LibHandler<GsapState> = {
   kind: "gsap",
   priority: 88,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "gsap" ||
+    attr(node, "data-briefingjs-reconhecido") === "gsap" ||
     node.classes.includes("gsap-target"),
   extract: (node) => ({
     kind: "gsap",
-    targets: (attr(node, "data-briefing-lib-targets") ?? "")
+    targets: (attr(node, "data-briefingjs-lib-targets") ?? "")
       .split(",")
       .map((target) => target.trim())
       .filter(Boolean),
-    durationSeconds: floatAttr(node, "data-briefing-lib-duration"),
-    easing: attr(node, "data-briefing-lib-easing"),
-    progress: floatAttr(node, "data-briefing-lib-progress"),
+    durationSeconds: floatAttr(node, "data-briefingjs-lib-duration"),
+    easing: attr(node, "data-briefingjs-lib-easing"),
+    progress: floatAttr(node, "data-briefingjs-lib-progress"),
   }),
   emit: (node, state) =>
     libFrame(

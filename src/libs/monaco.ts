@@ -17,7 +17,7 @@ export interface LibHandler<State> {
 const THEME_CLASSES = ["vs-dark", "vs", "hc-black", "hc-light"] as const;
 
 function selectionOf(node: CaptureNode): TextSelection | null {
-  const raw = node.attributes?.["data-briefing-lib-selection"];
+  const raw = node.attributes?.["data-briefingjs-lib-selection"];
   if (!raw) return null;
   const parts = raw.split(",").map((part) => Number.parseInt(part, 10));
   if (parts.length !== 4 || parts.some((part) => Number.isNaN(part)))
@@ -28,7 +28,7 @@ function selectionOf(node: CaptureNode): TextSelection | null {
 
 function languageOf(node: CaptureNode): string {
   const declared =
-    node.attributes?.["data-briefing-lib-language"] ??
+    node.attributes?.["data-briefingjs-lib-language"] ??
     node.attributes?.["data-language"];
   if (declared) return declared;
   for (const cls of node.classes) {
@@ -39,7 +39,7 @@ function languageOf(node: CaptureNode): string {
 }
 
 function themeOf(node: CaptureNode): string | null {
-  const declared = node.attributes?.["data-briefing-lib-theme"];
+  const declared = node.attributes?.["data-briefingjs-lib-theme"];
   if (declared) return declared;
   for (const theme of THEME_CLASSES)
     if (node.classes.includes(theme)) return theme;
@@ -50,7 +50,7 @@ export const monacoHandler: LibHandler<MonacoState> = {
   kind: "monaco",
   priority: 10,
   detect: (node) =>
-    node.attributes?.["data-briefing-reconhecido"] === "monaco" ||
+    node.attributes?.["data-briefingjs-reconhecido"] === "monaco" ||
     node.classes.includes("monaco-editor") ||
     node.classes.includes("editor-fallback"),
   extract: (node) => ({
@@ -123,9 +123,9 @@ export const monacoHandler: LibHandler<MonacoState> = {
       },
       attributes: {
         ...node.attributes,
-        "data-briefing-lib": "monaco",
-        "data-briefing-lib-language": state.language,
-        ...(state.theme ? { "data-briefing-lib-theme": state.theme } : {}),
+        "data-briefingjs-lib": "monaco",
+        "data-briefingjs-lib-language": state.language,
+        ...(state.theme ? { "data-briefingjs-lib-theme": state.theme } : {}),
       },
       children: [gutter, code],
     };

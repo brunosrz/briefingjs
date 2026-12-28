@@ -1294,7 +1294,7 @@ function expectedFromTree(
   const hidden =
     inheritedHidden ||
     (isObj(no.attributes) &&
-      no.attributes["data-briefing-clone"] !== undefined) ||
+      no.attributes["data-briefingjs-clone"] !== undefined) ||
     no.hidden === true ||
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
@@ -1305,10 +1305,10 @@ function expectedFromTree(
     ["range", "checkbox", "radio", "file", "color"].includes(inputType ?? "");
   const recognized =
     (isObj(no.attributes)
-      ? str(no.attributes["data-briefing-reconhecido"])
+      ? str(no.attributes["data-briefingjs-reconhecido"])
       : null) ??
     (isObj(no.payload) && isObj(no.payload.attributes)
-      ? str(no.payload.attributes["data-briefing-reconhecido"])
+      ? str(no.payload.attributes["data-briefingjs-reconhecido"])
       : null) ??
     // Modelo de componente no grafo pode perder attributes:
     // a classe do editor/terminal é a identidade que sobra.
@@ -1342,7 +1342,7 @@ function expectedFromTree(
     hidden,
     clone:
       isObj(no.attributes) &&
-      no.attributes["data-briefing-clone"] !== undefined,
+      no.attributes["data-briefingjs-clone"] !== undefined,
     componentName,
     children: rasterChart
       ? []

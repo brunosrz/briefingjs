@@ -23,7 +23,7 @@ export function floatAttr(node: CaptureNode, name: string): number | null {
 }
 
 export function titleOf(node: CaptureNode): string | null {
-  return attr(node, "aria-label") ?? attr(node, "data-briefing-lib-title");
+  return attr(node, "aria-label") ?? attr(node, "data-briefingjs-lib-title");
 }
 
 /** All visible text under a node, depth-first, space-joined. */
@@ -71,7 +71,7 @@ export function libFrame(
     styles: { ...node.styles, overflow: "hidden" },
     attributes: {
       ...node.attributes,
-      "data-briefing-lib": kind,
+      "data-briefingjs-lib": kind,
       ...extraAttributes,
     },
     children,
@@ -111,7 +111,7 @@ import type {
 } from "../vtypes/libs.js";
 
 export function detectedAs(node: CaptureNode, kind: string): boolean {
-  return attr(node, "data-briefing-reconhecido") === kind;
+  return attr(node, "data-briefingjs-reconhecido") === kind;
 }
 export function hasClassPrefix(
   node: CaptureNode,
@@ -141,7 +141,9 @@ function listAttr(node: CaptureNode, name: string): string[] {
 export function componentLibState(node: CaptureNode): ComponentLibStateBase {
   return {
     component:
-      attr(node, "data-briefing-lib-component") ?? node.classes[0] ?? node.tag,
+      attr(node, "data-briefingjs-lib-component") ??
+      node.classes[0] ??
+      node.tag,
     label: titleOf(node),
     expanded:
       attr(node, "aria-expanded") === null
@@ -159,7 +161,7 @@ export function iconLibState(
   return {
     icon:
       attr(node, "data-icon") ??
-      attr(node, "data-briefing-lib-icon") ??
+      attr(node, "data-briefingjs-lib-icon") ??
       node.classes.find((name) => name.includes("-")) ??
       kind,
     label: titleOf(node),
@@ -168,20 +170,20 @@ export function iconLibState(
 export function animationLibState(node: CaptureNode): AnimationLibStateBase {
   return {
     label: titleOf(node),
-    progress: floatAttr(node, "data-briefing-lib-progress"),
-    durationSeconds: floatAttr(node, "data-briefing-lib-duration"),
+    progress: floatAttr(node, "data-briefingjs-lib-progress"),
+    durationSeconds: floatAttr(node, "data-briefingjs-lib-duration"),
     text: collectText(node),
   };
 }
 export function editorLibState(node: CaptureNode): EditorLibStateBase {
   return {
     title: titleOf(node),
-    language: attr(node, "data-briefing-lib-language"),
+    language: attr(node, "data-briefingjs-lib-language"),
     text: node.text ?? collectText(node),
   };
 }
 export function chartLibState(node: CaptureNode): ChartLibStateBase {
-  const raw = attr(node, "data-briefing-lib-series");
+  const raw = attr(node, "data-briefingjs-lib-series");
   let series: ChartDatum[] = [];
   if (raw) {
     try {
@@ -206,28 +208,28 @@ export function chartLibState(node: CaptureNode): ChartLibStateBase {
 }
 export function mapLibState(node: CaptureNode): MapLibStateBase {
   return {
-    center: attr(node, "data-briefing-lib-center"),
-    zoom: floatAttr(node, "data-briefing-lib-zoom"),
-    markers: listAttr(node, "data-briefing-lib-markers"),
+    center: attr(node, "data-briefingjs-lib-center"),
+    zoom: floatAttr(node, "data-briefingjs-lib-zoom"),
+    markers: listAttr(node, "data-briefingjs-lib-markers"),
     text: collectText(node),
   };
 }
 export function canvas3dLibState(node: CaptureNode): Canvas3dLibStateBase {
   return {
     label: titleOf(node),
-    objects: listAttr(node, "data-briefing-lib-objects"),
+    objects: listAttr(node, "data-briefingjs-lib-objects"),
     text: collectText(node),
   };
 }
 export function dragLibState(node: CaptureNode): DragLibStateBase {
   return {
-    activeId: attr(node, "data-briefing-lib-active-id"),
-    items: listAttr(node, "data-briefing-lib-items"),
+    activeId: attr(node, "data-briefingjs-lib-active-id"),
+    items: listAttr(node, "data-briefingjs-lib-items"),
     text: collectText(node),
   };
 }
 export function styleLibState(node: CaptureNode): StyleLibStateBase {
-  const utilities = listAttr(node, "data-briefing-lib-utilities");
+  const utilities = listAttr(node, "data-briefingjs-lib-utilities");
   const classes = utilities.length ? utilities : node.classes;
   return {
     utilities: classes,
@@ -244,43 +246,44 @@ export function styleLibState(node: CaptureNode): StyleLibStateBase {
 }
 export function storeLibState(node: CaptureNode): StoreLibStateBase {
   return {
-    store: attr(node, "data-briefing-lib-store"),
-    keys: listAttr(node, "data-briefing-lib-keys"),
+    store: attr(node, "data-briefingjs-lib-store"),
+    keys: listAttr(node, "data-briefingjs-lib-keys"),
     text: collectText(node),
   };
 }
 export function dataLibState(node: CaptureNode): DataLibStateBase {
   return {
-    status: attr(node, "data-briefing-lib-status") ?? attr(node, "data-state"),
-    columns: listAttr(node, "data-briefing-lib-columns"),
-    rowCount: intAttr(node, "data-briefing-lib-row-count"),
+    status:
+      attr(node, "data-briefingjs-lib-status") ?? attr(node, "data-state"),
+    columns: listAttr(node, "data-briefingjs-lib-columns"),
+    rowCount: intAttr(node, "data-briefingjs-lib-row-count"),
     text: collectText(node),
   };
 }
 export function formLibState(node: CaptureNode): FormLibStateBase {
   return {
-    fields: listAttr(node, "data-briefing-lib-fields"),
-    errors: listAttr(node, "data-briefing-lib-errors"),
+    fields: listAttr(node, "data-briefingjs-lib-fields"),
+    errors: listAttr(node, "data-briefingjs-lib-errors"),
     text: collectText(node),
   };
 }
 export function i18nLibState(node: CaptureNode): I18nLibStateBase {
   return {
-    locale: attr(node, "lang") ?? attr(node, "data-briefing-lib-locale"),
-    keys: listAttr(node, "data-briefing-lib-keys"),
+    locale: attr(node, "lang") ?? attr(node, "data-briefingjs-lib-locale"),
+    keys: listAttr(node, "data-briefingjs-lib-keys"),
     text: collectText(node),
   };
 }
 export function utilLibState(node: CaptureNode): UtilLibStateBase {
   return {
-    detail: attr(node, "data-briefing-lib-detail"),
+    detail: attr(node, "data-briefingjs-lib-detail"),
     text: collectText(node),
   };
 }
 export function designLibState(node: CaptureNode): DesignLibStateBase {
   return {
-    source: attr(node, "data-briefing-lib-source"),
-    tokens: listAttr(node, "data-briefing-lib-tokens"),
+    source: attr(node, "data-briefingjs-lib-source"),
+    tokens: listAttr(node, "data-briefingjs-lib-tokens"),
     text: collectText(node),
   };
 }

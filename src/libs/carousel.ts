@@ -40,15 +40,15 @@ export const carouselHandler: LibHandler<CarouselState> = {
   kind: "carousel",
   priority: 70,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "carrossel" ||
+    attr(node, "data-briefingjs-reconhecido") === "carrossel" ||
     node.classes.includes("carrossel-trilho") ||
     node.classes.includes("embla__container") ||
     node.id === "carrossel-trilho",
   extract: (node) => {
     const slides = slideNodes(node);
-    const declared = intAttr(node, "data-briefing-lib-active-index");
+    const declared = intAttr(node, "data-briefingjs-lib-active-index");
     const firstVisible = slides.findIndex(
-      (slide) => attr(slide, "data-briefing-clipped") !== "true",
+      (slide) => attr(slide, "data-briefingjs-clipped") !== "true",
     );
     return {
       kind: "carousel",
@@ -65,7 +65,7 @@ export const carouselHandler: LibHandler<CarouselState> = {
       ],
       attributes: {
         ...slide.attributes,
-        "data-briefing-lib-slide": String(index),
+        "data-briefingjs-lib-slide": String(index),
       },
     }));
     const indicator = textNode(
@@ -75,7 +75,7 @@ export const carouselHandler: LibHandler<CarouselState> = {
       { "font-size": "12px", "text-align": "center" },
     );
     return libFrame(node, "carousel", [], [...originals, indicator], {
-      "data-briefing-lib-active-index": String(state.activeIndex),
+      "data-briefingjs-lib-active-index": String(state.activeIndex),
     });
   },
 };

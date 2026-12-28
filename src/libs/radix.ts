@@ -12,7 +12,7 @@ export const radixHandler: LibHandler<RadixState> = {
   detect: (node) =>
     Object.keys(node.attributes ?? {}).some((name) =>
       name.startsWith("data-radix-"),
-    ) || attr(node, "data-briefing-reconhecido") === "radix",
+    ) || attr(node, "data-briefingjs-reconhecido") === "radix",
   extract: (node) => ({
     kind: "radix",
     role: attr(node, "role") ?? node.tag,

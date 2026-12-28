@@ -1333,7 +1333,7 @@ function scriptInicial(setup: VariantSetup): string {
     if (setup.animation !== "live") {
       const aplicar = () => {
         const estilo = document.createElement("style");
-        estilo.setAttribute("data-briefingjs", "animation");
+        estilo.setAttribute("data-briefingjsjs", "animation");
         estilo.textContent =
           "*,*::before,*::after{animation-play-state:paused !important;transition:none !important;scroll-behavior:auto !important}";
         (document.head ?? document.documentElement)?.appendChild(estilo);
@@ -1855,10 +1855,10 @@ function scriptExtrator(): string {
       return metas;
     }
     function reconhecer(el, tag) {
-      // Papel declared pelo site (data-briefing-reconhecido="grafico"
+      // Papel declared pelo site (data-briefingjs-reconhecido="grafico"
       // num SVG manual, por exemplo): a árvore interna é desenho de
       // biblioteca/implementação, o conteúdo é papel+texto+caixa.
-      const declared = el.getAttribute?.("data-briefing-reconhecido");
+      const declared = el.getAttribute?.("data-briefingjs-reconhecido");
       if (declared) return declared;
       if (el.classList?.contains("monaco-editor")) return "monaco";
       if (el.classList?.contains("xterm")) return "xterm";
@@ -1880,16 +1880,16 @@ function scriptExtrator(): string {
       return null;
     }
     function textoReconhecido(el, kind) {
-      // Texto declared pelo site (data-briefing-texto) manda: a
+      // Texto declared pelo site (data-briefingjs-texto) manda: a
       // view-lines do Monaco só tem as linhas renderizadas, com
       // wrap — conteúdo é o modelo, não a janela virtualizada.
-      // Atributo do site: data-briefing-text, com o nome legado
-      // data-briefing-texto ainda reconhecido na entrada.
+      // Atributo do site: data-briefingjs-text, com o nome legado
+      // data-briefingjs-texto ainda reconhecido na entrada.
       const declared =
-        el.getAttribute?.("data-briefing-text") ||
-        el.getAttribute?.("data-briefing-texto") ||
-        el.closest?.("[data-briefing-text]")?.getAttribute("data-briefing-text") ||
-        el.closest?.("[data-briefing-texto]")?.getAttribute("data-briefing-texto");
+        el.getAttribute?.("data-briefingjs-text") ||
+        el.getAttribute?.("data-briefingjs-texto") ||
+        el.closest?.("[data-briefingjs-text]")?.getAttribute("data-briefingjs-text") ||
+        el.closest?.("[data-briefingjs-texto]")?.getAttribute("data-briefingjs-texto");
       if (declared) return declared.slice(0, 20000);
       if (kind === "monaco") {
         try {
@@ -1964,7 +1964,7 @@ function scriptExtrator(): string {
       checar(cs.mixBlendMode, "blend", "mix-blend-mode");
       checar(cs.backgroundBlendMode, "blend", "background-blend-mode");
       if (marcas.length) {
-        no.attributes = { ...(no.attributes ?? {}), "data-briefing-limitacao": marcas.join(",") };
+        no.attributes = { ...(no.attributes ?? {}), "data-briefingjs-limitacao": marcas.join(",") };
       }
     }
     function pseudo(el, qual, retPai, path) {
@@ -2250,7 +2250,7 @@ function scriptExtrator(): string {
                 : r.y + window.scrollY) + deslocY,
             width: r.width, height: r.height,
           };
-      const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
+      const isClone = Boolean(el.hasAttribute?.("data-briefingjs-clone"));
       const hardHidden = ctx.hidden || displayNone || isClone ||
         (tag === "dialog" && !el.open);
       const offDocument = !hardHidden &&
@@ -2439,7 +2439,7 @@ function scriptExtrator(): string {
       for (const a of el.attributes) {
         if (a.name.startsWith("data-") || uteis.includes(a.name)) attributes[a.name] = a.value;
       }
-      if (reconhecido) attributes["data-briefing-reconhecido"] = reconhecido;
+      if (reconhecido) attributes["data-briefingjs-reconhecido"] = reconhecido;
       // Lib state for src/libs handlers: Monaco language/theme/
       // selection from the live editor, xterm cursor from the
       // cursor layer; absence stays absent (handler defaults).
@@ -2450,9 +2450,9 @@ function scriptExtrator(): string {
             const dom = editor.getDomNode?.();
             if (dom && (dom === el || el.contains(dom) || dom.contains(el))) {
               const idioma = editor.getModel?.()?.getLanguageId?.();
-              if (idioma) attributes["data-briefing-lib-language"] = idioma;
+              if (idioma) attributes["data-briefingjs-lib-language"] = idioma;
               const selecao = editor.getSelection?.();
-              if (selecao) attributes["data-briefing-lib-selection"] =
+              if (selecao) attributes["data-briefingjs-lib-selection"] =
                 [selecao.startLineNumber, selecao.startColumn,
                  selecao.endLineNumber, selecao.endColumn].join(",");
             }
@@ -2460,11 +2460,11 @@ function scriptExtrator(): string {
         } catch {}
         for (const tema of ["vs-dark", "vs", "hc-black", "hc-light"])
           if (el.classList?.contains(tema))
-            attributes["data-briefing-lib-theme"] = tema;
+            attributes["data-briefingjs-lib-theme"] = tema;
       }
       if (reconhecido === "xterm") {
         const linhas = el.querySelectorAll(".xterm-rows > div").length;
-        if (linhas) attributes["data-briefing-lib-cursor-row"] = String(linhas - 1);
+        if (linhas) attributes["data-briefingjs-lib-cursor-row"] = String(linhas - 1);
       }
       // Lib state for chart/graph/pdf handlers: real series,
       // counts, focus, zoom and page, not sorted label tokens.
@@ -2486,25 +2486,25 @@ function scriptExtrator(): string {
             return { label: rotulo.text, value: melhor ? melhor.value : 0 };
           }).filter((d) => d.value > 0);
           if (serie.length)
-            attributes["data-briefing-lib-series"] = JSON.stringify(serie).slice(0, 4000);
+            attributes["data-briefingjs-lib-series"] = JSON.stringify(serie).slice(0, 4000);
         } catch {}
       }
       if (reconhecido === "grafo") {
         try {
           const nos = el.querySelectorAll("g.no, circle").length;
           const arestas = el.querySelectorAll("#grafo-arestas > *, g.arestas > *, line").length;
-          if (nos) attributes["data-briefing-lib-node-count"] = String(nos);
-          if (arestas) attributes["data-briefing-lib-edge-count"] = String(arestas);
+          if (nos) attributes["data-briefingjs-lib-node-count"] = String(nos);
+          if (arestas) attributes["data-briefingjs-lib-edge-count"] = String(arestas);
           const rotulos = [...el.querySelectorAll("text")]
             .map((n) => (n.textContent || "").trim()).filter(Boolean);
           if (rotulos.length)
-            attributes["data-briefing-lib-labels"] =
+            attributes["data-briefingjs-lib-labels"] =
               JSON.stringify(rotulos.slice(0, 200)).slice(0, 8000);
           const foco = el.querySelector(".selecionado text, .atual")?.textContent?.trim();
-          if (foco) attributes["data-briefing-lib-focused"] = foco.slice(0, 200);
+          if (foco) attributes["data-briefingjs-lib-focused"] = foco.slice(0, 200);
           const mundo = el.querySelector("#grafo-mundo, g");
           const escala = /scale\\(([\\d.]+)\\)/.exec(mundo?.getAttribute("transform") || "");
-          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+          if (escala) attributes["data-briefingjs-lib-zoom"] = escala[1];
         } catch {}
       }
       if (reconhecido === "pdf") {
@@ -2512,23 +2512,23 @@ function scriptExtrator(): string {
           const indicador = /^(\\d+)\\s*\\/\\s*(\\d+)$/.exec(
             (el.parentElement?.textContent || "").match(/\\d+\\s*\\/\\s*\\d+/)?.[0] || "");
           if (indicador) {
-            attributes["data-briefing-lib-page"] = indicador[1];
-            attributes["data-briefing-lib-total-pages"] = indicador[2];
+            attributes["data-briefingjs-lib-page"] = indicador[1];
+            attributes["data-briefingjs-lib-total-pages"] = indicador[2];
           }
           const canvasPdf = el.querySelector("canvas");
           const transform = canvasPdf?.style?.transform || "";
           const escala = /scale\\(([\\d.]+)\\)/.exec(transform);
-          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+          if (escala) attributes["data-briefingjs-lib-zoom"] = escala[1];
         } catch {}
       }
       // Markdown/carousel/canvas keep their DOM (no collapse);
       // role + state ride in attributes for src/libs handlers.
       if (!reconhecido && (el.classList?.contains("markdown-saida") ||
           el.classList?.contains("markdown-body")))
-        attributes["data-briefing-reconhecido"] = "markdown";
+        attributes["data-briefingjs-reconhecido"] = "markdown";
       if (!reconhecido && (el.classList?.contains("carrossel-trilho") ||
           el.classList?.contains("embla__container") || el.id === "carrossel-trilho")) {
-        attributes["data-briefing-reconhecido"] = "carrossel";
+        attributes["data-briefingjs-reconhecido"] = "carrossel";
         try {
           const itens = [...el.querySelectorAll(".carrossel-item, .embla__slide")];
           const caixa = el.getBoundingClientRect();
@@ -2537,16 +2537,16 @@ function scriptExtrator(): string {
             return r.right > caixa.left + 1 && r.left < caixa.right - 1;
           });
           if (ativo >= 0)
-            attributes["data-briefing-lib-active-index"] = String(ativo);
+            attributes["data-briefingjs-lib-active-index"] = String(ativo);
         } catch {}
       }
       if (tag === "canvas" && !reconhecido) {
-        attributes["data-briefing-reconhecido"] = "canvas";
+        attributes["data-briefingjs-reconhecido"] = "canvas";
         try {
           const painel = el.closest?.("[data-painel]");
           const pontos = painel?.querySelector("#jogo-pontos")?.textContent?.trim();
           if (pontos && /^\\d+$/.test(pontos))
-            attributes["data-briefing-lib-score"] = pontos;
+            attributes["data-briefingjs-lib-score"] = pontos;
         } catch {}
       }
       // Recortado pelo overflow do ancestral (item do carrossel
@@ -2565,8 +2565,8 @@ function scriptExtrator(): string {
           rect.x + rect.width > ctx.clip.x2 + eps ||
           rect.y < ctx.clip.y1 - eps ||
           rect.y + rect.height > ctx.clip.y2 + eps;
-        if (fora) attributes["data-briefing-clipped"] = "true";
-        else if (cruza) attributes["data-briefing-clipped"] = "partial";
+        if (fora) attributes["data-briefingjs-clipped"] = "true";
+        else if (cruza) attributes["data-briefingjs-clipped"] = "partial";
       }
       if (Object.keys(attributes).length) no.attributes = attributes;
       if (imagemCanvas) no.image = imagemCanvas;
@@ -2897,7 +2897,7 @@ const CHART_RASTER_SCRIPT = `(async () => {
   // gráfico. Raiz aninhada em outra raiz sai; papel vem do
   // ancestral declarado mais próximo.
   const matched = [...document.querySelectorAll(
-    "[data-briefing-reconhecido='grafico'], [data-briefing-reconhecido='grafo'], .recharts-wrapper",
+    "[data-briefingjs-reconhecido='grafico'], [data-briefingjs-reconhecido='grafo'], .recharts-wrapper",
   )];
   const roots = matched.filter(
     (root) => !matched.some((other) => other !== root && other.contains(root)),
@@ -2905,8 +2905,8 @@ const CHART_RASTER_SCRIPT = `(async () => {
   const out = [];
   for (const root of roots) {
     const role =
-      root.closest("[data-briefing-reconhecido]")?.getAttribute(
-        "data-briefing-reconhecido",
+      root.closest("[data-briefingjs-reconhecido]")?.getAttribute(
+        "data-briefingjs-reconhecido",
       ) || "grafico";
     const svg = root.tagName.toLowerCase() === "svg" ? root : root.querySelector("svg");
     const rect = (svg || root).getBoundingClientRect();
@@ -2978,7 +2978,7 @@ async function applyChartImages(
   if (!charts.length) return;
   let index = 0;
   const walk = (node: RouteCapture["root"]): void => {
-    const role = node.attributes?.["data-briefing-reconhecido"];
+    const role = node.attributes?.["data-briefingjs-reconhecido"];
     if (role === "grafico" || role === "grafo") {
       const chart = charts[index++];
       if (chart?.dataUrl?.startsWith("data:image/png;base64,"))
@@ -4042,7 +4042,7 @@ export async function captureProduction(
   );
   if (resumoLimitacoes)
     warnings.push(
-      `mapa de limitação por nó: ${resumoLimitacoes} (detalhe por screen em limitations[] e data-briefing-limitacao no nó)`,
+      `mapa de limitação por nó: ${resumoLimitacoes} (detalhe por screen em limitations[] e data-briefingjs-limitacao no nó)`,
     );
   if (limitationsTruncated > 0)
     warnings.push(

@@ -502,6 +502,13 @@ emissão pinta o glifo com o gradiente capturado, `text-shadow` e
 medido (sem encolher por estimativa de glifo nem repartir quebra
 capturada), larguras padrão 390/834/1440. Divergência nomeada:
 o lab html ainda diz `briefing`/`vectora-bot` onde o site real
-atual diz `makefig`/`Vectora Bot` — lab desatualizado em relação
+atual diz `briefingjs`/`Vectora Bot` — lab desatualizado em relação
 ao site; atualizar o lab ou aceitar a diferença é decisão do
 Bruno. Fidelidade só se prova reimportando e ele julgando.
+
+## Nome do produto (2026-12-28)
+
+O nome é **briefingjs** em tudo: conteúdo dos labs, identificadores,
+seletores, arquivos e docs. Nome antigo do produto não entra em
+conteúdo novo nem volta por atualização de lab contra o site real;
+onde o site divergir do nome, vale briefingjs (decisão do Bruno).

@@ -14,14 +14,14 @@ export const canvasHandler: LibHandler<CanvasState> = {
   priority: 80,
   detect: (node) =>
     node.tag === "canvas" ||
-    attr(node, "data-briefing-reconhecido") === "canvas",
+    attr(node, "data-briefingjs-reconhecido") === "canvas",
   extract: (node) => ({
     kind: "canvas",
     label: titleOf(node),
     width: Math.round(node.rect?.width ?? node.image?.width ?? 0),
     height: Math.round(node.rect?.height ?? node.image?.height ?? 0),
-    score: intAttr(node, "data-briefing-lib-score"),
-    phase: attr(node, "data-briefing-lib-phase"),
+    score: intAttr(node, "data-briefingjs-lib-score"),
+    phase: attr(node, "data-briefingjs-lib-phase"),
     hasBitmap: Boolean(node.image?.data),
   }),
   emit: (node, state) => {

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Stack de teste do briefing: html — mesmo site de referência das outras stacks.",
+  "description": "Stack de teste do briefingjs: html — mesmo site de referência das outras stacks.",
   "scripts": {
     "serve": "uv run --no-project python -m http.server 8000"
   },

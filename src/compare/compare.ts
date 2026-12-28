@@ -351,7 +351,7 @@ function hiddenOf(
     "hidden" in attributes ||
     // aria-hidden pintado continua front visível (decorativo); oculto
     // é display/visibility/hidden, clone declared ou fora da tela.
-    "data-briefing-clone" in attributes ||
+    "data-briefingjs-clone" in attributes ||
     style.display === "none" ||
     style.visibility === "hidden" ||
     style.visibility === "collapse"
@@ -2541,7 +2541,7 @@ export function identityAttributes(node: GraphNode): Record<string, string> {
     if (
       key.startsWith("data-") &&
       !(key in out) &&
-      !key.startsWith("data-briefing") &&
+      !key.startsWith("data-briefingjs") &&
       !key.startsWith("data-radix") &&
       !LIBRARY_DATA_ATTR.has(key)
     )
@@ -2551,7 +2551,7 @@ export function identityAttributes(node: GraphNode): Record<string, string> {
 
 /** Papel reconhecido na captura (monaco/xterm/pdf/grafico/...). */
 export function recognizerRole(node: GraphNode): string | null {
-  return node.attributes["data-briefing-reconhecido"] ?? null;
+  return node.attributes["data-briefingjs-reconhecido"] ?? null;
 }
 
 const isCanvas = (node: GraphNode) =>
@@ -4635,7 +4635,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           classes: [],
           attributes: {
             "data-dom-id": "grafico-svg",
-            "data-briefing-reconhecido": "grafico",
+            "data-briefingjs-reconhecido": "grafico",
           },
           text: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
           rect: { x: 40, y: 540, width: 344, height: 215 },
@@ -4771,7 +4771,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:div.monaco-editor",
           tag: "div",
           classes: ["monaco-editor"],
-          attributes: { "data-briefing-reconhecido": "monaco" },
+          attributes: { "data-briefingjs-reconhecido": "monaco" },
           text: model,
           rect: { x: 40, y: 540, width: 384, height: 320 },
           children: [],
@@ -4803,7 +4803,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:div.monaco-editor",
           tag: "div",
           classes: ["monaco-editor"],
-          attributes: { "data-briefing-reconhecido": "monaco" },
+          attributes: { "data-briefingjs-reconhecido": "monaco" },
           text: line,
           rect: { x: 40, y: 540, width: 384, height: 320 },
           children: [],
@@ -4919,7 +4919,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:article.carrossel-item",
           tag: "article",
           classes: ["carrossel-item"],
-          attributes: { "data-briefing-clone": "carrossel" },
+          attributes: { "data-briefingjs-clone": "carrossel" },
           text: "Vectora",
           rect: { x: 40, y: 540, width: 328, height: 200 },
           children: [],

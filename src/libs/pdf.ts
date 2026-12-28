@@ -20,16 +20,16 @@ export const pdfHandler: LibHandler<PdfState> = {
   kind: "pdf",
   priority: 50,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "pdf" ||
+    attr(node, "data-briefingjs-reconhecido") === "pdf" ||
     node.classes.includes("react-pdf__Document") ||
     node.classes.includes("pdfViewer") ||
     node.classes.includes("pdf-corpo"),
   extract: (node) => ({
     kind: "pdf",
     title: titleOf(node),
-    page: intAttr(node, "data-briefing-lib-page"),
-    totalPages: intAttr(node, "data-briefing-lib-total-pages"),
-    zoom: floatAttr(node, "data-briefing-lib-zoom"),
+    page: intAttr(node, "data-briefingjs-lib-page"),
+    totalPages: intAttr(node, "data-briefingjs-lib-total-pages"),
+    zoom: floatAttr(node, "data-briefingjs-lib-zoom"),
     text: node.text ?? "",
   }),
   emit: (node, state) => {

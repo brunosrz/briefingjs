@@ -21,14 +21,14 @@ export const swiperHandler: LibHandler<SwiperState> = {
   detect: (node) =>
     node.classes.includes("swiper") ||
     node.classes.includes("swiper-container") ||
-    attr(node, "data-briefing-reconhecido") === "swiper",
+    attr(node, "data-briefingjs-reconhecido") === "swiper",
   extract: (node) => {
     const slideNodes = findAll(node, (c) => c.classes.includes("swiper-slide"));
     const slides: CarouselSlide[] = slideNodes.map((slide) => ({
       title: titleOf(slide) ?? "",
       text: collectText(slide),
     }));
-    const declared = intAttr(node, "data-briefing-lib-active-index");
+    const declared = intAttr(node, "data-briefingjs-lib-active-index");
     const active = slideNodes.findIndex((slide) =>
       slide.classes.includes("swiper-slide-active"),
     );
@@ -38,7 +38,7 @@ export const swiperHandler: LibHandler<SwiperState> = {
       activeIndex: declared ?? Math.max(active, 0),
       loop:
         node.classes.includes("swiper-loop") ||
-        attr(node, "data-briefing-lib-loop") === "true",
+        attr(node, "data-briefingjs-lib-loop") === "true",
     };
   },
   emit: (node, state) =>
@@ -64,6 +64,6 @@ export const swiperHandler: LibHandler<SwiperState> = {
           { "font-size": "12px", "text-align": "center" },
         ),
       ],
-      { "data-briefing-lib-active-index": String(state.activeIndex) },
+      { "data-briefingjs-lib-active-index": String(state.activeIndex) },
     ),
 };

@@ -381,7 +381,7 @@ const isSyntheticChild = (child: CaptureNode): boolean =>
   child.classes.some((name) => name.startsWith("lib-"));
 
 export function applyLibHandlers(node: CaptureNode): CaptureNode {
-  if (node.attributes?.["data-briefing-lib"]) return node;
+  if (node.attributes?.["data-briefingjs-lib"]) return node;
   const handler = handlerFor(node);
   if (handler) {
     const emitted = handler.emit(node, handler.extract(node));

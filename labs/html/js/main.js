@@ -6,8 +6,8 @@
  * @typedef {"pt" | "en"} Idioma
  * @typedef {"claro" | "escuro"} Tema
  * @typedef {"editor" | "terminal" | "grafo" | "markdown" | "pdf" | "jogo"} AbaPlayground
- * @typedef {"makefig" | "vectora" | "imagens" | "healthcheck" | "ability"} ArquivoPlayground
- * @typedef {"vectora" | "sistemas" | "jogos" | "web" | "makefig"} FrenteTrajetoria
+ * @typedef {"briefingjs" | "vectora" | "imagens" | "healthcheck" | "ability"} ArquivoPlayground
+ * @typedef {"vectora" | "sistemas" | "jogos" | "web" | "briefingjs"} FrenteTrajetoria
  * @typedef {"nome" | "stack" | "tipo"} OrdenacaoRepos
  * @typedef {string | number | boolean | null | ValorPersistido[] | { [chave: string]: ValorPersistido }} ValorPersistido
  * @typedef {{ x: number, y: number }} CelulaJogo
@@ -170,13 +170,13 @@ const ESTADO_CHAVE = "brunosrz-lab-v1";
 /** @type {AbaPlayground[]} */
 const ABAS = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"];
 /** @type {ArquivoPlayground[]} */
-const ARQUIVOS = ["makefig", "vectora", "imagens", "healthcheck", "ability"];
+const ARQUIVOS = ["briefingjs", "vectora", "imagens", "healthcheck", "ability"];
 /** @returns {EstadoLab} */
 const estadoPadrao = () => ({
   idioma: "pt",
   tema: "escuro",
   aba: "editor",
-  arquivo: "makefig",
+  arquivo: "briefingjs",
   codigos: {}, // { arquivo: { pt, en } } só quando editado
   saida: null, // { texto, erro } da última execução
   terminal: {
@@ -250,7 +250,8 @@ function sanitizarEstado(bruto) {
   ) {
     estado.aba = /** @type {AbaPlayground} */ (abaBruta);
   }
-  const arquivoBruto = bruto.arquivo === "briefing" ? "makefig" : bruto.arquivo;
+  const arquivoBruto =
+    bruto.arquivo === "briefingjs" ? "briefingjs" : bruto.arquivo;
   if (
     typeof arquivoBruto === "string" &&
     ARQUIVOS.includes(/** @type {ArquivoPlayground} */ (arquivoBruto))
@@ -261,7 +262,7 @@ function sanitizarEstado(bruto) {
     for (const arquivo of ARQUIVOS) {
       const porIdioma =
         bruto.codigos[arquivo] ??
-        (arquivo === "makefig" ? bruto.codigos.briefing : undefined);
+        (arquivo === "briefingjs" ? bruto.codigos.briefingjs : undefined);
       if (!ehRegistro(porIdioma)) continue;
       /** @type {{ [idioma: string]: string }} */
       const limpo = {};
@@ -470,17 +471,16 @@ function sanitizarEstado(bruto) {
     }
   }
   // Frentes paralelas (não fases): estado antigo migra — "ia" era o
-  // Vectora, "agora" era o makefig, "inicio" cai no produto principal.
+  // Vectora, "agora" era o briefingjs, "inicio" cai no produto principal.
   /** @type {{ [frente: string]: FrenteTrajetoria }} */
   const frentesMigradas = {
     vectora: "vectora",
     sistemas: "sistemas",
     jogos: "jogos",
     web: "web",
-    makefig: "makefig",
-    briefing: "makefig",
+    briefingjs: "briefingjs",
     ia: "vectora",
-    agora: "makefig",
+    agora: "briefingjs",
     inicio: "vectora",
   };
   const frenteMigrada = frentesMigradas[String(bruto.trajetoria)];
@@ -589,7 +589,7 @@ const traducoes = {
   "Aberto a novos desafios": "Open to new challenges",
   "O que eu construo": "What I build",
   "Logo do Vectora": "Vectora logo",
-  "Logo do makefig": "makefig logo",
+  "Logo do briefingjs": "briefingjs logo",
   "Logo do bau-de-berries": "bau-de-berries logo",
   "Logo do AbilitySystem": "AbilitySystem logo",
   "Logo do hotel": "hotel logo",
@@ -620,7 +620,8 @@ const traducoes = {
   "desde out/2026 · ativa": "since Oct 2026 · active",
   "Web e produtos públicos": "Web and public products",
   "desde dez/2026 · ativa": "since Dec 2026 · active",
-  "makefig — uma frente entre várias": "makefig — one front among several",
+  "briefingjs — uma frente entre várias":
+    "briefingjs — one front among several",
   "O Vectora é o produto principal: runtime de agentes e workbench de desenvolvimento em que cada passo vira evento observável e escrita só roda com aprovação humana. Começou no vectora-old, hoje é uma org com engine e Vectora Bot — e segue em desenvolvimento ativo.":
     "Vectora is the main product: an agent runtime and development workbench where every step becomes an observable event and writes only run with human approval. It started as vectora-old and is now an org with an engine and Vectora Bot — still in active development.",
   Dados: "Data",
@@ -658,16 +659,16 @@ const traducoes = {
   Fonte: "Source",
   Prévia: "Preview",
   Saída: "Output",
-  "~/brunosrz/playground/relatorio-makefig.pdf":
-    "~/brunosrz/playground/makefig-report.pdf",
+  "~/brunosrz/playground/relatorio-briefingjs.pdf":
+    "~/brunosrz/playground/briefingjs-report.pdf",
   Arquivos: "Files",
   "Editor de código Monaco": "Monaco code editor",
   Rodar: "Run",
   "Saída aparece aqui.": "Output shows up here.",
   "Saída do código (terminal)": "Code output (terminal)",
   "Terminal interativo": "Interactive terminal",
-  'Comandos: help, print("oi"), 2+10, projetos, makefig build':
-    'Commands: help, print("hi"), 2+10, projects, makefig build',
+  'Comandos: help, print("oi"), 2+10, projetos, briefingjs build':
+    'Commands: help, print("hi"), 2+10, projects, briefingjs build',
   "Grafo do ecossistema de projetos": "Project ecosystem graph",
   Ecossistema: "Ecosystem",
   "Clique num nó pra ver descrição e link do repo.":
@@ -695,11 +696,11 @@ const traducoes = {
   Anterior: "Previous",
   "Página 1": "Page 1",
   Próxima: "Next",
-  "Relatório técnico do makefig em PDF": "makefig technical report PDF",
-  "Relatório técnico do makefig em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.":
-    "makefig technical report PDF via pdfjs. Drag to pan; the mouse wheel zooms inside the page.",
-  "Relatório técnico do makefig renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.":
-    "makefig technical report rendered with pdfjs. Drag to pan; the mouse wheel zooms inside the page.",
+  "Relatório técnico do briefingjs em PDF": "briefingjs technical report PDF",
+  "Relatório técnico do briefingjs em PDF via pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.":
+    "briefingjs technical report PDF via pdfjs. Drag to pan; the mouse wheel zooms inside the page.",
+  "Relatório técnico do briefingjs renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.":
+    "briefingjs technical report rendered with pdfjs. Drag to pan; the mouse wheel zooms inside the page.",
   "Vamos conversar": "Let's talk",
   "Tem um problema interessante": "Have an interesting problem",
   "para resolver?": "to solve?",
@@ -807,8 +808,8 @@ const projetos = [
     link: "https://github.com/vectora-company/vectora",
   },
   {
-    nome: "makefig",
-    logo: "imagens/makefig.svg",
+    nome: "briefingjs",
+    logo: "imagens/briefingjs.svg",
     topics: ["figma"],
     textoEn:
       "Code ⇄ Figma without redesigning: a Figma plugin, a builder that builds the whole app, a browser extension and a VS Code extension.",
@@ -877,7 +878,7 @@ const repos = [
     tipo: "hotel, landing-page",
     tipoEn: "hotel, landing-page",
   },
-  { nome: "makefig", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
+  { nome: "briefingjs", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
   {
     nome: "Vectora",
     stack: "TanStack + Rust",
@@ -1067,7 +1068,7 @@ function desenharProjetos() {
     const copia = Math.floor(indice / projetos.length);
     if (copia !== 1) {
       item.setAttribute("aria-hidden", "true");
-      item.setAttribute("data-briefing-clone", "carrossel");
+      item.setAttribute("data-briefingjs-clone", "carrossel");
     }
   });
   requestAnimationFrame(() => {
@@ -1221,11 +1222,11 @@ const paradas = [
     linkTexto: ["Ver projeto →", "View project →"],
   },
   {
-    id: "makefig",
+    id: "briefingjs",
     marco: ["desde dez/2026 · ativa", "since Dec 2026 · active"],
     titulo: [
-      "makefig — uma frente entre várias",
-      "makefig — one front among several",
+      "briefingjs — uma frente entre várias",
+      "briefingjs — one front among several",
     ],
     texto: [
       "A frente mais nova: código ⇄ Figma sem redesenhar — builder que builda o app inteiro, plugin, extensões de navegador e VS Code, com prova em texto antes de abrir o arquivo. Importante, mas uma entre várias: nem de longe é o produto principal.",
@@ -1493,9 +1494,9 @@ exigirElemento(
 // ---------- playground: Monaco ----------
 /** @type {{ [arquivo: string]: { linguagem: string, codigo: string, codigoEn: string, saida?: string, saidaEn?: string } }} */
 const arquivos = {
-  makefig: {
+  briefingjs: {
     linguagem: "typescript",
-    codigo: `// makefig — builder: código ⇄ Figma, sem redesenhar
+    codigo: `// briefingjs — builder: código ⇄ Figma, sem redesenhar
 // Sobe o app do jeito que ele já sobe, captura cada rota nos
 // quatro tamanhos e reconhece componente por repetição de
 // estrutura: componente uma vez, o resto vira instância.
@@ -1508,7 +1509,7 @@ function capturar(projeto) {
     theme: { claro: 13, escuro: 13 },
     nos: [
       { assinatura: "article.card", texto: "Vectora" },
-      { assinatura: "article.card", texto: "makefig" },
+      { assinatura: "article.card", texto: "briefingjs" },
       { assinatura: "article.card", texto: "bau-de-berries" },
       { assinatura: "article.card", texto: "hotel" },
       { assinatura: "article.card", texto: "Vectora Bot" },
@@ -1551,7 +1552,7 @@ export function build(projeto) {
 }
 
 const resultado = build({ nome: "labs/html", rotas: ["/"] });
-console.log("makefig build " + resultado.projeto);
+console.log("briefingjs build " + resultado.projeto);
 console.log("telas: " + resultado.telas.length + " (rota × tamanho)");
 for (const c of resultado.componentes) {
   console.log("componente " + c.nome + " ×" + c.instancias + " instâncias");
@@ -1564,7 +1565,7 @@ console.log(
     " escuras",
 );
 console.log("prova: " + resultado.prova.join(" + "));`,
-    codigoEn: `// makefig — builder: code ⇄ Figma, without redesigning
+    codigoEn: `// briefingjs — builder: code ⇄ Figma, without redesigning
 // Boots the app the way it already boots, captures each route
 // at four sizes and recognizes components by repeated
 // structure: component once, the rest becomes instances.
@@ -1577,7 +1578,7 @@ function capture(project) {
     theme: { light: 13, dark: 13 },
     nodes: [
       { signature: "article.card", text: "Vectora" },
-      { signature: "article.card", text: "makefig" },
+      { signature: "article.card", text: "briefingjs" },
       { signature: "article.card", text: "bau-de-berries" },
       { signature: "article.card", text: "hotel" },
       { signature: "article.card", text: "Vectora Bot" },
@@ -1620,7 +1621,7 @@ export function build(project) {
 }
 
 const result = build({ name: "labs/html", routes: ["/"] });
-console.log("makefig build " + result.project);
+console.log("briefingjs build " + result.project);
 console.log("screens: " + result.screens.length + " (route × size)");
 for (const c of result.components) {
   console.log("component " + c.name + " ×" + c.instances + " instances");
@@ -2098,13 +2099,13 @@ if __name__ == "__main__":
     saida: `$ python3 otimizar_imagens.py public
 [ok] hero.jpg: 1840 KB -> 212 KB
 [ok] projetos/vectora.png: 960 KB -> 118 KB
-[ok] projetos/makefig.png: 1210 KB -> 154 KB
+[ok] projetos/briefingjs.png: 1210 KB -> 154 KB
 [ok] social-card.png: 640 KB -> 96 KB
 Total: 4.7 MB -> 0.6 MB (88% menor)`,
     saidaEn: `$ python3 optimize_images.py public
 [ok] hero.jpg: 1840 KB -> 212 KB
 [ok] projects/vectora.png: 960 KB -> 118 KB
-[ok] projects/makefig.png: 1210 KB -> 154 KB
+[ok] projects/briefingjs.png: 1210 KB -> 154 KB
 [ok] social-card.png: 640 KB -> 96 KB
 Total: 4.7 MB -> 0.6 MB (88% smaller)`,
   },
@@ -2142,7 +2143,7 @@ type Resultado struct {
 
 var alvos = []Alvo{
 	{"site", "https://brunosrz.com"},
-	{"makefig", "https://github.com/brunosrz/briefingjs"},
+	{"briefingjs", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 
@@ -2235,7 +2236,7 @@ type Result struct {
 
 var targets = []Target{
 	{"site", "https://brunosrz.com"},
-	{"makefig", "https://github.com/brunosrz/briefingjs"},
+	{"briefingjs", "https://github.com/brunosrz/briefingjs"},
 	{"github", "https://github.com/brunosrz"},
 }
 
@@ -2300,12 +2301,12 @@ func main() {
     // `go run healthcheck.go` do exemplo.
     saida: `$ go run healthcheck.go
 [ok] github: 200 em 231ms
-[ok] makefig: 200 em 198ms
+[ok] briefingjs: 200 em 198ms
 [ok] site: 200 em 164ms
 tudo no ar`,
     saidaEn: `$ go run healthcheck.go
 [ok] github: 200 in 231ms
-[ok] makefig: 200 in 198ms
+[ok] briefingjs: 200 in 198ms
 [ok] site: 200 in 164ms
 all up`,
   },
@@ -3091,7 +3092,7 @@ function nomeArquivoEditor() {
     return en() ? "optimize_images.py" : "otimizar_imagens.py";
   }
   return {
-    makefig: "makefig.ts",
+    briefingjs: "briefingjs.ts",
     vectora: "vectora.rs",
     healthcheck: "healthcheck.go",
     ability: "player_fighter.gd",
@@ -3099,7 +3100,7 @@ function nomeArquivoEditor() {
 }
 function comandoEditor() {
   const arquivo = nomeArquivoEditor();
-  if (arquivoAtual === "makefig") return `$ tsc --noEmit ${arquivo}`;
+  if (arquivoAtual === "briefingjs") return `$ tsc --noEmit ${arquivo}`;
   if (arquivoAtual === "vectora") return "$ cargo run";
   if (arquivoAtual === "imagens") return `$ python3 ${arquivo} public`;
   if (arquivoAtual === "healthcheck") return `$ go run ${arquivo}`;
@@ -6852,7 +6853,7 @@ async function iniciarTerminal(focar = false) {
           ["whoami", "the short version"],
           [
             "projects [name]",
-            "list projects, or detail one (projects makefig)",
+            "list projects, or detail one (projects briefingjs)",
           ],
           ["stack", "the full stack, by layer"],
           ["contact", "where to find me"],
@@ -6869,7 +6870,7 @@ async function iniciarTerminal(focar = false) {
           [null, "Play"],
           ["js <code>", "run JavaScript like the browser console (js 2+2)"],
           ["js", "enter JS mode — variables persist, .exit leaves"],
-          ["makefig build", "simulate a makefig build of this lab"],
+          ["briefingjs build", "simulate a briefingjs build of this lab"],
           ["open <target>", "open github, youtube, site or a project"],
           ["theme [light|dark]", "show or switch the site theme"],
           ["lang [pt|en]", "show or switch the language"],
@@ -6886,7 +6887,7 @@ async function iniciarTerminal(focar = false) {
           ["whoami", "a versão curta"],
           [
             "projetos [nome]",
-            "lista os projetos, ou detalha um (projetos makefig)",
+            "lista os projetos, ou detalha um (projetos briefingjs)",
           ],
           ["stack", "a stack completa, por camada"],
           ["contato", "onde me encontrar"],
@@ -6906,7 +6907,7 @@ async function iniciarTerminal(focar = false) {
             "roda JavaScript como o console do navegador (js 2+2)",
           ],
           ["js", "entra no modo JS — variáveis persistem, .exit sai"],
-          ["makefig build", "simula um build do makefig neste lab"],
+          ["briefingjs build", "simula um build do briefingjs neste lab"],
           ["abrir <alvo>", "abre github, youtube, site ou um projeto"],
           ["tema [claro|escuro]", "mostra ou troca o tema do site"],
           ["idioma [pt|en]", "mostra ou troca o idioma"],
@@ -6973,7 +6974,7 @@ async function iniciarTerminal(focar = false) {
         ) {
           return textoAjudaProgramacao();
         }
-        if (alvo === "makefig") return comandos.makefig.run("--help");
+        if (alvo === "briefingjs") return comandos.briefingjs.run("--help");
         return textoAjuda();
       },
     },
@@ -7166,7 +7167,7 @@ async function iniciarTerminal(focar = false) {
           .join("\n");
       },
     },
-    makefig: {
+    briefingjs: {
       comArgumento: true,
       run: (args) => {
         const sub = args.trim().toLowerCase();
@@ -7174,7 +7175,7 @@ async function iniciarTerminal(focar = false) {
           return (
             en()
               ? [
-                  `${cor.verde("$")} makefig build labs/html`,
+                  `${cor.verde("$")} briefingjs build labs/html`,
                   "detecting project... plain HTML, no framework, no build step",
                   "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                   "theme... 13 light variables · 13 dark, dark by default",
@@ -7183,7 +7184,7 @@ async function iniciarTerminal(focar = false) {
                   `output... dist/html.json + dist/html.fig ${cor.verde("✓")}`,
                 ]
               : [
-                  `${cor.verde("$")} makefig build labs/html`,
+                  `${cor.verde("$")} briefingjs build labs/html`,
                   "detectando projeto... HTML puro, sem framework e sem etapa de build",
                   "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                   "theme... 13 variáveis claras · 13 escuras, padrão escuro",
@@ -7200,12 +7201,12 @@ async function iniciarTerminal(focar = false) {
         }
         if (sub === "" || sub === "--help" || sub === "help") {
           return en()
-            ? "makefig — code ⇄ Figma\n  makefig build   simulate a build of this lab\n  makefig prova   what the .txt proof is for"
-            : "makefig — código ⇄ Figma\n  makefig build   simula um build deste lab\n  makefig prova   pra que serve a prova .txt";
+            ? "briefingjs — code ⇄ Figma\n  briefingjs build   simulate a build of this lab\n  briefingjs prova   what the .txt proof is for"
+            : "briefingjs — código ⇄ Figma\n  briefingjs build   simula um build deste lab\n  briefingjs prova   pra que serve a prova .txt";
         }
         return en()
-          ? `makefig: unknown command "${sub}" — try makefig --help`
-          : `makefig: comando desconhecido "${sub}" — tenta makefig --help`;
+          ? `briefingjs: unknown command "${sub}" — try briefingjs --help`
+          : `briefingjs: comando desconhecido "${sub}" — tenta briefingjs --help`;
       },
     },
     abrir: {
@@ -7505,9 +7506,9 @@ async function iniciarTerminal(focar = false) {
     theme: () => ["light", "dark"],
     idioma: () => ["pt", "en"],
     lang: () => ["pt", "en"],
-    makefig: () => ["build", "prova", "--help"],
-    help: () => ["js", "matematica", "programacao", "makefig"],
-    ajuda: () => ["js", "matematica", "programacao", "makefig"],
+    briefingjs: () => ["build", "prova", "--help"],
+    help: () => ["js", "matematica", "programacao", "briefingjs"],
+    ajuda: () => ["js", "matematica", "programacao", "briefingjs"],
   };
   function completar() {
     if (modoJs) return;
@@ -9218,7 +9219,7 @@ function renderMarkdown(texto) {
   return html.join("");
 }
 const markdownPadrao = {
-  pt: `# makefig
+  pt: `# briefingjs
 
 **Código ⇄ Figma**, sem redesenhar.
 
@@ -9228,7 +9229,7 @@ const markdownPadrao = {
 - Extensão de VS Code
 
 > Promessa não é entrega: a gente mede.`,
-  en: `# makefig
+  en: `# briefingjs
 
 **Code ⇄ Figma**, without redesigning.
 
@@ -9270,20 +9271,20 @@ exigirElemento(
 atualizarMarkdown();
 
 // ---------- playground: PDF via pdfjs ----------
-// Relatório técnico do makefig gerado na hora, em várias páginas:
+// Relatório técnico do briefingjs gerado na hora, em várias páginas:
 // títulos, parágrafos, listas, métricas, tabelas e rodapé com
 // paginação — navegação anterior/próxima e zoom fazem sentido.
 // Cada página nasce da altura do conteúdo, não de folha A4 fixa.
 /** @type {{ pt: RelatorioPdf, en: RelatorioPdf }} */
 const relatorioPdf = {
   pt: {
-    rodape: "makefig — relatório técnico",
+    rodape: "briefingjs — relatório técnico",
     paginas: [
       [
         [
           "capa",
           "RELATÓRIO TÉCNICO",
-          "makefig: código ⇄ Figma, sem redesenhar",
+          "briefingjs: código ⇄ Figma, sem redesenhar",
           "Um motor de conversão, quatro peças e uma regra simples: o código continua sendo a fonte da verdade; o Figma vira um espelho fiel dele.",
         ],
         [
@@ -9436,13 +9437,13 @@ const relatorioPdf = {
     ],
   },
   en: {
-    rodape: "makefig — technical report",
+    rodape: "briefingjs — technical report",
     paginas: [
       [
         [
           "capa",
           "TECHNICAL REPORT",
-          "makefig: code ⇄ Figma, without redrawing",
+          "briefingjs: code ⇄ Figma, without redrawing",
           "One conversion engine, four pieces and a simple rule: code stays the source of truth; Figma becomes a faithful mirror of it.",
         ],
         [
@@ -10332,8 +10333,8 @@ async function carregarPdf() {
     await desenharPdf(geracao);
     if (geracao !== pdfGeracao) return;
     aviso.textContent = en()
-      ? "makefig technical report rendered with pdfjs. Drag to pan; the mouse wheel zooms inside the page."
-      : "Relatório técnico do makefig renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.";
+      ? "briefingjs technical report rendered with pdfjs. Drag to pan; the mouse wheel zooms inside the page."
+      : "Relatório técnico do briefingjs renderizado com pdfjs. Arraste pra navegar; a roda do mouse dá zoom dentro da página.";
     // Página na tela: controles aparecem uma vez pra serem
     // descobertos e somem sozinhos, como num player.
     mostrarControlesPdf();

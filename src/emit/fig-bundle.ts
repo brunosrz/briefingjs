@@ -2630,8 +2630,8 @@ function effectiveChildren(node: CaptureNode): CaptureNode[] {
   // é conteúdo do papel, não desenho — como span ele comprimia os
   // rótulos sobre a caixa vazia. O bitmap já traz barras e rótulos.
   const recognizedChart =
-    (node.attributes?.["data-briefing-reconhecido"] === "grafico" ||
-      node.attributes?.["data-briefing-reconhecido"] === "grafo") &&
+    (node.attributes?.["data-briefingjs-reconhecido"] === "grafico" ||
+      node.attributes?.["data-briefingjs-reconhecido"] === "grafo") &&
     Boolean(node.image);
   // Com raster, os filhos capturados (barras, rótulos, caption) são
   // o mesmo desenho: emitir os dois pintava barras fantasma
@@ -4824,7 +4824,7 @@ function textMetrics(
       // WIDTH_AND_HEIGHT absorve diferenca de metrica; encolher
       // a fonte comprimia o header (12,32 -> 9,77-10,86).
       fontScale = 1;
-    } else if (!node.attributes?.["data-briefing-reconhecido"]) {
+    } else if (!node.attributes?.["data-briefingjs-reconhecido"]) {
       const capturedLines = Math.max(
         1,
         Math.round(contentHeight / Math.max(1, lineHeightPx)),
@@ -4896,7 +4896,7 @@ function emitTextFields(
   // mas o desenho é o viewport — modelo todo em HEIGHT quebrava
   // linha, crescia sobre o painel SAÍDA e escondia código. Emite
   // só as linhas que cabem na caixa, em mono do editor, sem wrap.
-  const recognized = node.attributes?.["data-briefing-reconhecido"];
+  const recognized = node.attributes?.["data-briefingjs-reconhecido"];
   const editorViewport = recognized === "monaco" || recognized === "xterm";
   let characters = joined
     ? joined.characters
@@ -6038,7 +6038,7 @@ function unhideModel(
   // scroll inicial ainda não assentado nascia visível duplicando
   // o card no frame. Descendente de clone também nasce oculto.
   const declaredClone =
-    insideClone || node.attributes?.["data-briefing-clone"] !== undefined;
+    insideClone || node.attributes?.["data-briefingjs-clone"] !== undefined;
   const clone: CaptureNode = {
     ...node,
     ...(declaredClone && !isRoot ? { hidden: true } : {}),
@@ -6059,7 +6059,8 @@ function unhideModel(
 // só pra medir/emitir a geometria; quem chama restaura visible=false
 // nos nós originalmente ocultos e o override continua mandando.
 function revealModelGeometry(node: CaptureNode): CaptureNode {
-  const declaredClone = node.attributes?.["data-briefing-clone"] !== undefined;
+  const declaredClone =
+    node.attributes?.["data-briefingjs-clone"] !== undefined;
   const styles = { ...node.styles };
   if (!declaredClone && styles.display === "none") delete styles.display;
   const clone: CaptureNode = {

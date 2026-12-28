@@ -66,8 +66,8 @@ REPOS = [
         "en": "Vectora's engine: a shared Rust core with Python and TypeScript bindings.",
     },
     {
-        "id": "makefig",
-        "nome": "makefig",
+        "id": "briefingjs",
+        "nome": "briefingjs",
         "link": "https://github.com/brunosrz/briefingjs",
         "caminhos": ["briefing", "briefingjs"],
         "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",

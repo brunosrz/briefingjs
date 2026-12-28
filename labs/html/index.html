@@ -358,7 +358,7 @@
         <p class="eyebrow">Projetos</p>
         <h2>O que eu construo</h2>
         <!-- Conteúdo estático (o JS redesenha igual): sem JS e na captura
-             do makefig os cards existem de verdade. -->
+             do briefingjs os cards existem de verdade. -->
         <div class="grade" id="grade-projetos">
           <article class="card">
             <div class="card-topo">
@@ -388,15 +388,15 @@
             <div class="card-topo">
               <span class="card-icone">
                 <img
-                  src="imagens/makefig.svg"
-                  alt="Logo do makefig"
+                  src="imagens/briefingjs.svg"
+                  alt="Logo do briefingjs"
                   width="30"
                   height="30"
                 />
               </span>
               <span class="badges"><span class="badge">figma</span></span>
             </div>
-            <h3>makefig</h3>
+            <h3>briefingjs</h3>
             <p>
               Código ⇄ Figma sem redesenhar: plugin, builder que builda o app
               inteiro, extensão de navegador e de VS Code.
@@ -506,16 +506,15 @@
         <p class="eyebrow">Trajetória</p>
         <h2>Frentes em paralelo, desde 2020.</h2>
         <p class="leitura">
-          Comecei em 2020 com Java, publiquei jogo no GameMaker, trabalhei
-          com WordPress, aprendi Godot, passei por FlutterFlow, WeWeb e Figma
-          e em 2024 passei a programar sites com Next.js e Hono; hoje meu
-          foco é a interseção entre engenharia de engines e agentes de IA. As
-          barras são proporcionais ao tempo, de 2020 até hoje, e as frentes
-          seguem em paralelo. Clique numa frente — ela fica salva pra quando
-          você voltar.
+          Comecei em 2020 com Java, publiquei jogo no GameMaker, trabalhei com
+          WordPress, aprendi Godot, passei por FlutterFlow, WeWeb e Figma e em
+          2024 passei a programar sites com Next.js e Hono; hoje meu foco é a
+          interseção entre engenharia de engines e agentes de IA. As barras são
+          proporcionais ao tempo, de 2020 até hoje, e as frentes seguem em
+          paralelo. Clique numa frente — ela fica salva pra quando você voltar.
         </p>
         <!-- Conteúdo estático (o JS redesenha igual): sem JS e na captura
-             do makefig a trajetória existe de verdade. Barras = do início
+             do briefingjs a trajetória existe de verdade. Barras = do início
              da frente até hoje, sem ponto final. -->
         <div class="trajetoria">
           <ol class="trajetoria-paradas" aria-label="Frentes da trajetória">
@@ -556,11 +555,15 @@
               </button>
             </li>
             <li>
-              <button type="button" data-parada="makefig" aria-pressed="false">
+              <button
+                type="button"
+                data-parada="briefingjs"
+                aria-pressed="false"
+              >
                 <span class="parada-topo">
                   <span class="parada-marco">desde dez/2026 · ativa</span>
                   <span class="parada-titulo"
-                    >makefig — uma frente entre várias</span
+                    >briefingjs — uma frente entre várias</span
                   >
                 </span>
                 <span class="parada-trilha" style="--inicio: 92%"></span>
@@ -598,7 +601,7 @@
           <figure class="grafico">
             <svg
               id="grafico-svg"
-              data-briefing-reconhecido="grafico"
+              data-briefingjs-reconhecido="grafico"
               viewBox="0 0 320 200"
               role="img"
               aria-label="Gráfico de repos públicos por linguagem principal"
@@ -809,7 +812,7 @@
                   <td>hotel, landing-page</td>
                 </tr>
                 <tr>
-                  <td>makefig</td>
+                  <td>briefingjs</td>
                   <td>TypeScript</td>
                   <td>figma</td>
                 </tr>
@@ -850,7 +853,7 @@
             </article>
             <article class="carrossel-item">
               <span class="badges"><span class="badge">figma</span></span>
-              <h3>makefig</h3>
+              <h3>briefingjs</h3>
               <p>
                 Código ⇄ Figma sem redesenhar: plugin, builder que builda o app
                 inteiro, extensão de navegador e de VS Code.
@@ -982,11 +985,11 @@
           <div class="editor-abas" role="tablist" aria-label="Arquivos">
             <button
               type="button"
-              data-arquivo="makefig"
+              data-arquivo="briefingjs"
               role="tab"
               aria-selected="true"
             >
-              makefig.ts
+              briefingjs.ts
             </button>
             <button
               type="button"
@@ -1049,7 +1052,7 @@
             aria-label="Terminal interativo"
           ></div>
           <p class="dica pg-status">
-            Comandos: help, print("oi"), 2+10, projetos, makefig build
+            Comandos: help, print("oi"), 2+10, projetos, briefingjs build
           </p>
         </div>
 
@@ -1101,7 +1104,7 @@
           <div class="grafo-grade">
             <svg
               id="grafo-svg"
-              data-briefing-reconhecido="grafo"
+              data-briefingjs-reconhecido="grafo"
               viewBox="0 0 900 560"
               role="img"
               aria-label="Grafo do ecossistema de projetos"
@@ -1142,7 +1145,7 @@
                 rows="12"
                 aria-label="Markdown editável"
               >
-# makefig
+# briefingjs
 
 **Código ⇄ Figma**, sem redesenhar.
 
@@ -1156,7 +1159,7 @@
             <div class="pg-subpainel">
               <p class="pg-rotulo">Prévia</p>
               <div id="markdown-saida" class="markdown-saida">
-                <h1>makefig</h1>
+                <h1>briefingjs</h1>
                 <p><strong>Código ⇄ Figma</strong>, sem redesenhar.</p>
                 <ul>
                   <li>Plugin pro Figma</li>
@@ -1173,14 +1176,14 @@
         <div class="tab-painel pg-janela" data-painel="pdf" hidden>
           <div class="pg-topo">
             <span class="pg-titulo"
-              >~/brunosrz/playground/relatorio-makefig.pdf</span
+              >~/brunosrz/playground/relatorio-briefingjs.pdf</span
             >
             <span class="pg-meta">pdfjs</span>
           </div>
           <div class="pdf-corpo">
             <canvas
               id="pdf-canvas"
-              aria-label="Relatório técnico do makefig em PDF"
+              aria-label="Relatório técnico do briefingjs em PDF"
             ></canvas>
             <div class="pdf-controles">
               <button type="button" id="pdf-anterior">Anterior</button>
@@ -1191,8 +1194,8 @@
             </div>
           </div>
           <p class="dica pg-status" id="pdf-aviso">
-            Relatório técnico do makefig em PDF via pdfjs. Arraste pra navegar;
-            a roda do mouse dá zoom dentro da página.
+            Relatório técnico do briefingjs em PDF via pdfjs. Arraste pra
+            navegar; a roda do mouse dá zoom dentro da página.
           </p>
         </div>
 
