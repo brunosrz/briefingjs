@@ -173,6 +173,7 @@ class PlanEmitter {
   private nextLocal = 1;
   private nextModeLocal = 1;
   private collections = new Map<string, CollectionRefs>();
+  private siblingCounters = new Map<string, number>();
   private components = new Map<string, ComponentRefs>();
 
   private alloc(): Guid {
@@ -180,8 +181,42 @@ class PlanEmitter {
   }
 
   private push(node: FigNodeChange): Guid {
+    // Posicao de irmao nasce de um contador unico por pai: indice
+    // local de cada emissor colidia entre colecoes/componentes
+    // (locale x color/bg na pagina interna), quebrando o indice
+    // fracionario que ordena os filhos na importacao.
+    const parent = node.parentIndex as
+      | { guid: Guid; position: string }
+      | undefined;
+    if (parent) {
+      const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
+      const index = this.siblingCounters.get(key) ?? 0;
+      this.siblingCounters.set(key, index + 1);
+      parent.position = position(index);
+    }
     this.nodes.push(node);
     return node.guid as Guid;
+  }
+
+  // DOCUMENT/CANVAS como rootFields da emissao antiga provada no
+  // Figma real: sem campos de camada comum, stroke CENTER/BEVEL.
+  private rootCanvas(name: string, parent: Guid, index: number): FigNodeChange {
+    return {
+      guid: this.alloc(),
+      phase: "CREATED",
+      parentIndex: { guid: parent, position: position(index) },
+      type: "CANVAS",
+      name,
+      visible: true,
+      opacity: 1,
+      transform: translation(0, 0),
+      strokeWeight: 0,
+      strokeAlign: "CENTER",
+      strokeJoin: "BEVEL",
+      backgroundEnabled: true,
+      backgroundOpacity: 1,
+      backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
+    };
   }
 
   private base(
@@ -358,29 +393,26 @@ class PlanEmitter {
       visible: true,
       opacity: 1,
       transform: translation(0, 0),
+      strokeWeight: 0,
+      strokeAlign: "CENTER",
+      strokeJoin: "BEVEL",
       documentColorProfile: "SRGB",
     });
 
     // Variaveis primeiro, na pagina interna, antes de quem usa.
     const internal = this.push({
-      ...this.base("Internal Only Canvas", "CANVAS", documentGuid, 0),
+      ...this.rootCanvas("Internal Only Canvas", documentGuid, 0),
       visible: false,
       internalOnly: true,
-      backgroundEnabled: true,
-      backgroundOpacity: 1,
-      backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
     });
     plan.variables.forEach((collection, index) => {
       this.emitCollection(collection, internal, index);
     });
 
     // Componentes e variantes depois, em pagina propria.
-    const componentsCanvas = this.push({
-      ...this.base("components", "CANVAS", documentGuid, 1),
-      backgroundEnabled: true,
-      backgroundOpacity: 1,
-      backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
-    });
+    const componentsCanvas = this.push(
+      this.rootCanvas("components", documentGuid, 1),
+    );
     plan.components.forEach((component, index) => {
       this.emitComponent(component, componentsCanvas, index);
     });
@@ -388,12 +420,9 @@ class PlanEmitter {
     // Paginas por ultimo, so 3, com instancias e interactions.
     this.resolveTabReactions();
     plan.pages.forEach((page, pageIndex) => {
-      const canvas = this.push({
-        ...this.base(page.breakpoint, "CANVAS", documentGuid, pageIndex + 2),
-        backgroundEnabled: true,
-        backgroundOpacity: 1,
-        backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
-      });
+      const canvas = this.push(
+        this.rootCanvas(page.breakpoint, documentGuid, pageIndex + 2),
+      );
       this.emitPage(plan, page.breakpoint, canvas, page.instances);
     });
 

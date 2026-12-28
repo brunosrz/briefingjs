@@ -532,6 +532,33 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     }
   });
 
+  test("posicao de irmao unica por pai e raiz como a emissao provada", async () => {
+    const { mensagem } = await emitFixture();
+    const nodes = nodesOf(mensagem);
+    // Posicao duplicada entre irmaos (locale x color/bg na pagina
+    // interna; componentes na pagina components) quebra o indice
+    // fracionario que ordena os filhos na importacao.
+    const seen = new Map();
+    for (const node of nodes) {
+      if (!node.parentIndex) continue;
+      const key = `${node.parentIndex.guid.sessionID}:${node.parentIndex.guid.localID}|${node.parentIndex.position}`;
+      expect(seen.get(key) ?? node.name).toBe(node.name);
+      seen.set(key, node.name);
+    }
+    // DOCUMENT/CANVAS como rootFields da emissao antiga provada no
+    // Figma real (2026-12-26): stroke CENTER/BEVEL, sem campos de
+    // camada comum (locked/blendMode/constraints).
+    for (const root of nodes.filter((node) =>
+      ["DOCUMENT", "CANVAS"].includes(node.type),
+    )) {
+      expect(root.strokeAlign).toBe("CENTER");
+      expect(root.strokeJoin).toBe("BEVEL");
+      expect(root.locked).toBeUndefined();
+      expect(root.blendMode).toBeUndefined();
+      expect(root.horizontalConstraint).toBeUndefined();
+    }
+  });
+
   test("negativo: plano invalido nao emite .fig", async () => {
     const generatePlanFig = requireGenerate(await loadPlanFig());
     const plan = planGeneration()(siteFixture());

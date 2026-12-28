@@ -101,8 +101,28 @@ descoberta. Correção na raiz, em três peças:
   em `tests/plan-fig.test.mjs` afirmando ausência de âncora e
   action apontando pro guid exato da coleção/mode definidos. A
   âncora da emissão antiga segue certa no modelo dela (tela fixa
-  por tema, sem action). Reimportar e clicar é a prova que
-  decide, não o round-trip.
+  por tema, sem action). A quarta prova real (2026-12-28), já sem
+  âncora, seguiu sem recolorir nem trocar texto, com as abas ok.
+  Investigação campo a campo contra a emissão antiga, o schema
+  grida e a doc oficial: coleções/modes/valores, `colorVar`,
+  binding de texto e a action (`SET_VARIABLE_MODE=8`,
+  `targetVariableSetID=27`, `targetVariableModeID=28`) conferem;
+  a causa que explica os dois eixos mortos e as abas vivas é o
+  plano da equipe de prova: a Vectora está no plano gratuito
+  (Starter) e a tabela oficial de planos deixa Starter sem
+  variable modes e sem variáveis/expressões em protótipo (modes
+  são Professional+, até 10 por coleção). Nenhuma emissão faz a
+  action funcionar numa equipe Starter; a emissão antiga
+  recoloria por âncora explícita por frame, não por action. O
+  experimento que decide é importar o mesmo arquivo numa equipe
+  Professional/Education (ou aplicar o mode dark na mão na página
+  e ver a UI bloquear/oferecer upgrade) e clicar theme/locale.
+  Defeitos reais achados e corrigidos na mesma investigação, sem
+  prometer que eram a causa: posição de irmão duplicada entre
+  coleções/componentes (contador único por pai no emissor) e
+  DOCUMENT/CANVAS divergindo do `rootFields` provado (stroke
+  CENTER/BEVEL, sem campos de camada comum), com regressão em
+  `tests/plan-fig.test.mjs`.
   Corroboração independente: o FigCraft
   (storytold/figcraft, MIT/Apache-2.0, clean-room declarado) escreve
   `.fig` com os mesmos ids (225/226/238/266/267/268/483).
