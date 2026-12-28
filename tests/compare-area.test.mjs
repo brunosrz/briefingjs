@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { idiomaDaUrl } from "../labs/tanstack/src/store.ts";
 import {
   compareAll,
+  compareGraphs,
   compareStacks,
   diffScreenshots,
   equivalenceMutations,
@@ -741,5 +742,141 @@ describe("labs: contraste da janela, reset único e locale", () => {
     expect(idiomaDaUrl("?lang=pt-BR")).toBe("pt");
     expect(idiomaDaUrl("")).toBeNull();
     expect(idiomaDaUrl("?lang=fr")).toBeNull();
+  });
+});
+
+describe("contagens: entidade token/asset do grafo casa com o reference", () => {
+  // O grafo emitido indexa token (theme) e asset (image do nó) como
+  // entidades próprias; o reference guarda token no theme e asset no
+  // image do nó, sem entidade. Warning pra cada uma era ruído falso
+  // (22 no lab html real) escondendo warning de verdade. Token/asset
+  // inventado, sem par no reference, continua warning.
+  const reference = {
+    provenance: "build de produção servido",
+    screens: [
+      {
+        route: "/",
+        size: { name: "wide", width: 800, height: 600 },
+        root: {
+          id: "no:root",
+          tag: "div",
+          rect: { x: 0, y: 0, width: 800, height: 600 },
+          children: [
+            {
+              id: "no:img",
+              tag: "img",
+              rect: { x: 0, y: 0, width: 40, height: 40 },
+              image: { src: "imagens/vectora.svg", kind: "svg" },
+              children: [],
+            },
+            {
+              id: "no:canvas",
+              tag: "canvas",
+              rect: { x: 0, y: 40, width: 200, height: 100 },
+              image: { src: "canvas:0.1", kind: "canvas" },
+              children: [],
+            },
+          ],
+        },
+      },
+    ],
+    components: [],
+    theme: { light: { "--amber": "#f59e0b" }, dark: {} },
+  };
+  const graphWith = (extraEntities) => ({
+    entities: [
+      {
+        id: "frame:/@wide",
+        kind: "screen",
+        name: "/ @ wide",
+        route: "/",
+        breakpoint: "wide",
+        rect: { x: 0, y: 0, width: 800, height: 600 },
+      },
+      {
+        id: "no:root",
+        kind: "no",
+        name: "div",
+        tag: "div",
+        route: "/",
+        breakpoint: "wide",
+        parentId: "frame:/@wide",
+        rect: { x: 0, y: 0, width: 800, height: 600 },
+      },
+      {
+        id: "no:img",
+        kind: "no",
+        name: "img",
+        tag: "img",
+        route: "/",
+        breakpoint: "wide",
+        parentId: "no:root",
+        rect: { x: 0, y: 0, width: 40, height: 40 },
+        image: { src: "imagens/vectora.svg", kind: "svg" },
+      },
+      {
+        id: "no:canvas",
+        kind: "no",
+        name: "canvas",
+        tag: "canvas",
+        route: "/",
+        breakpoint: "wide",
+        parentId: "no:root",
+        rect: { x: 0, y: 40, width: 200, height: 100 },
+        image: { src: "canvas:0.1", kind: "canvas" },
+      },
+      {
+        id: "token:amber",
+        kind: "token",
+        name: "--amber",
+        payload: { light: "#f59e0b", origin: "project" },
+      },
+      {
+        id: "asset:vectora",
+        kind: "asset",
+        name: "vectora.svg",
+        payload: { src: "imagens/vectora.svg", kind: "svg" },
+      },
+      {
+        id: "asset:canvas",
+        kind: "asset",
+        name: "canvas:0.1",
+        payload: { src: "canvas:0.1", kind: "canvas" },
+      },
+      ...extraEntities,
+    ],
+    theme: { light: { "--amber": "#f59e0b" }, dark: {} },
+  });
+  const existenceWarnings = (extraEntities) =>
+    compareGraphs(reference, graphWith(extraEntities)).findings.filter(
+      (finding) =>
+        finding.comparator === "contagens" &&
+        finding.severity === "warning" &&
+        finding.field === "existência",
+    );
+
+  test("token do theme e asset de image/canvas não viram warning", () => {
+    expect(existenceWarnings([])).toEqual([]);
+  });
+
+  test("token e asset inventados continuam warning", () => {
+    const warnings = existenceWarnings([
+      {
+        id: "token:inventado",
+        kind: "token",
+        name: "--inventado",
+        payload: { light: "#000000", origin: "project" },
+      },
+      {
+        id: "asset:inventado",
+        kind: "asset",
+        name: "inventado.png",
+        payload: { src: "imagens/inventado.png", kind: "image" },
+      },
+    ]);
+    expect(warnings.map((warning) => warning.nodeId).sort()).toEqual([
+      "asset:inventado",
+      "token:inventado",
+    ]);
   });
 });
