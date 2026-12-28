@@ -398,6 +398,24 @@ async function runMerge(options: Opcoes): Promise<number> {
         .pop()
         ?.replace(/\.fig$/, "") ?? "briefingjs-merged",
   });
+  // O .fig unido sai pra mão de designer/cliente igual ao da
+  // emissão normal: varre (mensagem + entradas decodificadas)
+  // antes de escrever; bloqueante não grava arquivo nenhum.
+  const security = scanArtifacts([
+    {
+      path: outputPath.split("/").pop() ?? "briefingjs-merged.fig",
+      content: bytes,
+      decodedTexts: await decodeFigStrings(bytes),
+    },
+  ]);
+  if (!security.ok) {
+    for (const achado of security.findings.slice(0, 20))
+      console.error(`  [${achado.severity}] ${achado.kind}: ${achado.message}`);
+    console.error(
+      `[briefingjs] merge bloqueado pela varredura de segredo: ${security.blocking} bloqueante(s); ${outputPath} não foi escrito`,
+    );
+    return 1;
+  }
   writeFileSync(outputPath, bytes);
   for (const warning of report.warnings)
     console.error(`[briefingjs] aviso: ${warning}`);

@@ -22,6 +22,7 @@ import { resolveSites, validateConfig } from "../src/detect/detect.ts";
 import { collectAssets } from "../src/emit/assets.ts";
 import {
   decodeFigNodes,
+  decodeFigStrings,
   emitAll,
   inspectFigPaints,
   SecurityBlockedError,
@@ -262,6 +263,78 @@ describe("varredura enxerga decodificado", () => {
     ]);
     expect(limpo.ok).toBe(true);
     expect(limpo.findings).toHaveLength(0);
+  });
+
+  test(".fig: segredo em PNG embutido (zTXt) não escapa da varredura", async () => {
+    const chunk = (kind, data) => {
+      const cab = Buffer.alloc(8);
+      cab.writeUInt32BE(data.length, 0);
+      cab.write(kind, 4, "ascii");
+      return Buffer.concat([cab, data, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(1, 0);
+    ihdr.writeUInt32BE(1, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const png = Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk(
+        "zTXt",
+        Buffer.concat([
+          Buffer.from("Comment\0\0", "latin1"),
+          deflateSync(Buffer.from(`token ${segredo}`, "latin1")),
+        ]),
+      ),
+      chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0]))),
+      chunk("IEND", Buffer.alloc(0)),
+    ]);
+    const bundle = bundleAntigo();
+    bundle.screens[0].root.children = [
+      {
+        tag: "img",
+        classes: [],
+        styles: {},
+        rect: { x: 0, y: 0, width: 100, height: 100 },
+        children: [],
+        image: {
+          src: "/foto.png",
+          data: png.toString("base64"),
+          width: 1,
+          height: 1,
+        },
+      },
+    ];
+    const fig = generateFig(bundle);
+    const report = scanArtifacts([
+      {
+        path: "briefingjs.fig",
+        content: fig,
+        decodedTexts: await decodeFigStrings(fig),
+      },
+    ]);
+    expect(report.ok).toBe(false);
+    expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(segredo);
+  });
+
+  test("merge: segredo no bundle bloqueia e não escreve o .fig unido", async () => {
+    const raiz = mkdtempSync(join(tmpdir(), "briefingjs-merge-scan-"));
+    const pastas = [];
+    for (const [nome, texto] of [
+      ["a", `token ${segredo}`],
+      ["b", "pagina limpa"],
+    ]) {
+      const bundle = bundleAntigo();
+      bundle.screens[0].root.children[0].text = texto;
+      writeFileSync(join(raiz, `${nome}-bundle.json`), JSON.stringify(bundle));
+      pastas.push(`${nome}=${join(raiz, `${nome}-bundle.json`)}`);
+    }
+    const saida = join(raiz, "unido.fig");
+    const codigo = await main(["merge", ...pastas, "--output", saida]);
+    expect(codigo).toBe(1);
+    expect(existsSync(saida)).toBe(false);
   });
 
   test("redactSecrets não republica value", () => {
