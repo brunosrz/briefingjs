@@ -421,6 +421,8 @@ interface ExpectedNode {
   paintZ: number;
   /** Recognizer role (grafico/grafo/monaco/xterm/pdf), if any. */
   recognized: string | null;
+  /** Effect types the captured styles promise (shadow/blur). */
+  effectTypes: string[];
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -749,6 +751,46 @@ function childTransform(
   };
 }
 
+// Tipos de effect que o estilo capturado promete, na mesma regra
+// do emissor (figEffectsOf): sombra por item do box-shadow
+// (inset = INNER), blur de backdrop/filter. O gate compara o
+// multiset com o .fig; valor fino é coberto por teste do emissor.
+function expectedEffectTypes(styles: JsonObject | null): string[] {
+  if (!styles) return [];
+  const types: string[] = [];
+  const shadow = str(styles["box-shadow"]);
+  if (shadow && shadow !== "none") {
+    let depth = 0;
+    let part = "";
+    const parts: string[] = [];
+    for (const char of shadow) {
+      if (char === "(") depth++;
+      else if (char === ")") depth--;
+      if (char === "," && depth === 0) {
+        parts.push(part);
+        part = "";
+      } else part += char;
+    }
+    if (part.trim()) parts.push(part);
+    for (const item of parts)
+      types.push(
+        /(^|\s)inset(\s|$)/.test(item) ? "INNER_SHADOW" : "DROP_SHADOW",
+      );
+  }
+  const blur = (value: string | null): boolean =>
+    value !== null &&
+    /blur\(\s*[\d.]+(px|rem|em)?\s*\)/.test(value) &&
+    !/blur\(\s*0(px)?\s*\)/.test(value);
+  if (
+    blur(
+      str(styles["backdrop-filter"]) ?? str(styles["-webkit-backdrop-filter"]),
+    )
+  )
+    types.push("BACKGROUND_BLUR");
+  if (blur(str(styles.filter))) types.push("FOREGROUND_BLUR");
+  return types;
+}
+
 function expectedFromTree(
   no: FigNodeChange,
   componentNames: Map<string, string>,
@@ -854,6 +896,7 @@ function expectedFromTree(
     position: styles ? str(styles.position) : null,
     inputType,
     recognized,
+    effectTypes: expectedEffectTypes(styles),
   };
 }
 
@@ -1023,6 +1066,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         explicitZ: null,
         paintZ: 0,
         recognized: null,
+        effectTypes: [],
       });
     }
   } else if (entities.length) {
@@ -1089,6 +1133,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         explicitZ: null,
         paintZ: 0,
         recognized: null,
+        effectTypes: [],
       });
     }
   }
@@ -1135,6 +1180,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         explicitZ: null,
         paintZ: 0,
         recognized: null,
+        // Raiz do modelo vira o SYMBOL: effects dela moram nele.
+        effectTypes: model ? expectedEffectTypes(stylesOf(model)) : [],
       });
     }
   } else {
@@ -1173,6 +1220,8 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         explicitZ: null,
         paintZ: 0,
         recognized: null,
+        // Raiz do modelo vira o SYMBOL: effects dela moram nele.
+        effectTypes: model ? expectedEffectTypes(stylesOf(model)) : [],
       });
     }
   }
@@ -1365,6 +1414,25 @@ export function buildFigNodeMap(
         fig.type,
         `component ${exp.componentName} não virou instância/símbolo no .fig`,
       );
+    // Effects: sombra/blur capturados têm que existir no .fig.
+    // INSTANCE herda do símbolo (modelo conferido à parte).
+    if (fig.type !== "INSTANCE") {
+      const emitted = (
+        Array.isArray(fig.raw.effects) ? fig.raw.effects.filter(isObj) : []
+      )
+        .map((effect) => str(effect.type) ?? "?")
+        .sort();
+      const promised = [...exp.effectTypes].sort();
+      if (emitted.join(",") !== promised.join(","))
+        divergencia(
+          exp,
+          fig,
+          "fig.effects",
+          promised.join(",") || "(nenhum)",
+          emitted.join(",") || "(nenhum)",
+          `effects do .fig divergem do estilo capturado em ${exp.figName}: sombra/blur some ou sobra no Figma`,
+        );
+    }
     // Icon glyph: a visible SVG shape must be a VECTOR with real
     // decoded geometry and a visible paint. A FRAME with a border
     // stroke rendered as an empty square in real Figma while every

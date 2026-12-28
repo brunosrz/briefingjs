@@ -21,6 +21,7 @@ import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
+  FigEffect,
   FigGuidParts,
   FigMessage,
   FigNodeChange,
@@ -98,6 +99,13 @@ export const FIG_SCHEMA: KiwiSchema = {
       "NONE=0 DOCUMENT=1 CANVAS=2 GROUP=3 FRAME=4 VECTOR=6 RECTANGLE=10 ROUNDED_RECTANGLE=12 TEXT=13 SYMBOL=15 INSTANCE=16 VARIABLE=28 VARIABLE_SET=31",
     ),
     enumDefinition("BlendMode", "PASS_THROUGH=0 NORMAL=1"),
+    // EffectType/Effect/effects=43 conferidos no schema kiwi real
+    // extraído de .fig (grida fig.kiwi): INNER=0 DROP=1
+    // FOREGROUND_BLUR=2 BACKGROUND_BLUR=3.
+    enumDefinition(
+      "EffectType",
+      "INNER_SHADOW=0 DROP_SHADOW=1 FOREGROUND_BLUR=2 BACKGROUND_BLUR=3",
+    ),
     enumDefinition(
       "PaintType",
       "SOLID=0 GRADIENT_LINEAR=1 GRADIENT_RADIAL=2 IMAGE=5",
@@ -191,6 +199,10 @@ export const FIG_SCHEMA: KiwiSchema = {
       "TextData",
       "characters:string=1 characterStyleIDs:uint[]=2 styleOverrideTable:NodeChange[]=3 lines:TextLineData[]=12",
     ),
+    messageDefinition(
+      "Effect",
+      "type:EffectType=1 color:Color=2 offset:Vector=3 radius:float=4 visible:bool=5 blendMode:BlendMode=6 spread:float=7 showShadowBehindNode:bool=8",
+    ),
     messageDefinition("GUIDPath", "guids:GUID[]=1"),
     messageDefinition(
       "SymbolData",
@@ -246,7 +258,7 @@ export const FIG_SCHEMA: KiwiSchema = {
         "textDecoration:TextDecoration=35",
         "verticalConstraint:ConstraintType=37 fillPaints:Paint[]=38",
         "strokePaints:Paint[]=39 lineHeight:Number=40",
-        "fontName:FontName=41 textData:TextData=42",
+        "fontName:FontName=41 textData:TextData=42 effects:Effect[]=43",
         "textAutoResize:TextAutoResize=46 backgroundColor:Color=50",
         "fillGeometry:Path[]=51 strokeGeometry:Path[]=52",
         "stackMode:StackMode=105 stackSpacing:float=107",
@@ -3220,6 +3232,69 @@ function solidPaint(color: Rgba, ref?: VariableRef | null): FigPaint {
   };
 }
 
+// Effects do nó: box-shadow (DROP/INNER, múltiplo, inset) e blur
+// de backdrop-filter/filter. A captura sempre guardou esses
+// estilos, mas o emissor não escrevia effect nenhum: sombra de
+// card e vidro do header sumiam no Figma sem divergência no
+// comparador (905 nós com box-shadow e 218 com backdrop no lab
+// html real, zero effects no .fig). Raio vai 1:1 do px capturado.
+export function figEffectsOf(styles: Record<string, string>): FigEffect[] {
+  const effects: FigEffect[] = [];
+  const shadow = styles["box-shadow"]?.trim();
+  if (shadow && shadow !== "none") {
+    for (const part of splitTopLevel(shadow)) {
+      const tokens = splitSpaces(part.trim());
+      const inset = tokens.includes("inset");
+      const lengths: number[] = [];
+      let color: Rgba | null = null;
+      for (const token of tokens) {
+        if (token === "inset") continue;
+        if (/^-?[\d.]+(px|rem|em)?$/.test(token)) {
+          const value = px(token);
+          if (value !== null) lengths.push(value);
+          continue;
+        }
+        color ??= parseCssColor(token);
+      }
+      // Sem cor resolvível (var() sem tema) não inventa sombra.
+      if (lengths.length < 2 || !color) continue;
+      effects.push({
+        type: inset ? "INNER_SHADOW" : "DROP_SHADOW",
+        color,
+        offset: { x: lengths[0] ?? 0, y: lengths[1] ?? 0 },
+        radius: Math.max(0, lengths[2] ?? 0),
+        spread: lengths[3] ?? 0,
+        visible: true,
+        blendMode: "NORMAL",
+        ...(inset ? {} : { showShadowBehindNode: true }),
+      });
+    }
+  }
+  const blurOf = (value: string | undefined): number | null => {
+    const match = value?.match(/blur\(\s*([^)]+)\)/);
+    return match ? px(match[1]?.trim()) : null;
+  };
+  const backdrop = blurOf(
+    styles["backdrop-filter"] ?? styles["-webkit-backdrop-filter"],
+  );
+  if (backdrop !== null && backdrop > 0)
+    effects.push({
+      type: "BACKGROUND_BLUR",
+      radius: backdrop,
+      visible: true,
+      blendMode: "NORMAL",
+    });
+  const foreground = blurOf(styles.filter);
+  if (foreground !== null && foreground > 0)
+    effects.push({
+      type: "FOREGROUND_BLUR",
+      radius: foreground,
+      visible: true,
+      blendMode: "NORMAL",
+    });
+  return effects;
+}
+
 function colorKey(color: Partial<Rgba>): string {
   const channel = (value: number | undefined): number =>
     Math.round(Math.max(0, Math.min(1, Number(value ?? 0))) * 255);
@@ -4424,6 +4499,8 @@ function emitNode(
     });
   const opacity = Number(node.styles.opacity);
   if (Number.isFinite(opacity)) fields.opacity = opacity;
+  const effects = figEffectsOf(node.styles);
+  if (effects.length) fields.effects = effects;
   applyCssTransform(fields, node, size, x, y);
 
   const paints = resolvePaints(ctx, node, size, fields);
