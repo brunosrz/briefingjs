@@ -1894,6 +1894,14 @@ export function buildFigNodeMap(
   reference: unknown,
   /** .fig zip image entries: hash hex -> byte format (png/svg/...). */
   imageFormats?: Map<string, string>,
+  opts: {
+    /** Abas cujo painel o emissor substituiu pelo painel
+     * inicializado da tela de estado, nomeado no manifesto:
+     * texto/nome dentro do painel diverge da casca do DOM base
+     * por construção — limitação nomeada, não falha. Sem o nome,
+     * a mesma divergência reprova. */
+    substitutedPanels?: string[];
+  } = {},
 ): { nodeMap: FigNodeMap; findings: FigStructuralFinding[] } {
   const roots = expectedRoots(graph, reference);
   const byGuid = new Map(nodes.map((n) => [n.guid, n]));
@@ -1921,23 +1929,46 @@ export function buildFigNodeMap(
   const casados = new Set<string>();
   const matchedPairs: { fig: FigNode; exp: ExpectedNode }[] = [];
 
+  const substitutedPanels = opts.substitutedPanels ?? [];
+  const insideSubstitutedPanel = (fig: FigNode): boolean => {
+    if (substitutedPanels.length === 0) return false;
+    let current: FigNode | undefined = fig;
+    const seen = new Set<string>();
+    while (current && !seen.has(current.guid)) {
+      if (current.name.includes("tab-painel")) return true;
+      seen.add(current.guid);
+      current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+    }
+    return false;
+  };
   const divergencia = (
     exp: ExpectedNode,
-    _fig: FigNode,
+    fig: FigNode,
     field: string,
     expected: string,
     obtained: string,
     message: string,
-  ) =>
+  ) => {
+    // Painel substituido pelo inicializado da tela de estado
+    // (nomeado no manifesto): texto/nome do miolo diverge da
+    // casca oculta do DOM base que o expected carrega — e o
+    // conteudo real, nao divergencia de emissao. So texto/nome;
+    // geometria/paint/estrutura dentro do painel seguem falha.
+    const namedSubstitution =
+      (field === "fig.text" || field === "fig.name") &&
+      insideSubstitutedPanel(fig);
     findings.push({
-      severity: "fail",
+      severity: namedSubstitution ? "limitation" : "fail",
       field,
       expected,
       obtained,
-      message,
+      message: namedSubstitution
+        ? `${message} — painel substituido pelo inicializado da tela de estado (${substitutedPanels.join(", ")}), expected e a casca do DOM base`
+        : message,
       nodeId: exp.id,
       nodeName: exp.figName,
     });
+  };
 
   const conferirPar = (fig: FigNode, exp: ExpectedNode): void => {
     matchedPairs.push({ fig, exp });
@@ -3812,9 +3843,13 @@ export function buildFigNodeMap(
       node.name === "::after" ||
       // Overlay aberto (menu mobile, dropdown, tooltip) vaza do
       // pai por design; carrossel/tabela é que não podem vazar.
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(
+        node.name,
+      ) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(
+          ancestor.name,
+        ),
       ) ||
       ancestorsOf(node).some((ancestor) => clipReported.has(ancestor.guid))
     )
@@ -4546,9 +4581,13 @@ export function buildFigNodeMap(
       !node.width ||
       node.name === "::before" ||
       node.name === "::after" ||
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(
+        node.name,
+      ) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist[#.[]/.test(
+          ancestor.name,
+        ),
       ) ||
       ancestorsOf(node).some((ancestor) => frameLeakReported.has(ancestor.guid))
     )

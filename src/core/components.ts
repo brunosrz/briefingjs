@@ -676,21 +676,123 @@ const COLOR_PROPERTIES = [
 
 // Cor com o mesmo valor literal nos dois temas é cor constante,
 // não token: ligar num token inverteria no outro mode (fundo
-// branco de textarea/input é o caso clássico). Anota no mestre
-// comparando com a ocorrência do outro tema, filho a filho.
-function markConstantColors(master: CaptureNode, other: CaptureNode): void {
-  const constant = new Set(master.constantColors ?? []);
+// branco de textarea/input é o caso clássico). Anota comparando
+// com a ocorrência do outro tema, filho a filho por assinatura
+// (tag/id/classes), nunca por índice: miolo inicializado só num
+// estado desloca os irmãos e índice anotaria o nó errado.
+// Descendente sem par cuja cor é a cor constante do ancestral
+// (texto do miolo dentro da janela escura constante) herda a
+// constância: é a cor herdada da janela, não token de texto.
+function annotateConstantPair(
+  a: CaptureNode,
+  b: CaptureNode,
+  markA: boolean,
+  markB: boolean,
+  inheritedConstantColors: ReadonlySet<string>,
+): void {
+  const mark = (node: CaptureNode, property: string): void => {
+    node.constantColors = [
+      ...new Set([...(node.constantColors ?? []), property]),
+    ];
+  };
   for (const property of COLOR_PROPERTIES) {
-    const mine = master.styles[property];
-    if (mine && mine === other.styles[property] && !mine.includes("var(")) {
-      constant.add(property);
+    const mine = a.styles[property];
+    if (mine && mine === b.styles[property] && !mine.includes("var(")) {
+      if (markA) mark(a, property);
+      if (markB) mark(b, property);
     }
   }
-  if (constant.size > 0) master.constantColors = [...constant];
-  master.children.forEach((child, i) => {
-    const counterpart = other.children[i];
-    if (counterpart) markConstantColors(child, counterpart);
-  });
+  const constantColors = new Set(inheritedConstantColors);
+  if (a.constantColors?.includes("color") && a.styles.color)
+    constantColors.add(a.styles.color);
+  if (b.constantColors?.includes("color") && b.styles.color)
+    constantColors.add(b.styles.color);
+  const keyOf = (node: CaptureNode): string =>
+    `${node.tag}|${node.id ?? ""}|${node.classes.join(".")}`;
+  const queues = new Map<string, CaptureNode[]>();
+  for (const child of b.children) {
+    const queue = queues.get(keyOf(child)) ?? [];
+    queue.push(child);
+    queues.set(keyOf(child), queue);
+  }
+  const propagate = (node: CaptureNode, shouldMark: boolean): void => {
+    if (
+      shouldMark &&
+      node.styles.color &&
+      !node.styles.color.includes("var(") &&
+      constantColors.has(node.styles.color)
+    )
+      mark(node, "color");
+    for (const child of node.children) propagate(child, shouldMark);
+  };
+  const pairedB = new Set<CaptureNode>();
+  for (const child of a.children) {
+    const counterpart = queues.get(keyOf(child))?.shift();
+    if (counterpart) {
+      pairedB.add(counterpart);
+      annotateConstantPair(child, counterpart, markA, markB, constantColors);
+    } else {
+      propagate(child, markA);
+    }
+  }
+  for (const child of b.children)
+    if (!pairedB.has(child)) propagate(child, markB);
+}
+
+function markConstantColors(master: CaptureNode, other: CaptureNode): void {
+  annotateConstantPair(master, other, true, false, new Set());
+}
+
+// Constância de cor em toda tela: par claro/escuro do mesmo
+// estado e, pro estado capturado num tema só (abas do Playground
+// só dark), pareando com a base do outro tema — sem capturar
+// tela nova e explodir o bundle. A casca do painel na base
+// light prova que a janela é escura constante; o miolo que só
+// existe inicializado no estado dark herda essa constância em
+// vez de ligar no token de texto e inverter no Claro.
+export function annotateConstantColors(screens: Screen[]): void {
+  const breakpointOf = (screen: Screen): string =>
+    screen.size.name.split("·")[0] ?? screen.size.name;
+  const themeOf = (screen: Screen): "light" | "dark" | null =>
+    screen.themeName === "light" || screen.themeName === "claro"
+      ? "light"
+      : screen.themeName === "dark" || screen.themeName === "escuro"
+        ? "dark"
+        : null;
+  const pairKey = (screen: Screen): string =>
+    `${screen.route}|${breakpointOf(screen)}|${screen.language ?? ""}|${screen.state ?? ""}`;
+  const groups = new Map<string, Screen[]>();
+  for (const screen of screens) {
+    const group = groups.get(pairKey(screen)) ?? [];
+    group.push(screen);
+    groups.set(pairKey(screen), group);
+  }
+  const paired = new Set<Screen>();
+  for (const group of groups.values()) {
+    const light = group.find((screen) => themeOf(screen) === "light");
+    const dark = group.find((screen) => themeOf(screen) === "dark");
+    if (light && dark) {
+      annotateConstantPair(dark.root, light.root, true, true, new Set());
+      paired.add(light);
+      paired.add(dark);
+    }
+  }
+  for (const screen of screens) {
+    if (paired.has(screen) || !screen.state) continue;
+    const theme = themeOf(screen);
+    if (!theme) continue;
+    const base = screens.find(
+      (candidate) =>
+        !candidate.state &&
+        candidate.route === screen.route &&
+        breakpointOf(candidate) === breakpointOf(screen) &&
+        (candidate.language ?? "") === (screen.language ?? "") &&
+        themeOf(candidate) !== null &&
+        themeOf(candidate) !== theme,
+    );
+    if (base)
+      annotateConstantPair(screen.root, base.root, true, true, new Set());
+  }
 }
 
 export function detectComponents(screens: Screen[]): ComponentModel[] {

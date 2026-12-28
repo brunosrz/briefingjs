@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { loadContract } from "./helpers/contract.mjs";
 
-const { detectComponents } = await loadContract("../src/core/components.ts");
+const { annotateConstantColors, detectComponents } = await loadContract(
+  "../src/core/components.ts",
+);
 
 function node(tag, extra = {}) {
   return { tag, classes: [], styles: {}, children: [], ...extra };
@@ -125,5 +127,72 @@ describe("detecção de componentes no bundle real", () => {
     // não é identidade; footer repetido é o rodapé da página.
     expect(names).toContain("Footer");
     expect(names.some((name) => /ComBloco\d*$/.test(name))).toBe(false);
+  });
+});
+
+describe("constância de cor estado dark × base light", () => {
+  test("miolo inicializado só no estado dark herda a constância da janela", () => {
+    const panel = (children) =>
+      node("div", {
+        classes: ["tab-painel", "pg-janela"],
+        attributes: { "data-painel": "grafo" },
+        styles: {
+          color: "rgb(250, 250, 250)",
+          "background-color": "rgb(21, 21, 24)",
+        },
+        children,
+      });
+    const page = (themeName, state, panelChildren, titleColor) => ({
+      route: "/",
+      title: "lab",
+      size: { name: "wide", width: 1366, height: 800 },
+      themeName,
+      language: "pt-BR",
+      ...(state ? { state } : {}),
+      root: node("body", {
+        children: [
+          node("h1", { text: "Titulo", styles: { color: titleColor } }),
+          panel(panelChildren),
+        ],
+      }),
+    });
+    const shell = [
+      node("span", {
+        id: "grafo-meta",
+        text: "dados reais",
+        styles: { color: "rgb(154, 154, 163)" },
+      }),
+    ];
+    const initialized = [
+      ...structuredClone(shell),
+      node("button", {
+        text: "Vectora",
+        styles: { color: "rgb(250, 250, 250)" },
+      }),
+    ];
+    const light = page(
+      "light",
+      undefined,
+      structuredClone(shell),
+      "rgb(24, 24, 27)",
+    );
+    const darkState = page(
+      "dark",
+      "playground-grafo",
+      initialized,
+      "rgb(250, 250, 250)",
+    );
+    annotateConstantColors([light, darkState]);
+    const statePanel = darkState.root.children[1];
+    // Janela escura nos dois temas: cor do painel e do miolo que
+    // so existe inicializado sao constantes, nunca token de texto
+    // (ligar em text invertia pra escuro no Claro, 956 falhas).
+    expect(statePanel.constantColors).toContain("color");
+    expect(statePanel.children[0].constantColors).toContain("color");
+    expect(statePanel.children[1].constantColors).toContain("color");
+    // Titulo fora da janela muda com o tema: nao e constante.
+    expect(darkState.root.children[0].constantColors ?? []).not.toContain(
+      "color",
+    );
   });
 });

@@ -229,3 +229,89 @@ describe("equivalencia: duplicados casam por ordem, nao por proximidade", () => 
     expect(fields).toContain("rect.y");
   });
 });
+
+describe("substituição nomeada de painel no comparador estrutural", () => {
+  test("texto inicializado diverge da casca: limitação nomeada, sem nome reprova", async () => {
+    const { loadContract } = await import("./helpers/contract.mjs");
+    const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
+    const figNode = (guid, type, name, parentGuid, extra = {}) => ({
+      guid,
+      type,
+      name,
+      parentGuid,
+      position: "!",
+      width: 100,
+      height: 20,
+      x: 0,
+      y: 0,
+      visible: true,
+      clipsContent: false,
+      stackMode: null,
+      text: null,
+      fontFamily: null,
+      fontStyle: null,
+      runFontFamilies: [],
+      runFonts: [],
+      fontSize: null,
+      lineHeightPx: null,
+      letterSpacingPx: null,
+      fillGeometry: [],
+      strokeGeometry: [],
+      raw: {},
+      ...extra,
+    });
+    const nodes = [
+      figNode("1:1", "CANVAS", "briefingjs", null),
+      figNode("1:2", "FRAME", "Playground", "1:1", {
+        raw: { isStateGroup: true },
+      }),
+      figNode("1:3", "SYMBOL", "tab=editor", "1:2"),
+      figNode("1:4", "FRAME", "div.tab-painel.pg-janela", "1:3"),
+      figNode("1:5", "TEXT", "span#grafo-meta.pg-meta", "1:4", {
+        text: "934 nós · 999 ligações · dados reais",
+      }),
+    ];
+    const captureNode = (tag, extra = {}) => ({
+      tag,
+      classes: [],
+      styles: {},
+      children: [],
+      rect: { x: 0, y: 0, width: 100, height: 20 },
+      ...extra,
+    });
+    const reference = {
+      components: [
+        {
+          id: "component:playground",
+          name: "Playground",
+          model: captureNode("section", {
+            id: "playground",
+            classes: ["playground"],
+            children: [
+              captureNode("div", {
+                classes: ["tab-painel", "pg-janela"],
+                children: [
+                  captureNode("span", {
+                    id: "grafo-meta",
+                    classes: ["pg-meta"],
+                    text: "dados reais dos repos",
+                  }),
+                ],
+              }),
+            ],
+          }),
+        },
+      ],
+    };
+    const named = buildFigNodeMap(nodes, {}, reference, undefined, {
+      substitutedPanels: ["grafo"],
+    });
+    const textFinding = named.findings.find((f) => f.field === "fig.text");
+    expect(textFinding?.severity).toBe("limitation");
+    expect(textFinding?.message).toContain("substitu");
+    const unnamed = buildFigNodeMap(nodes, {}, reference);
+    expect(unnamed.findings.find((f) => f.field === "fig.text")?.severity).toBe(
+      "fail",
+    );
+  });
+});

@@ -46,7 +46,11 @@ import {
 import { findBrowser } from "../capture/browser.js";
 import { applyTreeImages, type RouteCapture } from "../capture/capture.js";
 import type { compareAll } from "../compare/compare.js";
-import { applyComponents, detectComponents } from "../core/components.js";
+import {
+  annotateConstantColors,
+  applyComponents,
+  detectComponents,
+} from "../core/components.js";
 import {
   type Breakpoint,
   BriefingError,
@@ -4005,47 +4009,9 @@ export async function captureProduction(
   });
   // Cor constante entre temas em TODA tela (não só modelo de
   // componente): painel escuro constante com texto claro nos dois
-  // modes não pode ligar em token de texto e inverter no claro —
-  // instância expandida por fidelidade expôs isso no comparador.
-  {
-    const pairKey = (t: CapturedScreen): string =>
-      `${t.route}|${t.size.name.split("·")[0]}|${t.language ?? ""}|${t.state ?? ""}`;
-    const byKey = new Map<string, CapturedScreen[]>();
-    for (const screen of screens) {
-      const lista = byKey.get(pairKey(screen)) ?? [];
-      lista.push(screen);
-      byKey.set(pairKey(screen), lista);
-    }
-    const annotate = (a: Screen["root"], b: Screen["root"]): void => {
-      for (const prop of [
-        "color",
-        "background-color",
-        "border-color",
-        "fill",
-        "stroke",
-      ]) {
-        const va = a.styles[prop];
-        const vb = b.styles[prop];
-        if (va && va === vb && !va.includes("var(")) {
-          a.constantColors = [...new Set([...(a.constantColors ?? []), prop])];
-          b.constantColors = [...new Set([...(b.constantColors ?? []), prop])];
-        }
-      }
-      a.children.forEach((filho, i) => {
-        const par = b.children[i];
-        if (par) annotate(filho, par);
-      });
-    };
-    for (const group of byKey.values()) {
-      const light = group.find(
-        (t) => t.themeName === "light" || t.themeName === "claro",
-      );
-      const dark = group.find(
-        (t) => t.themeName === "dark" || t.themeName === "escuro",
-      );
-      if (light && dark) annotate(light.root, dark.root);
-    }
-  }
+  // modes não pode ligar em token de texto e inverter no claro.
+  // Estado capturado num tema só pareia com a base do outro tema.
+  annotateConstantColors(screens);
   const library = recognizeLibrary(site.root);
   annotateLibrary(screens, library);
   const components = detectComponents(screens);

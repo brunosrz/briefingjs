@@ -725,3 +725,19 @@ O nome é **briefingjs** em tudo: conteúdo dos labs, identificadores,
 seletores, arquivos e docs. Nome antigo do produto não entra em
 conteúdo novo nem volta por atualização de lab contra o site real;
 onde o site divergir do nome, vale briefingjs (decisão do Bruno).
+
+## Constância de cor do miolo e substituição nomeada (2026-12-28)
+
+Painel do Playground substituído pelo inicializado da tela de
+estado (só dark capturado) trazia o miolo sem anotação de cor
+constante: texto claro da janela escura ligava no token `text`
+e invertia pra escuro no Claro — 956 falhas de contraste no
+comparador. Correção sem capturar tela nova: estado de um tema
+só pareia com a base do outro tema (`annotateConstantColors`),
+a casca na base light prova a janela escura constante e o
+descendente inicializado com a cor constante do ancestral herda
+a constância. No bundle html existente, contraste 956 → 0 e
+comparador 965 falhas → 0. Texto/nome dentro de painel
+substituído diverge da casca do DOM base por construção: com a
+substituição nomeada no manifesto vira limitação nomeada no
+comparador estrutural; sem o nome, a mesma divergência reprova.

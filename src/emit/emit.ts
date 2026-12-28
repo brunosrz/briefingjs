@@ -893,7 +893,24 @@ export async function emitAll(
     const figNodes = await decodeFigNodes(figBytes).catch(
       () => [] as FigNode[],
     );
-    const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, reference);
+    const { nodeMap: figNodeMap } = buildFigNodeMap(
+      figNodes,
+      graph,
+      reference,
+      undefined,
+      {
+        substitutedPanels: [
+          ...new Set(
+            unified.limitations.flatMap((limitation) => {
+              const match = limitation.match(
+                /^painel (\S+) do Playground (?:substituido|unido) /,
+              );
+              return match?.[1] ? [match[1]] : [];
+            }),
+          ),
+        ],
+      },
+    );
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
     const paletteResult = await exportPalette(
@@ -934,6 +951,7 @@ export async function emitAll(
         ? await compareAll(reference, graph, figBytes, {
             provaTxt: prova,
             figNodeMap,
+            emissionLimitations: unified.limitations,
             ...(opts.screenshots?.length
               ? { screenshots: opts.screenshots }
               : {}),

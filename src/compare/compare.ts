@@ -219,6 +219,10 @@ export interface CompareOptions {
   provaTxt?: string | null;
   /** fig-node-map.json lido do artefato, conferido contra o recálculo. */
   figNodeMap?: FigNodeMap | null;
+  /** Limitações nomeadas da emissão (manifesto): painel do
+   * Playground substituído pelo inicializado da tela de estado
+   * aceita texto/nome divergente da casca como limitação. */
+  emissionLimitations?: string[];
 }
 
 const isObj = isJsonObject;
@@ -1715,11 +1719,22 @@ export async function compareAll(
         const imageFormats = await decodeFigImageFormats(figBytes).catch(
           () => undefined,
         );
+        const substitutedPanels = [
+          ...new Set(
+            (opts.emissionLimitations ?? []).flatMap((limitation) => {
+              const match = limitation.match(
+                /^painel (\S+) do Playground (?:substituido|unido) /,
+              );
+              return match?.[1] ? [match[1]] : [];
+            }),
+          ),
+        ];
         const { nodeMap, findings: estruturais } = buildFigNodeMap(
           figNodes,
           graph,
           reference,
           imageFormats,
+          { substitutedPanels },
         );
         for (const achado of estruturais) {
           const f = finding(
