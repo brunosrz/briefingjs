@@ -12,6 +12,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -240,6 +241,44 @@ describe("emit", () => {
     expect(readFileSync(join(engineOut, "index.html"), "utf8")).toContain(
       "site buildado",
     );
+  });
+
+  test("emitAll remove nomes legados em português do export", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-emit-legacy-"));
+    const outDir = join(dir, "figma");
+    // Resíduo de emissão antiga: pasta/arquivos em português ao lado
+    // dos atuais em inglês (print do Bruno: paleta/ + palette/).
+    mkdirSync(join(outDir, "paleta"), { recursive: true });
+    writeFileSync(join(outDir, "paleta", "palette.svg"), "<svg/>");
+    for (const legacy of [
+      "prova.txt",
+      "relatorio.md",
+      "relatorio.pdf",
+      "briefing.fig",
+    ])
+      writeFileSync(join(outDir, legacy), "legado");
+    await emitAll(
+      bundleAntigo({
+        light: { "--bg": "#ffffff" },
+        dark: { "--bg": "#000000" },
+      }),
+      { nodes: [] },
+      null,
+      outDir,
+      {},
+    );
+    const names = readdirSync(outDir);
+    for (const legacy of [
+      "paleta",
+      "prova.txt",
+      "relatorio.md",
+      "relatorio.pdf",
+      "briefing.fig",
+    ])
+      expect(names).not.toContain(legacy);
+    expect(names).toContain("palette");
+    expect(names).toContain("proof.txt");
+    expect(names).toContain("report.md");
   });
 
   test("emitAll recusa escrever dentro da saída do motor", async () => {
