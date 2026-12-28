@@ -6788,6 +6788,7 @@ function findCaptureNode(
 export interface SinglePageFig {
   bytes: Uint8Array;
   limitations: string[];
+  substitutedPanels: string[];
   frames: string[];
   components: string[];
 }
@@ -6799,6 +6800,9 @@ export interface SinglePageMessage {
   message: FigMessage;
   images: Map<string, Uint8Array> | undefined;
   limitations: string[];
+  /** Abas cujo painel veio da tela de estado inicializada:
+   * dado tipado pro comparador, nunca regex sobre a limitacao. */
+  substitutedPanels: string[];
   frames: string[];
   components: string[];
 }
@@ -6808,6 +6812,7 @@ export function singlePageMessage(
   route?: string,
 ): SinglePageMessage {
   const limitations: string[] = [];
+  const substitutedPanels: string[] = [];
   const targetRoute = route ?? rawBundle.screens[0]?.route;
   const plain = rawBundle.screens.filter(
     (screen) => screen.route === targetRoute && screen.state === undefined,
@@ -7052,6 +7057,7 @@ export function singlePageMessage(
         }
         if (existingIndex >= 0) target.parent.children[existingIndex] = clone;
         else target.parent.children.push(clone);
+        substitutedPanels.push(tab);
         limitations.push(
           existing
             ? `painel ${tab} do Playground substituido pelo painel inicializado da tela de estado ${found.themeName ?? "?"} (casca oculta do DOM base sem miolo)`
@@ -7235,6 +7241,7 @@ export function singlePageMessage(
     message: message as FigMessage,
     images: lastContext?.images,
     limitations,
+    substitutedPanels,
     frames: frameNames,
     components: symbols.map((symbol) => String(symbol.name)),
   };
@@ -7255,6 +7262,7 @@ export function generateSinglePageFig(
       "briefingjs",
     ),
     limitations: single.limitations,
+    substitutedPanels: single.substitutedPanels,
     frames: single.frames,
     components: single.components,
   };

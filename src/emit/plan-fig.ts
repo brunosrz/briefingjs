@@ -2381,7 +2381,7 @@ export function generateBundleFig(
     (failure) => !(failure.gate === "interaction.missing" && timingLimitation),
   );
   if (failures.length > 0) {
-    return { ok: false, limitations, failures };
+    return { ok: false, limitations, substitutedPanels: [], failures };
   }
   // Emissor UNIFICADO: conteudo fiel da pagina unica com a
   // mecanica do plano fundida na mesma mensagem (variantes do
@@ -2399,6 +2399,7 @@ export function generateBundleFig(
       "briefingjs",
     ),
     limitations: [...limitations, ...real.limitations, ...mechanics],
+    substitutedPanels: real.substitutedPanels,
     failures: [],
   };
 }

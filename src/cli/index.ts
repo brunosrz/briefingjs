@@ -481,6 +481,22 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     const provaTxt = existsSync(proofPath)
       ? readFileSync(proofPath, "utf8")
       : null;
+    // Abas substituidas: campo tipado do manifesto, validado na
+    // leitura. Manifesto antigo sem o campo = nenhuma nomeada,
+    // nunca regex sobre o texto das limitacoes.
+    const manifestPath = join(site.outputDir, "briefingjs-manifest.json");
+    const manifestRaw: unknown = existsSync(manifestPath)
+      ? JSON.parse(readFileSync(manifestPath, "utf8"))
+      : null;
+    const substitutedPanels =
+      manifestRaw !== null &&
+      typeof manifestRaw === "object" &&
+      "substitutedPanels" in manifestRaw &&
+      Array.isArray(manifestRaw.substitutedPanels)
+        ? manifestRaw.substitutedPanels.filter(
+            (tab): tab is string => typeof tab === "string",
+          )
+        : [];
     const mapaPath = join(site.outputDir, "fig-node-map.json");
     const figNodeMap = existsSync(mapaPath)
       ? (JSON.parse(readFileSync(mapaPath, "utf8")) as FigNodeMap)
@@ -537,6 +553,7 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     const report = await compareAll(reference, graph, figBytes, {
       provaTxt,
       figNodeMap,
+      substitutedPanels,
       ...(externos.length ? { screenshots: externos } : {}),
     });
     console.log(

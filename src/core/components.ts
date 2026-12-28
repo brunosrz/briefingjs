@@ -680,15 +680,16 @@ const COLOR_PROPERTIES = [
 // com a ocorrência do outro tema, filho a filho por assinatura
 // (tag/id/classes), nunca por índice: miolo inicializado só num
 // estado desloca os irmãos e índice anotaria o nó errado.
-// Descendente sem par cuja cor é a cor constante do ancestral
-// (texto do miolo dentro da janela escura constante) herda a
-// constância: é a cor herdada da janela, não token de texto.
+// Descendente sem par herda a constância só pela cadeia de
+// herança: cor igual à do ancestral constante sem intermediário
+// de cor própria diferente (texto do miolo na janela escura).
+// Mesma cor com origem diferente não herda.
 function annotateConstantPair(
   a: CaptureNode,
   b: CaptureNode,
   markA: boolean,
   markB: boolean,
-  inheritedConstantColors: ReadonlySet<string>,
+  inherited: { a: string | null; b: string | null },
 ): void {
   const mark = (node: CaptureNode, property: string): void => {
     node.constantColors = [
@@ -702,11 +703,24 @@ function annotateConstantPair(
       if (markB) mark(b, property);
     }
   }
-  const constantColors = new Set(inheritedConstantColors);
-  if (a.constantColors?.includes("color") && a.styles.color)
-    constantColors.add(a.styles.color);
-  if (b.constantColors?.includes("color") && b.styles.color)
-    constantColors.add(b.styles.color);
+  // Heranca e cadeia, nao igualdade solta: so herda a constancia
+  // quem recebe a cor do ancestral constante sem intermediario
+  // com cor propria diferente. Badge branco dentro de card de
+  // cor escura tem a mesma cor da janela, mas origem propria
+  // (token) — marcar por igualdade congelaria o token.
+  const chainColor = (
+    node: CaptureNode,
+    inheritedColor: string | null,
+  ): string | null => {
+    const color = node.styles.color;
+    if (node.constantColors?.includes("color") && color) return color;
+    if (!color) return inheritedColor;
+    return color === inheritedColor ? inheritedColor : null;
+  };
+  const chain = {
+    a: chainColor(a, inherited.a),
+    b: chainColor(b, inherited.b),
+  };
   const keyOf = (node: CaptureNode): string =>
     `${node.tag}|${node.id ?? ""}|${node.classes.join(".")}`;
   const queues = new Map<string, CaptureNode[]>();
@@ -715,32 +729,33 @@ function annotateConstantPair(
     queue.push(child);
     queues.set(keyOf(child), queue);
   }
-  const propagate = (node: CaptureNode, shouldMark: boolean): void => {
-    if (
-      shouldMark &&
-      node.styles.color &&
-      !node.styles.color.includes("var(") &&
-      constantColors.has(node.styles.color)
-    )
-      mark(node, "color");
-    for (const child of node.children) propagate(child, shouldMark);
+  const propagate = (
+    node: CaptureNode,
+    shouldMark: boolean,
+    inheritedColor: string | null,
+  ): void => {
+    const color = node.styles.color;
+    if (color && color !== inheritedColor) return;
+    if (shouldMark && color && !color.includes("var(")) mark(node, "color");
+    for (const child of node.children)
+      propagate(child, shouldMark, inheritedColor);
   };
   const pairedB = new Set<CaptureNode>();
   for (const child of a.children) {
     const counterpart = queues.get(keyOf(child))?.shift();
     if (counterpart) {
       pairedB.add(counterpart);
-      annotateConstantPair(child, counterpart, markA, markB, constantColors);
+      annotateConstantPair(child, counterpart, markA, markB, chain);
     } else {
-      propagate(child, markA);
+      propagate(child, markA, chain.a);
     }
   }
   for (const child of b.children)
-    if (!pairedB.has(child)) propagate(child, markB);
+    if (!pairedB.has(child)) propagate(child, markB, chain.b);
 }
 
 function markConstantColors(master: CaptureNode, other: CaptureNode): void {
-  annotateConstantPair(master, other, true, false, new Set());
+  annotateConstantPair(master, other, true, false, { a: null, b: null });
 }
 
 // Constância de cor em toda tela: par claro/escuro do mesmo
@@ -772,7 +787,10 @@ export function annotateConstantColors(screens: Screen[]): void {
     const light = group.find((screen) => themeOf(screen) === "light");
     const dark = group.find((screen) => themeOf(screen) === "dark");
     if (light && dark) {
-      annotateConstantPair(dark.root, light.root, true, true, new Set());
+      annotateConstantPair(dark.root, light.root, true, true, {
+        a: null,
+        b: null,
+      });
       paired.add(light);
       paired.add(dark);
     }
@@ -791,7 +809,10 @@ export function annotateConstantColors(screens: Screen[]): void {
         themeOf(candidate) !== theme,
     );
     if (base)
-      annotateConstantPair(screen.root, base.root, true, true, new Set());
+      annotateConstantPair(screen.root, base.root, true, true, {
+        a: null,
+        b: null,
+      });
   }
 }
 

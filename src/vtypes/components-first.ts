@@ -269,5 +269,7 @@ export interface BundleFigResult {
   ok: boolean;
   bytes?: Uint8Array;
   limitations: string[];
+  /** Abas com painel da tela de estado: dado tipado, sem regex. */
+  substitutedPanels: string[];
   failures: PlanFailure[];
 }

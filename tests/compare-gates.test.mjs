@@ -265,7 +265,7 @@ describe("substituição nomeada de painel no comparador estrutural", () => {
       figNode("1:2", "FRAME", "Playground", "1:1", {
         raw: { isStateGroup: true },
       }),
-      figNode("1:3", "SYMBOL", "tab=editor", "1:2"),
+      figNode("1:3", "SYMBOL", "tab=grafo", "1:2"),
       figNode("1:4", "FRAME", "div.tab-painel.pg-janela", "1:3"),
       figNode("1:5", "TEXT", "span#grafo-meta.pg-meta", "1:4", {
         text: "934 nós · 999 ligações · dados reais",
@@ -290,6 +290,7 @@ describe("substituição nomeada de painel no comparador estrutural", () => {
             children: [
               captureNode("div", {
                 classes: ["tab-painel", "pg-janela"],
+                attributes: { "data-painel": "grafo" },
                 children: [
                   captureNode("span", {
                     id: "grafo-meta",
@@ -313,5 +314,13 @@ describe("substituição nomeada de painel no comparador estrutural", () => {
     expect(unnamed.findings.find((f) => f.field === "fig.text")?.severity).toBe(
       "fail",
     );
+    // Aba nomeada errada nao e passe livre: substituido foi o
+    // editor, divergencia no painel do grafo reprova.
+    const wrongTab = buildFigNodeMap(nodes, {}, reference, undefined, {
+      substitutedPanels: ["editor"],
+    });
+    expect(
+      wrongTab.findings.find((f) => f.field === "fig.text")?.severity,
+    ).toBe("fail");
   });
 });

@@ -421,6 +421,9 @@ interface ExpectedNode {
   collapses: boolean;
   /** Inside an <svg> ancestor: shapes must ship as VECTOR glyphs. */
   insideSvg: boolean;
+  /** Aba do painel ancestral (data-painel ou id content-<aba>):
+   * identidade nomeada do painel, nao a classe generica. */
+  panelTab: string | null;
   /** Numeric z-index of a positioned element, else null. */
   explicitZ: number | null;
   /** Paint-order key: explicitZ, with auto/non-positioned as 0. */
@@ -1267,6 +1270,7 @@ function expectedFromTree(
   insideSvg = false,
   transform: ExpectedTransform | null = null,
   frameWidth: number | null = null,
+  inheritedPanelTab: string | null = null,
 ): ExpectedNode {
   const children = childrenOfObj(no);
   const componenteId = str(no.component) ?? str(no.componentId);
@@ -1320,6 +1324,13 @@ function expectedFromTree(
   // Gráfico/grafo reconhecido com bitmap: o emissor descarta os
   // filhos (effectiveChildren) porque o raster já traz barras e
   // rótulos — filho expected aqui seria ausência inventada.
+  const panelTab =
+    (isObj(no.attributes) ? str(no.attributes["data-painel"]) : null) ??
+    str(no.id)?.match(/content-([\w-]+)$/)?.[1] ??
+    (isObj(no.attributes)
+      ? str(no.attributes["data-dom-id"])?.match(/content-([\w-]+)$/)?.[1]
+      : undefined) ??
+    inheritedPanelTab;
   const rasterChart =
     (recognized === "grafico" || recognized === "grafo") && isObj(no.image);
   return {
@@ -1355,10 +1366,12 @@ function expectedFromTree(
             insideSvg || str(no.tag) === "svg",
             childTransform(no, filho, children, transform, frameWidth),
             frameWidth,
+            panelTab,
           ),
         ),
     collapses: componentName !== null,
     insideSvg,
+    panelTab,
     explicitZ,
     paintZ: explicitZ ?? 0,
     position: styles ? str(styles.position) : null,
@@ -1559,6 +1572,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1586,6 +1600,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       insideSvg = false,
       transform: ExpectedTransform | null = null,
       frameWidth: number | null = null,
+      inheritedPanelTab: string | null = null,
     ): ExpectedNode => {
       const children = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
@@ -1598,6 +1613,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         insideSvg,
         transform,
         frameWidth,
+        inheritedPanelTab,
       );
       return {
         ...base,
@@ -1608,6 +1624,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
             insideSvg || base.tag === "svg",
             childTransform(e, filho, children, transform, frameWidth),
             frameWidth,
+            base.panelTab,
           ),
         ),
       };
@@ -1632,6 +1649,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           .map((child) => montar(child, false, false, null, rectOf(e).width)),
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1685,6 +1703,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1750,6 +1769,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1896,7 +1916,7 @@ export function buildFigNodeMap(
   imageFormats?: Map<string, string>,
   opts: {
     /** Abas cujo painel o emissor substituiu pelo painel
-     * inicializado da tela de estado, nomeado no manifesto:
+     * inicializado da tela de estado, dado tipado da emissao:
      * texto/nome dentro do painel diverge da casca do DOM base
      * por construção — limitação nomeada, não falha. Sem o nome,
      * a mesma divergência reprova. */
@@ -1930,16 +1950,24 @@ export function buildFigNodeMap(
   const matchedPairs: { fig: FigNode; exp: ExpectedNode }[] = [];
 
   const substitutedPanels = opts.substitutedPanels ?? [];
-  const insideSubstitutedPanel = (fig: FigNode): boolean => {
-    if (substitutedPanels.length === 0) return false;
+  // Painel substituido casa pela aba nomeada (data-painel do
+  // expected), nunca pela classe generica tab-painel: qualquer
+  // painel divergente viraria passe livre. Variante tab=<outra>
+  // tambem nao casa, mesmo com o painel certo no expected.
+  const insideSubstitutedPanel = (fig: FigNode, exp: ExpectedNode): boolean => {
+    if (!exp.panelTab || !substitutedPanels.includes(exp.panelTab))
+      return false;
     let current: FigNode | undefined = fig;
+    let insidePanel = false;
     const seen = new Set<string>();
     while (current && !seen.has(current.guid)) {
-      if (current.name.includes("tab-painel")) return true;
+      if (current.name.includes("tab-painel")) insidePanel = true;
+      const variantTab = current.name.match(/^tab=([\w-]+)$/)?.[1];
+      if (variantTab) return insidePanel && variantTab === exp.panelTab;
       seen.add(current.guid);
       current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
     }
-    return false;
+    return insidePanel;
   };
   const divergencia = (
     exp: ExpectedNode,
@@ -1956,7 +1984,7 @@ export function buildFigNodeMap(
     // geometria/paint/estrutura dentro do painel seguem falha.
     const namedSubstitution =
       (field === "fig.text" || field === "fig.name") &&
-      insideSubstitutedPanel(fig);
+      insideSubstitutedPanel(fig, exp);
     findings.push({
       severity: namedSubstitution ? "limitation" : "fail",
       field,

@@ -192,6 +192,9 @@ export interface EmitManifest {
   /** Esta emissão, especificamente, não foi reimportada. */
   thisEmissionReimported: false;
   limitations: string[];
+  /** Abas com painel da tela de estado, dado tipado pro
+   * comparador reler sem regex sobre limitacao. */
+  substitutedPanels: string[];
   warnings: string[];
   palette: { jpgOptIn: boolean; jpgGenerated: boolean };
   screenshots: {
@@ -898,18 +901,7 @@ export async function emitAll(
       graph,
       reference,
       undefined,
-      {
-        substitutedPanels: [
-          ...new Set(
-            unified.limitations.flatMap((limitation) => {
-              const match = limitation.match(
-                /^painel (\S+) do Playground (?:substituido|unido) /,
-              );
-              return match?.[1] ? [match[1]] : [];
-            }),
-          ),
-        ],
-      },
+      { substitutedPanels: unified.substitutedPanels },
     );
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
@@ -951,7 +943,7 @@ export async function emitAll(
         ? await compareAll(reference, graph, figBytes, {
             provaTxt: prova,
             figNodeMap,
-            emissionLimitations: unified.limitations,
+            substitutedPanels: unified.substitutedPanels,
             ...(opts.screenshots?.length
               ? { screenshots: opts.screenshots }
               : {}),
@@ -1007,6 +999,7 @@ export async function emitAll(
       figmaRealEvidence: FIGMA_REAL_EVIDENCE,
       thisEmissionReimported: false,
       limitations,
+      substitutedPanels: unified.substitutedPanels,
       warnings: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,

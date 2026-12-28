@@ -169,6 +169,19 @@ describe("constância de cor estado dark × base light", () => {
         text: "Vectora",
         styles: { color: "rgb(250, 250, 250)" },
       }),
+      // Mesma cor da janela, origem diferente: card claro com cor
+      // propria escura quebra a heranca; badge branco dentro dele
+      // e declaracao propria (token), nao heranca da janela.
+      node("div", {
+        classes: ["card-claro"],
+        styles: { color: "rgb(24, 24, 27)" },
+        children: [
+          node("span", {
+            text: "badge",
+            styles: { color: "rgb(250, 250, 250)" },
+          }),
+        ],
+      }),
     ];
     const light = page(
       "light",
@@ -190,6 +203,8 @@ describe("constância de cor estado dark × base light", () => {
     expect(statePanel.constantColors).toContain("color");
     expect(statePanel.children[0].constantColors).toContain("color");
     expect(statePanel.children[1].constantColors).toContain("color");
+    const badge = statePanel.children[2].children[0];
+    expect(badge.constantColors ?? []).not.toContain("color");
     // Titulo fora da janela muda com o tema: nao e constante.
     expect(darkState.root.children[0].constantColors ?? []).not.toContain(
       "color",
