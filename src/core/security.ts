@@ -373,7 +373,8 @@ type PdfFilter =
   | "ASCII85Decode"
   | "ASCIIHexDecode"
   | "RunLengthDecode"
-  | "DCTDecode";
+  | "DCTDecode"
+  | "Crypt";
 
 const PDF_FILTER_ALIASES: ReadonlyMap<string, PdfFilter> = new Map([
   ["FlateDecode", "FlateDecode"],
@@ -388,6 +389,7 @@ const PDF_FILTER_ALIASES: ReadonlyMap<string, PdfFilter> = new Map([
   ["RL", "RunLengthDecode"],
   ["DCTDecode", "DCTDecode"],
   ["DCT", "DCTDecode"],
+  ["Crypt", "Crypt"],
 ]);
 
 function decodeAscii85(data: Uint8Array): Uint8Array | null {
@@ -519,6 +521,8 @@ interface PdfDecodeParms {
   colors: number;
   bitsPerComponent: number;
   earlyChange: number;
+  /** /Name do Crypt: "Identity" (ou ausente) não cifra nada. */
+  cryptName: string | null;
 }
 
 /**
@@ -599,6 +603,79 @@ function normalizePdfSyntax(text: string): string {
   return out;
 }
 
+/**
+ * Dicionário com o conteúdo aninhado apagado (mesmo tamanho):
+ * chave só vale no nível de cima. `/Metadata << /Filter
+ * /CCITTFaxDecode >> /Filter /FlateDecode` e `/Title (/Filter
+ * /CCITTFaxDecode)` faziam a varredura casar a isca, chamar o
+ * filtro de desconhecido e pular o stream inteiro. String
+ * literal e hex string viram espaço; dicionário aninhado
+ * (profundidade ≥ 2) também — a chave de cima fica, e o valor
+ * se extrai do texto original na mesma posição.
+ */
+function pdfTopLevelMask(dict: string): string {
+  const out = dict.split("");
+  let depth = 0;
+  for (let i = 0; i < dict.length; i++) {
+    const char = dict[i] ?? "";
+    const next = dict[i + 1] ?? "";
+    if (char === "(") {
+      let parens = 0;
+      for (; i < dict.length; i++) {
+        const inner = dict[i] ?? "";
+        out[i] = " ";
+        if (inner === "\\") {
+          if (i + 1 < dict.length) out[i + 1] = " ";
+          i++;
+        } else if (inner === "(") parens++;
+        else if (inner === ")") {
+          parens--;
+          if (parens === 0) break;
+        }
+      }
+    } else if (char === "<" && next === "<") {
+      depth++;
+      if (depth >= 2) {
+        out[i] = " ";
+        out[i + 1] = " ";
+      }
+      i++;
+    } else if (char === ">" && next === ">") {
+      if (depth >= 2) {
+        out[i] = " ";
+        out[i + 1] = " ";
+      }
+      depth = Math.max(0, depth - 1);
+      i++;
+    } else if (char === "<") {
+      // Hex string: conteúdo não é sintaxe.
+      for (; i < dict.length; i++) {
+        out[i] = " ";
+        if (dict[i] === ">") break;
+      }
+    } else if (depth >= 2) {
+      out[i] = " ";
+    }
+  }
+  return out.join("");
+}
+
+/**
+ * Valor de uma chave do nível de cima do dicionário: a chave
+ * casa na máscara (isca aninhada/em string não conta) e o
+ * valor sai do texto original a partir da mesma posição.
+ */
+function pdfTopLevelField(
+  dict: string,
+  keyPattern: string,
+  valuePattern: string,
+): string | undefined {
+  const key = pdfTopLevelMask(dict).match(new RegExp(keyPattern));
+  if (!key || key.index === undefined) return undefined;
+  const rest = dict.slice(key.index + key[0].length);
+  return rest.match(new RegExp(`^\\s*(${valuePattern})`))?.[1];
+}
+
 /** `5 0 R` vira o corpo do objeto; valor direto passa intacto. */
 function resolvePdfReference(
   value: string,
@@ -620,9 +697,11 @@ function pdfDecodeParms(
   filterCount: number,
   objects: ReadonlyMap<string, string>,
 ): (PdfDecodeParms | null)[] {
-  const rawField = dict.match(
-    /\/(?:DecodeParms|DP)(?![A-Za-z0-9])\s*(\[[^\]]*\]|<<[\s\S]*?>>|\d+\s+\d+\s+R)/,
-  )?.[1];
+  const rawField = pdfTopLevelField(
+    dict,
+    "/(?:DecodeParms|DP)(?![A-Za-z0-9])",
+    "\\[[^\\]]*\\]|<<[\\s\\S]*?>>|\\d+\\s+\\d+\\s+R",
+  );
   if (!rawField) return Array.from({ length: filterCount }, () => null);
   const field = resolvePdfReference(rawField, objects);
   const parts = field.startsWith("[")
@@ -630,8 +709,25 @@ function pdfDecodeParms(
         resolvePdfReference(m[0], objects),
       )
     : [field];
-  const numberOf = (text: string, name: string, fallback: number): number =>
-    Number(text.match(new RegExp(`/${name}\\s+(\\d+)`))?.[1] ?? fallback);
+  // Número do parms também pode ser indireto (`/Predictor 7 0 R`,
+  // `/Columns 7 0 R`): sem resolver, o predictor virava 7 (ou o
+  // Columns virava 7) e o stream inflado era lixo sem o token.
+  const numberOf = (text: string, name: string, fallback: number): number => {
+    const raw = text.match(
+      new RegExp(`/${name}(?![A-Za-z0-9])\\s+(\\d+(?:\\s+\\d+\\s+R)?)`),
+    )?.[1];
+    if (!raw) return fallback;
+    const resolved = resolvePdfReference(raw, objects).trim();
+    return /^\d+$/.test(resolved) ? Number(resolved) : fallback;
+  };
+  const cryptNameOf = (text: string): string | null => {
+    const raw = text.match(
+      /\/Name(?![A-Za-z0-9])\s+(\/[A-Za-z0-9]+|\d+\s+\d+\s+R)/,
+    )?.[1];
+    if (!raw) return null;
+    const resolved = resolvePdfReference(raw, objects).trim();
+    return resolved.match(/^\/([A-Za-z0-9]+)$/)?.[1] ?? null;
+  };
   return Array.from({ length: filterCount }, (_, i) => {
     const part = parts[i];
     if (!part || part === "null") return null;
@@ -641,6 +737,7 @@ function pdfDecodeParms(
       colors: numberOf(part, "Colors", 1),
       bitsPerComponent: numberOf(part, "BitsPerComponent", 8),
       earlyChange: numberOf(part, "EarlyChange", 1),
+      cryptName: cryptNameOf(part),
     };
   });
 }
@@ -739,9 +836,11 @@ function decodePdfStreamsOnce(
     const dict = normalizePdfSyntax(
       bruto.slice(Math.max(dictStart, 0), match.index),
     );
-    const rawFilterField = dict.match(
-      /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+|\d+\s+\d+\s+R)/,
-    )?.[1];
+    const rawFilterField = pdfTopLevelField(
+      dict,
+      "/Filter(?![A-Za-z0-9])",
+      "\\[[^\\]]*\\]|\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+    );
     if (!rawFilterField) continue;
     // Referência indireta no campo inteiro ou em elemento do
     // array resolve pro nome/array do objeto apontado.
@@ -762,7 +861,11 @@ function decodePdfStreamsOnce(
     if (!known || filters.length === 0) continue;
     // /Length direto ou indireto recorta exato (binário pode
     // conter "endstream"); ausente cai na busca do marcador.
-    const rawLength = dict.match(/\/Length\s+(\d+(?:\s+\d+\s+R)?)/)?.[1];
+    const rawLength = pdfTopLevelField(
+      dict,
+      "/Length(?![A-Za-z0-9])",
+      "\\d+(?:\\s+\\d+\\s+R)?",
+    );
     const declaredLength = rawLength
       ? resolvePdfReference(rawLength, objects).match(/^\d+$/)?.[0]
       : undefined;
@@ -810,6 +913,13 @@ function decodePdfStreamsOnce(
       else if (filter === "DCTDecode") {
         texts.push(...decodeJpegMetadata(data));
         data = null;
+      } else if (filter === "Crypt") {
+        // Crypt Identity (nome ausente = Identity) não cifra:
+        // é só um elo da cadeia. Outro nome é filtro de cifra
+        // de verdade, que a varredura não desfaz — encerra o
+        // stream e os bytes crus seguem pela via raw.
+        const cryptName = filterParms?.cryptName ?? null;
+        if (cryptName !== null && cryptName !== "Identity") data = null;
       }
     }
     if (data === null || data.length === 0) continue;
@@ -840,15 +950,25 @@ function pdfObjectStreamObjects(
 ): ReadonlyMap<string, string> {
   const extracted = new Map<string, string>();
   const numberField = (dict: string, name: string): number | null => {
-    const raw = dict.match(
-      new RegExp(`/${name}(?![A-Za-z0-9])\\s+(\\d+(?:\\s+\\d+\\s+R)?)`),
-    )?.[1];
+    const raw = pdfTopLevelField(
+      dict,
+      `/${name}(?![A-Za-z0-9])`,
+      "\\d+(?:\\s+\\d+\\s+R)?",
+    );
     if (!raw) return null;
     const resolved = resolvePdfReference(raw, objects);
     return /^\d+$/.test(resolved.trim()) ? Number(resolved) : null;
   };
   for (const { dict, text } of streams) {
-    if (!/\/Type\s*\/ObjStm(?![A-Za-z0-9])/.test(dict)) continue;
+    const typeField = pdfTopLevelField(
+      dict,
+      "/Type(?![A-Za-z0-9])",
+      "\\/[A-Za-z0-9]+|\\d+\\s+\\d+\\s+R",
+    );
+    const typeName = typeField
+      ? resolvePdfReference(typeField, objects).trim()
+      : "";
+    if (typeName !== "/ObjStm") continue;
     const count = numberField(dict, "N");
     const first = numberField(dict, "First");
     if (count === null || first === null || first > text.length) continue;

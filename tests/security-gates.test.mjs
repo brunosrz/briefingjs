@@ -680,6 +680,73 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: isca aninhada, número indireto no DecodeParms e Crypt Identity não escapam", () => {
+    const content = Buffer.from(`BT (${segredo}) Tj ET`);
+    const flate = deflateSync(content);
+    const pdfWith = (dict, data = flate, extra = "") =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from(`%PDF-1.5\n1 0 obj\n<< ${dict} >>\nstream\n`),
+          data,
+          Buffer.from(`\nendstream\nendobj\n${extra}%%EOF\n`),
+        ]),
+      );
+    const row = Buffer.alloc(content.length + 1);
+    row[0] = 1;
+    for (let i = 0; i < content.length; i++)
+      row[i + 1] = (content[i] - (i > 0 ? content[i - 1] : 0)) & 0xff;
+    const predicted = deflateSync(row);
+    const cases = [
+      // Isca em dicionário aninhado e em string: a chave que
+      // vale é a do nível de cima.
+      pdfWith(
+        `/Length ${flate.length} /Metadata << /Filter /CCITTFaxDecode /Length 1 >> /Filter /FlateDecode`,
+      ),
+      pdfWith(
+        `/Length ${flate.length} /Title (/Filter /CCITTFaxDecode) /Filter /FlateDecode`,
+      ),
+      // /Predictor e /Columns indiretos dentro do DecodeParms.
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms << /Predictor 7 0 R /Columns ${content.length} >>`,
+        predicted,
+        "7 0 obj\n15\nendobj\n",
+      ),
+      pdfWith(
+        `/Length ${predicted.length} /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 7 0 R >>`,
+        predicted,
+        `7 0 obj\n${content.length}\nendobj\n`,
+      ),
+      // Crypt Identity é elo da cadeia, não cifra; nome
+      // indireto também resolve.
+      pdfWith(
+        `/Length ${flate.length} /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Identity >> null]`,
+      ),
+      pdfWith(
+        `/Length ${flate.length} /Filter [/FlateDecode /Crypt] /DecodeParms [null << /Name 7 0 R >>]`,
+        flate,
+        "7 0 obj\n/Identity\nendobj\n",
+      ),
+    ];
+    for (const pdf of cases) {
+      const report = scanArtifacts([{ path: "report.pdf", content: pdf }]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const cleanData = deflateSync(Buffer.from("BT (paleta) Tj ET"));
+    const limpo = scanArtifacts([
+      {
+        path: "report.pdf",
+        content: pdfWith(
+          `/Length ${cleanData.length} /Metadata << /Filter /CCITTFaxDecode >> /Filter [/Crypt /FlateDecode] /DecodeParms [<< /Name /Identity >> null]`,
+          cleanData,
+        ),
+      },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
