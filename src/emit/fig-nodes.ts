@@ -343,8 +343,10 @@ export function estimateTextWidthPx(
   // Bold glyphs are wider than the regular advance table: the
   // mobile h2 ("Frentes em paralelo, desde 2020.", Inter Bold)
   // estimated inside the 420 frame and rendered cut in Figma.
-  if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
-  else if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
+  // Semi antes de bold: "Semi Bold" casa /bold/ e o ramo semi
+  // era codigo morto, inflando a estimativa do h1 real.
+  if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
+  else if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
   // Sem fator de seguranca sobre a tabela: medido manda (metodo
   // figma-html). O fator 1.14 encolhia o h1 real (87.84 -> 79.09,
   // escala 0.90) numa caixa de 556.5px onde o Chromium mediu

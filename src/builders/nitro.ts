@@ -1953,7 +1953,7 @@ function scriptExtrator(): string {
       // aproximado. Outra função de filter segue limitação.
       const checarBlur = (value, label) => {
         if (!value || value === "none" || value === "normal") return;
-        if (/^blur([d.]+(px|rem|em)?)$/.test(value.trim())) {
+        if (/^blur(s*[d.]+(px|rem|em)?s*)$/.test(value.trim())) {
           register(path, tag, "filter", "capturado",
             label + " (" + value.slice(0, 80) + ") vira effect de blur no .fig");
           marcas.push("filter:capturado");

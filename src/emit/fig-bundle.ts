@@ -4721,7 +4721,11 @@ function textMetrics(
       size.height <= lineHeightPx * 1.6 ||
       (size.height <= lineHeightPx * 2.4 &&
         estimatedWidth <= size.width * 1.3 &&
-        hasOwnBoxPaint(node)));
+        // Rotulo de nav/botao: caixa alta pelo padding vertical
+        // flex, texto curto de uma linha capturada. Exigir paint
+        // proprio excluia link de header e encolhia a fonte.
+        (hasOwnBoxPaint(node) ||
+          joinedText.trim().split(/\s+/).filter(Boolean).length <= 3)));
   // Figma glyphs render wider than the browser fallback that was
   // captured (Inter/JetBrains often not loaded at capture time):
   // 2026-12-27 real import wrapped badge/logo/title inside boxes
@@ -4773,8 +4777,10 @@ function textMetrics(
     const estimate = (value: string) =>
       estimateTextWidthPx(value, fontPx, tracking, font.family, font.style);
     if (autoWidth) {
-      const glyph = estimate(joinedText.trim());
-      if (glyph > contentWidth) fontScale = Math.max(0.8, contentWidth / glyph);
+      // Rotulo de uma linha capturada e nowrap semantico:
+      // WIDTH_AND_HEIGHT absorve diferenca de metrica; encolher
+      // a fonte comprimia o header (12,32 -> 9,77-10,86).
+      fontScale = 1;
     } else if (!node.attributes?.["data-briefing-reconhecido"]) {
       const capturedLines = Math.max(
         1,

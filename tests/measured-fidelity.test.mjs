@@ -250,3 +250,53 @@ describe("hero real medido (bundle wide dark)", () => {
     expect(cta.textData.characters).not.toContain("\n");
   });
 });
+
+describe("rotulo e estimativa (matriz hero real)", () => {
+  test("semi bold nao vira bold na estimativa", async () => {
+    const { estimateTextWidthPx } = await import("../src/emit/fig-nodes.ts");
+    const semi = estimateTextWidthPx(
+      "software útil.",
+      87.84,
+      -6.588,
+      "Inter",
+      "Semi Bold",
+    );
+    const bold = estimateTextWidthPx(
+      "software útil.",
+      87.84,
+      -6.588,
+      "Inter",
+      "Bold",
+    );
+    expect(semi).toBeLessThan(bold);
+    // Medido no Chromium: 475,1px. Estimativa nao pode inflar >10%.
+    expect(semi).toBeLessThan(475.1 * 1.1);
+  });
+
+  test("rotulo de uma linha nao encolhe: auto-width absorve metrica", async () => {
+    const { bundleToMessage } = await import("../src/emit/fig-bundle.ts");
+    const b = bundle();
+    b.screens[0].root.children = [
+      node("a", {
+        text: "Trajetória",
+        rect: rect(648.46875, 17, 79, 38),
+        styles: {
+          display: "flex",
+          color: "rgb(161, 161, 170)",
+          "font-family": "Inter, sans-serif",
+          "font-size": "12.32px",
+          "font-weight": "500",
+          "line-height": "19.712px",
+          padding: "0px 11.2px",
+        },
+      }),
+    ];
+    const nodes = bundleToMessage(b).nodeChanges;
+    const label = nodes.find(
+      (e) =>
+        e.type === "TEXT" &&
+        (e.textData?.characters ?? "").includes("Trajetória"),
+    );
+    expect(label.fontSize).toBeCloseTo(12.32, 2);
+  });
+});
