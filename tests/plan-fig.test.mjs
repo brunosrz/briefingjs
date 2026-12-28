@@ -211,7 +211,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
       .flatMap((interaction) => interaction.actions)
       .find((action) => action.transitionType === "SMART_ANIMATE");
     expect(smart).toBeDefined();
-    expect(smart.transitionShouldSmartAnimate).toBe(true);
+    expect(smart.transitionShouldSmartAnimate).toBeUndefined();
     expect(smart.transitionDuration).toBeGreaterThan(0);
     expect(smart.easingType).toBeDefined();
     expect(smart.navigationType).toBe("SWAP_STATE");
@@ -431,7 +431,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
         const action = tab.prototypeInteractions[0].actions[0];
         expect(action.navigationType).toBe("SWAP_STATE");
         expect(action.transitionType).toBe("SMART_ANIMATE");
-        expect(action.transitionShouldSmartAnimate).toBe(true);
+        expect(action.transitionShouldSmartAnimate).toBeUndefined();
         expect(action.transitionDuration).toBeGreaterThan(0);
         expect(action.easingType).toBeDefined();
         expect(action.transitionNodeID).toEqual(symbolByVariant.get(target));

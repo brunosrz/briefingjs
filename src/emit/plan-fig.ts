@@ -957,7 +957,6 @@ class PlanEmitter {
           // Preenchido em resolveTabReactions com o guid real.
           transitionNodeID: guid(0, 0),
           transitionType: "SMART_ANIMATE",
-          transitionShouldSmartAnimate: true,
           transitionDuration: (interaction.durationMs ?? 300) / 1000,
           easingType: easingTypeOf(interaction.easing),
           ...(easingFunction ? { easingFunction } : {}),
@@ -1415,40 +1414,120 @@ function mergePlanMechanics(
           values: variable.values,
           baseNormalized: normalizeText(baseText),
         };
-        localeVariables.push(entry);
+        // Mesmo texto base em varios lugares (nav e eyebrow
+        // "Projetos", "Ver projeto" em cada card) so e ambiguo
+        // se as traducoes divergirem. Traducao identica em todos
+        // os modes: o primeiro representa todos e o texto liga —
+        // descartar duplicado deixava nav/cards em pt no EN
+        // (Figma real KbNb4xgfrVvgNtcBinNgl3).
+        const sameValues = (other: LocaleVariable): boolean =>
+          localeCollection.modes.every(
+            (mode) =>
+              normalizeText(other.values[mode] ?? "") ===
+              normalizeText(entry.values[mode] ?? ""),
+          );
+        const duplicate = localeVariables.some(
+          (other) =>
+            other.baseNormalized === entry.baseNormalized && sameValues(other),
+        );
+        if (!duplicate) localeVariables.push(entry);
         const existing = variableByBaseText.get(entry.baseNormalized);
         variableByBaseText.set(
           entry.baseNormalized,
-          existing === undefined ? entry : null,
+          existing === undefined
+            ? entry
+            : existing !== null && sameValues(existing)
+              ? existing
+              : null,
         );
       }
     });
     // Segmentacao do texto normalizado em variaveis conhecidas, na
     // ordem, cobrindo tudo: devolve a unica segmentacao com 2+
     // partes, ou null se nenhuma ou mais de uma.
-    const segmentationsOf = (normalized: string): LocaleVariable[][] => {
-      const found: LocaleVariable[][] = [];
-      const walk = (rest: string, acc: LocaleVariable[]): void => {
+    type CombinedPart = LocaleVariable | string;
+    const segmentationsOf = (normalized: string): CombinedPart[][] => {
+      const found: CombinedPart[][] = [];
+      const seen = new Set<string>();
+      const push = (parts: CombinedPart[]): void => {
+        const key = parts
+          .map((part) => (typeof part === "string" ? `=${part}` : part.name))
+          .join("+");
+        if (seen.has(key)) return;
+        seen.add(key);
+        found.push(parts);
+      };
+      const walk = (
+        rest: string,
+        acc: LocaleVariable[],
+        minParts: number,
+      ): void => {
         if (found.length > 1) return;
         if (rest === "") {
-          if (acc.length > 1) found.push([...acc]);
+          if (acc.length >= minParts) push([...acc]);
           return;
         }
         for (const variable of localeVariables) {
           const base = variable.baseNormalized;
           if (!base) continue;
-          if (rest === base) walk("", [...acc, variable]);
+          if (rest === base) walk("", [...acc, variable], minParts);
           else if (rest.startsWith(`${base} `))
-            walk(rest.slice(base.length + 1), [...acc, variable]);
+            walk(rest.slice(base.length + 1), [...acc, variable], minParts);
         }
       };
-      walk(normalized, []);
+      walk(normalized, [], 2);
+      if (found.length > 0) return found;
+      // Linha do terminal funde prefixo/sufixo literal com span
+      // traduzivel ("01 visao de produto"): literal curto nas
+      // bordas entra na combinada como esta, o meio precisa
+      // segmentar inteiro em variaveis conhecidas.
+      const tokens = normalized.split(" ");
+      for (let cut = 1; cut <= Math.min(3, tokens.length - 1); cut++) {
+        const prefix = tokens.slice(0, cut).join(" ");
+        const rest = tokens.slice(cut).join(" ");
+        const inner: CombinedPart[][] = [];
+        const walkInner = (tail: string, acc: LocaleVariable[]): void => {
+          if (tail === "") {
+            if (acc.length >= 1) inner.push([...acc]);
+            return;
+          }
+          for (const variable of localeVariables) {
+            const base = variable.baseNormalized;
+            if (!base) continue;
+            if (tail === base) walkInner("", [...acc, variable]);
+            else if (tail.startsWith(`${base} `))
+              walkInner(tail.slice(base.length + 1), [...acc, variable]);
+          }
+        };
+        walkInner(rest, []);
+        for (const parts of inner) push([prefix, ...parts]);
+        const suffix = tokens.slice(tokens.length - cut).join(" ");
+        const head = tokens.slice(0, tokens.length - cut).join(" ");
+        const innerHead: CombinedPart[][] = [];
+        const walkHead = (tail: string, acc: LocaleVariable[]): void => {
+          if (tail === "") {
+            if (acc.length >= 1) innerHead.push([...acc]);
+            return;
+          }
+          for (const variable of localeVariables) {
+            const base = variable.baseNormalized;
+            if (!base) continue;
+            if (tail === base) walkHead("", [...acc, variable]);
+            else if (tail.startsWith(`${base} `))
+              walkHead(tail.slice(base.length + 1), [...acc, variable]);
+          }
+        };
+        walkHead(head, []);
+        for (const parts of innerHead) push([...parts, suffix]);
+      }
       return found;
     };
     const combinedByKey = new Map<string, Guid>();
     let combinedCount = 0;
-    const combinedVariable = (parts: LocaleVariable[]): Guid => {
-      const key = parts.map((part) => part.name).join("+");
+    const combinedVariable = (parts: CombinedPart[]): Guid => {
+      const key = parts
+        .map((part) => (typeof part === "string" ? `=${part}` : part.name))
+        .join("+");
       const existing = combinedByKey.get(key);
       if (existing) return existing;
       const variableGuid = alloc();
@@ -1464,7 +1543,7 @@ function mergePlanMechanics(
         },
         type: "VARIABLE",
         name: figVariableName(
-          `${parts[0]?.name ?? "locale"}-combinada-${combinedCount}`,
+          `${parts.find((part) => typeof part !== "string")?.name ?? "locale"}-combinada-${combinedCount}`,
         ),
         isPublishable: true,
         version: "1:1",
@@ -1485,9 +1564,11 @@ function mergePlanMechanics(
                 // ("ideiascomplexas", prova H14lYtv1ZhHF86rrg0nA7C).
                 textValue: parts
                   .map((part) =>
-                    normalizeVariableText(
-                      part.values[mode] ?? part.values[baseMode] ?? "",
-                    ),
+                    typeof part === "string"
+                      ? part
+                      : normalizeVariableText(
+                          part.values[mode] ?? part.values[baseMode] ?? "",
+                        ),
                   )
                   .join(" "),
               },
@@ -1513,7 +1594,7 @@ function mergePlanMechanics(
       if (!variableGuid) {
         const segmentations = segmentationsOf(normalized);
         if (segmentations.length === 1) {
-          variableGuid = combinedVariable(segmentations[0] as LocaleVariable[]);
+          variableGuid = combinedVariable(segmentations[0] as CombinedPart[]);
           boundCombined++;
         }
       }
@@ -1826,26 +1907,39 @@ function mergePlanMechanics(
           );
           if (!interaction || interaction.durationMs === undefined) return;
           const easingFunction = easingFunctionOf(interaction.easing);
-          button.prototypeInteractions = [
-            {
-              id: alloc(),
-              isDeleted: false,
-              stateManagementVersion: 1,
-              event: { interactionType: "ON_CLICK" },
-              actions: [
-                {
-                  connectionType: "INTERNAL_NODE",
-                  navigationType: "SWAP_STATE",
-                  transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
-                  transitionType: "SMART_ANIMATE",
-                  transitionShouldSmartAnimate: true,
-                  transitionDuration: interaction.durationMs / 1000,
-                  easingType: easingTypeOf(interaction.easing),
-                  ...(easingFunction ? { easingFunction } : {}),
-                },
-              ],
-            },
-          ];
+          const durationMs = interaction.durationMs;
+          // Experimento nativo 2026-12-28: reaction na raiz do
+          // simbolo, copiada pra instancia, action plain. A
+          // nossa mora no FRAME transparente do botao dentro da
+          // variante e o clique na apresentacao cai no TEXT do
+          // rotulo — abas Terminal/Grafo nao trocaram no Figma
+          // real KbNb4xgfrVvgNtcBinNgl3. Mesma troca no botao e
+          // em todo TEXT descendente (alvo clicavel), action sem
+          // transitionShouldSmartAnimate (campo que nem o
+          // experimento nativo nem o FigCraft escrevem), mantendo
+          // Smart Animate com duracao/easing do CSS.
+          const reaction = (): NodeRecord => ({
+            id: alloc(),
+            isDeleted: false,
+            stateManagementVersion: 1,
+            event: { interactionType: "ON_CLICK" },
+            actions: [
+              {
+                connectionType: "INTERNAL_NODE",
+                navigationType: "SWAP_STATE",
+                transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
+                transitionType: "SMART_ANIMATE",
+                transitionDuration: durationMs / 1000,
+                easingType: easingTypeOf(interaction.easing),
+                ...(easingFunction ? { easingFunction } : {}),
+              },
+            ],
+          });
+          button.prototypeInteractions = [reaction()];
+          for (const descendant of subtreeOf(button)) {
+            if (descendant === button || descendant.type !== "TEXT") continue;
+            descendant.prototypeInteractions = [reaction()];
+          }
         });
       });
 

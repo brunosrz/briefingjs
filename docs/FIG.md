@@ -183,6 +183,27 @@ descoberta. Correção na raiz, em três peças:
   desabilitada é limite de plano — chip no hero e clique EN/aba
   seguem prova no Figma real, conferindo também o hero no
   componente principal e no frame mobile (inline).
+  Prova seguinte (head `073cb2c`, arquivo
+  `KbNb4xgfrVvgNtcBinNgl3`): chip do hero presente, EN trocou
+  parcial (nav Projetos/Trajetória, cards e terminal seguiram
+  pt), tema trocou, abas Terminal/Grafo não. Diff contra o
+  experimento nativo: lá a reaction mora na raiz do símbolo,
+  copiada pra instância, action plain (só
+  `transitionNodeID`/`connectionType`/`navigationType`); a nossa
+  morava no FRAME transparente do botão dentro da variante, com
+  `transitionShouldSmartAnimate` que nem o nativo nem o
+  FigCraft escrevem, e o clique cai no TEXT do rótulo, sem
+  reaction. Correção: mesma troca no botão e em todo TEXT
+  descendente, action sem esse campo, Smart Animate com
+  duração/easing do CSS mantido. Locale parcial tinha causa no
+  casamento: mesmo texto base em vários lugares ("Projetos" na
+  nav e no eyebrow, "Ver projeto" em cada card) virava ambíguo
+  e nunca ligava mesmo com tradução idêntica — duplicado só é
+  ambíguo se as traduções divergirem; e linha do terminal com
+  prefixo literal fundido ("01 visão de produto") entra na
+  variável combinada com o literal nas bordas. No bundle real:
+  binding 241 → 401 textos, duplicado sem ligar 161 → 0.
+  Clique aba/EN dessa emissão segue prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

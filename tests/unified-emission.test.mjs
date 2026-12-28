@@ -519,6 +519,114 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(texts).toContain("painel grafo");
   });
 
+  test("reaction da aba mora tambem no texto clicavel, formato plain + Smart Animate", async () => {
+    // Figma real KbNb4xgfrVvgNtcBinNgl3 (head 073cb2c): abas
+    // Terminal/Grafo nao trocaram. Experimento nativo: reaction
+    // na raiz do simbolo, copiada pra instancia, action plain
+    // (so transitionNodeID/connectionType/navigationType). A
+    // nossa mora no FRAME transparente do botao dentro da
+    // variante e o clique cai no TEXT filho, sem reaction.
+    // Correcao: mesma troca no texto clicavel e action sem
+    // transitionShouldSmartAnimate (campo que o FigCraft nao
+    // escreve), mantendo Smart Animate/duracao/easing do CSS.
+    const nodes = await unifiedFig();
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const childrenOf = (parent) =>
+      nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
+      );
+    const swapActions = (n) =>
+      (n.prototypeInteractions ?? []).flatMap((interaction) =>
+        interaction.actions.filter(
+          (action) => action.navigationType === "SWAP_STATE",
+        ),
+      );
+    const owners = nodes.filter((n) => swapActions(n).length > 0);
+    expect(owners.length).toBeGreaterThan(0);
+    for (const owner of owners) {
+      for (const action of swapActions(owner)) {
+        expect(action.transitionType).toBe("SMART_ANIMATE");
+        expect(action.transitionShouldSmartAnimate).toBeUndefined();
+      }
+      if (owner.type === "FRAME") {
+        const label = childrenOf(owner).find((n) => n.type === "TEXT");
+        if (label) expect(swapActions(label).length).toBe(1);
+      }
+    }
+    // O rotulo da aba alvo e clicavel: TEXT com SWAP_STATE existe.
+    expect(owners.some((n) => n.type === "TEXT")).toBe(true);
+  });
+
+  test("locale liga texto duplicado com traducao igual e linha com prefixo literal", async () => {
+    // Figma real KbNb4xgfrVvgNtcBinNgl3: EN trocou parcial —
+    // nav Projetos/Trajetoria, cards e terminal seguiram pt.
+    // Causa: mesmo texto base em dois lugares ("Projetos" na
+    // nav e no eyebrow, "Ver projeto" em cada card) virava
+    // ambiguo e nunca ligava, mesmo com traducao identica; e a
+    // linha do terminal funde prefixo literal com span
+    // traduzivel ("01 visao de produto"), fora da segmentacao.
+    const bundle = bundleFixture();
+    for (const entry of bundle.screens) {
+      const en = entry.language === "en";
+      const header = entry.root.children[0];
+      const main = entry.root.children[1];
+      header.children.push(
+        node("a", {
+          text: en ? "Projects" : "Projetos",
+          rect: rect(32, 16, 90, 24),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+      );
+      main.children.push(
+        node("p", {
+          classes: ["eyebrow"],
+          text: en ? "Projects" : "Projetos",
+          rect: rect(32, 820, 90, 24),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+        node("p", {
+          rect: rect(32, 850, 320, 24),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+          children: [
+            node("span", {
+              text: "01 ",
+              rect: rect(32, 850, 30, 24),
+              styles: { display: "inline", color: "rgb(250, 250, 250)" },
+            }),
+            node("span", {
+              text: en ? "product vision" : "visao de produto",
+              rect: rect(62, 850, 200, 24),
+              styles: { display: "inline", color: "rgb(250, 250, 250)" },
+            }),
+          ],
+        }),
+      );
+    }
+    const nodes = await unifiedFig(bundle);
+    const boundText = (characters) =>
+      nodes.filter(
+        (n) =>
+          n.type === "TEXT" &&
+          n.textData?.characters === characters &&
+          n.parameterConsumptionMap?.entries?.length,
+      );
+    expect(boundText("Projetos").length).toBeGreaterThan(0);
+    const terminal = boundText("01 visao de produto");
+    expect(terminal.length).toBeGreaterThan(0);
+    const entry = terminal[0].parameterConsumptionMap.entries[0];
+    const variable = nodes.find(
+      (n) =>
+        n.type === "VARIABLE" &&
+        n.guid.sessionID === entry.variableData.value.alias.guid.sessionID &&
+        n.guid.localID === entry.variableData.value.alias.guid.localID,
+    );
+    expect(
+      variable.variableDataValues.entries.map(
+        (value) => value.variableData.value.textValue,
+      ),
+    ).toEqual(["01 visao de produto", "01 product vision"]);
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");
