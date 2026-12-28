@@ -966,13 +966,15 @@ function bundleStrings(
   const strings: SiteString[] = [];
   const keysByPath = new Map<string, string[]>();
   const usedKeys = new Map<string, number>();
+  // Identidade do no e o caminho indexado por irmao: paineis irmaos
+  // com o mesmo nome de camada (tab-painel/pg-titulo) sao nos
+  // distintos; sem o indice, a string de um painel oculto ligava no
+  // titulo visivel do outro. bundleNodes usa a mesma construcao.
   const walk = (
     node: CaptureNode,
     peerNodes: Map<string, CaptureNode>,
-    path: string,
+    here: string,
   ): void => {
-    const segment = layerNameOf(node);
-    const here = path === "" ? segment : `${path}/${segment}`;
     const text = node.text?.trim();
     if (text !== undefined && text !== "") {
       const values: { [locale: string]: string } = { [baseLocale]: text };
@@ -1000,13 +1002,13 @@ function bundleStrings(
         const peerChild = peer.children[index];
         if (peerChild !== undefined) childPeers.set(locale, peerChild);
       }
-      walk(child, childPeers, here);
+      walk(child, childPeers, `${here}/${layerNameOf(child)}[${index}]`);
     });
   };
   walk(
     base.root,
     new Map([...peers].map(([locale, peer]) => [locale, peer.root])),
-    "",
+    layerNameOf(base.root),
   );
   return { strings, keysByPath };
 }
@@ -1076,8 +1078,7 @@ function bundleNodes(
   const walk = (
     node: CaptureNode,
     peerNode: CaptureNode | undefined,
-    layerPath: string,
-    idPath: string,
+    here: string,
     parentColor: string | undefined,
   ): void => {
     if (node.hidden === true) {
@@ -1085,7 +1086,6 @@ function bundleNodes(
       return;
     }
     const segment = layerNameOf(node);
-    const here = layerPath === "" ? segment : `${layerPath}/${segment}`;
     const fills: NodeFill[] = [];
     for (const property of FILL_PROPERTIES) {
       const lightValue = node.styles[property];
@@ -1173,7 +1173,7 @@ function bundleNodes(
         : undefined;
     const display = node.styles.display ?? "";
     nodes.push({
-      id: idPath === "" ? segment : idPath,
+      id: here,
       name: segment,
       ...(fills.length > 0 ? { fills } : {}),
       ...(text !== undefined && text !== ""
@@ -1204,13 +1204,12 @@ function bundleNodes(
       walk(
         child,
         peerNode?.children[index],
-        here,
-        `${idPath === "" ? segment : idPath}/${layerNameOf(child)}[${index}]`,
+        `${here}/${layerNameOf(child)}[${index}]`,
         node.styles.color,
       );
     });
   };
-  walk(base.root, peer?.root, "", "", undefined);
+  walk(base.root, peer?.root, layerNameOf(base.root), undefined);
   if (unmatched.length > 0) {
     limitations.push(
       `${unmatched.length} cor(es) de tema sem token do projeto (fill literal, gate variable.color reprova): ${unmatched.slice(0, 5).join("; ")}${unmatched.length > 5 ? "; ..." : ""}`,

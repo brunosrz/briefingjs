@@ -306,6 +306,58 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     expect(colorFailures[0].node).toContain("fixo");
   });
 
+  // Regressao (bundle real do lab html): paineis irmaos com o mesmo
+  // nome de camada (tab-painel/pg-topo/pg-titulo) colidiam no caminho
+  // sem indice; o titulo visivel do editor herdava a string do painel
+  // oculto do grafo e o gate locale.overflow mordia no no errado.
+  test("irmaos com mesmo nome de camada nao trocam stringKey", () => {
+    const siteInputFromBundle = requireApi(
+      mod,
+      "siteInputFromBundle",
+      "components-first",
+    );
+    const bundle = bundleFixture();
+    for (const entry of bundle.screens) {
+      const panel = (title, hidden) =>
+        node("div", {
+          classes: ["tab-painel"],
+          ...(hidden ? { hidden: true } : {}),
+          children: [
+            node("div", {
+              classes: ["pg-topo"],
+              children: [
+                node("span", {
+                  classes: ["pg-titulo"],
+                  text: title,
+                  styles: { display: "block", overflow: "hidden" },
+                }),
+              ],
+            }),
+          ],
+        });
+      entry.root.children = [
+        panel("~/playground/editor", false),
+        panel(
+          entry.language === "en" ? "~/playground/graph" : "~/playground/grafo",
+          true,
+        ),
+      ];
+    }
+    const { site } = siteInputFromBundle(bundle);
+    expect(site.strings.length).toBe(1);
+    expect(site.strings[0].values).toEqual({
+      "pt-BR": "~/playground/grafo",
+      en: "~/playground/graph",
+    });
+    const titles = site.nodes.filter((entry) => entry.name === "pg-titulo");
+    expect(titles.length).toBe(1);
+    expect(titles[0].text).toEqual({ value: "~/playground/editor" });
+    const verdict = validateGenerationPlan()(planGeneration()(site));
+    expect(verdict.failures.map((failure) => failure.gate)).not.toContain(
+      "locale.overflow",
+    );
+  });
+
   test("negativo: rota sem tela no bundle falha nomeando a rota", () => {
     const siteInputFromBundle = requireApi(
       mod,
