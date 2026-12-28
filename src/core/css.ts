@@ -1167,6 +1167,100 @@ function expandShorthand(property: string, value: string): [string, string][] {
     if (/\bitalic\b/.test(value)) expanded.push(["font-style", "italic"]);
     return expanded;
   }
+  if (property === "transition" || property === "animation") {
+    // Movimento nos labs é declarado só no shorthand; sem expandir,
+    // a cascata sem navegador descartava (shorthand fora de
+    // CSS_PROPERTIES) e o relatório de movimento saía vazio,
+    // enquanto o computed do navegador guarda os longhands.
+    // Cada camada vira uma entrada por longhand, com o padrão do
+    // computed preenchido pra as listas alinharem por camada.
+    const timingKeywords = new Set([
+      "ease",
+      "linear",
+      "ease-in",
+      "ease-out",
+      "ease-in-out",
+      "step-start",
+      "step-end",
+    ]);
+    const isTime = (token: string): boolean => /^-?[\d.]+m?s$/.test(token);
+    const isTiming = (token: string): boolean =>
+      timingKeywords.has(token) || /^(cubic-bezier|steps|linear)\(/.test(token);
+    const layers = splitTopLevel(value).map((layer) =>
+      splitTopLevel(layer, " ").filter(Boolean),
+    );
+    if (property === "transition") {
+      const properties: string[] = [];
+      const durations: string[] = [];
+      const timings: string[] = [];
+      const delays: string[] = [];
+      for (const tokens of layers) {
+        const times = tokens.filter(isTime);
+        properties.push(
+          tokens.find((token) => !isTime(token) && !isTiming(token)) ?? "all",
+        );
+        durations.push(times[0] ?? "0s");
+        timings.push(tokens.find(isTiming) ?? "ease");
+        delays.push(times[1] ?? "0s");
+      }
+      return [
+        ["transition-property", properties.join(", ")],
+        ["transition-duration", durations.join(", ")],
+        ["transition-timing-function", timings.join(", ")],
+        ["transition-delay", delays.join(", ")],
+      ];
+    }
+    const directions = new Set([
+      "normal",
+      "reverse",
+      "alternate",
+      "alternate-reverse",
+    ]);
+    const fillModes = new Set(["forwards", "backwards", "both"]);
+    const names: string[] = [];
+    const durations: string[] = [];
+    const timings: string[] = [];
+    const delays: string[] = [];
+    const iterations: string[] = [];
+    const directionList: string[] = [];
+    const fillList: string[] = [];
+    const playStates: string[] = [];
+    for (const tokens of layers) {
+      const times = tokens.filter(isTime);
+      let name = "none";
+      let iteration = "1";
+      let direction = "normal";
+      let fill = "none";
+      let playState = "running";
+      for (const token of tokens) {
+        if (isTime(token) || isTiming(token)) continue;
+        else if (token === "infinite" || /^[\d.]+$/.test(token))
+          iteration = token;
+        else if (directions.has(token)) direction = token;
+        else if (fillModes.has(token)) fill = token;
+        else if (token === "running" || token === "paused") playState = token;
+        else name = token;
+      }
+      names.push(name);
+      durations.push(times[0] ?? "0s");
+      timings.push(tokens.find(isTiming) ?? "ease");
+      delays.push(times[1] ?? "0s");
+      iterations.push(iteration);
+      directionList.push(direction);
+      fillList.push(fill);
+      playStates.push(playState);
+    }
+    return [
+      ["animation-name", names.join(", ")],
+      ["animation-duration", durations.join(", ")],
+      ["animation-timing-function", timings.join(", ")],
+      ["animation-delay", delays.join(", ")],
+      ["animation-iteration-count", iterations.join(", ")],
+      ["animation-direction", directionList.join(", ")],
+      ["animation-fill-mode", fillList.join(", ")],
+      ["animation-play-state", playStates.join(", ")],
+    ];
+  }
   return [[property, value]];
 }
 
