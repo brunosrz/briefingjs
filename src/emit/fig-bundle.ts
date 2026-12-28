@@ -114,6 +114,7 @@ export const FIG_SCHEMA: KiwiSchema = {
     enumDefinition("WindingRule", "NONZERO=0 ODD=1"),
     enumDefinition("StrokeAlign", "CENTER=0 INSIDE=1 OUTSIDE=2"),
     enumDefinition("StrokeJoin", "MITER=0 BEVEL=1 ROUND=2"),
+    enumDefinition("StrokeCap", "NONE=0 ROUND=1 SQUARE=2"),
     enumDefinition("ConstraintType", "MIN=0 CENTER=1 MAX=2 STRETCH=3 SCALE=4"),
     enumDefinition("StackMode", "NONE=0 HORIZONTAL=1 VERTICAL=2 GRID=3"),
     enumDefinition("StackAlign", "MIN=0 CENTER=1 MAX=2 BASELINE=3"),
@@ -247,12 +248,14 @@ export const FIG_SCHEMA: KiwiSchema = {
         "guid:GUID=1 phase:NodePhase=2 parentIndex:ParentIndex=3",
         "type:NodeType=4 name:string=5 visible:bool=6 locked:bool=7",
         "opacity:float=8 blendMode:BlendMode=9 size:Vector=11",
-        "transform:Matrix=12 backgroundEnabled:bool=15",
+        "transform:Matrix=12 dashPattern:float[]=13",
+        "backgroundEnabled:bool=15",
         "backgroundOpacity:float=19 cornerRadius:float=20",
         "fontSize:float=21 paragraphIndent:float=22",
         "paragraphSpacing:float=23 strokeWeight:float=26",
         "textTracking:float=27 horizontalConstraint:ConstraintType=28",
-        "strokeAlign:StrokeAlign=29 strokeJoin:StrokeJoin=31",
+        "strokeAlign:StrokeAlign=29 strokeCap:StrokeCap=30",
+        "strokeJoin:StrokeJoin=31",
         "textAlignHorizontal:TextAlignHorizontal=32",
         "textAlignVertical:TextAlignVertical=33 textCase:TextCase=34",
         "textDecoration:TextDecoration=35",
@@ -1295,6 +1298,118 @@ function transformCommands(
     command,
     points.map(([x, y]): Point => [x * scale + dx, y * scale + dy]),
   ]);
+}
+
+// Tracejado capturado: stroke-dasharray do SVG (computado
+// "5px, 4px" ou autoral "5 4"; ímpar repete dobrado, regra do
+// SVG) ou border dashed/dotted do HTML. Sem isso a aresta do
+// grafo (depende/relaciona) e a borda tracejada saíam sólidas.
+export function dashPatternOf(
+  styles: Record<string, string>,
+  borderWidth: number,
+): number[] | null {
+  const raw = styles["stroke-dasharray"]?.trim().toLowerCase();
+  if (raw && raw !== "none" && !raw.includes("%")) {
+    const values = raw
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((part) => Number.parseFloat(part));
+    if (
+      values.length > 0 &&
+      values.every((value) => Number.isFinite(value) && value >= 0) &&
+      values.some((value) => value > 0)
+    )
+      return values.length % 2 === 1 ? [...values, ...values] : values;
+  }
+  const borderStyle = styles["border-style"]?.trim().toLowerCase();
+  if (borderWidth > 0 && borderStyle === "dashed")
+    return [borderWidth * 3, borderWidth * 2];
+  if (borderWidth > 0 && borderStyle === "dotted")
+    return [0.01, borderWidth * 2];
+  return null;
+}
+
+function dashOffsetOf(styles: Record<string, string>): number {
+  const offset = Number.parseFloat(styles["stroke-dashoffset"] ?? "");
+  return Number.isFinite(offset) ? offset : 0;
+}
+
+// Recorta a linha central nos intervalos "acesos" do padrão, por
+// comprimento de arco: o stroke-only vira fillGeometry sem
+// stroke, então dashPattern sozinho não tracejaria nada no
+// Figma — quem traceja é a geometria recortada aqui.
+function dashedCenterline(
+  commands: PathCommand[],
+  pattern: number[],
+  offset: number,
+): PathCommand[] {
+  const cycle = pattern.reduce((sum, value) => sum + value, 0);
+  if (!(cycle > 0)) return commands;
+  const result: PathCommand[] = [];
+  for (const subpath of flattenCommands(commands)) {
+    const points = subpath.closed
+      ? [...subpath.points, subpath.points[0] as Point]
+      : subpath.points;
+    if (points.length < 2) continue;
+    // Fase inicial: dashoffset desloca o padrão pra trás.
+    let phase = ((offset % cycle) + cycle) % cycle;
+    let index = 0;
+    while (phase >= (pattern[index] as number)) {
+      phase -= pattern[index] as number;
+      index = (index + 1) % pattern.length;
+    }
+    let remaining = (pattern[index] as number) - phase;
+    let dash: Point[] | null = index % 2 === 0 ? [points[0] as Point] : null;
+    const flushDash = (end: Point, tangent: Point): void => {
+      if (!dash) return;
+      if (dash.length === 1)
+        dash.push([
+          (dash[0] as Point)[0] + tangent[0] * 0.01,
+          (dash[0] as Point)[1] + tangent[1] * 0.01,
+        ]);
+      else if (
+        Math.hypot(
+          end[0] - (dash[dash.length - 1] as Point)[0],
+          end[1] - (dash[dash.length - 1] as Point)[1],
+        ) > 1e-9
+      )
+        dash.push(end);
+      result.push(...polylineCommands(dash, false));
+      dash = null;
+    };
+    for (let i = 1; i < points.length; i++) {
+      let from = points[i - 1] as Point;
+      const to = points[i] as Point;
+      let segment = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      while (segment > 1e-9) {
+        const step = Math.min(segment, remaining);
+        const at: Point = [
+          from[0] + ((to[0] - from[0]) * step) / segment,
+          from[1] + ((to[1] - from[1]) * step) / segment,
+        ];
+        if (dash && step === segment) dash.push(to);
+        from = at;
+        segment -= step;
+        remaining -= step;
+        if (remaining <= 1e-9) {
+          const length = Math.hypot(to[0] - at[0], to[1] - at[1]) || 1;
+          flushDash(at, [(to[0] - at[0]) / length, (to[1] - at[1]) / length]);
+          index = (index + 1) % pattern.length;
+          remaining = pattern[index] as number;
+          if (index % 2 === 0) dash = [at];
+        }
+      }
+    }
+    const last = points[points.length - 1] as Point;
+    const previous = points[points.length - 2] as Point;
+    const length =
+      Math.hypot(last[0] - previous[0], last[1] - previous[1]) || 1;
+    flushDash(last, [
+      (last[0] - previous[0]) / length,
+      (last[1] - previous[1]) / length,
+    ]);
+  }
+  return result;
 }
 
 // strokeGeometry no formato é o contorno expandido do stroke, não
@@ -4535,6 +4650,14 @@ function emitNode(
     fields.strokePaints = [solidPaint(paints.borderColor, paints.borderRef)];
     fields.strokeWeight = paints.borderWidth;
     fields.bordersTakeSpace = true;
+    // Border dashed/dotted: dashPattern no stroke do frame. SVG
+    // tracejado é reescrito escalado em emitSvgGeometry.
+    const dash = dashPatternOf(node.styles, paints.borderWidth);
+    if (dash && !svgGeometry) {
+      fields.dashPattern = dash;
+      if (node.styles["border-style"]?.trim().toLowerCase() === "dotted")
+        fields.strokeCap = "ROUND";
+    }
   } else {
     fields.strokePaints = [];
   }
@@ -4706,10 +4829,19 @@ function emitSvgGeometry(
     node.styles["stroke-linejoin"] ??
     node.attributes?.["stroke-linejoin"] ??
     "round";
+  // Tracejado: dashPattern escalado pro nó e linha central
+  // recortada antes de expandir — stroke-only perde o stroke
+  // logo abaixo, então só o campo não tracejaria no Figma.
+  const dash = dashPatternOf(node.styles, 0);
+  const scaledDash = dash?.map((value) => value * scale) ?? null;
+  if (scaledDash) fields.dashPattern = scaledDash;
+  const centerline = scaledDash
+    ? dashedCenterline(local, scaledDash, dashOffsetOf(node.styles) * scale)
+    : local;
   const outlineBlob = registerBlob(
     ctx,
     commandsBlob(
-      strokeOutlineCommands(local, paints.borderWidth, lineCap, lineJoin),
+      strokeOutlineCommands(centerline, paints.borderWidth, lineCap, lineJoin),
       1,
     ),
   );
@@ -4732,6 +4864,8 @@ function emitSvgGeometry(
     ];
     fields.strokeJoin =
       lineJoin === "miter" ? "MITER" : lineJoin === "bevel" ? "BEVEL" : "ROUND";
+    fields.strokeCap =
+      lineCap === "square" ? "SQUARE" : lineCap === "butt" ? "NONE" : "ROUND";
   }
 }
 
