@@ -382,4 +382,138 @@ describe("constância de cor estado dark × base light", () => {
     expect(statePanel.constantColors ?? []).not.toContain("color");
     expect(statePanel.children[0].constantColors ?? []).not.toContain("color");
   });
+
+  test("prova virando o tema no estado marca controle de cor propria e veta testemunha", () => {
+    // Build-check 52405010452 (tanstack): sobraram 5
+    // color-token-theme — botoes do grafo (zoom menos/mais,
+    // centralizar) e outputs do jogo (comidas/volume). Eles tem
+    // cor propria branca dentro de pai muted: a cadeia de
+    // heranca quebra no pai e nao ha testemunha de mesmo
+    // contexto na base light (o painel nao esta montado la).
+    // Computado sozinho nao distingue literal #fafafa de
+    // var(--text) no escuro; a prova e virar o tema na mesma
+    // pagina do estado e reler as cores (tela de prova, fora do
+    // bundle): literal fica branco no claro, token inverte.
+    const WHITE = "rgb(250, 250, 250)";
+    const MUTED = "rgb(161, 161, 170)";
+    const DARK = "rgb(24, 24, 27)";
+    const panel = (tab, children) =>
+      node("div", {
+        id: `radix-content-${tab}`,
+        classes: ["tab-painel", "pg-janela"],
+        attributes: { "data-painel": tab },
+        styles: { color: WHITE, "background-color": "rgb(21, 21, 24)" },
+        children,
+      });
+    const topo = (tituloColor) =>
+      node("div", {
+        classes: ["pg-topo"],
+        children: [
+          node("span", {
+            classes: ["pg-titulo"],
+            text: "~/playground",
+            styles: { color: tituloColor },
+          }),
+        ],
+      });
+    const grafoChildren = (previewTitleColor, tituloColor) => [
+      topo(tituloColor),
+      node("div", {
+        classes: ["grafo-barra"],
+        children: [
+          node("span", {
+            classes: ["grafo-zoom"],
+            styles: { color: MUTED },
+            children: [
+              node("button", {
+                id: "grafo-zoom-menos",
+                text: "−",
+                styles: { color: WHITE },
+              }),
+              node("button", {
+                id: "grafo-centralizar",
+                text: "Ver tudo",
+                styles: { color: WHITE },
+              }),
+            ],
+          }),
+        ],
+      }),
+      node("label", {
+        classes: ["jogo-opcao"],
+        styles: { color: MUTED },
+        children: [
+          node("output", {
+            id: "jogo-comidas-valor",
+            text: "2",
+            styles: { color: WHITE },
+          }),
+        ],
+      }),
+      // Previa markdown: fundo e titulo de token trocam no claro.
+      node("div", {
+        classes: ["markdown-saida"],
+        styles: { color: MUTED },
+        children: [
+          node("h3", { text: "Previa", styles: { color: previewTitleColor } }),
+        ],
+      }),
+    ];
+    const page = (themeName, state, panelNode, titleColor) => ({
+      route: "/",
+      title: "lab",
+      size: { name: "wide", width: 1366, height: 800 },
+      themeName,
+      language: "pt-BR",
+      ...(state ? { state } : {}),
+      root: node("body", {
+        children: [
+          node("h1", { text: "Titulo", styles: { color: titleColor } }),
+          node("section", {
+            id: "playground",
+            classes: ["playground"],
+            children: [node("div", { children: [panelNode] })],
+          }),
+        ],
+      }),
+    });
+    const editorPanel = () => panel("editor", [topo("rgb(154, 154, 163)")]);
+    const light = page("light", undefined, editorPanel(), DARK);
+    const dark = page("dark", undefined, editorPanel(), WHITE);
+    const darkState = page(
+      "dark",
+      "playground-grafo",
+      panel("grafo", grafoChildren(WHITE, "rgb(154, 154, 163)")),
+      WHITE,
+    );
+    // Tela de prova: mesmo estado apos virar pra claro na mesma
+    // pagina. Botao/output literais seguem brancos; titulo da
+    // previa (var(--text)) inverte; pg-titulo tambem inverte,
+    // mesmo com testemunha constante de mesmo contexto na base
+    // — prova direta veta a transferencia.
+    const proofLight = page(
+      "light",
+      "playground-grafo",
+      panel("grafo", grafoChildren(DARK, DARK)),
+      DARK,
+    );
+    annotateConstantColors([light, dark, darkState], [proofLight]);
+    const statePanel = darkState.root.children[1].children[0].children[0];
+    const zoom = statePanel.children[1].children[0];
+    expect(zoom.constantColors).toContain("color");
+    expect(zoom.children[0].constantColors).toContain("color");
+    expect(zoom.children[1].constantColors).toContain("color");
+    const opcao = statePanel.children[2];
+    expect(opcao.constantColors).toContain("color");
+    expect(opcao.children[0].constantColors).toContain("color");
+    // Negativos: token inverte na prova, nao vira constante; e
+    // testemunha nao sobrescreve a prova direta.
+    const preview = statePanel.children[3];
+    expect(preview.children[0].constantColors ?? []).not.toContain("color");
+    const titulo = statePanel.children[0].children[0];
+    expect(titulo.constantColors ?? []).not.toContain("color");
+    expect(darkState.root.children[0].constantColors ?? []).not.toContain(
+      "color",
+    );
+  });
 });

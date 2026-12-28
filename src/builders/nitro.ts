@@ -67,7 +67,12 @@ import {
 import { CSS_PROPERTIES } from "../core/css.js";
 import { bundleToGraph, referenceFromBundle } from "../core/graph.js";
 import { annotateLibrary, recognizeLibrary } from "../core/library.js";
-import type { CaptureBundle, Screen, ThemeTokens } from "../core/model.js";
+import type {
+  CaptureBundle,
+  CaptureNode,
+  Screen,
+  ThemeTokens,
+} from "../core/model.js";
 import { decodePng } from "../core/png.js";
 import {
   detectProject,
@@ -2774,6 +2779,34 @@ type CapturaComLimitacoes = RouteCapture & {
   fontes?: string[];
 };
 
+// Tela de prova de constância só precisa de identidade
+// estrutural + cores: guardar a árvore inteira de cada estado
+// (texto, imagem, geometria, todos os estilos) estourava o heap
+// no lab html (47 telas, painéis todos no DOM). Enxuta na
+// captura, antes de reter.
+const PROOF_COLOR_PROPERTIES = [
+  "color",
+  "background-color",
+  "border-color",
+  "fill",
+  "stroke",
+];
+
+function slimProofTree(node: CaptureNode): CaptureNode {
+  const styles: CaptureNode["styles"] = {};
+  for (const property of PROOF_COLOR_PROPERTIES) {
+    const value = node.styles[property];
+    if (value) styles[property] = value;
+  }
+  return {
+    tag: node.tag,
+    ...(node.id ? { id: node.id } : {}),
+    classes: node.classes,
+    styles,
+    children: node.children.map(slimProofTree),
+  };
+}
+
 /**
  * Teto por operação/tela da captura: evaluate/goto/screenshot do
  * Playwright e do CDP não têm timeout próprio — uma fonte/rede/
@@ -3597,6 +3630,10 @@ export async function captureProduction(
   }
 
   const screens: CapturedScreen[] = [];
+  // Telas de prova de constância: mesmo estado com o tema virado
+  // na mesma página, só pra anotar cor constante — fora do
+  // bundle, sem frame nem página nova.
+  const proofScreens: Screen[] = [];
   const screenshotsCapturados: {
     route: string;
     variant: string;
@@ -3955,6 +3992,81 @@ export async function captureProduction(
           }
         }
 
+        // Estado capturado num tema só, sem contraparte no plano:
+        // vira o tema na mesma página (atributo/classe no root, o
+        // mecanismo do toggle do site) e relê a árvore como tela
+        // de prova de constância. Controle com cor própria dentro
+        // de pai de outra cor (zoom do grafo, output do jogo) não
+        // tem cadeia de herança nem testemunha na base — só a cor
+        // relida no outro tema distingue literal de token. Tema
+        // só por storage/query/colorScheme não vira pós-load: sem
+        // atributo/classe não há prova, e virada sem efeito na
+        // raiz descarta a prova em vez de marcar tudo constante.
+        // Depois de screenshot e determinismo: a página fecha em
+        // seguida, nada da captura real é contaminado.
+        const outroTema =
+          screen.state && screen.theme
+            ? captureEfetiva.themes.find(
+                (tema) =>
+                  tema.name !== screen.theme?.name &&
+                  (tema.attributes || tema.classes),
+              )
+            : undefined;
+        const temContraparte =
+          outroTema !== undefined &&
+          plano.some(
+            (candidata) =>
+              candidata.route === screen.route &&
+              candidata.breakpoint.name === screen.breakpoint.name &&
+              candidata.locale?.name === screen.locale?.name &&
+              candidata.state?.name === screen.state?.name &&
+              candidata.theme?.name === outroTema.name,
+          );
+        if (outroTema && !temContraparte) {
+          try {
+            const antes = await pagina.evaluate<typeof declaracao>(
+              scriptAssert(setup),
+            );
+            const depois = await pagina.evaluate<typeof declaracao>(
+              scriptAssert({ ...setup, theme: outroTema }),
+            );
+            const virou =
+              depois.background !== antes.background ||
+              depois.color !== antes.color ||
+              depois.themeName !== antes.themeName ||
+              depois.classeDark !== antes.classeDark;
+            if (!virou) {
+              warnings.push(
+                `prova de constância sem efeito em ${screen.route} (${screen.variantName}): ` +
+                  `virar pra "${outroTema.name}" não mudou a raiz — constância do estado segue por testemunha/base, limitação nomeada`,
+              );
+            } else {
+              const prova = await pagina.evaluate<CapturaComLimitacoes>(
+                scriptExtrator(),
+              );
+              if (prova?.root)
+                proofScreens.push({
+                  route: screen.route,
+                  title: prova.title,
+                  size: {
+                    name: screen.variantName,
+                    width: screen.breakpoint.width,
+                    height: screen.breakpoint.height,
+                  },
+                  root: slimProofTree(prova.root),
+                  themeName: outroTema.name,
+                  ...(screen.locale ? { language: screen.locale.name } : {}),
+                  ...(screen.state ? { state: screen.state.name } : {}),
+                });
+            }
+          } catch (erroProva) {
+            warnings.push(
+              `prova de constância falhou em ${screen.route} (${screen.variantName}): ` +
+                `${describeError(erroProva)} — constância do estado segue por testemunha/base, limitação nomeada`,
+            );
+          }
+        }
+
         screens.push({
           route: screen.route,
           title: captureMode.title,
@@ -4010,8 +4122,10 @@ export async function captureProduction(
   // Cor constante entre temas em TODA tela (não só modelo de
   // componente): painel escuro constante com texto claro nos dois
   // modes não pode ligar em token de texto e inverter no claro.
-  // Estado capturado num tema só pareia com a base do outro tema.
-  annotateConstantColors(screens);
+  // Estado capturado num tema só pareia com a base do outro tema;
+  // com tela de prova (tema virado na mesma página), a prova
+  // direta manda e veta a transferência por testemunha.
+  annotateConstantColors(screens, proofScreens);
   const library = recognizeLibrary(site.root);
   annotateLibrary(screens, library);
   const components = detectComponents(screens);

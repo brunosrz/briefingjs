@@ -773,6 +773,24 @@ continua trocando com o tema. Regressão vermelha→verde com
 negativos em `tests/component-detection.test.mjs`; build-check
 dos labs segue prova do CI após o push, não deste parágrafo.
 
+Sobraram 5 no build-check do head `6aeb39d` (run 52405010452,
+só tanstack; html passou no comparador e falhou no determinismo
+do canvas do jogo): botões de zoom/centralizar do grafo e
+outputs de comidas/volume do jogo. Controle com cor própria
+branca dentro de pai muted quebra a cadeia de herança e não tem
+testemunha de mesmo contexto na base — e o computado sozinho
+não distingue literal `#fafafa` de `var(--text)` no escuro. A
+prova passa a ser direta: estado sem contraparte no outro tema
+vira o tema na mesma página (atributo/classe no root, depois de
+screenshot e determinismo) e relê a árvore como tela de prova
+fora do bundle; literal fica, token inverte, e a prova direta
+veta a transferência por testemunha. Tema só por
+storage/query/colorScheme não vira pós-load e virada sem efeito
+na raiz descarta a prova com limitação nomeada, nunca marca
+tudo constante. Regressão vermelha→verde com negativos
+(prévia token inverte, testemunha vetada) em
+`tests/component-detection.test.mjs`.
+
 ## Toggle de tema, datalist e altura de variante (2026-12-28)
 
 Prova no Figma real do head `9be164f`: tema ia pro Claro e não

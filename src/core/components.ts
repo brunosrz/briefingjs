@@ -868,7 +868,19 @@ function markConstantColors(master: CaptureNode, other: CaptureNode): void {
 // na base (só o painel ativo no DOM), a prova vem da testemunha
 // de mesmo contexto estrutural já constante na base — o painel
 // irmão ativo nos dois temas.
-export function annotateConstantColors(screens: Screen[]): void {
+//
+// Controle com cor própria dentro de pai de outra cor (botão de
+// zoom branco dentro do span muted, output branco dentro do
+// label muted) não tem cadeia nem testemunha: computado sozinho
+// não distingue literal de var(--text) no escuro. Pra ele a
+// prova é direta — tela de prova do mesmo estado com o tema
+// virado na mesma página (fora do bundle, só cores): literal
+// fica, token inverte. Prova direta veta testemunha e base:
+// cor que inverteu na prova não vira constante por transferência.
+export function annotateConstantColors(
+  screens: Screen[],
+  proofScreens: Screen[] = [],
+): void {
   const breakpointOf = (screen: Screen): string =>
     screen.size.name.split("·")[0] ?? screen.size.name;
   const themeOf = (screen: Screen): "light" | "dark" | null =>
@@ -897,6 +909,26 @@ export function annotateConstantColors(screens: Screen[]): void {
       paired.add(light);
       paired.add(dark);
     }
+  }
+  for (const proof of proofScreens) {
+    if (!proof.state) continue;
+    const theme = themeOf(proof);
+    if (!theme) continue;
+    const screen = screens.find(
+      (candidate) =>
+        !paired.has(candidate) &&
+        candidate.state === proof.state &&
+        pairKey(candidate) === pairKey(proof) &&
+        themeOf(candidate) !== null &&
+        themeOf(candidate) !== theme,
+    );
+    if (!screen) continue;
+    // Só a tela real recebe marca; a de prova é descartada.
+    annotateConstantPair(screen.root, proof.root, true, false, {
+      a: null,
+      b: null,
+    });
+    paired.add(screen);
   }
   for (const screen of screens) {
     if (paired.has(screen) || !screen.state) continue;
