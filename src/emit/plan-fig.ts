@@ -1531,11 +1531,55 @@ function mergePlanMechanics(
               JSON.stringify(visiblePanel.transform),
             );
             const descendants = subtreeOf(panel);
-            descendants.forEach((descendant, index) => {
-              descendant.visible =
-                visiblePattern[index] ?? descendant.visible !== false;
-            });
+            // Padrao de visibilidade do painel modelo so quando o
+            // painel mostrado nasceu oculto por inteiro (html: todo
+            // painel no DOM, ocultos com descendente invisivel).
+            // Painel unido da tela de estado (Radix) ja traz a
+            // visibilidade real dos filhos: aplicar o padrao por
+            // indice ligava datalist/oculto interno de outro painel.
+            const ownVisible = descendants.filter(
+              (descendant) =>
+                descendant !== panel && descendant.visible !== false,
+            ).length;
+            if (ownVisible === 0) {
+              descendants.forEach((descendant, index) => {
+                descendant.visible =
+                  visiblePattern[index] ?? descendant.visible !== false;
+              });
+            }
             panel.visible = true;
+            // Ancestrais ate o simbolo abraçam o painel mostrado:
+            // wrapper do Radix tinha a altura do painel inicial e
+            // o status do grafo/pdf vazava pra fora dele.
+            {
+              const panelTransform = panel.transform as FigTransform;
+              const panelSize = panel.size as { x: number; y: number };
+              let bottom = panelTransform.m12 + panelSize.y;
+              let ancestorGuid = (panel.parentIndex as NodeRecord | undefined)
+                ?.guid as Guid | undefined;
+              while (ancestorGuid) {
+                const ancestor = nodes.find(
+                  (entry) =>
+                    guidKeyOf(entry.guid as Guid) === guidKeyOf(ancestorGuid),
+                );
+                if (!ancestor || ancestor === variantSymbol) break;
+                const ancestorTransform = ancestor.transform as
+                  | FigTransform
+                  | undefined;
+                const ancestorSize = ancestor.size as
+                  | { x: number; y: number }
+                  | undefined;
+                if (ancestorTransform && ancestorSize) {
+                  const needed = bottom - ancestorTransform.m12;
+                  if (needed > ancestorSize.y)
+                    ancestor.size = { x: ancestorSize.x, y: needed };
+                  bottom =
+                    ancestorTransform.m12 + Math.max(ancestorSize.y, needed);
+                }
+                ancestorGuid = (ancestor.parentIndex as NodeRecord | undefined)
+                  ?.guid as Guid | undefined;
+              }
+            }
             // Respiro de rotulo igual ao emissor fiel: texto curto
             // com letter-spacing colado na borda do pai ganha 2px.
             // Painel oculto nao passava pela regra; a variante que
