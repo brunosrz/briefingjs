@@ -254,6 +254,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       // do preset) junto do easingType; sem ela a action nasce
       // incompleta. Preset CSS ease = cubic-bezier(.25,.1,.25,1).
       expect(action.easingFunction).toHaveLength(4);
+      // CSS ease nao e preset do Figma: bezier .25,.1,.25,1 com
+      // easingType INOUT_CUBIC e par inconsistente (preset
+      // ease-in-out e .42,0,.58,1). Ease sai CUSTOM_CUBIC.
+      expect(action.easingType).toBe("CUSTOM_CUBIC");
+      expect(action.easingFunction[0]).toBeCloseTo(0.25, 5);
     }
   });
 
@@ -314,6 +319,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // Nome emitido so com letras, numeros, /, - e _.
     for (const variable of nodes.filter((n) => n.type === "VARIABLE")) {
       expect(variable.name).toMatch(/^[A-Za-z0-9/_-]+$/);
+      // Valor STRING e conteudo numa linha: \n de layout colava
+      // palavras no painel do Figma ("ideiascomplexas").
+      // Scope omitido nas STRING de locale, como o FigCraft
+      // escreve (scopes so quando definidos): TEXT_CONTENT
+      // presente e o delta visivel contra o unico exportador.
+      if (variable.variableResolvedType === "STRING")
+        expect(variable.variableScopes).toBeUndefined();
+      for (const entry of variable.variableDataValues?.entries ?? []) {
+        const text = entry.variableData?.value?.textValue;
+        if (typeof text === "string") expect(text).not.toContain("\n");
+      }
     }
     // Reaction no formato que o Figma escreve: isDeleted e
     // stateManagementVersion presentes (SWAP_STATE das abas nao
@@ -338,7 +354,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
     const def = set.componentPropDefs[0];
     expect(def.type).toBe("VARIANT");
-    expect(def.initialValue?.textValue).toBeUndefined();
+    // Layout de set validado no Figma pelo FigCraft: def VARIANT
+    // com initialValue vazio e set publishable nos dois flags
+    // (sem eles o set fica fora da biblioteca e a troca nao
+    // resolve).
+    expect(def.initialValue).toEqual({});
+    expect(set.isPublishable).toBe(true);
+    expect(set.isSymbolPublishable).toBe(true);
     expect(def.preferredValues).toBeDefined();
     expect(def.varValue?.dataType).toBe("STRING");
     expect(def.varValue?.resolvedDataType).toBe("STRING");
@@ -363,12 +385,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       delete h1.text;
       h1.children = [
         node("span", {
-          text: en ? "I turn ideas into" : "Transformo ideias em",
+          text: en ? "I turn\nideas into" : "Transformo\nideias em",
           rect: rect(32, 96, 300, 72),
           styles: { display: "inline", color: "rgb(250, 250, 250)" },
         }),
         node("span", {
-          text: en ? "useful software." : "software util.",
+          text: en ? "useful\nsoftware." : "software\nutil.",
           rect: rect(340, 96, 200, 72),
           styles: { display: "inline", color: "rgb(250, 250, 250)" },
         }),
@@ -379,7 +401,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       (n) =>
         n.type === "TEXT" &&
         String(n.textData?.characters ?? "").includes("Transformo") &&
-        String(n.textData?.characters ?? "").includes("software util."),
+        String(n.textData?.characters ?? "").includes("software"),
     );
     expect(title).toBeDefined();
     const entry = title.variableConsumptionMap?.entries?.[0];
@@ -394,10 +416,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const values = variable.variableDataValues.entries.map(
       (value) => value.variableData.value.textValue,
     );
-    expect(values[0]).toContain("Transformo ideias em");
-    expect(values[0]).toContain("software util.");
-    expect(values[1]).toContain("I turn ideas into");
-    expect(values[1]).toContain("useful software.");
+    // Figma real 2026-12-28 (H14lYtv1ZhHF86rrg0nA7C): combinada
+    // com \n entre spans aparecia no painel sem espacos
+    // ("ideiascomplexas"). Quebra de linha e layout do breakpoint,
+    // nao conteudo: valor da variavel e uma linha so, spans
+    // unidos por um espaco.
+    expect(values).toEqual([
+      "Transformo ideias em software util.",
+      "I turn ideas into useful software.",
+    ]);
   });
 
   test("Radix: painel so na tela de estado vira variante mesmo assim", async () => {

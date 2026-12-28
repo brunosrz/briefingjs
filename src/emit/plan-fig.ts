@@ -134,6 +134,9 @@ function easingTypeOf(easing: string | undefined): string {
   if (normalized.includes("ease-in-out")) return "INOUT_CUBIC";
   if (normalized.includes("ease-out")) return "OUT_CUBIC";
   if (normalized.includes("ease-in")) return "IN_CUBIC";
+  // CSS ease (.25,.1,.25,1) nao e preset do Figma: CUSTOM_CUBIC
+  // com a bezier exata, nao INOUT_CUBIC com bezier alheia.
+  if (normalized.includes("ease")) return "CUSTOM_CUBIC";
   return "INOUT_CUBIC";
 }
 
@@ -163,6 +166,14 @@ function easingFunctionOf(easing: string | undefined): number[] {
   return [0.42, 0, 0.58, 1];
 }
 
+// Valor de variavel STRING e conteudo, nao layout: quebra de
+// linha capturada por breakpoint vira um espaco. Com \n o painel
+// do Figma colava as palavras ("ideiascomplexas", prova real
+// H14lYtv1ZhHF86rrg0nA7C, 2026-12-28).
+function normalizeVariableText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /**
  * Nome de variavel no formato que o Figma aceita: o caminho DOM
  * do locale trazia indice entre colchetes (topo-inner[0]/a[0]) e
@@ -178,13 +189,11 @@ function figVariableName(name: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
-// Definicao VARIANT do component set no formato que o Figma
-// escreve (schema grida + FigCraft, prova real 2026-12-28
-// fwOTSuxqiAQh8U6Hz3bMxF): initialValue vazio, preferredValues
-// presente e varValue STRING vazio. initialValue com textValue da
-// variante inicial e assignment de texto na instancia nao existem
-// no formato real — quem diz a variante e o symbolID da instancia,
-// e com assignment a aba nao trocava na apresentacao.
+// Definicao VARIANT do component set no layout que o FigCraft
+// validou importando no Figma: initialValue vazio, preferredValues
+// presente e varValue STRING vazio; set publishable nos dois
+// flags. Quem diz a variante e o symbolID da instancia;
+// assignment de texto pra definicao VARIANT nao existe.
 function variantPropDef(id: Guid, name: string): NodeRecord {
   return {
     id,
@@ -675,7 +684,7 @@ class PlanEmitter {
                 resolvedDataType: "COLOR",
               }
             : {
-                value: { textValue: raw },
+                value: { textValue: normalizeVariableText(raw) },
                 dataType: "STRING",
                 resolvedDataType: "STRING",
               },
@@ -695,7 +704,11 @@ class PlanEmitter {
         variableSetID: { guid: setGuid },
         variableResolvedType: resolved,
         variableDataValues: { entries },
-        variableScopes: [isLocale ? "TEXT_CONTENT" : "ALL_SCOPES"],
+        // STRING de locale sem variableScopes, como o FigCraft
+        // escreve (scope so quando definido); TEXT_CONTENT
+        // presente era o delta contra o unico exportador e o
+        // binding nao aparecia no painel (prova H14lYtv1ZhHF86rrg0nA7C).
+        ...(isLocale ? {} : { variableScopes: ["ALL_SCOPES"] }),
       });
     });
   }
@@ -744,6 +757,8 @@ class PlanEmitter {
           {
             ...this.base(component.name, "FRAME", parent, index),
             isStateGroup: true,
+            isPublishable: true,
+            isSymbolPublishable: true,
             transform: translation(origin.x, origin.y),
             componentPropDefs: [variantPropDef(propDefId, property.name)],
             stateGroupPropertyValueOrders: [
@@ -1364,15 +1379,15 @@ function mergePlanMechanics(
             modeID: localeModeGuids.get(mode) as Guid,
             variableData: {
               value: {
-                textValue:
+                textValue: normalizeVariableText(
                   variable.values[mode] ?? variable.values[baseMode] ?? "",
+                ),
               },
               dataType: "STRING",
               resolvedDataType: "STRING",
             },
           })),
         },
-        variableScopes: ["TEXT_CONTENT"],
       });
       const baseText = variable.values[baseMode];
       if (baseText) {
@@ -1414,10 +1429,7 @@ function mergePlanMechanics(
     };
     const combinedByKey = new Map<string, Guid>();
     let combinedCount = 0;
-    const combinedVariable = (
-      parts: LocaleVariable[],
-      separator: string,
-    ): Guid => {
+    const combinedVariable = (parts: LocaleVariable[]): Guid => {
       const key = parts.map((part) => part.name).join("+");
       const existing = combinedByKey.get(key);
       if (existing) return existing;
@@ -1446,18 +1458,23 @@ function mergePlanMechanics(
             modeID: localeModeGuids.get(mode) as Guid,
             variableData: {
               value: {
+                // Valor e conteudo, nao layout: quebra de linha do
+                // breakpoint vira espaco e spans unem com um espaco.
+                // Com \n o painel do Figma colava as palavras
+                // ("ideiascomplexas", prova H14lYtv1ZhHF86rrg0nA7C).
                 textValue: parts
-                  .map(
-                    (part) => part.values[mode] ?? part.values[baseMode] ?? "",
+                  .map((part) =>
+                    normalizeVariableText(
+                      part.values[mode] ?? part.values[baseMode] ?? "",
+                    ),
                   )
-                  .join(separator),
+                  .join(" "),
               },
               dataType: "STRING",
               resolvedDataType: "STRING",
             },
           })),
         },
-        variableScopes: ["TEXT_CONTENT"],
       });
       combinedByKey.set(key, variableGuid);
       return variableGuid;
@@ -1475,10 +1492,7 @@ function mergePlanMechanics(
       if (!variableGuid) {
         const segmentations = segmentationsOf(normalized);
         if (segmentations.length === 1) {
-          variableGuid = combinedVariable(
-            segmentations[0] as LocaleVariable[],
-            characters.includes("\n") ? "\n" : " ",
-          );
+          variableGuid = combinedVariable(segmentations[0] as LocaleVariable[]);
           boundCombined++;
         }
       }
@@ -1584,8 +1598,8 @@ function mergePlanMechanics(
           { property: "tab", values: [...variantNames] },
         ],
       };
-      delete group.isSymbolPublishable;
-      delete group.isPublishable;
+      group.isSymbolPublishable = true;
+      group.isPublishable = true;
       nodes.push(group);
       // Empurra o que estava abaixo do simbolo na pagina: o set
       // empilhado e mais alto que o simbolo unico.

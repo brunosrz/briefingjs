@@ -158,6 +158,29 @@ descoberta. Correção na raiz, em três peças:
   assignment. Regressões em `tests/unified-emission.test.mjs` e
   `tests/plan-fig.test.mjs`; clique EN/aba segue prova no Figma
   real.
+  Prova seguinte (head `7c54c69`, arquivo
+  `H14lYtv1ZhHF86rrg0nA7C`): propriedade `tab=editor` e interação
+  Terminal presentes no painel, locale com 144 variáveis pt/en
+  corretas mas coluna en desabilitada na UI (limite do plano
+  Gratuito/Starter pro segundo mode é a leitura consistente), e
+  hero na instância sem chip de variável. Defeitos corrigidos na
+  raiz: valor STRING com quebra de linha de layout colava palavras
+  no painel ("ideiascomplexas") — valor de variável é conteúdo
+  numa linha, spans da combinada unidos por um espaço; `ease` do
+  CSS saía `INOUT_CUBIC` com a bezier do `ease` (par
+  inconsistente) e agora sai `CUSTOM_CUBIC` com a bezier exata;
+  set publishable nos dois flags, no layout que o FigCraft
+  validou no Figma. O binding de texto em si confere campo a
+  campo com o exportador do FigCraft (`variableConsumptionMap`,
+  `nodeField=42`, `variableField=TEXT_DATA`, alias STRING) — e o
+  próprio FigCraft registra que binding string não aparecia
+  ligado no Figma real e a correção não foi checada lá; o delta
+  visível era `variableScopes: [TEXT_CONTENT]` presente, que o
+  FigCraft omite nas STRING, então locale sai sem scopes.
+  hero pc vive dentro da instância Hero e a coluna en
+  desabilitada é limite de plano — chip no hero e clique EN/aba
+  seguem prova no Figma real, conferindo também o hero no
+  componente principal e no frame mobile (inline).
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e
