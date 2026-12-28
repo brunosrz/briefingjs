@@ -3,7 +3,11 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXPECTED_SECTIONS, validateProof } from "./validate-proof.mjs";
+import {
+  EXPECTED_SECTIONS,
+  validateDeterminism,
+  validateProof,
+} from "./validate-proof.mjs";
 
 const provaBoa = `/* project: lab (html) · captureMode: browser (playwright)
    screens: 4 (1 route(s) × sizes) · components: 2 · instâncias: 3 · library: 0
@@ -68,6 +72,68 @@ test("sem components reprova", () => {
   assert.ok(
     validateProof(semComponentes).some((f) => f.includes("components")),
   );
+});
+
+// Gate de determinismo: repetição declarada sem rodar, cobrindo
+// só parte das screens ou com divergência reprova; sem
+// declaração, ausência segue opt-in (não é falha).
+const manifestoDeterminismo = (repeat, screens = 35) => ({
+  counts: { screens },
+  run: { capture: { determinismRepeat: repeat } },
+});
+
+test("determinismo declarado e repetido sem divergência passa", () => {
+  assert.deepEqual(
+    validateDeterminism(
+      manifestoDeterminismo({ checked: 35, divergences: [] }),
+      true,
+    ),
+    [],
+  );
+});
+
+test("determinismo declarado sem repetição no manifesto reprova", () => {
+  const falhas = validateDeterminism(manifestoDeterminismo(null), true);
+  assert.ok(
+    falhas.some((f) => f.includes("repetição não rodou")),
+    falhas,
+  );
+});
+
+test("determinismo sem declaração e sem repetição não reprova", () => {
+  assert.deepEqual(validateDeterminism(manifestoDeterminismo(null), false), []);
+});
+
+test("determinismo cobrindo só parte das screens reprova", () => {
+  const falhas = validateDeterminism(
+    manifestoDeterminismo({ checked: 34, divergences: [] }),
+    true,
+  );
+  assert.ok(
+    falhas.some((f) => f.includes("34 de 35")),
+    falhas,
+  );
+});
+
+test("determinismo com divergência reprova nomeando a screen", () => {
+  const falhas = validateDeterminism(
+    manifestoDeterminismo({
+      checked: 35,
+      divergences: ["/ (wide·claro·pt-BR): signature a != b"],
+    }),
+    true,
+  );
+  assert.ok(
+    falhas.some((f) => f.includes("wide·claro")),
+    falhas,
+  );
+});
+
+test("lab html declara repetição de determinismo (repetição curta do CI)", () => {
+  const config = JSON.parse(
+    readFileSync(join(RAIZ, "labs/html/briefingjs.json"), "utf8"),
+  );
+  assert.equal(config.capture?.determinism?.repeat, true);
 });
 
 // Regressão do layout antigo: validate-proof chamava a CLI e o

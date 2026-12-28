@@ -3593,29 +3593,54 @@ export async function captureProduction(
         const signature = screenSignature(captureMode.root);
         if (captureEfetiva.determinism.repeat) {
           repeatChecadas++;
-          await pagina.goto(url);
-          await pagina.evaluate(ASSENTAR_PAGINA);
-          await pagina.evaluate(scriptAssert(setup));
-          if (screen.state) await pagina.evaluate(scriptAcoes(screen.state));
-          else await pagina.evaluate(RESET_BASE_STATE);
-          await esperarEstabilidade(pagina, captureEfetiva);
-          const repetida = await pagina.evaluate<CapturaComLimitacoes>(
-            scriptExtrator(),
-          );
-          await applyTreeImages(
-            repetida.root,
-            new URL(url),
-            pageRasterizer(pagina),
-          );
-          await applyChartImages(pagina, repetida.root);
-          const assinaturaRepetida = screenSignature(repetida.root);
-          if (assinaturaRepetida.hash !== signature.hash) {
-            const divergencia =
-              `determinismo: repetição divergiu em ${screen.route} (${screen.variantName}): ` +
-              `signature ${signature.hash.slice(0, 12)} != ${assinaturaRepetida.hash.slice(0, 12)} ` +
-              "(text/imagens/fontes/animações/canvas/árvore) — limitação nomeada";
-            repeatDivergencias.push(divergencia);
-            warnings.push(divergencia);
+          // Página/contexto NOVO, mesmas condições iniciais da
+          // original: recarregar a mesma página herdava o estado
+          // persistido pelo clique do estado (aba ativa em
+          // localStorage no lab html) e a repetida nascia com o
+          // painel já aberto/inicializado — divergência sistemática
+          // nos estados do playground, não não-determinismo do
+          // site (provado 2026-12-27: hashes estáveis entre
+          // rodadas, diferentes só original × repetida).
+          const paginaRepetida = await driver.novaPagina(setup);
+          try {
+            await paginaRepetida.setViewport(
+              screen.breakpoint.width,
+              screen.breakpoint.height,
+            );
+            await paginaRepetida.goto(url);
+            await paginaRepetida.evaluate(ASSENTAR_PAGINA);
+            await paginaRepetida.evaluate(scriptAssert(setup));
+            if (screen.state) {
+              await paginaRepetida.evaluate(scriptAcoes(screen.state));
+              // Espelha a captura original: estado pode remontar
+              // tema, e painel preguiçoso (xterm/grafo/pdf/jogo)
+              // só fica pronto depois das sondas.
+              await paginaRepetida.evaluate(scriptAssert(setup));
+            } else await paginaRepetida.evaluate(RESET_BASE_STATE);
+            await paginaRepetida.evaluate(ESPERAR_LESS);
+            await paginaRepetida.evaluate(SONDAS_PRONTIDAO);
+            await esperarEstabilidade(paginaRepetida, captureEfetiva);
+            const repetida =
+              await paginaRepetida.evaluate<CapturaComLimitacoes>(
+                scriptExtrator(),
+              );
+            await applyTreeImages(
+              repetida.root,
+              new URL(url),
+              pageRasterizer(paginaRepetida),
+            );
+            await applyChartImages(paginaRepetida, repetida.root);
+            const assinaturaRepetida = screenSignature(repetida.root);
+            if (assinaturaRepetida.hash !== signature.hash) {
+              const divergencia =
+                `determinismo: repetição divergiu em ${screen.route} (${screen.variantName}): ` +
+                `signature ${signature.hash.slice(0, 12)} != ${assinaturaRepetida.hash.slice(0, 12)} ` +
+                "(text/imagens/fontes/animações/canvas/árvore) — limitação nomeada";
+              repeatDivergencias.push(divergencia);
+              warnings.push(divergencia);
+            }
+          } finally {
+            await paginaRepetida.close().catch(() => undefined);
           }
         }
 

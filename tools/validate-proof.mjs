@@ -151,6 +151,39 @@ export function validateProof(txt, lab = "html") {
   return falhas;
 }
 
+// Gate de determinismo: repetição declarada na config do lab
+// (capture.determinism.repeat) tem que ter rodado de verdade —
+// manifesto com determinismRepeat cobrindo todas as screens e
+// zero divergência. Divergência era só warning no builder; aqui
+// reprova o build-check. Sem declaração, repetição segue opt-in
+// e a ausência não é falha (limitação nomeada, não passe).
+export function validateDeterminism(manifest, repeatDeclared) {
+  const falhas = [];
+  const repeat = manifest?.run?.capture?.determinismRepeat ?? null;
+  if (!repeat) {
+    if (repeatDeclared)
+      falhas.push(
+        "determinismo declarado (capture.determinism.repeat) mas manifesto sem determinismRepeat: repetição não rodou",
+      );
+    return falhas;
+  }
+  const screens = manifest?.counts?.screens;
+  if (!Number.isInteger(repeat.checked) || repeat.checked === 0)
+    falhas.push(
+      `determinismo: determinismRepeat.checked=${repeat.checked} (nenhuma screen repetida)`,
+    );
+  else if (Number.isInteger(screens) && repeat.checked !== screens)
+    falhas.push(
+      `determinismo: repetição cobriu ${repeat.checked} de ${screens} screens`,
+    );
+  if (!Array.isArray(repeat.divergences))
+    falhas.push("determinismo: determinismRepeat.divergences ausente");
+  else
+    for (const divergence of repeat.divergences)
+      falhas.push(`determinismo: repetição divergiu — ${divergence}`);
+  return falhas;
+}
+
 export async function validarFig(caminhoFig) {
   const { readFig } = await import(pathToFileURL(CODEC_FIG).href);
   const { resolveFamily } = await import(pathToFileURL(CODEC_FIG_BUNDLE).href);
@@ -246,6 +279,18 @@ async function main() {
   const falhas = validateProof(txt, lab);
   const fig = await validarFig(artifact("briefingjs.fig"));
   falhas.push(...fig.falhas);
+  // Determinismo repetido: a declaração vem da config do lab, a
+  // prova vem do manifesto da rodada (não do config de novo).
+  const labConfigPath = join(RAIZ, "labs", lab, "briefingjs.json");
+  const labConfig = existsSync(labConfigPath)
+    ? JSON.parse(readFileSync(labConfigPath, "utf8"))
+    : {};
+  const repeatDeclared = labConfig.capture?.determinism?.repeat === true;
+  const manifest = JSON.parse(
+    readFileSync(artifact("briefingjs-manifest.json"), "utf8"),
+  );
+  falhas.push(...validateDeterminism(manifest, repeatDeclared));
+  const repeatChecked = manifest?.run?.capture?.determinismRepeat?.checked ?? 0;
   // Relatório de análise + paleta nos formatos do mercado.
   const report = readFileSync(artifact("report.md"), "utf8");
   for (const section of [
@@ -278,7 +323,8 @@ async function main() {
     `prova ${lab}: ${txt.split("\n").length} linhas, ` +
       `${(txt.match(/@component /g) ?? []).length} components, ` +
       `${vazios.length} VAZIO expecteds (Monaco/xterm via fetch etc.), ` +
-      `.fig round-trip com ${fig.nos} nós, fontes: ${fig.fontes.join(", ")}`,
+      `.fig round-trip com ${fig.nos} nós, fontes: ${fig.fontes.join(", ")}, ` +
+      `determinismo repetido em ${repeatChecked} screen(s)`,
   );
   if (falhas.length) {
     for (const falha of falhas) console.error(`FALHA: ${falha}`);

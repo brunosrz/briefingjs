@@ -184,6 +184,12 @@ da prova emitida contra gabarito/grafo (validate lê o arquivo,
 não regenera; ausência é limitação) e o `.fig` decodificado é
 conferido nó a nó com `fig-node-map.json` guid→graphId:
 não-casado é limitação nomeada, divergência de nó casado reprova.
+Determinismo repetido também é gate, não só aviso: com
+`capture.determinism.repeat` declarado (lab html, repetição curta
+do CI), cada screen é capturada de novo em página/contexto novo —
+mesmas condições iniciais, sem herdar estado persistido da
+primeira — e o `validate-proof` reprova se a repetição não rodar,
+não cobrir todas as screens ou a assinatura divergir.
 
 ## Matriz de compatibilidade com evidência
 

@@ -235,8 +235,17 @@ Critério de pronto do comparador (§10):
   como estado, mapa de limitação por nó (pseudo/shadow/iframe/
   canvas/clip/mask/filter/blend) — retângulo e texto reais sim;
   resto sem prova/gate.
-- [ ] Determinismo como prova (rodada repetida equivalente, CI com
-      repetição curta) — não implementado como gate.
+- [x] Determinismo como prova (rodada repetida equivalente, CI com
+      repetição curta) — lab html declara
+      `capture.determinism.repeat` e o `validate-proof` reprova se
+      a repetição não rodar, não cobrir todas as screens ou
+      divergir (gate em `tools/validate-proof.mjs`, mutações em
+      `tools/validate-proof.test.mjs`). A repetida roda em
+      página/contexto novo: recarregar a mesma página herdava a
+      aba persistida em localStorage e divergia sistematicamente
+      nos estados do playground. Provado em 2026-12-27: 35/35
+      screens repetidas, zero divergência. TanStack segue opt-in
+      (repetição curta é só o html).
 - [x] Fetch degradado só rotulado sem fidelidade — captura exige
       navegador e falha alto; `capture: "fetch"` fica declared no
       manifesto quando é o caso.
