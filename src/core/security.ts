@@ -338,10 +338,13 @@ function pdfStringsOf(bruto: string): string[] {
       const fim = bruto.indexOf(">", i);
       if (fim > i) {
         const hex = bruto.slice(i + 1, fim).replace(/\s+/g, "");
-        if (/^[0-9a-fA-F]+$/.test(hex) && hex.length % 2 === 0) {
+        if (/^[0-9a-fA-F]+$/.test(hex)) {
+          // Hex ímpar completa com 0 à direita (regra do PDF):
+          // sem isso, `<...0> Tj` passava sem decodificar.
+          const padded = hex.length % 2 === 1 ? `${hex}0` : hex;
           let text = "";
-          for (let j = 0; j < hex.length; j += 2)
-            text += String.fromCharCode(parseInt(hex.slice(j, j + 2), 16));
+          for (let j = 0; j < padded.length; j += 2)
+            text += String.fromCharCode(parseInt(padded.slice(j, j + 2), 16));
           // UTF-16BE com BOM é o metadado padrão do PDF.
           if (text.startsWith("\xfe\xff")) {
             let decodificado = "";
@@ -538,10 +541,62 @@ function pdfIndirectObjects(bruto: string): ReadonlyMap<string, string> {
     const streamAt = body.search(/\bstream(?:\r\n|\n|\r)/);
     objects.set(
       `${match[1]} ${match[2]}`,
-      (streamAt >= 0 ? body.slice(0, streamAt) : body).trim(),
+      normalizePdfSyntax(streamAt >= 0 ? body.slice(0, streamAt) : body).trim(),
     );
   }
   return objects;
+}
+
+/**
+ * Sintaxe do dicionário/objeto normalizada antes de casar
+ * chave e valor: nome PDF aceita escape hexadecimal
+ * (`/Flate#44ecode` é `/FlateDecode`, `/F#69lter` é
+ * `/Filter`) e comentário `%...` vale como espaço entre
+ * tokens — com qualquer um dos dois, o stream passava limpo
+ * sem decodificar nada. String literal é copiada intacta (o
+ * `%` e o `/nome#xx` dentro dela são conteúdo, não sintaxe)
+ * e NUL, que é espaço no PDF, vira espaço comum.
+ */
+function normalizePdfSyntax(text: string): string {
+  const delimiters = " \t\r\n\f\0()<>[]{}/%";
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i] ?? "";
+    if (char === "(") {
+      let depth = 0;
+      for (; i < text.length; i++) {
+        const inner = text[i] ?? "";
+        out += inner;
+        if (inner === "\\") {
+          out += text[i + 1] ?? "";
+          i++;
+        } else if (inner === "(") depth++;
+        else if (inner === ")") {
+          depth--;
+          if (depth === 0) break;
+        }
+      }
+    } else if (char === "%") {
+      while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i++;
+      out += " ";
+      i--; // a quebra de linha entra na próxima volta
+    } else if (char === "/") {
+      let name = "";
+      i++;
+      for (; i < text.length; i++) {
+        const inner = text[i] ?? "";
+        if (delimiters.includes(inner)) break;
+        name += inner;
+      }
+      i--; // o delimitador entra na próxima volta
+      out += `/${name.replace(/#([0-9a-fA-F]{2})/g, (_match, hex: string) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )}`;
+    } else {
+      out += char === "\0" ? " " : char;
+    }
+  }
+  return out;
 }
 
 /** `5 0 R` vira o corpo do objeto; valor direto passa intacto. */
@@ -681,7 +736,9 @@ function decodePdfStreamsOnce(
     const start = (match.index ?? 0) + match[0].length;
     // Dicionário do objeto: do último "obj" até o stream.
     const dictStart = bruto.lastIndexOf("obj", match.index ?? 0);
-    const dict = bruto.slice(Math.max(dictStart, 0), match.index);
+    const dict = normalizePdfSyntax(
+      bruto.slice(Math.max(dictStart, 0), match.index),
+    );
     const rawFilterField = dict.match(
       /\/Filter\s*(\[[^\]]*\]|\/[A-Za-z0-9]+|\d+\s+\d+\s+R)/,
     )?.[1];
@@ -802,7 +859,10 @@ function pdfObjectStreamObjects(
       const next = pairs[index + 1];
       const end = next ? first + Number(next[2]) : text.length;
       if (start < first || start > end || end > text.length) continue;
-      extracted.set(`${pair[1]} 0`, text.slice(start, end).trim());
+      extracted.set(
+        `${pair[1]} 0`,
+        normalizePdfSyntax(text.slice(start, end)).trim(),
+      );
     }
   }
   return extracted;
