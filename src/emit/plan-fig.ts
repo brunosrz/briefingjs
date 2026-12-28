@@ -1869,11 +1869,20 @@ function mergePlanMechanics(
       };
       const modelPanel = panels.find((panel) => panel.visible !== false);
       const modelPanelY = modelPanel ? absoluteYWithin(modelPanel, symbol) : 0;
-      const variantHeights = variantNames.map((_, index) => {
-        const panel = panels[index] as NodeRecord;
-        const panelHeight = (panel.size as { x: number; y: number }).y;
-        return Math.max(symbolSize.y, modelPanelY + panelHeight + 20);
-      });
+      // Altura UNIFORME entre variantes: instancia nasce com a
+      // altura do editor e a troca pra variante mais alta
+      // (grafo/pdf) transbordava sobre a secao seguinte no Figma
+      // real (2026-12-28, PDF cobrindo o titulo de contato).
+      // Todas abraçam o painel mais alto; a instancia e
+      // redimensionada pra essa altura abaixo.
+      const uniformVariantHeight = Math.max(
+        symbolSize.y,
+        ...panels.map(
+          (panel) =>
+            modelPanelY + (panel.size as { x: number; y: number }).y + 20,
+        ),
+      );
+      const variantHeights = variantNames.map(() => uniformVariantHeight);
       const variantTops: number[] = [];
       let stackY = 20;
       for (const height of variantHeights) {
@@ -2032,14 +2041,24 @@ function mergePlanMechanics(
             // a variante (Figma real qwz0NqNATzgiN1icXvjMVQ, head
             // 047ae45: sair do editor apagava terminal/grafo/jogo,
             // voltar restaurava). Painel mostrado = descendente
-            // visivel; oculto interno sem caixa (datalist) segue
-            // sem desenhar pelo tamanho 0. Geometria capturada
+            // visivel, exceto overlay nativo (datalist abaixo).
+            // Geometria capturada
             // mais estreita que o painel modelo (terminal 463,
             // pdf 826 contra 1092) escala na horizontal pra
             // largura do modelo, posicao e caixa juntas.
             const scaleX = ownSize.x > 0 ? modelSize.x / ownSize.x : 1;
+            // Overlay nativo nao renderizado (datalist e suas
+            // options) nunca liga: forcar visible desenhava a
+            // lista de 934 options sobre o painel do grafo no
+            // Figma real (2026-12-28). Tamanho capturado nao e 0.
+            const nativeOverlay = new Set<NodeRecord>();
             for (const descendant of descendants) {
-              descendant.visible = true;
+              if (/^datalist[#.[]/.test(String(descendant.name)))
+                for (const entry of subtreeOf(descendant))
+                  nativeOverlay.add(entry);
+            }
+            for (const descendant of descendants) {
+              descendant.visible = !nativeOverlay.has(descendant);
               if (descendant === panel) continue;
               if (Math.abs(scaleX - 1) > 0.01) {
                 const transform = descendant.transform as
@@ -2154,6 +2173,60 @@ function mergePlanMechanics(
           });
         }
       });
+
+      // Instancia do Playground nasce com a altura do editor;
+      // com variantes uniformes ela assume a altura uniforme e
+      // empurra o conteudo abaixo (irmaos e ancestrais), senao a
+      // troca de aba cobre a secao seguinte.
+      {
+        const variantGuidKeys = new Set(
+          variantSymbols.map((entry) => guidKeyOf(entry.guid as Guid)),
+        );
+        const parentOf = (node: NodeRecord): NodeRecord | undefined => {
+          const parentGuid = (node.parentIndex as NodeRecord | undefined)
+            ?.guid as Guid | undefined;
+          return parentGuid
+            ? nodes.find(
+                (entry) =>
+                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+              )
+            : undefined;
+        };
+        for (const instance of nodes.filter(
+          (node) =>
+            node.type === "INSTANCE" &&
+            variantGuidKeys.has(
+              guidKeyOf(
+                ((node.symbolData as NodeRecord | undefined)
+                  ?.symbolID as Guid) ?? guid(0, 0),
+              ),
+            ),
+        )) {
+          const size = instance.size as { x: number; y: number } | undefined;
+          if (!size) continue;
+          const delta = uniformVariantHeight - size.y;
+          if (delta <= 0) continue;
+          instance.size = { x: size.x, y: uniformVariantHeight };
+          let current: NodeRecord | undefined = instance;
+          while (current) {
+            const parent = parentOf(current);
+            if (!parent || parent.type === "CANVAS") break;
+            const currentY =
+              (current.transform as FigTransform | undefined)?.m12 ?? 0;
+            for (const sibling of childrenOf(parent)) {
+              if (sibling === current) continue;
+              const transform = sibling.transform as FigTransform | undefined;
+              if (transform && transform.m12 > currentY) transform.m12 += delta;
+            }
+            const parentSize = parent.size as
+              | { x: number; y: number }
+              | undefined;
+            if (parentSize)
+              parent.size = { x: parentSize.x, y: parentSize.y + delta };
+            current = parent;
+          }
+        }
+      }
 
       // Reactions em hotspot TEXT direto no simbolo da
       // variante, como o BOTAO interno do experimento ampliado
@@ -2300,6 +2373,72 @@ function mergePlanMechanics(
     ? (themeSet.variableSetModes as NodeRecord[])
     : [];
   const lightMode = themeModes.find((mode) => mode.name === "Claro");
+  const darkMode = themeModes.find((mode) => mode.name === "Escuro");
+  // Toggle de tema: bool na colecao Theme cujo valor por mode
+  // diz o tema vigente (Escuro=false, Claro=true) e condicional
+  // nativo no botao real — se is-light, volta pro Escuro; senao
+  // (else sem condition), vai pro Claro. Action so pra Claro
+  // prendia no Claro no Figma real (2026-12-28).
+  let isLightGuid: Guid | null = null;
+  if (themeSet && lightMode && darkMode && internal) {
+    isLightGuid = alloc();
+    nodes.push({
+      guid: isLightGuid,
+      phase: "CREATED",
+      parentIndex: {
+        guid: internal.guid as Guid,
+        position: position(20000),
+      },
+      type: "VARIABLE",
+      name: "theme/is-light",
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      sortPosition: position(20000),
+      variableSetID: { guid: themeSet.guid as Guid },
+      variableResolvedType: "BOOLEAN",
+      variableDataValues: {
+        entries: themeModes.map((mode) => ({
+          modeID: mode.id as Guid,
+          variableData: {
+            value: { boolValue: mode.name === "Claro" },
+            dataType: "BOOLEAN",
+            resolvedDataType: "BOOLEAN",
+          },
+        })),
+      },
+    });
+  }
+  const themeToggleReaction = (): NodeRecord | null => {
+    if (!themeSet || !lightMode || !darkMode || !isLightGuid) return null;
+    const setMode = (mode: NodeRecord): NodeRecord => ({
+      connectionType: "SET_VARIABLE_MODE",
+      targetVariableSetID: { guid: themeSet.guid as Guid },
+      targetVariableModeID: mode.id as Guid,
+    });
+    return {
+      id: alloc(),
+      isDeleted: false,
+      stateManagementVersion: 1,
+      event: { interactionType: "ON_CLICK" },
+      actions: [
+        {
+          connectionType: "CONDITIONAL",
+          conditionalActions: [
+            {
+              condition: {
+                value: { alias: { guid: isLightGuid } },
+                dataType: "ALIAS",
+                resolvedDataType: "BOOLEAN",
+              },
+              actions: [setMode(darkMode)],
+            },
+            { actions: [setMode(lightMode)] },
+          ],
+        },
+      ],
+    };
+  };
   const setModeReaction = (setGuid: Guid, modeGuid: Guid): NodeRecord => ({
     id: alloc(),
     isDeleted: false,
@@ -2317,11 +2456,12 @@ function mergePlanMechanics(
   let localeReactions = 0;
   for (const node of nodes) {
     const name = String(node.name);
-    if (themeSet && lightMode && name.includes("botao-tema")) {
-      node.prototypeInteractions = [
-        setModeReaction(themeSet.guid as Guid, lightMode.id as Guid),
-      ];
-      themeReactions++;
+    if (name.includes("botao-tema")) {
+      const toggle = themeToggleReaction();
+      if (toggle) {
+        node.prototypeInteractions = [toggle];
+        themeReactions++;
+      }
     }
     if (localeSetGuid && name.includes("idioma-pt")) {
       const mode = localeModeGuids.get("pt-BR");
@@ -2340,7 +2480,7 @@ function mergePlanMechanics(
   }
   if (themeReactions > 0)
     limitations.push(
-      `tema: ${themeReactions} botao(oes) real(is) com set-variable-mode pra Claro (site abre Escuro); voltar pra Escuro pelo mesmo botao exige toggle condicional, pendente nomeado`,
+      `tema: ${themeReactions} botao(oes) real(is) com toggle condicional nativo sobre theme/is-light (se Claro, Escuro; senao, Claro; site abre Escuro); clique nos dois sentidos segue prova no Figma real`,
     );
   if (localeReactions > 0)
     limitations.push(

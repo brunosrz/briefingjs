@@ -121,7 +121,12 @@ function screen(sizeName, width, themeName, language) {
                     // Painel oculto capturado mais estreito que o
                     // modelo (terminal/pdf reais), descendente
                     // oculto junto (ancestorHidden da captura).
-                    rect: rect(32, 292, index > 0 ? 400 : width - 64, 420),
+                    rect: rect(
+                      32,
+                      292,
+                      index > 0 ? 400 : width - 64,
+                      index === 2 ? 640 : 420,
+                    ),
                     styles: {
                       display: index > 0 ? "none" : "block",
                       color: text,
@@ -140,6 +145,25 @@ function screen(sizeName, width, themeName, language) {
                         rect: rect(48, 340, 120, 16),
                         styles: { display: "block", color: text },
                       }),
+                      // Overlay nativo nao renderizado: datalist do
+                      // grafo real com centenas de options. Mostrar
+                      // o painel nao pode ligar a lista.
+                      ...(tab === "grafo"
+                        ? [
+                            node("datalist", {
+                              id: "grafo-busca-lista",
+                              rect: rect(48, 360, 170, 24844),
+                              styles: { display: "none", color: text },
+                              children: [
+                                node("option", {
+                                  text: "no-secreto — caminho",
+                                  rect: rect(48, 360, 300, 26),
+                                  styles: { display: "block", color: text },
+                                }),
+                              ],
+                            }),
+                          ]
+                        : []),
                     ],
                   }),
                 ),
@@ -423,10 +447,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       "Escuro",
       "Claro",
     ]);
+    // Set-variable-mode direto (idioma) ou dentro dos ramos do
+    // condicional de tema (toggle nos dois sentidos).
     const modeActions = nodes
       .flatMap((n) =>
         (n.prototypeInteractions ?? []).flatMap((interaction) =>
-          interaction.actions.map((action) => ({ node: n, action })),
+          interaction.actions.flatMap((action) => [
+            { node: n, action },
+            ...(action.conditionalActions ?? []).flatMap((branch) =>
+              branch.actions.map((inner) => ({ node: n, action: inner })),
+            ),
+          ]),
         ),
       )
       .filter(({ action }) => action.connectionType === "SET_VARIABLE_MODE");
@@ -1012,6 +1043,110 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(values?.[0]).toBe(code.textData.characters);
     expect(values?.[1]).toContain("// code in english");
     expect(values?.[1]).not.toContain("portugues");
+  });
+
+  test("Figma real: tema alterna, datalist nao desenha, variante nao transborda", async () => {
+    // Prova real 2026-12-28 (head 9be164f): Claro nao voltava pro
+    // Escuro (action so ia pra Claro), Graph com texto sobreposto
+    // (datalist de 934 options ligado ao mostrar o painel) e PDF
+    // com area preta transbordando sobre o titulo seguinte
+    // (variante mais alta que a instancia do editor).
+    const nodes = await unifiedFig();
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const childrenOf = (parent) =>
+      nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
+      );
+    const subtree = (root) => {
+      const out = [];
+      const walk = (entry) => {
+        out.push(entry);
+        for (const child of childrenOf(entry)) walk(child);
+      };
+      walk(root);
+      return out;
+    };
+    const effectivelyVisible = (entry) => {
+      let current = entry;
+      while (current) {
+        if (current.visible === false) return false;
+        current = current.parentIndex
+          ? byGuid.get(key(current.parentIndex.guid))
+          : undefined;
+      }
+      return true;
+    };
+
+    // Tema: um clique alterna nos dois sentidos. Condicional
+    // nativo sobre bool da colecao Theme (is-light: Escuro=false,
+    // Claro=true): se is-light, set Escuro; senao, set Claro.
+    const theme = nodes.find(
+      (n) => n.type === "VARIABLE_SET" && n.name === "Theme",
+    );
+    const isLight = nodes.find(
+      (n) => n.type === "VARIABLE" && n.name === "theme/is-light",
+    );
+    expect(isLight).toBeDefined();
+    expect(isLight.variableResolvedType).toBe("BOOLEAN");
+    const modeName = new Map(
+      theme.variableSetModes.map((mode) => [key(mode.id), mode.name]),
+    );
+    const isLightByMode = Object.fromEntries(
+      isLight.variableDataValues.entries.map((entry) => [
+        modeName.get(key(entry.modeID)),
+        entry.variableData.value.boolValue,
+      ]),
+    );
+    expect(isLightByMode).toEqual({ Escuro: false, Claro: true });
+    const themeButtons = nodes.filter((n) =>
+      String(n.name).includes("botao-tema"),
+    );
+    expect(themeButtons.length).toBeGreaterThan(0);
+    for (const button of themeButtons) {
+      const actions = (button.prototypeInteractions ?? []).flatMap(
+        (interaction) => interaction.actions,
+      );
+      expect(actions).toHaveLength(1);
+      const [action] = actions;
+      expect(action.connectionType).toBe("CONDITIONAL");
+      const branches = action.conditionalActions;
+      expect(branches).toHaveLength(2);
+      const branchMode = (branch) =>
+        modeName.get(key(branch.actions[0].targetVariableModeID));
+      expect(branchMode(branches[0])).toBe("Escuro");
+      expect(branches[0].condition.value.alias.guid.localID).toBe(
+        isLight.guid.localID,
+      );
+      expect(branchMode(branches[1])).toBe("Claro");
+      expect(branches[1].condition).toBeUndefined();
+    }
+
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    const variants = nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    );
+    // Altura uniforme: trocar de aba nao pode transbordar a
+    // instancia nem cobrir a secao seguinte.
+    const heights = variants.map((variant) => variant.size.y);
+    expect(new Set(heights).size).toBe(1);
+    // Datalist e options nunca desenham, nem na variante do grafo.
+    for (const variant of variants) {
+      for (const entry of subtree(variant)) {
+        if (
+          /^datalist[#.[]/.test(String(entry.name)) ||
+          entry.name === "option"
+        )
+          expect(effectivelyVisible(entry)).toBe(false);
+      }
+    }
+    const graph = variants.find((variant) => variant.name === "tab=grafo");
+    const graphTexts = subtree(graph)
+      .filter(effectivelyVisible)
+      .map((entry) => entry.textData?.characters);
+    expect(graphTexts).toContain("painel grafo");
+    expect(graphTexts).not.toContain("no-secreto — caminho");
   });
 
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {

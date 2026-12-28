@@ -741,3 +741,20 @@ comparador 965 falhas → 0. Texto/nome dentro de painel
 substituído diverge da casca do DOM base por construção: com a
 substituição nomeada no manifesto vira limitação nomeada no
 comparador estrutural; sem o nome, a mesma divergência reprova.
+
+## Toggle de tema, datalist e altura de variante (2026-12-28)
+
+Prova no Figma real do head `9be164f`: tema ia pro Claro e não
+voltava, Graph com texto sobreposto e PDF transbordando sobre a
+seção seguinte. Causas e correção: o botão de tema só tinha
+set-variable-mode pra Claro — agora carrega condicional nativo
+(`conditionalActions=24`) sobre o bool `theme/is-light` da coleção
+Theme (Escuro=false, Claro=true): se is-light, Escuro; senão,
+Claro. Mostrar o painel do grafo ligava todos os descendentes,
+inclusive o `datalist` de 934 options (overlay nativo não
+renderizado, altura capturada de 24844px) — datalist e options
+nunca ligam. Variantes do Playground tinham alturas diferentes e
+a instância nascia com a do editor, então grafo/pdf cobriam o
+conteúdo abaixo — altura uniforme pela variante mais alta,
+instância redimensionada empurrando irmãos e ancestrais. Clique
+nos dois sentidos segue prova no Figma real.

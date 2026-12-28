@@ -324,9 +324,19 @@ export const FIG_SCHEMA: KiwiSchema = {
       "PrototypeEvent",
       "interactionType:InteractionType=1 interactionMaintained:bool=2 interactionDuration:float=3 transitionTimeout:float=6",
     ),
+    // Condicional nativo (mesma fonte; formato conferido no
+    // exportador open source FigCraft, prototype.rs): action
+    // CONDITIONAL carrega conditionalActions=24, cada bloco com
+    // condition=2 (VariableData; alias bool resolve BOOLEAN) e
+    // actions=1; bloco sem condition e o else. E o toggle de
+    // tema: se is-light, Escuro; senao, Claro.
+    messageDefinition(
+      "ConditionalActions",
+      "actions:PrototypeAction[]=1 condition:VariableData=2",
+    ),
     messageDefinition(
       "PrototypeAction",
-      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariableData:VariableData=20 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
+      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariableData:VariableData=20 conditions:VariableData[]=23 conditionalActions:ConditionalActions[]=24 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
     ),
     messageDefinition(
       "PrototypeInteraction",
