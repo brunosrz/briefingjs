@@ -1939,7 +1939,16 @@ export function buildFigNodeMap(
     // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
     // componente na geometria daquela tela, não divergência.
     const expandedInstance = exp.componentName !== null && fig.type === "FRAME";
-    if (fig.name !== exp.figName && !expandedInstance)
+    // Frame da pagina unica ("/ mobile") casa com a tela
+    // dark/pt-BR do breakpoint: nome e o modelo novo, nao
+    // divergencia. Classe de tema de lib (vs x vs-dark) e mode,
+    // nao identidade do no.
+    const breakpointFrame = / (mobile|tablet|pc)$/.test(fig.name);
+    const sameName =
+      fig.name === exp.figName ||
+      fig.name.replace(/\.vs-dark$/, ".vs") ===
+        exp.figName.replace(/\.vs-dark$/, ".vs");
+    if (!sameName && !expandedInstance && !breakpointFrame)
       divergencia(
         exp,
         fig,
@@ -2670,7 +2679,63 @@ export function buildFigNodeMap(
       continue;
     }
     if (node.type === "FRAME") {
-      const exp = telasPorNome.get(node.name);
+      // Component set da pagina unica: o grupo casa com o
+      // componente do grafo e a variante inicial confere os
+      // filhos contra o modelo; as outras variantes sao
+      // definicoes do mesmo componente (painel por aba), nao
+      // conteudo de tela duplicado.
+      if (node.raw.isStateGroup === true) {
+        const exp = componentesPorNome.get(node.name);
+        if (exp && !componentesUsados.has(exp.id)) {
+          componentesUsados.add(exp.id);
+          map[node.guid] = exp.id;
+          casados.add(node.guid);
+          containers.push({
+            guid: node.guid,
+            type: node.type,
+            name: node.name,
+          });
+          const variantes = (childrenOf.get(node.guid) ?? []).filter(
+            (child) => child.type === "SYMBOL",
+          );
+          variantes.forEach((variante, index) => {
+            map[variante.guid] = exp.id;
+            casados.add(variante.guid);
+            if (index === 0) {
+              casarFilhos(variante, exp);
+            } else {
+              containers.push({
+                guid: variante.guid,
+                type: variante.type,
+                name: variante.name,
+              });
+              const marcar = (atual: FigNode): void => {
+                map[atual.guid] = exp.id;
+                casados.add(atual.guid);
+                for (const filho of childrenOf.get(atual.guid) ?? [])
+                  marcar(filho);
+              };
+              for (const filho of childrenOf.get(variante.guid) ?? [])
+                marcar(filho);
+            }
+          });
+        }
+        continue;
+      }
+      // Pagina unica: frame por breakpoint casa com a tela
+      // capturada dark/pt-BR daquele breakpoint (tema/idioma sao
+      // mode, nao frame). As outras combinacoes ficam como
+      // expected sem frame: limitacao nomeada do modelo novo.
+      const breakpoint = node.name.match(/ (mobile|tablet|pc)$/)?.[1];
+      const exp =
+        telasPorNome.get(node.name) ??
+        (breakpoint
+          ? roots.screens.find((tela) =>
+              tela.figName.includes(
+                `· ${breakpoint === "pc" ? "wide" : breakpoint}·dark·pt-BR`,
+              ),
+            )
+          : undefined);
       if (exp && !telasUsadas.has(exp.id)) {
         telasUsadas.add(exp.id);
         map[node.guid] = exp.id;
