@@ -836,6 +836,49 @@ describe("varredura enxerga decodificado", () => {
     expect(limpo.findings).toEqual([]);
   });
 
+  test("PDF: TJ sem kerning, comentário e kerning com sinal não escapam", () => {
+    const [parte1, parte2] = [segredo.slice(0, 20), segredo.slice(20)];
+    const hex = (texto) =>
+      [...texto]
+        .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0"))
+        .join("");
+    const pdfCom = (conteudo) => {
+      const flate = deflateSync(Buffer.from(conteudo));
+      return new Uint8Array(
+        Buffer.concat([
+          Buffer.from(
+            `%PDF-1.5\n1 0 obj\n<< /Length ${flate.length} /Filter /FlateDecode >>\nstream\n`,
+          ),
+          flate,
+          Buffer.from("\nendstream\nendobj\n%%EOF\n"),
+        ]),
+      );
+    };
+    // Array do TJ não exige kerning entre strings, comentário
+    // vale como espaço e kerning aceita sinal: nas três formas
+    // o segredo quebrado passava limpo.
+    for (const conteudo of [
+      `BT [(${parte1}) (${parte2})] TJ ET`,
+      `BT [<${hex(parte1)}> <${hex(parte2)}>] TJ ET`,
+      `BT [(${parte1}) <${hex(parte2)}>] TJ ET`,
+      `BT [(${parte1}) +120 (${parte2})] TJ ET`,
+      `BT (${parte1}) %x\n Tj (${parte2}) Tj ET`,
+      `BT [(${parte1}) %x\n (${parte2})] TJ ET`,
+    ]) {
+      const report = scanArtifacts([
+        { path: "report.pdf", content: pdfCom(conteudo) },
+      ]);
+      expect(report.ok).toBe(false);
+      expect(report.findings.some((f) => f.via === "decoded")).toBe(true);
+      expect(JSON.stringify(report)).not.toContain(segredo);
+    }
+    const limpo = scanArtifacts([
+      { path: "report.pdf", content: pdfCom("BT [(Ola) (mundo)] TJ ET") },
+    ]);
+    expect(limpo.ok).toBe(true);
+    expect(limpo.findings).toEqual([]);
+  });
+
   test("PNG: segredo em zTXt/iTXt comprimido e tEXt não escapa", () => {
     const chunk = (kind, data) => {
       const cab = Buffer.alloc(8);
