@@ -270,8 +270,9 @@ Critério de pronto do comparador (§10):
       Google API key, npm token; achado sem expor valor; binário
       (`.fig`) varrido por `scanArtifacts`. O `emitAll` varre o
       conjunto completo em quarentena (`assertScannedPaths`:
-      varrido = emitido), com `.fig`/`.pdf`/`.aco`/`.jpg` e chunks
-      de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`) decodificados;
+      varrido = emitido), com `.fig`/`.pdf`/`.aco`/`.jpg`, chunks
+      de texto PNG (`tEXt`/`zTXt`/`iTXt`/`eXIf`), extensões GIF e
+      chunks `EXIF`/`XMP ` WebP decodificados;
       entradas do `.fig` (imagem embutida `images/<sha1>`, meta.json)
       decodificadas junto, e o `merge` varre o `.fig` unido antes
       de escrever (bloqueante não grava).

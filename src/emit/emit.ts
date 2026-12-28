@@ -541,8 +541,9 @@ export async function decodeFigImageFormats(
  * Strings do .fig decodificado via readFig (varredura de segredo):
  * mensagem do canvas + entradas do contêiner. Imagem embutida
  * (`images/<sha1>`, sem extensão) carrega os bytes verbatim: PNG
- * com zTXt/iTXt comprimido ou JPG com metadado não existe nos
- * bytes crus do .fig nem nas strings da mensagem — sem decodificar
+ * com zTXt/iTXt comprimido, JPG/GIF/WebP com metadado ou SVG
+ * textual não existe nos bytes crus do .fig nem nas strings da
+ * mensagem — sem decodificar pelo conteúdo (não há extensão),
  * a entrada, a varredura chamava o .fig de limpo com token dentro
  * da imagem. Entrada textual (meta.json) entra como texto.
  */
@@ -552,16 +553,28 @@ export async function decodeFigStrings(
   const { mensagem, entries } = readFig(figBytes, "Message");
   const texts = extractFigStrings(mensagem);
   for (const [name, bytes] of entries ?? []) {
-    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e;
-    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
-    if (isPng || isJpeg) {
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 16));
+    const imageExtension =
+      bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e
+        ? ".png"
+        : bytes[0] === 0xff && bytes[1] === 0xd8
+          ? ".jpg"
+          : head.startsWith("GIF8")
+            ? ".gif"
+            : head.startsWith("RIFF") && head.slice(8, 12) === "WEBP"
+              ? ".webp"
+              : null;
+    if (imageExtension) {
       texts.push(
-        ...decodedTextsOf({
-          path: isPng ? `${name}.png` : `${name}.jpg`,
-          content: bytes,
-        }),
+        ...decodedTextsOf({ path: `${name}${imageExtension}`, content: bytes }),
       );
-    } else if (/\.(json|svg|txt)$/i.test(name)) {
+    } else if (
+      /\.(json|svg|txt)$/i.test(name) ||
+      head.trimStart().startsWith("<svg") ||
+      head.trimStart().startsWith("<?xml")
+    ) {
+      // Entrada de imagem não tem extensão (images/<sha1>): SVG
+      // embutido só é reconhecido pelo conteúdo.
       texts.push(new TextDecoder().decode(bytes));
     }
   }

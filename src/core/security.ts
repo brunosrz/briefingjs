@@ -478,6 +478,119 @@ export function decodePngText(bytes: Uint8Array): string[] {
   return texts;
 }
 
+/**
+ * Texto das extensões do GIF: comentário (0xFE), texto puro (0x01)
+ * e aplicação (0xFF, onde mora o XMP). O conteúdo vem em
+ * sub-blocos de até 255 bytes com tamanho prefixado — segredo
+ * partido entre dois sub-blocos não existe contíguo nos bytes
+ * crus e a varredura raw chamava o GIF de limpo. Aqui os
+ * sub-blocos são remontados. Bloco truncado encerra a leitura;
+ * os bytes crus dele continuam varridos pela via raw.
+ */
+export function decodeGifText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const header = new TextDecoder("latin1").decode(bytes.subarray(0, 6));
+  if (header !== "GIF87a" && header !== "GIF89a") return texts;
+  if (bytes.length < 13) return texts;
+  // Logical Screen Descriptor: packed field diz se há tabela global.
+  const packed = bytes[10] ?? 0;
+  let pos = 13;
+  if (packed & 0x80) pos += 3 * 2 ** ((packed & 0x07) + 1);
+  const subBlocks = (inicio: number): { data: Uint8Array; fim: number } => {
+    const parts: Uint8Array[] = [];
+    let cursor = inicio;
+    while (cursor < bytes.length) {
+      const size = bytes[cursor] ?? 0;
+      cursor++;
+      if (size === 0) break;
+      parts.push(bytes.subarray(cursor, cursor + size));
+      cursor += size;
+    }
+    const total = parts.reduce((sum, part) => sum + part.length, 0);
+    const data = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      data.set(part, offset);
+      offset += part.length;
+    }
+    return { data, fim: cursor };
+  };
+  while (pos < bytes.length) {
+    const introducer = bytes[pos] ?? 0;
+    if (introducer === 0x3b) break; // trailer
+    if (introducer === 0x21) {
+      const label = bytes[pos + 1] ?? 0;
+      if (label === 0xfe || label === 0x01 || label === 0xff) {
+        // Texto puro abre com bloco fixo de 12 bytes (grade/fonte) e
+        // aplicação com 11 (identificador + autenticação); o texto
+        // vem nos sub-blocos seguintes.
+        const fixed = label === 0x01 ? 12 : label === 0xff ? 11 : 0;
+        let inicio = pos + 2;
+        if (fixed > 0) {
+          if ((bytes[inicio] ?? 0) !== fixed) break;
+          inicio += 1 + fixed;
+        }
+        const { data, fim } = subBlocks(inicio);
+        texts.push(new TextDecoder("latin1").decode(data));
+        pos = fim;
+      } else {
+        // Graphic Control (0xF9) e demais: sub-blocos sem texto.
+        pos = subBlocks(pos + 2).fim;
+      }
+    } else if (introducer === 0x2c) {
+      // Image Descriptor + tabela local opcional + dados LZW em
+      // sub-blocos: pixel, não texto — só pula.
+      if (pos + 10 > bytes.length) break;
+      const imagePacked = bytes[pos + 9] ?? 0;
+      let inicio = pos + 10;
+      if (imagePacked & 0x80) inicio += 3 * 2 ** ((imagePacked & 0x07) + 1);
+      pos = subBlocks(inicio + 1).fim; // +1: tamanho mínimo do código LZW
+    } else break; // bloco desconhecido: não adivinha o resto
+  }
+  return texts;
+}
+
+/**
+ * Metadados do WebP (contêiner RIFF): chunks `EXIF` e `XMP `.
+ * EXIF pode vir em UTF-16LE/BE (XP*), onde o segredo não existe
+ * em ASCII nos bytes crus. Chunk truncado encerra a leitura; os
+ * bytes crus dele continuam varridos pela via raw.
+ */
+export function decodeWebpText(bytes: Uint8Array): string[] {
+  const texts: string[] = [];
+  const latin1 = (data: Uint8Array): string =>
+    new TextDecoder("latin1").decode(data);
+  if (
+    bytes.length < 12 ||
+    latin1(bytes.subarray(0, 4)) !== "RIFF" ||
+    latin1(bytes.subarray(8, 12)) !== "WEBP"
+  )
+    return texts;
+  let pos = 12;
+  while (pos + 8 <= bytes.length) {
+    const kind = latin1(bytes.subarray(pos, pos + 4));
+    const size =
+      ((bytes[pos + 4] ?? 0) |
+        ((bytes[pos + 5] ?? 0) << 8) |
+        ((bytes[pos + 6] ?? 0) << 16) |
+        ((bytes[pos + 7] ?? 0) << 24)) >>>
+      0;
+    if (pos + 8 + size > bytes.length) break;
+    const data = bytes.subarray(pos + 8, pos + 8 + size);
+    pos += 8 + size + (size % 2); // chunk ímpar tem byte de padding
+    if (kind !== "EXIF" && kind !== "XMP ") continue;
+    texts.push(latin1(data));
+    for (const label of ["utf-16le", "utf-16be"] as const) {
+      try {
+        texts.push(new TextDecoder(label).decode(data));
+      } catch {
+        // rótulo não suportado: o latin1 já cobre o ASCII.
+      }
+    }
+  }
+  return texts;
+}
+
 /** Textos decodificados que a varredura sabe extrair sozinha. */
 export function decodedTextsOf(artifact: ArtifactInput): string[] {
   const texts = [...(artifact.decodedTexts ?? [])];
@@ -490,6 +603,10 @@ export function decodedTextsOf(artifact: ArtifactInput): string[] {
     texts.push(...decodeJpegMetadata(artifact.content));
   else if (name.endsWith(".png"))
     texts.push(...decodePngText(artifact.content));
+  else if (name.endsWith(".gif"))
+    texts.push(...decodeGifText(artifact.content));
+  else if (name.endsWith(".webp"))
+    texts.push(...decodeWebpText(artifact.content));
   return texts;
 }
 
