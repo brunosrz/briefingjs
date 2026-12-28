@@ -4066,8 +4066,14 @@ function emitTextFields(
       capturedLines >= 2 &&
       wordMatches.length >= capturedLines
     ) {
+      // Tracking que vai no .fig é o capturado × fontScale (campo
+      // letterSpacing abaixo): medir a linha com o tracking
+      // capturado e a fonte já encolhida subestima a largura —
+      // h2.contato-titulo tablet·en "cabia" por 0,07px no emissor
+      // e estourava 2px na métrica emitida que o auditor lê.
       const tracking =
-        px(node.styles["letter-spacing"], { fontSize: font.size }) ?? 0;
+        (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
+        metrics.fontScale;
       const widthOf = (value: string) =>
         estimateTextWidthPx(
           value,
