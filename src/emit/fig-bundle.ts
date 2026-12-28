@@ -3939,13 +3939,17 @@ function emitTextFields(
   // Linha capturada que a métrica estimada da fonte emitida não
   // comporta na largura da caixa (caption medida em fallback,
   // emitida em Inter; h1 com span colorido cuja quebra implícita
-  // não virou \n): rebalanceia as palavras nas linhas capturadas
-  // (altura ÷ line-height), senão o Figma inventa linha extra
-  // sobre o bloco seguinte. Trocar espaço↔\n preserva o
-  // comprimento e os offsets dos runs coloridos.
+  // não virou \n): rebalanceia as palavras nas linhas que a caixa
+  // comporta (altura ÷ line-height), senão o Figma inventa linha
+  // extra sobre o bloco seguinte. Quebra capturada além da altura
+  // (fallback mais largo no CI: h1 wide com 6 quebras numa caixa
+  // de 5 linhas, h2 en com 5 numa de 4) também rebalanceia: quem
+  // manda é a caixa, não a contagem de quebras. Trocar espaço↔\n
+  // preserva o comprimento e os offsets dos runs coloridos.
   if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
+    const capturedSegments = characters.split("\n").length;
     const capturedLines = Math.max(
-      characters.split("\n").length,
+      1,
       Math.round(metrics.size.height / lineHeightOf(node)),
     );
     const wordMatches = [...characters.matchAll(/\S+/g)];
@@ -3992,7 +3996,8 @@ function emitTextFields(
       const currentMax = Math.max(
         ...characters.split("\n").map((segment) => widthOf(segment)),
       );
-      if (currentMax > metrics.size.width * 1.02) {
+      const excessBreaks = capturedSegments > capturedLines;
+      if (currentMax > metrics.size.width * 1.02 || excessBreaks) {
         // Partição em exatamente capturedLines linhas minimizando
         // a linha mais larga estimada (DP sobre as palavras).
         type Partition = { maxWidth: number; breaks: number[] };
@@ -4025,7 +4030,19 @@ function emitTextFields(
           partitions = next;
         }
         const best = partitions[wordMatches.length];
-        if (best && best.maxWidth < currentMax) {
+        // Excesso de quebra só funde se a partição couber na
+        // largura estimada; estouro de largura aceita qualquer
+        // partição mais estreita que a capturada.
+        const fitsBox =
+          best !== null &&
+          best !== undefined &&
+          best.maxWidth <= metrics.size.width * 1.02;
+        if (
+          best &&
+          (fitsBox ||
+            (currentMax > metrics.size.width * 1.02 &&
+              best.maxWidth < currentMax))
+        ) {
           const breakWords = new Set(best.breaks);
           const chars = [...characters];
           wordMatches.forEach((match, index) => {

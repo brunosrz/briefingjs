@@ -180,6 +180,74 @@ describe("text runs", () => {
     expect(title.textAutoResize).toBe("HEIGHT");
   });
 
+  test("quebra capturada além da altura da caixa rebalanceia pras linhas da caixa", () => {
+    // CI (fonte fallback mais larga): captura traz 6 quebras pro
+    // h1 wide, mas a caixa comporta 5 linhas (431px ÷ 86px);
+    // emitir as 6 fazia o HEIGHT crescer sobre o bloco seguinte
+    // e o auditor fig-decodificado reprovar textOverflow.
+    const root = no("body", {
+      rect: { x: 0, y: 0, width: 1366, height: 768 },
+      children: [
+        no("h1", {
+          classes: ["revela", "visivel"],
+          rect: { x: 137, y: 175, width: 557, height: 431 },
+          styles: {
+            color: "rgb(24, 24, 27)",
+            "font-size": "83.326px",
+            "line-height": "86.2424px",
+            "letter-spacing": "-6.24945px",
+            "font-weight": "600",
+          },
+          children: [
+            no("span", {
+              text: "Transformo\nideias\ncomplexas\nem",
+              rect: { x: 137, y: 161, width: 508, height: 345 },
+              styles: {
+                color: "rgb(24, 24, 27)",
+                "font-size": "83.326px",
+                display: "inline",
+              },
+            }),
+            no("span", {
+              text: "software\nútil.",
+              rect: { x: 137, y: 420, width: 451, height: 172 },
+              styles: {
+                color: "rgb(0, 112, 243)",
+                "font-size": "83.326px",
+                display: "inline",
+              },
+            }),
+          ],
+        }),
+        no("h2", {
+          classes: ["contato-titulo"],
+          text: "Have an\ninteresting\nproblem\nto\nsolve?",
+          rect: { x: 17, y: 6566, width: 386, height: 158 },
+          styles: {
+            "font-size": "41.6px",
+            "line-height": "39.52px",
+            "letter-spacing": "-0.832px",
+            "font-weight": "700",
+          },
+        }),
+      ],
+    });
+    const texts = textNodes(bundleWith(root));
+    const title = texts.find((n) => n.name.includes("h1"));
+    const contact = texts.find((n) => n.name.includes("h2"));
+    // 5 linhas na caixa de 5, offsets dos runs preservados.
+    expect(title.textData.characters.split("\n")).toHaveLength(5);
+    expect(title.textData.characterStyleIDs).toHaveLength(
+      title.textData.characters.length,
+    );
+    expect(title.textData.characterStyleIDs.at(-1)).not.toBe(0);
+    // h2 en mobile do CI: 5 quebras numa caixa de 4 linhas
+    // (158px ÷ 39,52px) viram 4 que cabem na largura.
+    expect(contact.textData.characters).toBe(
+      "Have an\ninteresting\nproblem\nto solve?",
+    );
+  });
+
   test("gráfico reconhecido com raster não emite barras filhas fantasma", () => {
     const root = no("body", {
       rect: { x: 0, y: 0, width: 1366, height: 768 },
