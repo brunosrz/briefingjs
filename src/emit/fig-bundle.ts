@@ -2559,6 +2559,14 @@ function collectTextRuns(node: CaptureNode): TextRun[] | null {
   if (node.text?.trim()) runs.push({ text: node.text, node });
   const walk = (child: CaptureNode): boolean => {
     if (child.hidden) return true;
+    // <br> e quebra intencional (hard break de markdown na
+    // previa idem): run de quebra explicita. Sem ele o paragrafo
+    // nao fundia ou fundia com espaco e a quebra sumia na troca
+    // de idioma (revisao Akane, 2026-12-28).
+    if (child.tag === "br") {
+      runs.push({ text: "\n", node: child });
+      return true;
+    }
     if (!INLINE_RUN_TAGS.has(child.tag) || hasOwnBoxPaint(child)) return false;
     const display = child.styles.display;
     if (display && !/^(inline|inline-block|contents)$/.test(display))

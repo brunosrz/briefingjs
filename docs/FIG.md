@@ -315,6 +315,23 @@ descoberta. Correção na raiz, em três peças:
   dois idiomas, preservando quebra de linha. Regressões em
   `tests/unified-emission.test.mjs`; miolo e EN clicando
   seguem prova no Figma real.
+  Quebra de linha em valor locale é fato tipado da captura, em
+  todos os caminhos (revisão Akane, 2026-12-28): wrap de prosa
+  não viaja no valor (requebrava na caixa base e sobrepunha o
+  bloco seguinte); `preserveLineBreaks` (pre/code/textarea,
+  white-space pre*, monaco/xterm reconhecidos) mantém a quebra
+  na variável direta, na parte de combinada e é o único fato
+  que pode nascer variável de viewport — prosa com wrap não
+  nasce viewport. `<br>` intencional em prosa (hard break de
+  markdown na prévia idem) é run de quebra na emissão fiel e
+  fato `lineBreakBefore` no trecho seguinte: a combinada une
+  esse trecho com `\n`, não com espaço. Markdown: a fonte é
+  textarea (preserva), a prévia são blocos separados
+  (h1/p/li/blockquote; quebra semântica é fronteira de nó) e
+  hard break dentro do parágrafo cai no caminho do `<br>`. Os
+  12 valores com `\n` do arquivo de 2026-12-28 eram 6 variáveis
+  × 2 modes: monaco, textarea da fonte markdown, xterm e 3
+  viewports derivados do monaco.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

@@ -1489,6 +1489,8 @@ function mergePlanMechanics(
       name: string;
       values: { [mode: string]: string };
       baseNormalized: string;
+      preserveLineBreaks?: boolean;
+      lineBreakBefore?: boolean;
     }
     const localeVariables: LocaleVariable[] = [];
     const variableByBaseText = new Map<string, LocaleVariable | null>();
@@ -1532,6 +1534,8 @@ function mergePlanMechanics(
           name: variable.name,
           values: variable.values,
           baseNormalized: normalizeText(baseText),
+          ...(variable.preserveLineBreaks ? { preserveLineBreaks: true } : {}),
+          ...(variable.lineBreakBefore ? { lineBreakBefore: true } : {}),
         };
         // Mesmo texto base em varios lugares (nav e eyebrow
         // "Projetos", "Ver projeto" em cada card) so e ambiguo
@@ -1540,6 +1544,8 @@ function mergePlanMechanics(
         // descartar duplicado deixava nav/cards em pt no EN
         // (Figma real KbNb4xgfrVvgNtcBinNgl3).
         const sameValues = (other: LocaleVariable): boolean =>
+          other.preserveLineBreaks === entry.preserveLineBreaks &&
+          other.lineBreakBefore === entry.lineBreakBefore &&
           localeCollection.modes.every(
             (mode) =>
               normalizeText(other.values[mode] ?? "") ===
@@ -1686,23 +1692,31 @@ function mergePlanMechanics(
             modeID: localeModeGuids.get(mode) as Guid,
             variableData: {
               value: {
-                // Valor e conteudo, nao layout: quebra de linha do
+                // Valor e conteudo, nao layout: quebra de wrap do
                 // breakpoint vira espaco e spans unem com um espaco.
                 // Com \n o painel do Figma colava as palavras
                 // ("ideiascomplexas", prova H14lYtv1ZhHF86rrg0nA7C).
                 // Span de pontuacao (", sem redesenhar.") cola no
                 // anterior sem espaco, como no texto fiel fundido.
-                textValue: normalizeText(
-                  parts
-                    .map((part) =>
-                      typeof part === "string"
-                        ? part
-                        : normalizeVariableText(
-                            part.values[mode] ?? part.values[baseMode] ?? "",
-                          ),
-                    )
-                    .join(" "),
-                ),
+                // Excecoes sao fato tipado, nao heuristica: parte
+                // preserveLineBreaks (codigo) mantem as quebras
+                // internas e parte lineBreakBefore (<br>) entra
+                // precedida de \n (revisao Akane, 2026-12-28).
+                textValue: parts
+                  .map((part, partIndex) => {
+                    if (typeof part === "string")
+                      return partIndex === 0 ? part : ` ${part}`;
+                    const value = normalizeVariableText(
+                      part.values[mode] ?? part.values[baseMode] ?? "",
+                      part.preserveLineBreaks,
+                    );
+                    if (partIndex === 0) return value;
+                    return part.lineBreakBefore ? `\n${value}` : ` ${value}`;
+                  })
+                  .join("")
+                  .split("\n")
+                  .map((line) => normalizeText(line))
+                  .join("\n"),
               },
               dataType: "STRING",
               resolvedDataType: "STRING",
@@ -1728,6 +1742,11 @@ function mergePlanMechanics(
       const faithfulLines = characters.split("\n");
       if (faithfulLines.length < 2) return undefined;
       const candidates = localeVariables.filter((variable) => {
+        // Viewport e corte de editor/terminal: so variavel com
+        // fato tipado preserveLineBreaks. Prosa com wrap capturado
+        // tambem tem \n e nascia viewport preservando quebra de
+        // layout (revisao Akane, 2026-12-28).
+        if (!variable.preserveLineBreaks) return false;
         const baseValue = variable.values[baseMode] ?? "";
         if (!baseValue.includes("\n")) return false;
         const baseLines = baseValue.split("\n");

@@ -1267,6 +1267,90 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(code).toContain("line one\nline two");
   });
 
+  test("br intencional em prosa e codigo em combinada preservam quebra; viewport de prosa nao nasce", async () => {
+    // Revisao Akane 2026-12-28 sobre 2da914f: (1) <br> em prosa
+    // colapsava em silencio na combinada — quebra intencional e
+    // conteudo, fato tipado lineBreakBefore da captura; (2) parte
+    // de codigo dentro de combinada perdia a quebra porque o
+    // caminho combinada nao lia preserveLineBreaks; (3) viewport
+    // aceitava qualquer variavel com \n, inclusive prosa com wrap
+    // — so fato tipado preserveLineBreaks pode nascer viewport.
+    const bundle = bundleFixture();
+    for (const entry of bundle.screens) {
+      const main = entry.root.children[1];
+      const en = entry.language === "en";
+      const span = (text, y) =>
+        node("span", {
+          text,
+          rect: rect(32, y, 300, 20),
+          styles: { display: "inline", color: "rgb(250, 250, 250)" },
+        });
+      main.children.push(
+        node("p", {
+          rect: rect(32, 900, 400, 44),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+          children: [
+            span(en ? "first intentional" : "primeira intencional", 900),
+            node("br", { rect: rect(32, 920, 0, 20), children: [] }),
+            span(en ? "second intentional" : "segunda intencional", 922),
+          ],
+        }),
+        node("p", {
+          rect: rect(32, 960, 400, 44),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+          children: [
+            span(en ? "see the code" : "veja o codigo", 960),
+            node("code", {
+              text: en ? "alpha line\nbeta line" : "linha alfa\nlinha beta",
+              rect: rect(32, 982, 300, 40),
+              styles: {
+                display: "inline",
+                color: "rgb(250, 250, 250)",
+                "white-space": "pre-wrap",
+              },
+            }),
+          ],
+        }),
+        // Prosa multilinha traduzivel + texto fiel cortado por
+        // linha (prefixo): sem fato tipado, viewport nao nasce.
+        node("div", {
+          text: en
+            ? "prose viewport alpha long\nprose viewport beta long"
+            : "prosa viewport alfa longa\nprosa viewport beta longa",
+          rect: rect(32, 1040, 400, 44),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+        node("div", {
+          text: "prosa viewport alfa\nprosa viewport beta",
+          rect: rect(32, 1100, 400, 44),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+      );
+    }
+    const nodes = await unifiedFig(bundle);
+    const values = nodes
+      .filter((n) => n.type === "VARIABLE")
+      .flatMap((n) =>
+        (n.variableDataValues?.entries ?? []).map(
+          (entry) => entry.variableData?.value?.textValue,
+        ),
+      )
+      .filter((value) => typeof value === "string");
+    expect(values).toContain("primeira intencional\nsegunda intencional");
+    expect(values).toContain("first intentional\nsecond intentional");
+    expect(
+      values.some((value) => value.includes("linha alfa\nlinha beta")),
+    ).toBe(true);
+    const viewportNames = nodes
+      .filter(
+        (n) => n.type === "VARIABLE" && String(n.name).includes("viewport"),
+      )
+      .map((n) => n.name);
+    expect(viewportNames.some((name) => String(name).includes("div"))).toBe(
+      false,
+    );
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");

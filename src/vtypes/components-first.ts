@@ -31,6 +31,12 @@ export interface SiteString {
   // Figma requebra na caixa base e a linha extra sobrepoe o
   // bloco seguinte (painel Graph, Figma real 2026-12-28).
   preserveLineBreaks?: boolean;
+  // Quebra intencional antes deste trecho (<br> em prosa, hard
+  // break de markdown na previa): conteudo, nao wrap. Na
+  // combinada de spans fundidos o trecho entra precedido de \n;
+  // sem o fato, a combinada unia com espaco e a quebra sumia em
+  // silencio na troca de idioma (revisao Akane, 2026-12-28).
+  lineBreakBefore?: boolean;
 }
 
 export interface SiteVariant {
@@ -115,6 +121,7 @@ export interface PlanVariable {
   name: string;
   values: { [mode: string]: string };
   preserveLineBreaks?: boolean;
+  lineBreakBefore?: boolean;
 }
 
 export interface VariableCollection {

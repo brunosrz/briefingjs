@@ -73,6 +73,7 @@ function localeCollection(site: SiteInput): VariableCollection {
       name: entry.key,
       values: { ...entry.values },
       ...(entry.preserveLineBreaks ? { preserveLineBreaks: true } : {}),
+      ...(entry.lineBreakBefore ? { lineBreakBefore: true } : {}),
     })),
   };
 }
@@ -880,6 +881,7 @@ function bundleStrings(
     here: string,
     collectKeys: boolean,
     inheritedLineBreaks = false,
+    lineBreakBefore = false,
   ): void => {
     // Quebra e conteudo em codigo/terminal/pre (white-space pre*,
     // editor reconhecido): fica no valor. Em prosa a quebra
@@ -887,7 +889,13 @@ function bundleStrings(
     // valor requebrava na caixa base e a linha extra sobrepunha
     // o bloco seguinte (Graph inside/languages, Figma real
     // 2026-12-28). Quem decide e o fato tipado da captura,
-    // herdado do ancestral editor/terminal.
+    // herdado do ancestral editor/terminal. Markdown: a fonte e
+    // textarea (preserva), a previa sao blocos separados
+    // (h1/p/li/blockquote, quebra semantica e fronteira de no) e
+    // hard break dentro do paragrafo vira <br> — lineBreakBefore
+    // no trecho seguinte, nao colapso silencioso. Os 12 valores
+    // com \n do fig de 2026-12-28 eram monaco, textarea da fonte
+    // markdown, xterm e 3 viewports derivados do monaco.
     const recognized = node.attributes?.["data-briefingjs-reconhecido"];
     const preserveLineBreaks =
       inheritedLineBreaks ||
@@ -923,7 +931,14 @@ function bundleStrings(
         }
       }
       if (!differs || Object.keys(values).length !== locales.length) continue;
-      const signature = locales.map((locale) => values[locale]).join("\0");
+      // Fatos de quebra fazem parte da identidade: mesmo texto
+      // com e sem <br> antes sao strings distintas, senao a
+      // deduplicacao fundia e a quebra sumia.
+      const signature = [
+        preserveLineBreaks && source.suffix === "" ? "pre" : "",
+        lineBreakBefore && source.suffix === "" ? "br" : "",
+        ...locales.map((locale) => values[locale]),
+      ].join("\0");
       const isDuplicate = seenValues.has(signature);
       if (!isDuplicate) {
         seenValues.add(signature);
@@ -939,6 +954,9 @@ function bundleStrings(
           ...(preserveLineBreaks && source.suffix === ""
             ? { preserveLineBreaks: true }
             : {}),
+          ...(lineBreakBefore && source.suffix === ""
+            ? { lineBreakBefore: true }
+            : {}),
         });
         if (collectKeys && source.suffix === "") {
           const queue = keysByPath.get(here) ?? [];
@@ -950,8 +968,11 @@ function bundleStrings(
         // precisa da chave na fila, apontando pra existente.
         const existing = strings.find(
           (entry) =>
-            locales.map((locale) => entry.values[locale]).join("\0") ===
-            signature,
+            [
+              entry.preserveLineBreaks ? "pre" : "",
+              entry.lineBreakBefore ? "br" : "",
+              ...locales.map((locale) => entry.values[locale]),
+            ].join("\0") === signature,
         );
         if (existing) {
           const queue = keysByPath.get(here) ?? [];
@@ -960,11 +981,19 @@ function bundleStrings(
         }
       }
     }
+    // <br> entre trechos: o proximo trecho carrega o fato
+    // lineBreakBefore. O primeiro filho herda o fato do pai
+    // (br antes do elemento que contem o texto).
+    let pendingBreak = lineBreakBefore && !node.text?.trim();
     node.children.forEach((child, index) => {
       const childPeers = new Map<string, CaptureNode>();
       for (const [locale, peer] of peerNodes) {
         const peerChild = peer.children[index];
         if (peerChild !== undefined) childPeers.set(locale, peerChild);
+      }
+      if (child.tag === "br") {
+        pendingBreak = true;
+        return;
       }
       walk(
         child,
@@ -972,7 +1001,9 @@ function bundleStrings(
         `${here}/${layerNameOf(child)}[${index}]`,
         collectKeys,
         preserveLineBreaks,
+        pendingBreak,
       );
+      pendingBreak = false;
     });
   };
   walk(
