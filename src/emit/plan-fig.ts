@@ -1558,9 +1558,10 @@ function mergePlanMechanics(
               let ancestorGuid = (panel.parentIndex as NodeRecord | undefined)
                 ?.guid as Guid | undefined;
               while (ancestorGuid) {
+                const currentGuid = ancestorGuid;
                 const ancestor = nodes.find(
                   (entry) =>
-                    guidKeyOf(entry.guid as Guid) === guidKeyOf(ancestorGuid),
+                    guidKeyOf(entry.guid as Guid) === guidKeyOf(currentGuid),
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
