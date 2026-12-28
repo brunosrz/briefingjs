@@ -99,6 +99,7 @@ export interface FigNodeChange {
   fillPaints?: FigPaint[];
   strokePaints?: FigPaint[];
   effects?: FigEffect[];
+  dashPattern?: number[];
   fontName?: FigFontName;
   textData?: FigRecord;
   symbolData?: FigRecord;

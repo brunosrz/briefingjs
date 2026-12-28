@@ -949,6 +949,8 @@ export const CSS_PROPERTIES = [
   "stroke-width",
   "stroke-linecap",
   "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
   "transition-property",
   "transition-duration",
   "transition-timing-function",

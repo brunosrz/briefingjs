@@ -423,6 +423,8 @@ interface ExpectedNode {
   recognized: string | null;
   /** Effect types the captured styles promise (shadow/blur). */
   effectTypes: string[];
+  /** Dash pattern the captured styles promise (empty = solid). */
+  dashPattern: number[];
   /** CSS position (sticky/fixed gates), when captured. */
   position?: string | null;
   /** input type (range gate), when captured. */
@@ -751,6 +753,42 @@ function childTransform(
   };
 }
 
+// Tracejado que o estilo capturado promete, na mesma regra do
+// emissor (dashPatternOf): stroke-dasharray do SVG ou border
+// dashed/dotted. O gate compara presença/tamanho/proporção —
+// o valor absoluto escala com o viewBox na emissão.
+function expectedDashPattern(
+  styles: JsonObject | null,
+  attributes: unknown,
+): number[] {
+  const raw =
+    (styles ? str(styles["stroke-dasharray"]) : null) ??
+    (isObj(attributes) ? str(attributes["stroke-dasharray"]) : null);
+  if (raw && raw.trim().toLowerCase() !== "none" && !raw.includes("%")) {
+    const values = raw
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((part) => Number.parseFloat(part));
+    if (
+      values.length > 0 &&
+      values.every((value) => Number.isFinite(value) && value >= 0) &&
+      values.some((value) => value > 0)
+    )
+      return values.length % 2 === 1 ? [...values, ...values] : values;
+  }
+  const borderStyle = styles
+    ? str(styles["border-style"])?.trim().toLowerCase()
+    : null;
+  const borderWidth = styles
+    ? Number.parseFloat(str(styles["border-width"]) ?? "")
+    : Number.NaN;
+  if (borderWidth > 0 && borderStyle === "dashed")
+    return [borderWidth * 3, borderWidth * 2];
+  if (borderWidth > 0 && borderStyle === "dotted")
+    return [0.01, borderWidth * 2];
+  return [];
+}
+
 // Tipos de effect que o estilo capturado promete, na mesma regra
 // do emissor (figEffectsOf): sombra por item do box-shadow
 // (inset = INNER), blur de backdrop/filter. O gate compara o
@@ -897,6 +935,7 @@ function expectedFromTree(
     inputType,
     recognized,
     effectTypes: expectedEffectTypes(styles),
+    dashPattern: expectedDashPattern(styles, no.attributes),
   };
 }
 
@@ -1067,6 +1106,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         paintZ: 0,
         recognized: null,
         effectTypes: [],
+        dashPattern: [],
       });
     }
   } else if (entities.length) {
@@ -1134,6 +1174,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         paintZ: 0,
         recognized: null,
         effectTypes: [],
+        dashPattern: [],
       });
     }
   }
@@ -1182,6 +1223,9 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         recognized: null,
         // Raiz do modelo vira o SYMBOL: effects dela moram nele.
         effectTypes: model ? expectedEffectTypes(stylesOf(model)) : [],
+        dashPattern: model
+          ? expectedDashPattern(stylesOf(model), model.attributes)
+          : [],
       });
     }
   } else {
@@ -1222,6 +1266,9 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         recognized: null,
         // Raiz do modelo vira o SYMBOL: effects dela moram nele.
         effectTypes: model ? expectedEffectTypes(stylesOf(model)) : [],
+        dashPattern: model
+          ? expectedDashPattern(stylesOf(model), model.attributes)
+          : [],
       });
     }
   }
@@ -1431,6 +1478,34 @@ export function buildFigNodeMap(
           promised.join(",") || "(nenhum)",
           emitted.join(",") || "(nenhum)",
           `effects do .fig divergem do estilo capturado em ${exp.figName}: sombra/blur some ou sobra no Figma`,
+        );
+    }
+
+    // Dash: tracejado capturado tem que existir no .fig (aresta
+    // do grafo sólida é divergência, não detalhe). INSTANCE
+    // herda do símbolo, como nos effects.
+    if (fig.type !== "INSTANCE") {
+      const emitted = (
+        Array.isArray(fig.raw.dashPattern) ? fig.raw.dashPattern : []
+      ).filter((value): value is number => typeof value === "number");
+      const promised = exp.dashPattern;
+      const ratio = (pattern: number[]): number =>
+        pattern.length >= 2 && (pattern[1] as number) > 0
+          ? (pattern[0] as number) / (pattern[1] as number)
+          : 0;
+      const matches =
+        emitted.length === promised.length &&
+        (promised.length === 0 ||
+          Math.abs(ratio(emitted) - ratio(promised)) <=
+            Math.max(0.05, ratio(promised) * 0.05));
+      if (!matches)
+        divergencia(
+          exp,
+          fig,
+          "fig.dash",
+          promised.join(",") || "(sólido)",
+          emitted.map((value) => value.toFixed(2)).join(",") || "(sólido)",
+          `dashPattern do .fig diverge do estilo capturado em ${exp.figName}: tracejado some ou sobra no Figma`,
         );
     }
     // Icon glyph: a visible SVG shape must be a VECTOR with real

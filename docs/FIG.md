@@ -181,6 +181,13 @@ interna, não importação fiel no Figma.
 
 ## Limitações honestas
 
+- Tracejado (`stroke-dasharray` das arestas do grafo, border
+  dashed/dotted) vira `dashPattern` no nó e, no stroke-only
+  que vira `fillGeometry`, a linha central é recortada nos
+  intervalos do padrão antes de expandir o contorno; gate
+  `fig.dash` no auditor reprova tracejado que some. Provado
+  por teste sintético e mutação; reimportação no Figma real
+  desta emissão segue pendente (login/equipe Vectora).
 - Sem captura de navegador, tamanho/posição dos nós são estimados
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
 - Instância carrega override de texto e de imagem alinhado por

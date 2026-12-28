@@ -687,6 +687,8 @@ const KEPT_ATTRIBUTES = new Set([
   "fill-rule",
   "stroke-linecap",
   "stroke-linejoin",
+  "stroke-dasharray",
+  "stroke-dashoffset",
   "d",
   "cx",
   "cy",
@@ -736,6 +738,8 @@ const PRESENTATION_ATTRIBUTES: {
   { name: "fill", toStyleValue: (value) => value },
   { name: "stroke", toStyleValue: (value) => value },
   { name: "stroke-width", toStyleValue: (value) => value },
+  { name: "stroke-dasharray", toStyleValue: (value) => value },
+  { name: "stroke-dashoffset", toStyleValue: (value) => value },
   { name: "opacity", toStyleValue: (value) => value },
   {
     name: "width",
