@@ -204,6 +204,18 @@ interna, não importação fiel no Figma.
   `fig.dash` no auditor reprova tracejado que some. Provado
   por teste sintético e mutação; reimportação no Figma real
   desta emissão segue pendente (login/equipe Vectora).
+- Borda de um lado só ou diferente por lado (`border-bottom` do
+  header, `border-top` do footer, aba ativa) vira faixa VECTOR
+  sintética `border-<lado>` encostada na borda da caixa, sem
+  stroke nos 4 lados; uniforme segue stroke do frame. Gate
+  `fig.border` no auditor confere lados prometidos × emitidos;
+  caixa colapsada 0×0 (painel inativo oculto) não promete faixa
+  de comprimento zero — o símbolo mantém o tamanho real.
+  Dashed/dotted segmenta a faixa; double/groove/ridge/inset/
+  outset saem sólidos e canto entre lados de cores diferentes
+  não tem miter diagonal. Provado por teste sintético e mutação;
+  reimportação no Figma real desta emissão segue pendente
+  (login/equipe Vectora).
 - Sem captura de navegador, tamanho/posição dos nós são estimados
   pelo conteúdo; com retângulos reais (CDP) ficam exatos.
 - Instância carrega override de texto e de imagem alinhado por

@@ -2036,15 +2036,80 @@ function marginsOf(node: CaptureNode, base: number): Margins {
   };
 }
 
+// Borda por lado: o computed style entrega border-width/style/
+// color como lista topo/direita/baixo/esquerda ("0px 0px 1px" /
+// "none none solid" pro border-bottom do header) e a cascata sem
+// navegador entrega os longhands border-<lado>-*. Ler só o
+// primeiro token fazia border-bottom sumir e border-top virar
+// borda nos 4 lados. Longhand do lado vence a lista genérica.
+export interface BorderSide {
+  side: Side;
+  width: number;
+  style: string;
+  colorRaw: string | undefined;
+}
+
+export function borderSidesOf(styles: Record<string, string>): BorderSide[] {
+  const widths = expandShorthand(splitSpaces(styles["border-width"] ?? ""));
+  const borderStyles = expandShorthand(
+    splitSpaces(styles["border-style"] ?? ""),
+  );
+  const colors = expandShorthand(splitSpaces(styles["border-color"] ?? ""));
+  const keywordWidth = (value: string | undefined): number | null =>
+    value === "thin"
+      ? 1
+      : value === "medium"
+        ? 3
+        : value === "thick"
+          ? 5
+          : px(value);
+  return SIDES.flatMap((side, index) => {
+    const width =
+      keywordWidth(styles[`border-${side}-width`] ?? widths[index]) ?? 0;
+    const style = (styles[`border-${side}-style`] ?? borderStyles[index] ?? "")
+      .trim()
+      .toLowerCase();
+    if (width <= 0 || !style || style === "none" || style === "hidden")
+      return [];
+    return [
+      {
+        side,
+        width,
+        style,
+        colorRaw: styles[`border-${side}-color`] ?? colors[index],
+      },
+    ];
+  });
+}
+
+// Uniforme = 4 lados visíveis com mesma largura/estilo/cor: aí o
+// stroke do frame representa. Qualquer outro caso (um lado só,
+// cores/larguras diferentes) vira faixa sintética por lado.
+function uniformBorder(sides: BorderSide[]): BorderSide | null {
+  if (sides.length !== 4) return null;
+  const [first] = sides;
+  if (!first) return null;
+  const same = sides.every(
+    (side) =>
+      side.width === first.width &&
+      side.style === first.style &&
+      (side.colorRaw ?? "").trim().toLowerCase() ===
+        (first.colorRaw ?? "").trim().toLowerCase(),
+  );
+  return same ? first : null;
+}
+
 function borderTotals(node: CaptureNode): {
   horizontal: number;
   vertical: number;
 } {
-  const style = node.styles["border-style"];
-  if (style === "none" || style === "hidden")
-    return { horizontal: 0, vertical: 0 };
-  const width = px(node.styles["border-width"]) ?? 0;
-  return { horizontal: width * 2, vertical: width * 2 };
+  const sides = borderSidesOf(node.styles);
+  const widthOf = (side: Side): number =>
+    sides.find((entry) => entry.side === side)?.width ?? 0;
+  return {
+    horizontal: widthOf("left") + widthOf("right"),
+    vertical: widthOf("top") + widthOf("bottom"),
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -2100,8 +2165,7 @@ function hasOwnBoxPaint(node: CaptureNode): boolean {
     background !== "rgba(0, 0, 0, 0)"
   )
     return true;
-  const borderWidth = Number.parseFloat(node.styles["border-width"] ?? "0");
-  return borderWidth > 0 && node.styles["border-style"] !== "none";
+  return borderSidesOf(node.styles).length > 0;
 }
 
 function collectTextRuns(node: CaptureNode): TextRun[] | null {
@@ -4227,6 +4291,13 @@ interface ResolvedPaints {
   borderColor: Rgba | null;
   borderRef: VariableRef | null;
   borderWidth: number;
+  /** Lados não-uniformes: faixas sintéticas border-<lado>. */
+  borderSides: ResolvedBorderSide[];
+}
+
+interface ResolvedBorderSide extends BorderSide {
+  color: Rgba;
+  ref: VariableRef | null;
 }
 
 // Paints ligados às variáveis do theme (colorVar): var(--x)
@@ -4302,17 +4373,37 @@ function resolvePaints(
       src: node.image?.src ?? "",
     });
 
-  // Borda HTML: estilo diferente de none/hidden E largura > 0
-  // (border-color computado sem borda é só currentColor repetido).
+  // Borda HTML por lado (borderSidesOf): uniforme nos 4 lados
+  // vira stroke do frame; parcial ou diferente vira faixa
+  // sintética por lado, sem stroke inventado nos lados sem borda.
   // Stroke SVG: stroke diferente de none E stroke-width > 0.
-  const borderStyle = node.styles["border-style"]?.trim().toLowerCase();
-  const htmlBorderWidth = px(node.styles["border-width"]) ?? 0;
-  const hasHtmlBorder =
-    !isSvgShape &&
-    htmlBorderWidth > 0 &&
-    borderStyle !== "none" &&
-    borderStyle !== "hidden" &&
-    borderStyle !== undefined;
+  const sides = isSvgShape ? [] : borderSidesOf(node.styles);
+  const uniform = uniformBorder(sides);
+  const resolveSideColor = (
+    raw: string | undefined,
+  ): { color: Rgba | null; ref: VariableRef | null } => {
+    const color = visibleOnly(
+      isCurrentColor(raw) ? currentColor : styleColor(ctx, raw),
+    );
+    return {
+      color,
+      ref: isCurrentColor(raw)
+        ? currentRef
+        : variableForPaint(
+            ctx,
+            raw,
+            color,
+            "border",
+            constant("border-color") || constant("stroke"),
+          ),
+    };
+  };
+  const borderSides: ResolvedBorderSide[] = uniform
+    ? []
+    : sides.flatMap((side) => {
+        const { color, ref } = resolveSideColor(side.colorRaw);
+        return color ? [{ ...side, color, ref }] : [];
+      });
   const strokeRaw = node.styles.stroke;
   const strokeWidth = px(node.styles["stroke-width"]) ?? 0;
   const hasSvgStroke =
@@ -4320,28 +4411,19 @@ function resolvePaints(
     strokeWidth > 0 &&
     strokeRaw?.trim().toLowerCase() !== "none" &&
     strokeRaw !== undefined;
-  const borderRaw = hasHtmlBorder
-    ? node.styles["border-color"]
+  const borderRaw = uniform
+    ? uniform.colorRaw
     : hasSvgStroke
       ? strokeRaw
       : undefined;
-  const borderColor = visibleOnly(
-    isCurrentColor(borderRaw) ? currentColor : styleColor(ctx, borderRaw),
-  );
-  const borderRef = isCurrentColor(borderRaw)
-    ? currentRef
-    : variableForPaint(
-        ctx,
-        borderRaw,
-        borderColor,
-        "border",
-        constant("border-color") || constant("stroke"),
-      );
+  const { color: borderColor, ref: borderRef } = resolveSideColor(borderRaw);
   // stroke-width de SVG está em unidades do viewBox: escala junto
   // com a geometria.
-  const borderWidth = hasHtmlBorder
-    ? htmlBorderWidth
-    : strokeWidth * svgScale(ctx, node, size);
+  const borderWidth = uniform
+    ? uniform.width
+    : hasSvgStroke
+      ? strokeWidth * svgScale(ctx, node, size)
+      : 0;
   return {
     isSvgShape,
     currentColor,
@@ -4356,6 +4438,7 @@ function resolvePaints(
     borderColor,
     borderRef,
     borderWidth,
+    borderSides,
   };
 }
 
@@ -4971,6 +5054,90 @@ function emitBackgroundPattern(
   ctx.nodes.push(fields);
 }
 
+// Borda não-uniforme como faixa VECTOR sintética por lado
+// (border-top/right/bottom/left) encostada na borda da caixa:
+// o schema emitido não tem strokeWeight por lado, e o stroke do
+// frame pintava os 4 lados (ou nenhum, lendo o 1º token da lista
+// computada). Topo/baixo ocupam a largura inteira; esquerda/
+// direita descontam topo/baixo pra canto não pintar duas vezes.
+// Dashed/dotted segmenta a faixa na mesma proporção do
+// dashPatternOf (3w/2w, ponto w/2w); double/groove/ridge/inset/
+// outset saem sólidos (limitação em docs/FIG.md).
+function emitBorderSides(
+  ctx: EmitContext,
+  node: CaptureNode,
+  parent: FigGuidParts,
+  size: Size,
+  sides: ResolvedBorderSide[],
+  startIndex: number,
+): void {
+  const widthOf = (side: Side): number =>
+    sides.find((entry) => entry.side === side)?.width ?? 0;
+  sides.forEach((side, offset) => {
+    const horizontal = side.side === "top" || side.side === "bottom";
+    const length = horizontal
+      ? size.width
+      : Math.max(0, size.height - widthOf("top") - widthOf("bottom"));
+    if (length <= 0) return;
+    const stripWidth = horizontal ? length : side.width;
+    const stripHeight = horizontal ? side.width : length;
+    const x = side.side === "right" ? size.width - side.width : 0;
+    const y =
+      side.side === "bottom"
+        ? size.height - side.width
+        : side.side === "top"
+          ? 0
+          : widthOf("top");
+    const fields = commonFields(
+      ctx,
+      parent,
+      startIndex + offset,
+      "VECTOR",
+      `border-${side.side}`,
+      { width: stripWidth, height: stripHeight },
+      x,
+      y,
+      !node.hidden,
+    );
+    fields.fillPaints = [solidPaint(side.color, side.ref)];
+    fields.strokePaints = [];
+    // Segmentos do tracejado ao longo da faixa.
+    const dash =
+      side.style === "dashed"
+        ? { on: side.width * 3, off: side.width * 2 }
+        : side.style === "dotted"
+          ? { on: side.width, off: side.width * 2 }
+          : null;
+    const segments: { start: number; length: number }[] = [];
+    if (dash) {
+      for (let at = 0; at < length; at += dash.on + dash.off)
+        segments.push({ start: at, length: Math.min(dash.on, length - at) });
+    } else segments.push({ start: 0, length });
+    fields.fillGeometry = [
+      {
+        windingRule: "NONZERO",
+        commandsBlob: registerBlob(
+          ctx,
+          commandsBlob(
+            segments.flatMap((segment) =>
+              roundedRectCommands(
+                horizontal ? segment.start : 0,
+                horizontal ? 0 : segment.start,
+                horizontal ? segment.length : side.width,
+                horizontal ? side.width : segment.length,
+                side.style === "dotted" ? side.width / 2 : 0,
+              ),
+            ),
+            1,
+          ),
+        ),
+        styleID: 0,
+      },
+    ];
+    ctx.nodes.push(fields);
+  });
+}
+
 function emitNode(
   ctx: EmitContext,
   node: CaptureNode,
@@ -5136,11 +5303,23 @@ function emitNode(
   ctx.nodes.push(fields);
   const ownGuid = fields.guid as FigGuidParts;
   emitRangeParts(ctx, node, ownGuid, size);
-  // Grade de pontinhos atrás dos filhos reais: ocupa o índice 0
-  // e desloca a ordem de pintura dos irmãos em um.
+  // Sintéticos atrás dos filhos reais: grade de pontinhos no
+  // índice 0, faixas de borda em seguida; deslocam a ordem de
+  // pintura dos irmãos.
   const patternOffset = paints.pattern && !isText ? 1 : 0;
   if (patternOffset && paints.pattern)
     emitBackgroundPattern(ctx, node, ownGuid, size, paints.pattern);
+  const borderOffset = isText ? 0 : paints.borderSides.length;
+  if (borderOffset)
+    emitBorderSides(
+      ctx,
+      node,
+      ownGuid,
+      size,
+      paints.borderSides,
+      patternOffset,
+    );
+  const syntheticOffset = patternOffset + borderOffset;
 
   if (!isText) {
     const previousSvgScale = ctx.currentSvgScale;
@@ -5158,7 +5337,7 @@ function emitNode(
       }))
       .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
       .forEach((entry, order) => {
-        paintIndex.set(entry.childIndex, order + patternOffset);
+        paintIndex.set(entry.childIndex, order + syntheticOffset);
       });
     box.children.forEach((child, childIndex) => {
       ctx.currentPath = parentPath
@@ -5332,7 +5511,13 @@ function wrapTextNode(
       horizontalCenter);
   if (
     !isText ||
-    !(paints.background || paints.gradient || paints.pattern || textInset)
+    !(
+      paints.background ||
+      paints.gradient ||
+      paints.pattern ||
+      paints.borderSides.length ||
+      textInset
+    )
   )
     return false;
 
@@ -5395,8 +5580,11 @@ function wrapTextNode(
       : 0);
   fields.parentIndex = {
     guid: backgroundFields.guid as FigGuidParts,
-    // Grade de pontinhos ocupa o índice 0 do wrapper, texto depois.
-    position: siblingPosition(paints.pattern ? 1 : 0),
+    // Grade de pontinhos e faixas de borda ocupam os primeiros
+    // índices do wrapper, texto depois.
+    position: siblingPosition(
+      (paints.pattern ? 1 : 0) + paints.borderSides.length,
+    ),
   };
   fields.transform = {
     m00: 1,
@@ -5438,6 +5626,15 @@ function wrapTextNode(
       backgroundFields.guid as FigGuidParts,
       size,
       paints.pattern,
+    );
+  if (paints.borderSides.length)
+    emitBorderSides(
+      ctx,
+      node,
+      backgroundFields.guid as FigGuidParts,
+      size,
+      paints.borderSides,
+      paints.pattern ? 1 : 0,
     );
   ctx.nodes.push(fields);
   return true;
