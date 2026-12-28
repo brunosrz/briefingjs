@@ -171,7 +171,15 @@ function easingFunctionOf(easing: string | undefined): number[] {
 // do Figma colava as palavras ("ideiascomplexas", prova real
 // H14lYtv1ZhHF86rrg0nA7C, 2026-12-28).
 function normalizeVariableText(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
+  // Quebra de linha e conteudo em texto interno (codigo do
+  // editor, saida do terminal): colapsar tudo numa linha so
+  // destruia o miolo ao trocar de idioma. Espaco dentro da
+  // linha colapsa; a linha fica.
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .join("\n")
+    .trim();
 }
 
 /**
@@ -1461,7 +1469,11 @@ function mergePlanMechanics(
     // cada idioma. Ambiguo (mesmo texto, traducoes diferentes, ou
     // duas segmentacoes) nao liga: limitacao nomeada, sem chute.
     const normalizeText = (text: string): string =>
-      text.replace(/\s+/g, " ").trim();
+      text
+        .replace(/\s+/g, " ")
+        .replace(/\s+([,.;:!?%)\]])/g, "$1")
+        .replace(/([([])\s+/g, "$1")
+        .trim();
     interface LocaleVariable {
       guid: Guid;
       name: string;
@@ -1553,6 +1565,18 @@ function mergePlanMechanics(
         seen.add(key);
         found.push(parts);
       };
+      // Consome um span do inicio: separado por espaco ou colado
+      // na pontuacao do span seguinte (", sem redesenhar.").
+      const consume = (rest: string, base: string): string | null => {
+        if (rest === base) return "";
+        if (rest.startsWith(`${base} `)) return rest.slice(base.length + 1);
+        if (
+          rest.startsWith(base) &&
+          /^[,.;:!?%)\]]/.test(rest.slice(base.length))
+        )
+          return rest.slice(base.length);
+        return null;
+      };
       const walk = (
         rest: string,
         acc: LocaleVariable[],
@@ -1566,9 +1590,8 @@ function mergePlanMechanics(
         for (const variable of localeVariables) {
           const base = variable.baseNormalized;
           if (!base) continue;
-          if (rest === base) walk("", [...acc, variable], minParts);
-          else if (rest.startsWith(`${base} `))
-            walk(rest.slice(base.length + 1), [...acc, variable], minParts);
+          const tail = consume(rest, base);
+          if (tail !== null) walk(tail, [...acc, variable], minParts);
         }
       };
       walk(normalized, [], 2);
@@ -1590,9 +1613,8 @@ function mergePlanMechanics(
           for (const variable of localeVariables) {
             const base = variable.baseNormalized;
             if (!base) continue;
-            if (tail === base) walkInner("", [...acc, variable]);
-            else if (tail.startsWith(`${base} `))
-              walkInner(tail.slice(base.length + 1), [...acc, variable]);
+            const rest = consume(tail, base);
+            if (rest !== null) walkInner(rest, [...acc, variable]);
           }
         };
         walkInner(rest, []);
@@ -1608,9 +1630,8 @@ function mergePlanMechanics(
           for (const variable of localeVariables) {
             const base = variable.baseNormalized;
             if (!base) continue;
-            if (tail === base) walkHead("", [...acc, variable]);
-            else if (tail.startsWith(`${base} `))
-              walkHead(tail.slice(base.length + 1), [...acc, variable]);
+            const rest = consume(tail, base);
+            if (rest !== null) walkHead(rest, [...acc, variable]);
           }
         };
         walkHead(head, []);
@@ -1658,15 +1679,19 @@ function mergePlanMechanics(
                 // breakpoint vira espaco e spans unem com um espaco.
                 // Com \n o painel do Figma colava as palavras
                 // ("ideiascomplexas", prova H14lYtv1ZhHF86rrg0nA7C).
-                textValue: parts
-                  .map((part) =>
-                    typeof part === "string"
-                      ? part
-                      : normalizeVariableText(
-                          part.values[mode] ?? part.values[baseMode] ?? "",
-                        ),
-                  )
-                  .join(" "),
+                // Span de pontuacao (", sem redesenhar.") cola no
+                // anterior sem espaco, como no texto fiel fundido.
+                textValue: normalizeText(
+                  parts
+                    .map((part) =>
+                      typeof part === "string"
+                        ? part
+                        : normalizeVariableText(
+                            part.values[mode] ?? part.values[baseMode] ?? "",
+                          ),
+                    )
+                    .join(" "),
+                ),
               },
               dataType: "STRING",
               resolvedDataType: "STRING",
@@ -1675,6 +1700,78 @@ function mergePlanMechanics(
         },
       });
       combinedByKey.set(key, variableGuid);
+      return variableGuid;
+    };
+    // Viewport de editor/terminal reconhecido emite so as linhas
+    // que cabem, cortadas na largura: o texto fiel e prefixo por
+    // linha do modelo capturado, nunca igual a ele. Variavel do
+    // viewport nasce desse prefixo, com o mesmo corte de linhas
+    // e caracteres aplicado ao valor dos outros idiomas (linhas
+    // do codigo correspondem 1:1 entre idiomas). Candidato unico
+    // ou nada: ambiguo segue literal.
+    const viewportByText = new Map<string, Guid>();
+    let viewportCount = 0;
+    const viewportVariable = (characters: string): Guid | undefined => {
+      const cached = viewportByText.get(characters);
+      if (cached) return cached;
+      const faithfulLines = characters.split("\n");
+      if (faithfulLines.length < 2) return undefined;
+      const candidates = localeVariables.filter((variable) => {
+        const baseValue = variable.values[baseMode] ?? "";
+        if (!baseValue.includes("\n")) return false;
+        const baseLines = baseValue.split("\n");
+        if (baseLines.length < faithfulLines.length) return false;
+        return faithfulLines.every((line, index) =>
+          (baseLines[index] ?? "").startsWith(line),
+        );
+      });
+      if (candidates.length !== 1) return undefined;
+      const source = candidates[0] as LocaleVariable;
+      const variableGuid = alloc();
+      viewportCount++;
+      nodes.push({
+        guid: variableGuid,
+        phase: "CREATED",
+        parentIndex: {
+          guid: internal.guid as Guid,
+          position: position(
+            20001 + localeCollection.variables.length + viewportCount,
+          ),
+        },
+        type: "VARIABLE",
+        name: figVariableName(`${source.name}-viewport-${viewportCount}`),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
+        sortPosition: position(
+          localeCollection.variables.length + combinedCount + viewportCount,
+        ),
+        variableSetID: { guid: localeSetGuid as Guid },
+        variableResolvedType: "STRING",
+        variableDataValues: {
+          entries: localeCollection.modes.map((mode) => {
+            const value = source.values[mode] ?? source.values[baseMode] ?? "";
+            const lines = value.split("\n");
+            const cut =
+              mode === baseMode
+                ? characters
+                : faithfulLines
+                    .map((line, index) =>
+                      (lines[index] ?? "").slice(0, line.length),
+                    )
+                    .join("\n");
+            return {
+              modeID: localeModeGuids.get(mode) as Guid,
+              variableData: {
+                value: { textValue: cut },
+                dataType: "STRING",
+                resolvedDataType: "STRING",
+              },
+            };
+          }),
+        },
+      });
+      viewportByText.set(characters, variableGuid);
       return variableGuid;
     };
     let bound = 0;
@@ -1694,6 +1791,7 @@ function mergePlanMechanics(
           boundCombined++;
         }
       }
+      if (!variableGuid) variableGuid = viewportVariable(characters);
       if (!variableGuid) continue;
       node.parameterConsumptionMap = {
         entries: [

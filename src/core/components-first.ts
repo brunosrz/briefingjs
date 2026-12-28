@@ -822,8 +822,14 @@ function bundleAnimations(
 }
 
 // Texto que muda entre idiomas na mesma posicao da arvore (mesmo
-// breakpoint/tema, sem estado) e string traduzivel: vira variavel da
-// colecao locale. Texto igual nos idiomas e literal invariante.
+// breakpoint/tema) e string traduzivel: vira variavel da colecao
+// locale. Texto igual nos idiomas e literal invariante. Alem da
+// tela base, cada estado capturado nos dois idiomas entra pareado:
+// texto interno de painel preguicoso (terminal/grafo/jogo) so
+// inicializa — e so traduz — na tela de estado da aba; derivar so
+// da base deixava o miolo em pt no EN. Atributo que vira texto
+// fiel (aria-label do grafo/canvas, placeholder da busca) tambem
+// e string: o handler emite esse rotulo como TEXT selecionavel.
 interface BundleStrings {
   strings: SiteString[];
   // Chaves por caminho de camada, na ordem da caminhada: o no do
@@ -862,6 +868,7 @@ function bundleStrings(
   const strings: SiteString[] = [];
   const keysByPath = new Map<string, string[]>();
   const usedKeys = new Map<string, number>();
+  const seenValues = new Set<string>();
   // Identidade do no e o caminho indexado por irmao: paineis irmaos
   // com o mesmo nome de camada (tab-painel/pg-titulo) sao nos
   // distintos; sem o indice, a string de um painel oculto ligava no
@@ -870,26 +877,61 @@ function bundleStrings(
     node: CaptureNode,
     peerNodes: Map<string, CaptureNode>,
     here: string,
+    collectKeys: boolean,
   ): void => {
-    const text = node.text?.trim();
-    if (text !== undefined && text !== "") {
+    const sources: {
+      suffix: string;
+      read: (n: CaptureNode) => string | undefined;
+    }[] = [
+      { suffix: "", read: (n) => n.text },
+      { suffix: "@aria-label", read: (n) => n.attributes?.["aria-label"] },
+      { suffix: "@placeholder", read: (n) => n.attributes?.placeholder },
+    ];
+    for (const source of sources) {
+      const text = source.read(node)?.trim();
+      if (text === undefined || text === "") continue;
+      // Placeholder ja e o text do input capturado: nao duplicar.
+      if (source.suffix === "@placeholder" && node.text?.trim() === text)
+        continue;
       const values: { [locale: string]: string } = { [baseLocale]: text };
       let differs = false;
       for (const [locale, peer] of peerNodes) {
-        const peerText = peer.text?.trim();
+        const peerText = source.read(peer)?.trim();
         if (peerText !== undefined && peerText !== "") {
           values[locale] = peerText;
           if (peerText !== text) differs = true;
         }
       }
-      if (differs && Object.keys(values).length === locales.length) {
+      if (!differs || Object.keys(values).length !== locales.length) continue;
+      const signature = locales.map((locale) => values[locale]).join("\0");
+      const isDuplicate = seenValues.has(signature);
+      if (!isDuplicate) {
+        seenValues.add(signature);
         const count = (usedKeys.get(here) ?? 0) + 1;
         usedKeys.set(here, count);
-        const key = count === 1 ? here : `${here}#${count}`;
+        const key =
+          count === 1 && source.suffix === ""
+            ? here
+            : `${here}${source.suffix}#${count}`;
         strings.push({ key, values });
-        const queue = keysByPath.get(here) ?? [];
-        queue.push(key);
-        keysByPath.set(here, queue);
+        if (collectKeys && source.suffix === "") {
+          const queue = keysByPath.get(here) ?? [];
+          queue.push(key);
+          keysByPath.set(here, queue);
+        }
+      } else if (collectKeys && source.suffix === "") {
+        // Mesma string ja derivada (estado/base): o payload ainda
+        // precisa da chave na fila, apontando pra existente.
+        const existing = strings.find(
+          (entry) =>
+            locales.map((locale) => entry.values[locale]).join("\0") ===
+            signature,
+        );
+        if (existing) {
+          const queue = keysByPath.get(here) ?? [];
+          queue.push(existing.key);
+          keysByPath.set(here, queue);
+        }
       }
     }
     node.children.forEach((child, index) => {
@@ -898,14 +940,62 @@ function bundleStrings(
         const peerChild = peer.children[index];
         if (peerChild !== undefined) childPeers.set(locale, peerChild);
       }
-      walk(child, childPeers, `${here}/${layerNameOf(child)}[${index}]`);
+      walk(
+        child,
+        childPeers,
+        `${here}/${layerNameOf(child)}[${index}]`,
+        collectKeys,
+      );
     });
   };
   walk(
     base.root,
     new Map([...peers].map(([locale, peer]) => [locale, peer.root])),
     layerNameOf(base.root),
+    true,
   );
+  // Pares de estado: mesmo estado/breakpoint/tema nos idiomas.
+  // Prefere pc/wide escuro, onde o painel inicializado mora.
+  const stateNames = [
+    ...new Set(
+      screens
+        .map((screen) => screen.state)
+        .filter((state): state is string => state !== undefined),
+    ),
+  ];
+  for (const state of stateNames) {
+    const bases = screens
+      .filter(
+        (screen) => screen.state === state && screen.language === baseLocale,
+      )
+      .sort((a, b) => {
+        const rank = (screen: Screen) =>
+          (breakpointNameOf(screen) === "pc" ? 0 : 2) +
+          (screen.themeName === "dark" ? 0 : 1);
+        return rank(a) - rank(b);
+      });
+    for (const stateBase of bases) {
+      const statePeers = new Map<string, Screen>();
+      for (const locale of locales.slice(1)) {
+        const peer = screens.find(
+          (screen) =>
+            screen.state === state &&
+            screen.language === locale &&
+            breakpointNameOf(screen) === breakpointNameOf(stateBase) &&
+            screen.themeName === stateBase.themeName,
+        );
+        if (peer) statePeers.set(locale, peer);
+      }
+      if (statePeers.size !== locales.length - 1) continue;
+      walk(
+        stateBase.root,
+        new Map([...statePeers].map(([locale, peer]) => [locale, peer.root])),
+        `${state}/${layerNameOf(stateBase.root)}`,
+        false,
+      );
+      break;
+    }
+  }
   return { strings, keysByPath };
 }
 

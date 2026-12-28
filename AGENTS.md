@@ -88,3 +88,12 @@ quais comandos foram executados e o resultado.
 ## Documentação
 
 Escreva em português claro, com comandos e nomes de arquivo copiados do estado atual do repositório. README de lab descreve a aplicação e como executá-la; documentação em `docs/` descreve arquitetura, evidências e planos. Não promova intenção ou histórico a capacidade atual sem evidência atual.
+
+## Sem worktree (Bruno, 2026-12-28)
+
+Trabalho futuro só no clone principal do repositório, trocando de
+branch nele. Nada de `git worktree` nova nem clone paralelo pra
+codar: worktree espalha trabalho commitado e nunca pusheado e
+arquivo sujo esquecido. Antes de encerrar qualquer bloco, conferir
+`git status` e commits à frente do remoto e empurrar o que for
+válido na branch certa da stack, sem merge.

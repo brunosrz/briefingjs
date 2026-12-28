@@ -295,6 +295,26 @@ descoberta. Correção na raiz, em três peças:
   antes de clonar hotspots. Regressão em
   `tests/unified-emission.test.mjs`; conteúdo clicando segue
   prova no Figma real.
+  Miolo vazio com troca funcionando (Figma real
+  `usZY8WiWcGaUPOA5fIBatf`, head `1d6f496`): terminal/grafo/
+  jogo trocavam, mas o centro do painel vinha vazio. Causa: no
+  lab html todo painel está no DOM base, porém oculto e sem
+  inicializar (xterm sem texto, grafo em "Carregando", canvas
+  sem bitmap, pdf só com a barra); unir só painel ausente
+  (caso Radix) mantinha a casca. O miolo real só existe na
+  tela de estado da aba. Correção: painel do modelo é
+  substituído pelo painel inicializado da tela de estado
+  pc/escuro/pt-BR quando ele é comprovadamente mais rico
+  (bitmap, texto reconhecido, caixa real), e o canvas do
+  pdfjs viaja como bitmap do nó pdf colapsado. EN do miolo:
+  strings derivam também de pares de estado nos dois idiomas
+  (estados playground capturam pt-BR e en) e de
+  `aria-label`/`placeholder`; span fundido com pontuação
+  colada segmenta; viewport de editor/terminal liga em
+  variável própria com o mesmo corte de linhas/caracteres nos
+  dois idiomas, preservando quebra de linha. Regressões em
+  `tests/unified-emission.test.mjs`; miolo e EN clicando
+  seguem prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

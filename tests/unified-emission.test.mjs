@@ -651,6 +651,121 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(texts).toContain("painel grafo");
   });
 
+  test("painel casca no DOM base e substituido pelo painel inicializado do estado", async () => {
+    // Lab html: todo painel esta no DOM base, mas oculto e sem
+    // inicializar (xterm sem texto, grafo em "Carregando", canvas
+    // sem bitmap). O miolo real so existe na tela de estado da
+    // aba. Unir so painel ausente (Radix) mantinha a casca e a
+    // variante trocava pra um miolo vazio (Figma real
+    // usZY8WiWcGaUPOA5fIBatf, head 1d6f496).
+    const bundle = bundleFixture();
+    const findSection = (root) =>
+      root.classes?.includes("playground")
+        ? root
+        : root.children.map(findSection).find(Boolean);
+    for (const entry of bundle.screens) {
+      const section = findSection(entry.root);
+      section.children.slice(1).forEach((panel, index) => {
+        panel.attributes = { "data-painel": TABS[index] };
+        if (index > 0) panel.children[0].text = `casca ${TABS[index]}`;
+      });
+    }
+    for (const tab of ["terminal", "grafo"]) {
+      const state = JSON.parse(
+        JSON.stringify(
+          bundle.screens.find(
+            (entry) =>
+              entry.size.name === "wide" &&
+              entry.themeName === "dark" &&
+              entry.language === "pt-BR",
+          ),
+        ),
+      );
+      state.state = `playground-${tab}`;
+      state.size = { ...state.size, name: `wide·dark·pt-BR·playground-${tab}` };
+      const section = findSection(state.root);
+      section.children.slice(1).forEach((panel, index) => {
+        const active = TABS[index] === tab;
+        panel.hidden = !active;
+        panel.rect = rect(32, 292, 1376, 420);
+        if (!active) return;
+        panel.children = [
+          node("div", {
+            id: tab === "terminal" ? "xterm" : "grafo-svg",
+            classes: tab === "terminal" ? ["xterm"] : [],
+            attributes: {
+              "data-briefingjs-reconhecido":
+                tab === "terminal" ? "xterm" : "grafo",
+              "aria-label": `miolo ${tab}`,
+            },
+            text:
+              tab === "terminal"
+                ? "Terminal do laboratorio. Digite help"
+                : "no-a no-b no-c",
+            rect: rect(48, 308, 1200, 360),
+            styles: { display: "block", color: "rgb(250, 250, 250)" },
+            ...(tab === "grafo"
+              ? {
+                  image: {
+                    src: "chart:grafo:1",
+                    kind: "png",
+                    width: 760,
+                    height: 228,
+                    // Bitmap real do grafo tem centenas de KB; a
+                    // casca nao tem bitmap nenhum.
+                    data: btoa("grafo".repeat(30000)),
+                  },
+                }
+              : {}),
+          }),
+        ];
+      });
+      bundle.screens.push(state);
+    }
+    const nodes = await unifiedFig(bundle);
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const childrenOf = (parent) =>
+      nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
+      );
+    const subtree = (root) => {
+      const out = [];
+      const walk = (entry) => {
+        out.push(entry);
+        for (const child of childrenOf(entry)) walk(child);
+      };
+      walk(root);
+      return out;
+    };
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    const variants = nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    );
+    for (const tab of ["terminal", "grafo"]) {
+      const variant = variants.find((v) => v.name === `tab=${tab}`);
+      const visiblePanel = childrenOf(variant).find(
+        (n) => String(n.name).includes("tab-painel") && n.visible !== false,
+      );
+      const inside = subtree(visiblePanel);
+      const texts = inside
+        .filter((n) => n.type === "TEXT")
+        .map((n) => n.textData?.characters);
+      expect(texts.join("\n")).not.toContain(`casca ${tab}`);
+      if (tab === "terminal")
+        expect(texts.join("\n")).toContain("Terminal do laboratorio");
+      else {
+        // Grafo desenhado e o bitmap rasterizado da captura, nao
+        // so rotulo/meta em caixa vazia.
+        expect(
+          inside.some((n) =>
+            (n.fillPaints ?? []).some((paint) => paint.type === "IMAGE"),
+          ),
+        ).toBe(true);
+      }
+    }
+  });
+
   test("reaction da aba mora em hotspot TEXT direto no simbolo, como o botao nativo", async () => {
     // Experimento ampliado nativo 2026-12-28: BOTAO1/BOTAO2 sao
     // TEXT com fill opaco visivel, filhos diretos do SYMBOL da
@@ -763,6 +878,140 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         (value) => value.variableData.value.textValue,
       ),
     ).toEqual(["01 visao de produto", "01 product vision"]);
+  });
+
+  test("EN cobre texto interno: estado pareado, pontuacao fundida e viewport", async () => {
+    // Miolo do Playground: "Voltar" so traduz quando o grafo
+    // inicializa (tela de estado), a previa funde span com
+    // pontuacao colada e o editor emite viewport truncado do
+    // codigo. Os tres seguiam em pt no EN.
+    const bundle = bundleFixture();
+    const findSection = (root) =>
+      root.classes?.includes("playground")
+        ? root
+        : root.children.map(findSection).find(Boolean);
+    for (const entry of bundle.screens) {
+      const en = entry.language === "en";
+      const section = findSection(entry.root);
+      const panels = section.children.slice(1);
+      panels.forEach((panel, index) => {
+        panel.attributes = { "data-painel": TABS[index] };
+      });
+      // Editor: codigo completo no modelo, viewport pequeno.
+      panels[0].children.push(
+        node("div", {
+          classes: ["monaco-editor", "vs-dark"],
+          attributes: { "data-briefingjs-reconhecido": "monaco" },
+          text: en
+            ? "// code in english\n// second line here\n// third line"
+            : "// codigo em portugues\n// segunda linha aqui\n// terceira linha",
+          rect: rect(48, 380, 220, 42),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+        node("p", {
+          rect: rect(48, 430, 400, 24),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+          children: [
+            node("strong", {
+              text: en ? "Code and Figma" : "Codigo e Figma",
+              rect: rect(48, 430, 140, 24),
+              styles: { display: "inline", color: "rgb(250, 250, 250)" },
+            }),
+            node("span", {
+              text: en ? ", without redesigning." : ", sem redesenhar.",
+              rect: rect(188, 430, 180, 24),
+              styles: { display: "inline", color: "rgb(250, 250, 250)" },
+            }),
+          ],
+        }),
+      );
+      // Grafo casca: rotulo interno ainda em pt nos dois idiomas.
+      panels[2].children.push(
+        node("button", {
+          text: "Voltar",
+          rect: rect(48, 380, 90, 24),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+        }),
+      );
+    }
+    for (const language of ["pt-BR", "en"]) {
+      const state = JSON.parse(
+        JSON.stringify(
+          bundle.screens.find(
+            (entry) =>
+              entry.size.name === "wide" &&
+              entry.themeName === "dark" &&
+              entry.language === language,
+          ),
+        ),
+      );
+      state.state = "playground-grafo";
+      state.size = {
+        ...state.size,
+        name: `wide·dark·${language}·playground-grafo`,
+      };
+      const section = findSection(state.root);
+      const panel = section.children[3];
+      panel.hidden = false;
+      panel.rect = rect(32, 292, 1376, 420);
+      panel.children.at(-1).text = language === "en" ? "Back" : "Voltar";
+      // Miolo inicializado mais rico que a casca.
+      panel.children.push(
+        node("div", {
+          attributes: {
+            "data-briefingjs-reconhecido": "grafo",
+            "aria-label":
+              language === "en" ? "Project graph" : "Grafo do projeto",
+          },
+          text: "no-a no-b no-c no-d no-e",
+          rect: rect(48, 420, 1200, 260),
+          styles: { display: "block", color: "rgb(250, 250, 250)" },
+          image: {
+            src: "chart:grafo:1",
+            kind: "png",
+            width: 760,
+            height: 228,
+            data: btoa("grafo".repeat(30000)),
+          },
+        }),
+      );
+      bundle.screens.push(state);
+    }
+    const nodes = await unifiedFig(bundle);
+    const boundValues = (characters) => {
+      const text = nodes.find(
+        (n) =>
+          n.type === "TEXT" &&
+          n.textData?.characters === characters &&
+          n.parameterConsumptionMap?.entries?.length,
+      );
+      if (!text) return null;
+      const entry = text.parameterConsumptionMap.entries[0];
+      const variable = nodes.find(
+        (n) =>
+          n.type === "VARIABLE" &&
+          n.guid.sessionID === entry.variableData.value.alias.guid.sessionID &&
+          n.guid.localID === entry.variableData.value.alias.guid.localID,
+      );
+      return variable.variableDataValues.entries.map(
+        (value) => value.variableData.value.textValue,
+      );
+    };
+    expect(boundValues("Voltar")).toEqual(["Voltar", "Back"]);
+    expect(boundValues("Codigo e Figma, sem redesenhar.")).toEqual([
+      "Codigo e Figma, sem redesenhar.",
+      "Code and Figma, without redesigning.",
+    ]);
+    const code = nodes.find(
+      (n) =>
+        n.type === "TEXT" &&
+        n.textData?.characters?.startsWith("// codigo em portugues"),
+    );
+    expect(code).toBeDefined();
+    const values = boundValues(code.textData.characters);
+    expect(values?.[0]).toBe(code.textData.characters);
+    expect(values?.[1]).toContain("// code in english");
+    expect(values?.[1]).not.toContain("portugues");
   });
 
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {

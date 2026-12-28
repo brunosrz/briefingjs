@@ -16,8 +16,8 @@
       {
         "name": "playground-editor",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -32,8 +32,8 @@
       {
         "name": "playground-terminal",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -48,8 +48,8 @@
       {
         "name": "playground-grafo",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -68,8 +68,8 @@
       {
         "name": "playground-markdown",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -84,8 +84,8 @@
       {
         "name": "playground-pdf",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -100,8 +100,8 @@
       {
         "name": "playground-jogo",
         "breakpoints": ["mobile", "wide"],
-        "themes": ["light", "dark"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",

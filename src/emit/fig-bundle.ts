@@ -6903,11 +6903,15 @@ export function singlePageMessage(
       ? { ...component, model: darkModel, modelTheme: "dark" as const }
       : component;
   });
-  // Painéis do Playground que só existem na tela de estado
-  // (Radix monta só o painel ativo): a variante de cada aba
-  // precisa do painel real capturado no estado escuro largo,
-  // unido ao modelo como painel oculto. Sem isso o component
-  // set nascia só no lab html, onde todo painel está no DOM.
+  // Painéis do Playground a partir da tela de estado da aba:
+  // Radix monta só o painel ativo (os outros só existem no
+  // estado) e o lab html traz todo painel no DOM base, mas
+  // oculto e sem inicializar — xterm sem texto, grafo em
+  // "Carregando", canvas sem bitmap. A variante precisa do
+  // painel real capturado no estado largo: ausente entra,
+  // casca é substituída pelo painel inicializado mais rico.
+  // Sem isso a aba trocava pra um miolo vazio (Figma real
+  // usZY8WiWcGaUPOA5fIBatf, head 1d6f496).
   const playgroundComponent = components.find(
     (component) => component.name === "Playground",
   );
@@ -6943,7 +6947,6 @@ export function singlePageMessage(
         panel.id?.match(/content-([\w-]+)$/)?.[1] ??
         state?.replace(/^playground-/, "") ??
         "";
-      const present = new Set(target.panels.map((panel) => identityOf(panel)));
       const shiftRects = (node: CaptureNode, dx: number, dy: number): void => {
         if (node.rect) {
           node.rect = {
@@ -6954,23 +6957,91 @@ export function singlePageMessage(
         }
         for (const child of node.children) shiftRects(child, dx, dy);
       };
-      for (const screen of rawBundle.screens) {
-        if (!screen.state?.startsWith("playground-")) continue;
-        if (screen.themeName !== "dark" || breakpointOf(screen) !== "pc")
-          continue;
-        const tab = screen.state.replace(/^playground-/, "");
-        if (present.has(tab)) continue;
-        const section = findCaptureNode(
-          screen.root,
-          (node) =>
-            node.classes.includes("playground") || node.id === "playground",
+      // Riqueza do miolo: bitmap capturado, texto de no
+      // reconhecido (xterm/grafo/pdf colapsados), texto visivel
+      // e caixa real. Casca oculta tem rotulo e status, mas nao
+      // tem nada disso no miolo.
+      const panelRichness = (panel: CaptureNode): number => {
+        let score = 0;
+        const walk = (node: CaptureNode): void => {
+          score += 1;
+          if (node.image?.data)
+            score += Math.min(500, node.image.data.length / 200);
+          const text = node.text?.trim() ?? "";
+          if (text) {
+            const recognized =
+              node.attributes?.["data-briefingjs-reconhecido"] !== undefined;
+            score += Math.min(recognized ? 500 : 120, text.length);
+          }
+          if (!node.hidden && node.rect)
+            score += Math.min(
+              100,
+              (node.rect.width * node.rect.height) / 20000,
+            );
+          for (const child of node.children) walk(child);
+        };
+        walk(panel);
+        return score;
+      };
+      // Melhor tela de estado por aba: pc, escuro (tema em que o
+      // site abre e o simbolo nasce), pt-BR. Sem escuro, o
+      // painel claro ainda e o miolo real — limitacao nomeada.
+      const statePanelFor = (
+        tab: string,
+      ): { panel: CaptureNode; themeName: string | undefined } | null => {
+        const candidates = rawBundle.screens
+          .filter(
+            (screen) =>
+              screen.state === `playground-${tab}` &&
+              breakpointOf(screen) === "pc",
+          )
+          .sort((a, b) => {
+            const rank = (screen: (typeof rawBundle.screens)[number]) =>
+              (screen.themeName === "dark" ? 0 : 2) +
+              (screen.language === "pt-BR" ? 0 : 1);
+            return rank(a) - rank(b);
+          });
+        for (const screen of candidates) {
+          const section = findCaptureNode(
+            screen.root,
+            (node) =>
+              node.classes.includes("playground") || node.id === "playground",
+          );
+          const source = section ? panelParentOf(section) : null;
+          const panel = source?.panels.find(
+            (candidate) => identityOf(candidate, screen.state) === tab,
+          );
+          if (panel) return { panel, themeName: screen.themeName };
+        }
+        return null;
+      };
+      const tabsInOrder = [
+        ...new Set(
+          rawBundle.screens
+            .filter((screen) => screen.state?.startsWith("playground-"))
+            .map((screen) => screen.state?.replace(/^playground-/, "") ?? ""),
+        ),
+      ];
+      for (const tab of tabsInOrder) {
+        const found = statePanelFor(tab);
+        if (!found) continue;
+        const existingIndex = target.parent.children.findIndex(
+          (child) =>
+            child.classes.includes("tab-painel") && identityOf(child) === tab,
         );
-        const source = section ? panelParentOf(section) : null;
-        const panel = source?.panels.find(
-          (candidate) => identityOf(candidate, screen.state) === tab,
-        );
-        if (!panel) continue;
-        const clone = cloneCaptureNode(panel, new Set());
+        const existing =
+          existingIndex >= 0
+            ? target.parent.children[existingIndex]
+            : undefined;
+        if (existing) {
+          const shellScore = panelRichness(existing);
+          const stateScore = panelRichness(found.panel);
+          // Painel base ja inicializado (editor ativo) fica: so
+          // troca casca por miolo comprovadamente mais rico.
+          if (stateScore <= shellScore + Math.max(50, shellScore * 0.25))
+            continue;
+        }
+        const clone = cloneCaptureNode(found.panel, new Set());
         clone.hidden = true;
         if (clone.rect && anchor.rect) {
           shiftRects(
@@ -6979,10 +7050,12 @@ export function singlePageMessage(
             anchor.rect.y - clone.rect.y,
           );
         }
-        target.parent.children.push(clone);
-        present.add(tab);
+        if (existingIndex >= 0) target.parent.children[existingIndex] = clone;
+        else target.parent.children.push(clone);
         limitations.push(
-          `painel ${tab} do Playground unido ao modelo a partir da tela de estado escura (so o painel ativo estava no DOM base)`,
+          existing
+            ? `painel ${tab} do Playground substituido pelo painel inicializado da tela de estado ${found.themeName ?? "?"} (casca oculta do DOM base sem miolo)`
+            : `painel ${tab} do Playground unido ao modelo a partir da tela de estado ${found.themeName ?? "?"} (so o painel ativo estava no DOM base)`,
         );
       }
       // Ordem das abas: painel unido entra na posicao da aba,

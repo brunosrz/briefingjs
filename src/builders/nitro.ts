@@ -2357,6 +2357,27 @@ function scriptExtrator(): string {
         // aproximado — nunca finge nó fiel do editor/terminal/PDF.
         reconhecidos[reconhecido] = (reconhecidos[reconhecido] || 0) + 1;
         textoColapsado = textoReconhecido(el, reconhecido);
+        // PDF renderizado em canvas (pdfjs dos labs): colapsar
+        // sem o bitmap deixava o miolo vazio — texto extraido e
+        // so a barra de ferramentas. O canvas visivel da pagina
+        // viaja como bitmap do no, igual ao canvas nu.
+        if (reconhecido === "pdf" && !hardHidden) {
+          const canvasPdf = el.querySelector?.("canvas");
+          const rectPdf = canvasPdf?.getBoundingClientRect?.();
+          if (canvasPdf && rectPdf && rectPdf.width > 0 && rectPdf.height > 0) {
+            try {
+              const data = canvasPdf.toDataURL("image/png");
+              imagemCanvas = {
+                src: "canvas:" + path, kind: "png",
+                width: canvasPdf.width, height: canvasPdf.height,
+                data: data.split(",")[1] ?? "",
+              };
+            } catch {
+              register(path, tag, "canvas", "limitacao",
+                "canvas do PDF contaminado (cross-origin): so o texto foi capturado");
+            }
+          }
+        }
         register(path, tag, reconhecido, "aproximado",
           reconhecido + " reconhecido e colapsado: text extraído (" +
           textoColapsado.length + " chars, teto 20000), árvore interna não vira nós; " +
