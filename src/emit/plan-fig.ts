@@ -248,7 +248,8 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      { guid: Guid; position: string } | undefined;
+      | { guid: Guid; position: string }
+      | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -1745,9 +1746,11 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  FigTransform | undefined;
+                  | FigTransform
+                  | undefined;
                 const ancestorSize = ancestor.size as
-                  { x: number; y: number } | undefined;
+                  | { x: number; y: number }
+                  | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -1778,7 +1781,8 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                FigTransform | undefined;
+                | FigTransform
+                | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
