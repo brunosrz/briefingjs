@@ -232,8 +232,16 @@ descoberta. Correção na raiz, em três peças:
   botão real, flags do set/variante como o nativo, e Smart
   Animate restaurado com timing do CSS (180ms ease,
   `CUSTOM_CUBIC` com bezier exata, sem
-  `transitionShouldSmartAnimate`). Clique na instância segue
-  prova no Figma real.
+  `transitionShouldSmartAnimate`). Prova seguinte (head
+  `d08cb5c`, arquivo `5eolxDFlT8phLwtdyQiH4G`): interaction
+  presente no componente e na instância (`tab=editor`), clique
+  na apresentação não trocou. Diff do alvo: BOTAO1/BOTAO2
+  nativos são TEXT com fill opaco visível; nosso hotspot era
+  FRAME com fill 0% — quadro transparente não recebe clique
+  de protótipo. Correção: hotspot é clone fiel do TEXT do
+  rótulo real (caracteres, fonte e fill iguais, sobre o
+  rótulo), filho direto do símbolo, reaction Smart Animate
+  180ms. Clique na instância segue prova no Figma real.
   Defeitos reais achados e corrigidos na mesma investigação, sem
   prometer que eram a causa: posição de irmão duplicada entre
   coleções/componentes (contador único por pai no emissor) e

@@ -537,11 +537,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(texts).toContain("painel grafo");
   });
 
-  test("reaction da aba mora em hotspot direto no simbolo, como o botao nativo", async () => {
+  test("reaction da aba mora em hotspot TEXT direto no simbolo, como o botao nativo", async () => {
     // Experimento ampliado nativo 2026-12-28: BOTAO1/BOTAO2 sao
-    // filhos diretos do SYMBOL da variante e trocam nos dois
-    // sentidos. Nossa reaction aninhada em div.tabs>button>TEXT
-    // nao trocou na instancia (heads d22e45f e plain 8f59b38).
+    // TEXT com fill opaco visivel, filhos diretos do SYMBOL da
+    // variante, e trocam nos dois sentidos. Nossa reaction
+    // aninhada nao trocou (d22e45f, 8f59b38) e o hotspot FRAME
+    // com fill 0% direto no simbolo (d08cb5c, arquivo
+    // 5eolxDFlT8phLwtdyQiH4G) tambem nao: quadro transparente
+    // nao recebe clique de prototipo. Alvo clicavel provado e
+    // o TEXT do rotulo, clone fiel sobre o rotulo real.
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
@@ -558,6 +562,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(parent.type).toBe("SYMBOL");
       expect(parent.variantPropSpecs?.length).toBe(1);
       expect(owner.name).toStartWith("tab-hotspot-");
+      // Mesmo tipo do alvo nativo: TEXT do rotulo da aba alvo,
+      // fill visivel com opacidade > 0 (nada de quadro 0%).
+      expect(owner.type).toBe("TEXT");
+      expect(owner.textData?.characters).toBe(
+        owner.name.slice("tab-hotspot-".length),
+      );
+      expect(
+        (owner.fillPaints ?? []).some(
+          (paint) => paint.visible !== false && (paint.opacity ?? 1) > 0,
+        ),
+      ).toBe(true);
       for (const action of swapActions(owner)) {
         expect(action.connectionType).toBe("INTERNAL_NODE");
         expect(action.transitionType).toBe("SMART_ANIMATE");

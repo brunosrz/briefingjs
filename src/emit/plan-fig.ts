@@ -1885,14 +1885,18 @@ function mergePlanMechanics(
         void variantTabsBar;
       });
 
-      // Reactions em hotspot direto no simbolo da variante,
-      // como o BOTAO interno do experimento ampliado nativo
-      // (filho direto do SYMBOL, troca nos dois sentidos com
-      // Smart Animate). Reaction aninhada em div.tabs>button>
-      // TEXT nao trocou na instancia nem com Smart Animate
-      // (d22e45f) nem plain identica a nativa (8f59b38): o
-      // placement e a diferenca restante. Hotspot transparente
-      // sobre o botao real, no topo da variante.
+      // Reactions em hotspot TEXT direto no simbolo da
+      // variante, como o BOTAO interno do experimento ampliado
+      // nativo: TEXT com fill opaco visivel, filho direto do
+      // SYMBOL, troca nos dois sentidos. Reaction aninhada em
+      // div.tabs>button>TEXT nao trocou (d22e45f, 8f59b38) e
+      // hotspot FRAME com fill 0% direto no simbolo tambem nao
+      // (d08cb5c, arquivo 5eolxDFlT8phLwtdyQiH4G: interaction
+      // presente no componente e na instancia, clique na
+      // apresentacao nao troca) — quadro transparente nao
+      // recebe clique de prototipo. Alvo provado e o TEXT:
+      // clone fiel do rotulo real (mesmos caracteres, fonte e
+      // fill, sobre o rotulo) no topo da variante.
       const tabTimings = new Set<string>();
       const absoluteWithin = (
         node: NodeRecord,
@@ -1938,38 +1942,44 @@ function mergePlanMechanics(
           tabTimings.add(
             `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
           );
-          const at = absoluteWithin(button, variantSymbol);
-          const size = button.size as { x: number; y: number };
+          const label = subtreeOf(button).find(
+            (node) =>
+              node.type === "TEXT" &&
+              node.visible !== false &&
+              typeof (node.textData as NodeRecord | undefined)?.characters ===
+                "string" &&
+              String((node.textData as NodeRecord).characters).trim().length >
+                0,
+          );
+          if (!label) return;
+          const at = absoluteWithin(label, variantSymbol);
+          const labelTransform = label.transform as FigTransform | undefined;
+          const hotspot = JSON.parse(JSON.stringify(label)) as NodeRecord;
+          delete hotspot.prototypeInteractions;
+          delete hotspot.componentPropAssignments;
+          delete hotspot.derivedSymbolData;
+          delete hotspot.symbolData;
           nodes.push({
+            ...hotspot,
             guid: alloc(),
             phase: "CREATED",
             parentIndex: {
               guid: variantSymbol.guid as Guid,
               position: position(1000 + buttonIndex),
             },
-            type: "FRAME",
+            type: "TEXT",
             name: `tab-hotspot-${toName}`,
             visible: true,
             locked: false,
             opacity: 1,
-            blendMode: "NORMAL",
-            size: { x: size.x, y: size.y },
-            transform: translation(at.x, at.y),
-            strokeWeight: 0,
-            horizontalConstraint: "MIN",
-            strokeAlign: "INSIDE",
-            strokeJoin: "MITER",
-            verticalConstraint: "MIN",
-            frameMaskDisabled: true,
-            fillPaints: [
-              {
-                type: "SOLID",
-                color: { r: 1, g: 1, b: 1, a: 1 },
-                opacity: 0,
-                visible: true,
-                blendMode: "NORMAL",
-              },
-            ],
+            transform: {
+              m00: labelTransform?.m00 ?? 1,
+              m01: labelTransform?.m01 ?? 0,
+              m02: at.x,
+              m10: labelTransform?.m10 ?? 0,
+              m11: labelTransform?.m11 ?? 1,
+              m12: at.y,
+            },
             prototypeInteractions: [
               {
                 id: alloc(),
@@ -2001,7 +2011,7 @@ function mergePlanMechanics(
       );
       if (tabTimings.size > 0)
         limitations.push(
-          `Playground: hotspot de aba direto no simbolo (placement do botao interno nativo) com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}; clique na instancia segue prova no Figma real`,
+          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}; clique na instancia segue prova no Figma real`,
         );
     }
   }
