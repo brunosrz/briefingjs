@@ -345,11 +345,10 @@ export function estimateTextWidthPx(
   // estimated inside the 420 frame and rendered cut in Figma.
   if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
   else if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
-  // Real Figma import (2026-12-27) wrapped badge/logo/title in
-  // boxes that fit Chromium fallback metrics: sans glyphs render
-  // wider than this table. Safety factor so the gate fails before
-  // the eye does; emitter shrinks font to the captured box.
-  if (!mono) width *= 1.14;
+  // Sem fator de seguranca sobre a tabela: medido manda (metodo
+  // figma-html). O fator 1.14 encolhia o h1 real (87.84 -> 79.09,
+  // escala 0.90) numa caixa de 556.5px onde o Chromium mediu
+  // "complexas em" cabendo; estimativa nao sobrescreve rect.
   return width;
 }
 

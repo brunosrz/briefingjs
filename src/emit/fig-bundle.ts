@@ -735,8 +735,23 @@ interface GradientStop {
   position: number | null;
 }
 
-function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
-  // Primeira camada de gradiente (background pode ter várias).
+function gradientPaints(
+  ctx: EmitContext,
+  image: string,
+  size: Size,
+): FigPaint[] {
+  // Todas as camadas: hero::before tem dois radiais de glow;
+  // emitir so a primeira apagava metade da atmosfera.
+  return splitTopLevel(image)
+    .map((layer) => gradientPaint(ctx, layer.trim(), size))
+    .filter((paint): paint is FigPaint => paint !== null);
+}
+
+function gradientPaint(
+  ctx: EmitContext,
+  image: string,
+  size: Size,
+): FigPaint | null {
   const start = image.search(/(linear|radial)-gradient\(/i);
   if (start === -1) return null;
   const kind = image.slice(start).toLowerCase().startsWith("linear")
@@ -775,6 +790,11 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   ) {
     stopIndex = 1;
   }
+  // Centro radial medido: "at 76% 7%" (computed style do hero).
+  const centerMatch =
+    kind === "radial" ? head.match(/at\s+(-?[\d.]+)%\s+(-?[\d.]+)%/) : null;
+  const centerX = centerMatch ? Number(centerMatch[1]) / 100 : 0.5;
+  const centerY = centerMatch ? Number(centerMatch[2]) / 100 : 0.5;
   const rawStops = parts.slice(stopIndex);
   if (rawStops.length < 2) return null;
   const stops: GradientStop[] = [];
@@ -787,17 +807,14 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
     if (!match?.[1]) return null;
     const color = styleColor(ctx, match[1].trim());
     if (!color) return null;
-    // Posição absoluta (px/rem) sem o tamanho da caixa vira fração
-    // de 100px — aproximação do padrão de pontinhos e afins.
+    // Posicao absoluta guarda px; radial converte pelo raio
+    // medido abaixo, linear pela caixa.
     const position =
       match[2] === undefined
         ? null
         : match[3] === "%"
           ? Number(match[2]) / 100
-          : Math.min(
-              1,
-              (Number(match[2]) * (match[3] === "px" ? 1 : 16)) / 100,
-            );
+          : Number(match[2]) * (match[3] === "px" ? 1 : 16);
     stops.push({ color, raw: match[1].trim(), position });
   }
   // Posições ausentes distribuem entre as vizinhas (regra CSS).
@@ -820,9 +837,47 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   }
   let transform: FigTransform;
   if (kind === "linear") {
+    // Stop em px vira fracao da diagonal da caixa.
+    const diagonal = Math.max(1, Math.hypot(size.width, size.height));
+    for (const stop of stops)
+      if (stop.position !== null && stop.position > 1)
+        stop.position = Math.min(1, stop.position / diagonal);
     transform = linearGradientTransform(angle);
   } else {
-    transform = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+    // Raio medido = maior stop em px (glow: transparente em
+    // 480px); sem stop absoluto, elipse da caixa. Transform
+    // posiciona centro/raios normalizados: identidade esticava
+    // o glow na caixa inteira e virava circulo solido.
+    const radiusPx = Math.max(
+      0,
+      ...stops.map((stop) =>
+        stop.position !== null && stop.position > 1 ? stop.position : 0,
+      ),
+    );
+    if (radiusPx > 0) {
+      for (const stop of stops)
+        if (stop.position !== null && stop.position > 1)
+          stop.position = Math.min(1, stop.position / radiusPx);
+      const rx = radiusPx / Math.max(1, size.width);
+      const ry = radiusPx / Math.max(1, size.height);
+      transform = {
+        m00: 2 * rx,
+        m01: 0,
+        m02: centerX - rx,
+        m10: 0,
+        m11: 2 * ry,
+        m12: centerY - ry,
+      };
+    } else {
+      transform = {
+        m00: 1,
+        m01: 0,
+        m02: centerX - 0.5,
+        m10: 0,
+        m11: 1,
+        m12: centerY - 0.5,
+      };
+    }
   }
   return {
     type: kind === "linear" ? "GRADIENT_LINEAR" : "GRADIENT_RADIAL",
@@ -4457,6 +4512,7 @@ interface ResolvedPaints {
   svgFill: Rgba | null;
   svgFillRef: VariableRef | null;
   gradient: FigPaint | null;
+  gradients: FigPaint[];
   /** Grade de pontinhos: substitui o gradiente esticado. */
   pattern: BackgroundPattern | null;
   image: FigPaint | null;
@@ -4533,10 +4589,11 @@ function resolvePaints(
     ? currentRef
     : variableForPaint(ctx, node.styles.fill, svgFill, "svg", constant("fill"));
   const pattern = backgroundPatternOf(ctx, node.styles, size);
-  const gradient =
+  const gradients =
     !pattern && node.styles["background-image"]
-      ? gradientPaint(ctx, node.styles["background-image"])
-      : null;
+      ? gradientPaints(ctx, node.styles["background-image"], size)
+      : [];
+  const gradient = gradients[0] ?? null;
   const image = node.image ? imagePaint(ctx, node) : null;
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
@@ -4605,6 +4662,7 @@ function resolvePaints(
     svgFill,
     svgFillRef,
     gradient,
+    gradients,
     pattern,
     image,
     borderColor,
@@ -5403,7 +5461,7 @@ function emitNode(
           : [];
   } else if (paints.gradient) {
     fields.fillPaints = [
-      paints.gradient,
+      ...paints.gradients,
       ...(paints.background
         ? [solidPaint(paints.background, paints.backgroundRef)]
         : []),
@@ -5722,7 +5780,7 @@ function wrapTextNode(
     type: "FRAME",
     fillPaints: paints.gradient
       ? [
-          paints.gradient,
+          ...paints.gradients,
           ...(paints.background
             ? [solidPaint(paints.background, paints.backgroundRef)]
             : []),

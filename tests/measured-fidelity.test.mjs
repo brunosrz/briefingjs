@@ -161,3 +161,92 @@ describe("fidelidade medida", () => {
     expect(paint.opacity).toBeCloseTo(0.92, 2);
   });
 });
+
+describe("hero real medido (bundle wide dark)", () => {
+  function realBundle() {
+    const b = bundle();
+    const root = b.screens[0].root;
+    root.children = [
+      node("::before", {
+        rect: rect(0, 73, 1440, 800),
+        styles: {
+          display: "block",
+          "background-color": "rgba(0, 0, 0, 0)",
+          "background-image":
+            "radial-gradient(at 76% 7%, rgba(51, 153, 255, 0.14), rgba(0, 0, 0, 0) 480px), radial-gradient(at 6% 35%, rgba(51, 153, 255, 0.07), rgba(0, 0, 0, 0) 544px)",
+        },
+      }),
+      node("h1", {
+        text: "Transformo\nideias\ncomplexas em\nsoftware útil.",
+        rect: rect(174, 182.546875, 556.5, 363.625),
+        styles: {
+          display: "block",
+          color: "rgb(250, 250, 250)",
+          "font-family": "Inter, ui-sans-serif, system-ui, sans-serif",
+          "font-size": "87.84px",
+          "font-weight": "600",
+          "line-height": "90.9144px",
+          "letter-spacing": "-6.588px",
+        },
+      }),
+      node("a", {
+        classes: ["nav-contato"],
+        text: "Contato ↗",
+        rect: rect(811.109375, 17, 94.828125, 38),
+        styles: {
+          display: "flex",
+          color: "rgb(255, 255, 255)",
+          "background-color": "rgb(51, 153, 255)",
+          "font-family": "Inter, sans-serif",
+          "font-size": "12.32px",
+          "font-weight": "500",
+          "line-height": "19.712px",
+          "white-space": "nowrap",
+          padding: "0px 13.6px",
+        },
+      }),
+    ];
+    return b;
+  }
+
+  test("titulo real nao encolhe: caixa medida manda sobre estimativa", async () => {
+    const { bundleToMessage } = await import("../src/emit/fig-bundle.ts");
+    const nodes = bundleToMessage(realBundle()).nodeChanges;
+    const hero = nodes.find(
+      (e) =>
+        e.type === "TEXT" &&
+        (e.textData?.characters ?? "").includes("Transformo"),
+    );
+    expect(hero.fontSize).toBeCloseTo(87.84, 2);
+  });
+
+  test("glow ::before: duas camadas radiais no centro/raio medidos", async () => {
+    const { bundleToMessage } = await import("../src/emit/fig-bundle.ts");
+    const nodes = bundleToMessage(realBundle()).nodeChanges;
+    const glow = nodes.find((e) => (e.name ?? "").includes("::before"));
+    const radials = (glow.fillPaints ?? []).filter(
+      (p) => p.type === "GRADIENT_RADIAL",
+    );
+    expect(radials.length).toBe(2);
+    // Centro 76%/7% e raio 480px numa caixa 1440x800: transform
+    // nao pode ser identidade (centro da caixa, raio da caixa).
+    const t = radials[0].transform;
+    expect(Math.abs(t.m00 - 1) + Math.abs(t.m11 - 1)).toBeGreaterThan(0.1);
+    // Raio 480px em caixa 1440: m00 = 2*480/1440, centro 76%.
+    expect(t.m00).toBeCloseTo((2 * 480) / 1440, 3);
+    expect(t.m02 + t.m00 / 2).toBeCloseTo(0.76, 3);
+    expect(t.m12 + t.m11 / 2).toBeCloseTo(0.07, 3);
+    expect(radials[0].stops[0].color.a).toBeCloseTo(0.14, 2);
+  });
+
+  test("CTA header nowrap nao quebra nem encolhe", async () => {
+    const { bundleToMessage } = await import("../src/emit/fig-bundle.ts");
+    const nodes = bundleToMessage(realBundle()).nodeChanges;
+    const cta = nodes.find(
+      (e) =>
+        e.type === "TEXT" && (e.textData?.characters ?? "").includes("Contato"),
+    );
+    expect(cta.fontSize).toBeCloseTo(12.32, 2);
+    expect(cta.textData.characters).not.toContain("\n");
+  });
+});

@@ -586,7 +586,7 @@ const traducoes = {
   "Aberto a novos desafios": "Open to new challenges",
   "O que eu construo": "What I build",
   "Logo do Vectora": "Vectora logo",
-  "Logo do briefing": "briefing logo",
+  "Logo do makefig": "makefig logo",
   "Logo do bau-de-berries": "bau-de-berries logo",
   "Logo do AbilitySystem": "AbilitySystem logo",
   "Logo do hotel": "hotel logo",
@@ -601,13 +601,13 @@ const traducoes = {
     "Social network for a game development group, on its way to becoming a game and asset store; a monorepo with a Workers backend.",
   "Framework open source, orientado a dados, para Godot 4.x em C++ e GDExtension: hierarquia de tags, fases de habilidades e predição multiplayer.":
     "Open source, data-oriented framework for Godot 4.x in C++ and GDExtension: tag hierarchy, ability phases and multiplayer prediction.",
-  "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.":
-    "Redesign of the Casa Grande Hotel website: responsive HTML/CSS from Figma, with complete SEO.",
+  "Projeto de 2022 para o Casa Grande Hotel: design no Figma, primeira versão em WordPress e agora refeito em HTML/CSS responsivo, com SEO completo.":
+    "2022 project for Casa Grande Hotel: designed in Figma, first version in WordPress and now rebuilt in responsive HTML/CSS, with complete SEO.",
   "Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram, rodando o próprio modelo.":
     "Self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model.",
   "Frentes em paralelo, desde 2020.": "Parallel fronts, since 2020.",
-  "Aprendo programação desde 2020 construindo produto de verdade. Nada aqui é fase encerrada: cada frente começou num problema concreto e segue ativa em 2026, em paralelo com as outras. Clique numa frente — ela fica salva pra quando você voltar.":
-    "I've been learning programming since 2020 by building real products. Nothing here is a closed chapter: each front started from a concrete problem and is still active in 2026, in parallel with the others. Click a front — it stays saved for when you come back.",
+  "Comecei em 2020 com Java, publiquei jogo no GameMaker, trabalhei com WordPress, aprendi Godot, passei por FlutterFlow, WeWeb e Figma e em 2024 passei a programar sites com Next.js e Hono; hoje meu foco é a interseção entre engenharia de engines e agentes de IA. As barras são proporcionais ao tempo, de 2020 até hoje, e as frentes seguem em paralelo. Clique numa frente — ela fica salva pra quando você voltar.":
+    "I started in 2020 with Java, published a game in GameMaker, worked with WordPress, learned Godot, went through FlutterFlow, WeWeb and Figma and in 2024 started programming websites with Next.js and Hono; today my focus is the intersection of engine engineering and AI agents. The bars are proportional to time, from 2020 to today, and the fronts run in parallel. Click a front — it stays saved for when you come back.",
   "Frentes da trajetória": "Journey fronts",
   "desde mai/2026 · ativa": "since May 2026 · active",
   "Vectora — produto principal": "Vectora — main product",
@@ -804,8 +804,8 @@ const projetos = [
     link: "https://github.com/vectora-company/vectora",
   },
   {
-    nome: "briefing",
-    logo: "imagens/briefing.svg",
+    nome: "makefig",
+    logo: "imagens/makefig.svg",
     topics: ["figma"],
     textoEn:
       "Code ⇄ Figma without redesigning: a Figma plugin, a builder that builds the whole app, a browser extension and a VS Code extension.",
@@ -838,9 +838,9 @@ const projetos = [
     logo: "imagens/hotel.webp",
     topics: ["hotel", "landing-page"],
     textoEn:
-      "Redesign of the Casa Grande Hotel website: responsive HTML/CSS from Figma, with complete SEO.",
+      "2022 project for Casa Grande Hotel: designed in Figma, first version in WordPress and now rebuilt in responsive HTML/CSS, with complete SEO.",
     texto:
-      "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.",
+      "Projeto de 2022 para o Casa Grande Hotel: design no Figma, primeira versão em WordPress e agora refeito em HTML/CSS responsivo, com SEO completo.",
     link: "https://github.com/brunosrz/hotel",
   },
   {
@@ -857,12 +857,11 @@ const projetos = [
 
 const repos = [
   {
-    nome: "vectora",
-    stack: "TanStack + Rust",
-    tipo: "ai-assistant, developer-tools",
-    tipoEn: "ai-assistant, developer-tools",
+    nome: "AbilitySystem",
+    stack: "C++ + GDExtension",
+    tipo: "game-development, multiplayer",
+    tipoEn: "game-development, multiplayer",
   },
-  { nome: "briefing", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
   {
     nome: "bau-de-berries",
     stack: "TanStack + Workers",
@@ -870,19 +869,20 @@ const repos = [
     tipoEn: "social-network, game-store",
   },
   {
-    nome: "AbilitySystem",
-    stack: "C++ + GDExtension",
-    tipo: "game-development, multiplayer",
-    tipoEn: "game-development, multiplayer",
-  },
-  {
     nome: "hotel",
     stack: "HTML + CSS",
     tipo: "hotel, landing-page",
     tipoEn: "hotel, landing-page",
   },
+  { nome: "makefig", stack: "TypeScript", tipo: "figma", tipoEn: "figma" },
   {
-    nome: "vectora-bot",
+    nome: "Vectora",
+    stack: "TanStack + Rust",
+    tipo: "ai-assistant, developer-tools",
+    tipoEn: "ai-assistant, developer-tools",
+  },
+  {
+    nome: "Vectora Bot",
     stack: "TypeScript + Bun",
     tipo: "ai-agent, self-hosted",
     tipoEn: "ai-agent, self-hosted",
