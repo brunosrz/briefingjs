@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { main } from "../src/cli/index.ts";
 import { loadContract, requireApi } from "./helpers/contract.mjs";
 
-const mod = await loadContract("../src/core/components-first.ts");
+const mod = await loadContract("../src/emit/plan-emission.ts");
 
 describe("CLI", () => {
   test("comando desconhecido sai com codigo de erro, nao sucesso", async () => {

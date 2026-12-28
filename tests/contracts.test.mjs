@@ -4,7 +4,7 @@ import { FRAMEWORK_HANDLERS } from "../src/frameworks/index.ts";
 import { LIB_HANDLERS } from "../src/libs/index.ts";
 import { loadContract, requireApi } from "./helpers/contract.mjs";
 
-const mod = await loadContract("../src/core/components-first.ts");
+const mod = await loadContract("../src/detect/project-detection.ts");
 
 describe("contratos frameworks/builders/libs", () => {
   test.each([

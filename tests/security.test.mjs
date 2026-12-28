@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { scanArtifact } from "../src/core/security.ts";
 import { loadContract, requireApi } from "./helpers/contract.mjs";
 
-const mod = await loadContract("../src/core/components-first.ts");
+const mod = await loadContract("../src/emit/plan-emission.ts");
 const fakeToken = `ghp_${"A".repeat(36)}`;
 
 describe("seguranca: segredo em artefato bloqueia", () => {

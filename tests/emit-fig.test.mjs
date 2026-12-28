@@ -7,7 +7,7 @@ import {
 } from "./helpers/contract.mjs";
 
 const { planGeneration } = await planApi();
-const mod = await loadContract("../src/core/components-first.ts");
+const mod = await loadContract("../src/emit/plan-emission.ts");
 
 describe("emissao .fig do modelo novo", () => {
   test("arquivo exportado chama briefingjs.fig", () => {

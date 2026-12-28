@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { detectBuilder, detectSite } from "../src/detect/detect.ts";
 import { loadContract, requireApi } from "./helpers/contract.mjs";
 
-const mod = await loadContract("../src/core/components-first.ts");
+const mod = await loadContract("../src/detect/project-detection.ts");
 
 function project(pkg) {
   const root = mkdtempSync(join(tmpdir(), "bjs-detect-"));
