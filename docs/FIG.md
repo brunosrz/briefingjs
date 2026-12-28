@@ -64,7 +64,21 @@ descoberta. Correção na raiz, em três peças:
   páginas (mobile/tablet/pc). Prova local é round-trip pelo
   `readFig` (`tests/plan-fig.test.mjs`); importar e clicar no Figma
   real continua sendo a prova que falta, agora sem depender dela
-  pra emitir.
+  pra emitir. Corroboração independente: o FigCraft
+  (storytold/figcraft, MIT/Apache-2.0, clean-room declarado) escreve
+  `.fig` com os mesmos ids (225/226/238/266/267/268/483).
+  Limitações nomeadas, sem chute: a combinação
+  `SWAP_STATE` + `SMART_ANIMATE` e a escrita de set-variable-mode
+  têm ids confirmados em schema extraído, mas montagem e unidade de
+  `transitionDuration` (emitimos segundos) não foram provadas em
+  escrita conferida no Figma real; no binding de texto, o
+  `nodeField` da entrada e a escolha entre
+  `variableConsumptionMap=307` e `parameterConsumptionMap=445` não
+  estão confirmados em fonte lida (emitimos 307); a cópia de
+  `componentPropDefs` com `parentPropDefId` dentro de cada variante,
+  vista em kits reais, ainda não é emitida. Cada uma dessas é gate
+  de prova no Figma real ou extração de fixture pública, não id
+  inventado.
 
 O `.fig` é o artefato que o briefingjs emite no lugar do código: como
 extensão dos sistemas de build (Nitro, Turbo, Vite e demais motores),
