@@ -3469,11 +3469,10 @@ export async function captureProduction(
           text: string;
         }>(scriptAssert(setup));
 
-        if (!screen.state) {
-          // Tela base nasce fechada: menu/popover aberto é estado,
-          // e estado só entra onde declared.
-          await pagina.evaluate(RESET_BASE_STATE);
-        }
+        // Base e estado nascem fechados: ação de estado é toggle
+        // (menu-labs), menu persistido aberto fazia o clique fechar
+        // em vez de abrir e vazava pra base sem aviso.
+        await pagina.evaluate(RESET_BASE_STATE);
         if (screen.state) {
           let resultado: { path: string };
           try {

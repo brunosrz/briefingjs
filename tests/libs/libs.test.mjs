@@ -99,8 +99,10 @@ describe("xterm handler", () => {
   test("emit faithful frame: screen text + cursor", () => {
     const emitted = applyLibHandlers(playgroundTerminal());
     expect(emitted.attributes["data-briefing-lib"]).toBe("xterm");
-    expect(emitted.children[0].text).toBe("$ ls\nfile.txt");
-    expect(emitted.children[1].classes).toContain("lib-xterm-cursor");
+    // Cursor embutido na linha/coluna, sem span irmão sem rect
+    // caindo em linha nova (terminal embaralhado no Figma).
+    expect(emitted.children).toHaveLength(1);
+    expect(emitted.children[0].text).toBe("$ ls\nfile.txt█");
   });
 });
 

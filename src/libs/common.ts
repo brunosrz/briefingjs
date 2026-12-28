@@ -58,9 +58,15 @@ export function libFrame(
   children: CaptureNode[],
   extraAttributes: Record<string, string> = {},
 ): CaptureNode {
-  const { text: _collapsedText, ...rest } = node;
+  const { text: _collapsedText, image: _frameImage, ...rest } = node;
+  // Bitmap duplicado: filho <img> com a mesma imagem + image no
+  // frame pintava o desenho duas vezes desalinhado (cobrinha,
+  // gráfico fantasma). Com filho img, o frame não carrega image;
+  // sem filho img, o raster do frame é o desenho (gráfico/grafo).
+  const childHasImage = children.some((child) => child.image);
   return {
     ...rest,
+    ...(childHasImage ? {} : { image: _frameImage }),
     classes: [...node.classes, "lib-frame", `lib-${kind}`, ...extraClasses],
     styles: { ...node.styles, overflow: "hidden" },
     attributes: {

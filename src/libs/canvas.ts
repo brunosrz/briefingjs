@@ -18,8 +18,8 @@ export const canvasHandler: LibHandler<CanvasState> = {
   extract: (node) => ({
     kind: "canvas",
     label: titleOf(node),
-    width: node.image?.width ?? Math.round(node.rect?.width ?? 0),
-    height: node.image?.height ?? Math.round(node.rect?.height ?? 0),
+    width: Math.round(node.rect?.width ?? node.image?.width ?? 0),
+    height: Math.round(node.rect?.height ?? node.image?.height ?? 0),
     score: intAttr(node, "data-briefing-lib-score"),
     phase: attr(node, "data-briefing-lib-phase"),
     hasBitmap: Boolean(node.image?.data),
@@ -36,12 +36,37 @@ export const canvasHandler: LibHandler<CanvasState> = {
       children.push({
         tag: "img",
         classes: ["lib-canvas-bitmap"],
-        styles: {},
+        styles: {
+          width: `${state.width}px`,
+          height: `${state.height}px`,
+          display: "block",
+        },
+        ...(node.rect
+          ? {
+              rect: {
+                x: node.rect.x,
+                y: node.rect.y,
+                width: state.width,
+                height: state.height,
+              },
+            }
+          : {}),
         image: node.image,
         children: [],
       });
     }
-    children.push(textNode("p", "lib-canvas-meta", meta));
+    // Meta é overlay no rodapé, não fluxo abaixo do bitmap
+    // (empurrava a grade do painel / era cortada pelo overflow).
+    const metaNode = textNode("p", "lib-canvas-meta", meta, {
+      position: "absolute",
+      left: "8px",
+      top: `${Math.max(0, state.height - 24)}px`,
+      "font-size": "12px",
+      color: "#ffffff",
+      "background-color": "rgba(0, 0, 0, 0.55)",
+      padding: "2px 6px",
+    });
+    children.push(metaNode);
     return libFrame(node, "canvas", [], children);
   },
 };
