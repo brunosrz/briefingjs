@@ -1,0 +1,168 @@
+// Modelo componentes-primeiro (issue #4, ordem nova): variaveis/modes,
+// componentes/variantes, interacoes e so 3 paginas por rota. Tema,
+// idioma e opcao de componente sao mode/variante, nunca pagina.
+
+import type { Brand } from "./ids.js";
+
+export type ComponentId = Brand<string, "ComponentId">;
+export type VariableId = Brand<string, "VariableId">;
+export type VariantName = Brand<string, "VariantName">;
+
+export type PageBreakpoint = "mobile" | "tablet" | "pc";
+export type ThemeMode = "light" | "dark";
+export type GenerationStep =
+  "detect" | "variables" | "components" | "interactions" | "pages";
+
+export interface SiteToken {
+  name: string;
+  light?: string;
+  dark?: string;
+  origin?: "project" | "library";
+}
+
+export interface SiteString {
+  key: string;
+  values: { [locale: string]: string };
+}
+
+export interface SiteVariant {
+  name: string;
+  layers: string[];
+  height?: number;
+}
+
+export interface SiteComponent {
+  name: string;
+  variants: SiteVariant[];
+}
+
+export interface SiteAnimation {
+  name: string;
+  trigger: string;
+  from: string;
+  to: string;
+  durationMs?: number;
+  easing?: string;
+  source?: string;
+}
+
+export interface NodeFill {
+  variable?: string;
+  color?: string;
+}
+
+export interface NodeText {
+  stringKey?: string;
+  value?: string;
+  lines?: string[];
+  lineHeight?: number;
+  overlap?: boolean;
+}
+
+export interface NodeLayout {
+  mode: "auto" | "fixed";
+  direction?: string;
+  width?: number;
+  height?: number;
+  overflow?: string;
+}
+
+export interface PlanNode {
+  id: string;
+  name: string;
+  fills?: NodeFill[];
+  text?: NodeText;
+  layout?: NodeLayout;
+  overlay?: { covers: string; openByDefault: boolean };
+  flattenedFrom?: string[];
+}
+
+export interface SiteSurface {
+  kind: string;
+  raster: string;
+}
+
+export interface SiteInput {
+  route: string;
+  breakpoints: { name: string; width: number }[];
+  themes: ThemeMode[];
+  locales: string[];
+  tokens: SiteToken[];
+  strings: SiteString[];
+  components: SiteComponent[];
+  animations: SiteAnimation[];
+  nodes: PlanNode[];
+  surfaces?: SiteSurface[];
+}
+
+export interface PlanVariable {
+  name: string;
+  values: { [mode: string]: string };
+}
+
+export interface VariableCollection {
+  name: "palette" | "locale";
+  modes: string[];
+  variables: PlanVariable[];
+}
+
+export interface PlanVariant {
+  name: string;
+  layers: string[];
+  height?: number;
+}
+
+export interface PlanComponent {
+  name: string;
+  kind?: string;
+  nested?: boolean;
+  properties: { name: string; type: "variant" }[];
+  variants: PlanVariant[];
+}
+
+export type Interaction =
+  | {
+      type: "change-variant";
+      name: string;
+      trigger: string;
+      from: string;
+      to: string;
+      animation: "smart-animate";
+      durationMs?: number;
+      easing?: string;
+      limitation?: string;
+    }
+  | {
+      type: "set-variable-mode";
+      name: string;
+      collection: "palette" | "locale";
+      modes: string[];
+    };
+
+export interface PlanPage {
+  breakpoint: PageBreakpoint;
+  axis?: string;
+  instances: { component: string }[];
+  overflow?: { node: string; clipped: boolean }[];
+}
+
+export interface GenerationPlan {
+  order: GenerationStep[];
+  route: string;
+  variables: VariableCollection[];
+  components: PlanComponent[];
+  interactions: Interaction[];
+  pages: PlanPage[];
+  nodes: PlanNode[];
+  surfaces: SiteSurface[];
+}
+
+export interface PlanFailure {
+  gate: string;
+  message: string;
+}
+
+export interface PlanVerdict {
+  ok: boolean;
+  failures: PlanFailure[];
+}
