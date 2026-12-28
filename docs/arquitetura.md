@@ -384,10 +384,13 @@ decodificado: `.fig` via `readFig` (mensagem do canvas e entradas
 do contêiner — imagem embutida em `images/<sha1>` decodificada
 como PNG/JPG/GIF/WebP/AVIF/ICO/fonte/SVG pelo conteúdo, `meta.json`
 como texto), `.aco` UTF-16BE, PDF Tj/TJ e streams decodificados
-pelos filtros declarados (Flate/LZW/ASCII85/ASCIIHex/RunLength,
-cadeia inclusa, `/Filter`/`DecodeParms`/`Length` indiretos
+pelos filtros declarados (Flate/LZW/ASCII85/ASCIIHex/RunLength
+e Crypt Identity como elo da cadeia, cadeia inclusa, chave só
+vale no nível de cima do dicionário — isca aninhada ou em
+string não conta —, `/Filter`/`DecodeParms`/`Length` indiretos
 (`5 0 R`, inclusive objeto comprimido em `/ObjStm`, extraído
-em segunda passada), abreviação `/DP`, nome com escape
+em segunda passada, e número indireto dentro do `DecodeParms`),
+abreviação `/DP`, nome com escape
 hexadecimal (`/Flate#44ecode`) e comentário entre tokens
 normalizados, predictor TIFF/PNG
 do `DecodeParms` desfeito;
