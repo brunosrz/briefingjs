@@ -271,9 +271,7 @@ export function detectStateComponents(
           // Bundle capturado antes de aria-selected entrar na
           // captura: o painel visivel diz o valor selecionado
           // (diff de visibilidade, generico).
-          const visiblePanel = panels.find(
-            (panel) => panel.hidden !== true,
-          );
+          const visiblePanel = panels.find((panel) => panel.hidden !== true);
           const value = selected
             ? tabValue(selected, panelValues)
             : visiblePanel
