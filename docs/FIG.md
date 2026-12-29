@@ -804,9 +804,20 @@ inclusive o `datalist` de 934 options (overlay nativo não
 renderizado, altura capturada de 24844px) — datalist e options
 nunca ligam. Variantes do Playground tinham alturas diferentes e
 a instância nascia com a do editor, então grafo/pdf cobriam o
-conteúdo abaixo — altura uniforme pela variante mais alta,
-instância redimensionada empurrando irmãos e ancestrais. Clique
+conteúdo abaixo — instância redimensionada pra altura da
+variante mais alta, empurrando irmãos e ancestrais. Clique
 nos dois sentidos segue prova no Figma real.
+
+Wrap, não grid (Bruno, 2026-12-29): o set em grade de
+auto-layout forçava a altura da linha (a do grafo) nas demais
+variantes e sobrava vazio no editor. Agora o component set
+declara wrap (`stackMode=HORIZONTAL`, `stackWrap=WRAP`,
+largura fixa que cabe 2 variantes e depois quebra, altura
+abraçando as linhas, alinhamento no topo, filho sem esticar)
+e cada variante nasce na própria altura, abraçando o próprio
+painel; só a instância na página assume a altura da variante
+mais alta, pelo transbordo acima. Posições nascem no wrap
+calculado (linha = máximo do par), sem sobreposição.
 
 Revisão da Akane sobre esse bloco: datalist detectado por regex
 de nome era heurística com ponto cego compartilhado com o teste
@@ -814,12 +825,13 @@ de nome era heurística com ponto cego compartilhado com o teste
 viaja com o nó fig (`sourceTag`, interno, fora do schema) e quem
 decide overlay é a tag; negativo nos dois sentidos no teste
 (datalist sem id não desenha, div com nome de datalist desenha).
-Altura uniforme ganhou teto de sanidade: painel aceito até 2x a
+A altura própria ganhou teto de sanidade: painel aceito até 2x a
 altura do painel modelo (real: grafo 716 contra editor 448);
-acima disso a variante corta no teto com limitação nomeada, e o
-teste prova a altura exata (52 + 640 + 20), não só a uniformidade.
+acima disso a variante corta no teto com limitação nomeada, sem
+esticar as outras, e o teste prova as alturas exatas por
+variante (editor/terminal 560, grafo 52 + 640 + 20).
 
-A cascata da altura uniforme reprovava no gate `fig-decodificado`
+A cascata da instância na altura da variante mais alta reprovava no gate `fig-decodificado`
 (build-check do head `2da914f`, run 52402319681: 77 falhas no lab
 html, 74 no tanstack, tudo no frame pc — instância Playground
 828→1060, +232 empurrando Contato/Footer e esticando

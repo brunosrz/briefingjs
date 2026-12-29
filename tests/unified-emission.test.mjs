@@ -290,12 +290,19 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(variants.map((v) => v.name).sort()).toEqual(
       TABS.map((tab) => `tab=${tab}`).sort(),
     );
-    // Variantes em grade 2 colunas dentro dos bounds do set,
-    // sem sobreposicao: empilhadas numa coluna so o set real
-    // tinha 6617px de altura e no canvas do Bruno (2026-12-29)
-    // so tab=editor aparecia, o resto vazio com marcadores.
+    // Variantes em wrap (Bruno, 2026-12-29): largura que cabe
+    // 2 e depois quebra, nunca grid de auto-layout forcando a
+    // altura da linha (grafo) nas demais. Set horizontal com
+    // stackWrap=WRAP, largura fixa pra 2, altura abraçando.
+    expect(set.stackMode).toBe("HORIZONTAL");
+    expect(set.stackWrap).toBe("WRAP");
+    expect(set.stackPrimarySizing).toBe("FIXED");
+    expect(set.stackCounterSizing).toBe("RESIZE_TO_FIT");
+    expect(set.stackCounterAlignItems).toBe("MIN");
     const columns = new Set(variants.map((v) => v.transform.m02));
     expect(columns.size).toBe(2);
+    for (const variant of variants)
+      expect(variant.stackChildAlignSelf).toBe("MIN");
     for (const variant of variants) {
       expect(variant.transform.m02).toBeGreaterThanOrEqual(20);
       expect(variant.transform.m12).toBeGreaterThanOrEqual(20);
@@ -307,10 +314,21 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       );
       expect(variant.visible).toBe(true);
     }
-    const rows = Math.ceil(variants.length / 2);
-    expect(set.size.y).toBeLessThanOrEqual(
-      rows * (variants[0].size.y + 40) + 40,
+    // Altura do set = soma das linhas do wrap (maximo de cada
+    // par) + respiros, sem sobra de grade.
+    const byPosition = [...variants].sort(
+      (a, b) =>
+        a.transform.m12 - b.transform.m12 || a.transform.m02 - b.transform.m02,
     );
+    let expectedSetHeight = 40;
+    for (let i = 0; i < byPosition.length; i += 2) {
+      expectedSetHeight += Math.max(
+        byPosition[i].size.y,
+        byPosition[i + 1]?.size.y ?? 0,
+      );
+      if (i + 2 < byPosition.length) expectedSetHeight += 20;
+    }
+    expect(set.size.y).toBe(expectedSetHeight);
     // Set como o nativo: sem fill, stroke roxo tracejado.
     expect(set.fillPaints ?? []).toHaveLength(0);
     expect(set.strokePaints?.length).toBeGreaterThan(0);
@@ -1184,12 +1202,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
     );
-    // Altura uniforme E certa: painel modelo (editor) comeca a
-    // 52px do topo do simbolo (secao 240, painel 292) e o painel
-    // mais alto (grafo) tem 640 — variante abraça 52+640+20.
-    // Uniformizar altura errada tambem reprova (Akane).
-    const heights = variants.map((variant) => variant.size.y);
-    expect(heights).toEqual([712, 712, 712]);
+    // Altura propria por variante (Bruno, 2026-12-29): grafo
+    // abraça o painel dele (52+640+20=712); editor/terminal
+    // ficam na altura da secao capturada (560), sem sobrar o
+    // vazio que a altura uniforme deixava no set em grid.
+    const heightOf = (tab) =>
+      variants.find((variant) => variant.name === `tab=${tab}`).size.y;
+    expect(heightOf("editor")).toBe(560);
+    expect(heightOf("terminal")).toBe(560);
+    expect(heightOf("grafo")).toBe(712);
     const graph = variants.find((variant) => variant.name === "tab=grafo");
     const graphTexts = subtree(graph)
       .filter(effectivelyVisible)
@@ -1203,12 +1224,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(graphTexts).toContain("datalist falso visivel");
   });
 
-  test("painel com altura absurda nao uniformiza a variante: teto de sanidade", async () => {
+  test("painel com altura absurda nao estica as outras variantes: teto de sanidade", async () => {
     // Painel capturado com altura errada (24844, a do datalist
-    // real) nao pode virar altura de todas as variantes nem da
-    // instancia. Teto: 2x a altura do painel modelo (editor
-    // 420) — variante no maximo 52 + 840 + 20, com limitacao
-    // nomeada, nunca silencioso.
+    // real) nao pode virar altura das outras variantes. Teto:
+    // 2x a altura do painel modelo (editor 420) — a variante
+    // absurda no maximo 52 + 840 + 20, as outras na propria
+    // altura, com limitacao nomeada, nunca silencioso.
     const bundle = bundleFixture();
     for (const screen of bundle.screens) {
       const walk = (entry) => {
@@ -1238,12 +1259,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
     );
-    expect(variants.map((variant) => variant.size.y)).toEqual([912, 912, 912]);
+    expect(
+      Object.fromEntries(
+        variants.map((variant) => [variant.name, variant.size.y]),
+      ),
+    ).toEqual({ "tab=editor": 560, "tab=terminal": 560, "tab=grafo": 912 });
   });
 
-  test("altura uniforme declara delta tipado por frame pro comparador", async () => {
+  test("instancia na altura da variante mais alta declara delta tipado", async () => {
     // Instancia nasce com a altura da secao capturada (560) e
-    // assume a uniforme (712): +152 empurrando a pagina. Sem o
+    // assume a da variante mais alta (712), pra troca de aba
+    // nao cobrir a secao seguinte: +152 empurrando a pagina. Sem o
     // delta tipado no resultado/manifesto, o comparador cobra o
     // reference puro e reprova a cascata intencional inteira
     // (GHA: 74 tanstack / 77 html, tudo no frame pc). Mobile/

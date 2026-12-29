@@ -340,8 +340,13 @@ describe("emissao .fig do plano componentes-primeiro", () => {
         );
       }
     }
-    // Variantes dentro do component set, nao fora dele.
+    // Variantes dentro do component set, nao fora dele. Wrap,
+    // nao grid (Bruno, 2026-12-29): horizontal com quebra,
+    // largura fixa pra 2, sem esticar altura de variante.
     const set = nodes.find((node) => node.isStateGroup);
+    expect(set.stackMode).toBe("HORIZONTAL");
+    expect(set.stackWrap).toBe("WRAP");
+    expect(set.stackCounterAlignItems).toBe("MIN");
     const variants = nodes.filter(
       (node) => node.parentIndex?.guid.localID === set.guid.localID,
     );

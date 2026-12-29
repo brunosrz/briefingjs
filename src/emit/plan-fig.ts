@@ -74,32 +74,55 @@ function translation(x: number, y: number): FigTransform {
   return { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y };
 }
 
-// Grade de variantes do component set: 2 colunas, editor no
-// canto superior esquerdo (default do Figma). Coluna unica
-// empilhada gerava set de 6617px no Playground real e no
-// canvas do Bruno (2026-12-29) so tab=editor aparecia, o
-// resto vazio com marcadores — grade abraça todas as
-// variantes nos bounds do set, sem sobreposicao.
-function variantGrid(
-  count: number,
-  width: number,
-  height: number,
-): {
+// Wrap de variantes do component set (Bruno, 2026-12-29):
+// largura que cabe 2 e depois quebra, cada variante na
+// propria altura. Grid de auto-layout forcava a altura da
+// linha (a do grafo) nas demais e sobrava vazio no editor;
+// coluna unica empilhada gerava set de 6617px e so o
+// tab=editor aparecia. Posicoes nascem no wrap calculado
+// (linha = maximo do par, alinhado no topo) e o set declara
+// o mesmo wrap pro Figma nao regradejar na importacao.
+function variantWrap(sizes: { width: number; height: number }[]): {
   setWidth: number;
   setHeight: number;
   positions: { x: number; y: number }[];
 } {
-  const columns = Math.min(2, Math.max(1, count));
-  const rows = Math.ceil(count / columns);
-  return {
-    setWidth: columns * width + (columns + 1) * 20,
-    setHeight: rows * height + (rows + 1) * 20,
-    positions: Array.from({ length: count }, (_, index) => ({
-      x: 20 + (index % columns) * (width + 20),
-      y: 20 + Math.floor(index / columns) * (height + 20),
-    })),
-  };
+  const columns = Math.min(2, Math.max(1, sizes.length));
+  const positions: { x: number; y: number }[] = [];
+  let setWidth = 40;
+  let y = 20;
+  for (let rowStart = 0; rowStart < sizes.length; rowStart += columns) {
+    const row = sizes.slice(rowStart, rowStart + columns);
+    let x = 20;
+    for (const size of row) {
+      positions.push({ x, y });
+      x += size.width + 20;
+    }
+    setWidth = Math.max(setWidth, x);
+    y += Math.max(...row.map((size) => size.height)) + 20;
+  }
+  return { setWidth, setHeight: y, positions };
 }
+
+// Set em wrap, nunca grid: horizontal com quebra, largura
+// fixa (cabe 2 variantes), altura abraçando as linhas,
+// respiro de 20 e alinhamento no topo sem esticar filho.
+const STATE_GROUP_WRAP = {
+  stackMode: "HORIZONTAL",
+  stackWrap: "WRAP",
+  stackSpacing: 20,
+  stackCounterSpacing: 20,
+  stackHorizontalPadding: 20,
+  stackVerticalPadding: 20,
+  stackPaddingRight: 20,
+  stackPaddingBottom: 20,
+  stackPrimarySizing: "FIXED",
+  stackCounterSizing: "RESIZE_TO_FIT",
+  stackPrimaryAlignItems: "MIN",
+  stackCounterAlignItems: "MIN",
+  stackCounterAlignContent: "AUTO",
+  stackLayoutVersion: 1,
+};
 
 // Set como o nativo (experimento 2026-12-28): sem fill,
 // stroke roxo tracejado, canto arredondado.
@@ -406,8 +429,7 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      | { guid: Guid; position: string }
-      | undefined;
+      { guid: Guid; position: string } | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -759,17 +781,17 @@ class PlanEmitter {
     const isSet =
       component.properties[0] !== undefined && component.variants.length > 1;
     const variantWidth = this.variantWidth();
-    const variantHeight = Math.max(
-      240,
-      ...component.variants.map((variant) => variant.height ?? 480),
-    );
-    if (!isSet) return { width: variantWidth, height: variantHeight };
-    const grid = variantGrid(
-      component.variants.length,
-      variantWidth,
-      variantHeight,
-    );
-    return { width: grid.setWidth, height: grid.setHeight };
+    const sizes = component.variants.map((variant) => ({
+      width: variantWidth,
+      height: Math.max(240, variant.height ?? 480),
+    }));
+    if (!isSet)
+      return {
+        width: variantWidth,
+        height: Math.max(240, ...sizes.map((size) => size.height)),
+      };
+    const wrap = variantWrap(sizes);
+    return { width: wrap.setWidth, height: wrap.setHeight };
   }
 
   private variantWidth(): number {
@@ -907,10 +929,6 @@ class PlanEmitter {
       defaultVariant: component.variants[0]?.name ?? "default",
       width: variantWidth,
     };
-    const variantHeight = Math.max(
-      240,
-      ...component.variants.map((variant) => variant.height ?? 480),
-    );
     const bg = this.boundPaint(BG_TOKENS, { r: 1, g: 1, b: 1, a: 1 });
     const accent = this.boundPaint(ACCENT_TOKENS, {
       r: 0,
@@ -919,17 +937,18 @@ class PlanEmitter {
       a: 1,
     });
 
-    const grid = variantGrid(
-      component.variants.length,
-      variantWidth,
-      variantHeight,
+    const wrap = variantWrap(
+      component.variants.map((variant) => ({
+        width: variantWidth,
+        height: Math.max(240, variant.height ?? 480),
+      })),
     );
     let symbolParent = parent;
     if (isSet && property) {
       const propDefId = this.alloc();
       refs.propDefId = propDefId;
       refs.propertyName = property.name;
-      // Set contem as variantes em grade: tamanho que abraca
+      // Set contem as variantes em wrap: tamanho que abraca
       // todas, nao caixa menor que o conteudo.
       const setNode = this.drawable(
         {
@@ -948,17 +967,17 @@ class PlanEmitter {
             },
           ],
         },
-        grid.setWidth,
-        grid.setHeight,
+        wrap.setWidth,
+        wrap.setHeight,
         bg,
       );
       setNode.fillPaints = [];
-      Object.assign(setNode, STATE_GROUP_STROKE);
+      Object.assign(setNode, STATE_GROUP_STROKE, STATE_GROUP_WRAP);
       symbolParent = this.push(setNode);
     }
 
     component.variants.forEach((variant, variantIndex) => {
-      const height = variant.height ?? variantHeight;
+      const height = Math.max(240, variant.height ?? 480);
       const symbolGuid = this.push(
         this.drawable(
           {
@@ -970,12 +989,13 @@ class PlanEmitter {
             ),
             transform: translation(
               isSet
-                ? (grid.positions[variantIndex] as { x: number }).x
+                ? (wrap.positions[variantIndex] as { x: number }).x
                 : origin.x,
               isSet
-                ? (grid.positions[variantIndex] as { y: number }).y
+                ? (wrap.positions[variantIndex] as { y: number }).y
                 : origin.y,
             ),
+            ...(isSet ? { stackChildAlignSelf: "MIN" } : {}),
             isSymbolPublishable: true,
             userFacingVersion: "1:1",
             sharedSymbolVersion: "1:1",
@@ -1962,16 +1982,17 @@ function mergePlanMechanics(
       };
       const modelPanel = panels.find((panel) => panel.visible !== false);
       const modelPanelY = modelPanel ? absoluteYWithin(modelPanel, symbol) : 0;
-      // Altura UNIFORME entre variantes: instancia nasce com a
-      // altura do editor e a troca pra variante mais alta
-      // (grafo/pdf) transbordava sobre a secao seguinte no Figma
-      // real (2026-12-28, PDF cobrindo o titulo de contato).
-      // Todas abraçam o painel mais alto; a instancia e
-      // redimensionada pra essa altura abaixo. Teto de sanidade
-      // (Akane): painel com altura capturada errada nao
-      // uniformiza o absurdo — altura de painel aceita ate 2x
-      // a do painel modelo (real: grafo 716 contra editor 448);
-      // acima disso corta no teto com limitacao nomeada.
+      // Altura PROPRIA por variante (Bruno, 2026-12-29): cada
+      // variante abraça o proprio painel, sem sobrar o vazio
+      // da altura uniforme no set. Quem assume a altura da
+      // variante mais alta e a INSTANCIA na pagina (abaixo),
+      // pra troca pra grafo/pdf nao cobrir a secao seguinte
+      // (2026-12-28, PDF cobrindo o titulo de contato). Teto
+      // de sanidade (Akane): painel com altura capturada
+      // errada nao estica o absurdo — altura de painel aceita
+      // ate 2x a do painel modelo (real: grafo 716 contra
+      // editor 448); acima disso corta no teto com limitacao
+      // nomeada.
       const modelPanelHeight = modelPanel
         ? (modelPanel.size as { x: number; y: number }).y
         : symbolSize.y;
@@ -1984,25 +2005,23 @@ function mergePlanMechanics(
         );
         return panelHeightCeiling;
       });
-      const uniformVariantHeight = Math.max(
-        symbolSize.y,
-        ...sanePanelHeights.map((height) => modelPanelY + height + 20),
+      const variantHeights = sanePanelHeights.map((height) =>
+        Math.max(symbolSize.y, modelPanelY + height + 20),
       );
-      const variantHeights = variantNames.map(() => uniformVariantHeight);
-      const grid = variantGrid(
-        variantNames.length,
-        symbolSize.x,
-        uniformVariantHeight,
+      const tallestVariantHeight = Math.max(...variantHeights);
+      const wrap = variantWrap(
+        variantHeights.map((height) => ({ width: symbolSize.x, height })),
       );
-      const groupHeight = grid.setHeight;
+      const groupHeight = wrap.setHeight;
       const group: NodeRecord = {
         ...JSON.parse(JSON.stringify(symbol)),
         guid: alloc(),
         type: "FRAME",
         name: "Playground",
-        size: { x: grid.setWidth, y: groupHeight },
+        size: { x: wrap.setWidth, y: groupHeight },
         fillPaints: [],
         ...STATE_GROUP_STROKE,
+        ...STATE_GROUP_WRAP,
         isStateGroup: true,
         componentPropDefs: [variantPropDef(propDefId, "tab")],
         stateGroupPropertyValueOrders: [
@@ -2108,11 +2127,12 @@ function mergePlanMechanics(
           position: position(variantIndex),
         };
         variantSymbol.name = `tab=${variantName}`;
-        const gridPosition = grid.positions[variantIndex] as {
+        const wrapPosition = wrap.positions[variantIndex] as {
           x: number;
           y: number;
         };
-        variantSymbol.transform = translation(gridPosition.x, gridPosition.y);
+        variantSymbol.transform = translation(wrapPosition.x, wrapPosition.y);
+        variantSymbol.stackChildAlignSelf = "MIN";
         variantSymbol.size = {
           x: symbolSize.x,
           y: variantHeights[variantIndex] as number,
@@ -2136,7 +2156,7 @@ function mergePlanMechanics(
             const modelSize = visiblePanel.size as { x: number; y: number };
             panel.size = {
               x: modelSize.x,
-              // Mesmo teto da altura uniforme: painel absurdo
+              // Mesmo teto da altura propria: painel absurdo
               // nao vaza da variante cortada.
               y: Math.min(
                 Math.max(ownSize.y, modelSize.y),
@@ -2179,12 +2199,10 @@ function mergePlanMechanics(
               if (descendant === panel) continue;
               if (Math.abs(scaleX - 1) > 0.01) {
                 const transform = descendant.transform as
-                  | FigTransform
-                  | undefined;
+                  FigTransform | undefined;
                 if (transform) transform.m02 *= scaleX;
                 const size = descendant.size as
-                  | { x: number; y: number }
-                  | undefined;
+                  { x: number; y: number } | undefined;
                 if (size) size.x *= scaleX;
               }
             }
@@ -2206,11 +2224,9 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  | FigTransform
-                  | undefined;
+                  FigTransform | undefined;
                 const ancestorSize = ancestor.size as
-                  | { x: number; y: number }
-                  | undefined;
+                  { x: number; y: number } | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -2241,8 +2257,7 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                | FigTransform
-                | undefined;
+                FigTransform | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
@@ -2292,9 +2307,10 @@ function mergePlanMechanics(
       });
 
       // Instancia do Playground nasce com a altura do editor;
-      // com variantes uniformes ela assume a altura uniforme e
-      // empurra o conteudo abaixo (irmaos e ancestrais), senao a
-      // troca de aba cobre a secao seguinte.
+      // ela assume a altura da variante mais alta e empurra o
+      // conteudo abaixo (irmaos e ancestrais), senao a troca
+      // de aba cobre a secao seguinte. As variantes no set
+      // seguem cada uma na propria altura, em wrap.
       {
         const variantGuidKeys = new Set(
           variantSymbols.map((entry) => guidKeyOf(entry.guid as Guid)),
@@ -2321,7 +2337,7 @@ function mergePlanMechanics(
         )) {
           const size = instance.size as { x: number; y: number } | undefined;
           if (!size) continue;
-          const delta = uniformVariantHeight - size.y;
+          const delta = tallestVariantHeight - size.y;
           if (delta <= 0) continue;
           // Delta intencional declarado tipado pro comparador:
           // sem ele o gate fig-decodificado cobra o reference
@@ -2347,10 +2363,10 @@ function mergePlanMechanics(
               });
             else
               limitations.push(
-                `Playground: instancia com delta de altura uniforme ${Math.round(delta)}px fora de frame mobile/tablet/pc (${String(frame?.name ?? "?")}): delta nao declarado, comparador cobra o reference puro`,
+                `Playground: instancia com delta pra altura da variante mais alta ${Math.round(delta)}px fora de frame mobile/tablet/pc (${String(frame?.name ?? "?")}): delta nao declarado, comparador cobra o reference puro`,
               );
           }
-          instance.size = { x: size.x, y: uniformVariantHeight };
+          instance.size = { x: size.x, y: tallestVariantHeight };
           let current: NodeRecord | undefined = instance;
           while (current) {
             const parent = parentOf(current);
@@ -2363,8 +2379,7 @@ function mergePlanMechanics(
               if (transform && transform.m12 > currentY) transform.m12 += delta;
             }
             const parentSize = parent.size as
-              | { x: number; y: number }
-              | undefined;
+              { x: number; y: number } | undefined;
             if (parentSize)
               parent.size = { x: parentSize.x, y: parentSize.y + delta };
             current = parent;
