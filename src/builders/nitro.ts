@@ -1778,7 +1778,7 @@ function scriptExtrator(): string {
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name","min","max","step","checked"];
+    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","aria-selected","aria-expanded","aria-pressed","aria-controls","role","name","min","max","step","checked"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
     // Valor com cara de default mas semântico: overflow-x:auto do
     // trilho/tabela era descartado como "auto" e o Figma vazava o

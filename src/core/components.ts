@@ -11,6 +11,7 @@
 // própria limitação na proveniência.
 
 import type { CaptureNode, ComponentModel, Screen } from "./model.js";
+import { detectStateComponents } from "./state-diff.js";
 
 // --- forma da subárvore ---------------------------------------------
 
@@ -615,8 +616,9 @@ export function nameComponent(
 // Nome semantico do componente a partir do modelo capturado, nao
 // do rotulo que a deteccao antiga gravou: main inteiro ("Inicio2")
 // e container de acessibilidade fora da tela nao sao componente;
-// header/footer/dialog/playground sao Header/Footer/ContactDialog/
-// Playground. Bundle antigo continua legivel sem recaptura.
+// Landmark generico nomeia pelo papel (header/footer/dialog);
+// nenhum nome/classe de site entra aqui (issue #55: automatizador
+// generico, especializacao so por lib/framework/builder).
 export function semanticComponentName(model: CaptureNode): string | null {
   if (model.tag === "main" || model.tag === "body" || model.tag === "html") {
     return null;
@@ -629,11 +631,7 @@ export function semanticComponentName(model: CaptureNode): string | null {
   }
   if (model.tag === "header") return "Header";
   if (model.tag === "footer") return "Footer";
-  if (model.tag === "dialog") return "ContactDialog";
-  if (model.classes.includes("playground") || model.id === "playground") {
-    return "Playground";
-  }
-  if (model.classes.includes("hero")) return "Hero";
+  if (model.tag === "dialog") return "Dialog";
   return null;
 }
 
@@ -662,6 +660,7 @@ export function applyComponents(
 interface Occurrence {
   node: CaptureNode;
   ancestors: CaptureNode[];
+  screenIndex: number;
   theme?: "light" | "dark";
   state?: string;
 }
@@ -963,13 +962,10 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
   const visit = (
     node: CaptureNode,
     ancestors: CaptureNode[],
+    screenIndex: number,
     theme: Occurrence["theme"],
     state: string | undefined,
   ): void => {
-    // Subárvore de um ou dois nós é folha, não componente; body,
-    // html e main são a tela/região da página, não um pedaço dela
-    // — main como componente (Inicio/Inicio2/Inicio3 no bundle
-    // real) engole as seções e Playground/Projetos nunca nascem.
     if (
       subtreeSize(node, sizes) >= 3 &&
       node.tag !== "body" &&
@@ -981,19 +977,21 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       group.push({
         node,
         ancestors,
+        screenIndex,
         ...(theme ? { theme } : {}),
         ...(state ? { state } : {}),
       });
       groups.set(key, group);
     }
     for (const child of node.children) {
-      visit(child, [...ancestors, node], theme, state);
+      visit(child, [...ancestors, node], screenIndex, theme, state);
     }
   };
-  for (const screen of screens) {
+  screens.forEach((screen, screenIndex) => {
     visit(
       screen.root,
       [],
+      screenIndex,
       screen.themeName === "light" || screen.themeName === "claro"
         ? "light"
         : screen.themeName === "dark" || screen.themeName === "escuro"
@@ -1001,97 +999,169 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
           : undefined,
       screen.state,
     );
+  });
+
+  const components: ComponentModel[] = [];
+  const componentByNode = new Map<CaptureNode, string>();
+  const usedNames = new Set<string>();
+  const uniqueName = (name: string): string => {
+    if (!usedNames.has(name)) {
+      usedNames.add(name);
+      return name;
+    }
+    let index = 2;
+    while (usedNames.has(`${name}${index}`)) index++;
+    const unique = `${name}${index}`;
+    usedNames.add(unique);
+    return unique;
+  };
+
+  // Bloco 1 (issue #55): sinal de estado primeiro — barra e painel
+  // nascem do diff, menores que a secao que os contem.
+  for (const draft of detectStateComponents(screens)) {
+    const id = `component-${components.length + 1}`;
+    for (const node of draft.nodes) {
+      node.component = id;
+      componentByNode.set(node, id);
+    }
+    components.push({
+      id,
+      name: uniqueName(draft.name),
+      nameProvenance: draft.nameProvenance,
+      occurrences: draft.occurrences,
+      componentKind: draft.componentKind,
+      stateAxis: draft.stateAxis,
+      variantModels: draft.variantModels,
+      variants: draft.variantModels.map((variant) => variant.name),
+      evidence: ["state-diff"],
+      modelTheme: "dark",
+      model: draft.model,
+    });
   }
 
-  // Maior primeiro: o pedaço grande vira componente e o que já está
-  // dentro dele não vira outro por cima.
-  const candidates = [...groups.values()]
-    .filter((group) => group.length >= 2)
-    .sort(
-      (a, b) =>
-        subtreeSize(b[0]?.node as CaptureNode, sizes) -
-        subtreeSize(a[0]?.node as CaptureNode, sizes),
-    );
-
-  // Identidade forte (tag+id ou tag+classe semântica) manda na
-  // assinatura: estado de aba/tema muda a estrutura capturada do
-  // mesmo pedaço e a assinatura o partia em Playground/Playground2/
-  // Playground3 e Topo/Topo2 no bundle real. Grupos de mesma
-  // identidade são um componente só, com as classes extras como
-  // variantes.
   const identityOf = (node: CaptureNode): string | null => {
     if (node.id && !/^\d+$/.test(node.id)) return `${node.tag}#${node.id}`;
     const className = semanticClassName(node.classes);
     return className ? `${node.tag}.${className}` : null;
   };
+  const candidates = [...groups.values()].filter(
+    (group) => group.length >= 2,
+  );
   const mergedCandidates: Occurrence[][] = [];
   const byIdentity = new Map<string, Occurrence[]>();
   for (const group of candidates) {
     const first = group[0]?.node;
     const identity = first ? identityOf(first) : null;
     const existing = identity ? byIdentity.get(identity) : undefined;
-    if (identity && existing) {
-      existing.push(...group);
-    } else {
+    if (identity && existing) existing.push(...group);
+    else {
       if (identity) byIdentity.set(identity, group);
       mergedCandidates.push(group);
     }
   }
+  // Bloco 2: menor-primeiro. O pequeno aceito nao e apagado pelo
+  // pai; o pai compoe instancias dele (nested).
+  mergedCandidates.sort(
+    (a, b) =>
+      subtreeSize(a[0]?.node as CaptureNode, sizes) -
+      subtreeSize(b[0]?.node as CaptureNode, sizes),
+  );
 
-  const insideAccepted = new Set<CaptureNode>();
-  const markInside = (node: CaptureNode): void => {
-    insideAccepted.add(node);
-    for (const child of node.children) markInside(child);
+  const perScreenMax = (group: Occurrence[]): number => {
+    const counts = new Map<number, number>();
+    for (const occurrence of group) {
+      counts.set(
+        occurrence.screenIndex,
+        (counts.get(occurrence.screenIndex) ?? 0) + 1,
+      );
+    }
+    return Math.max(0, ...counts.values());
   };
+  const independentEvidence = (node: CaptureNode): boolean =>
+    (node.id !== undefined && !/^\d+$/.test(node.id)) ||
+    node.library !== undefined ||
+    semanticComponentName(node) !== null ||
+    declaredRole(node) !== null ||
+    IDENTITY_ATTRIBUTES.some(
+      (attribute) => node.attributes?.[attribute]?.trim(),
+    );
 
-  const components: ComponentModel[] = [];
   for (const group of mergedCandidates) {
-    if (group.some(({ node }) => insideAccepted.has(node))) continue;
-
-    const id = `component-${components.length + 1}`;
-    for (const { node } of group) {
-      node.component = id;
-      for (const child of node.children) markInside(child);
+    const first = group[0]?.node as CaptureNode;
+    if (group.every(({ node }) => componentByNode.has(node))) continue;
+    // Teto anti-fragmentacao: fragmento que so existe dentro de um
+    // mesmo pai repetido, sem evidencia independente, e parte do
+    // pai — nao vira componente por div.
+    const parentSignatures = new Set(
+      group.map(({ ancestors }) => {
+        const parent = ancestors[ancestors.length - 1];
+        return parent ? signature(parent, signatures) : "";
+      }),
+    );
+    const nestedOnly =
+      parentSignatures.size === 1 &&
+      group.every(({ ancestors }) => ancestors.length > 0);
+    if (
+      nestedOnly &&
+      !independentEvidence(first) &&
+      perScreenMax(group) <=
+        Math.max(
+          1,
+          ...mergedCandidates
+            .filter(
+              (other) =>
+                other !== group &&
+                signature(other[0]?.node as CaptureNode, signatures) ===
+                  [...parentSignatures][0],
+            )
+            .map(perScreenMax),
+        )
+    ) {
+      continue;
+    }
+    // Singleton por tela so com identidade/landmark; repeticao de
+    // verdade e >=2 na mesma tela ou identidade forte entre telas.
+    if (
+      perScreenMax(group) < 2 &&
+      !independentEvidence(first) &&
+      !identityOf(first)
+    ) {
+      continue;
     }
 
-    // Mestre na mediana das larguras reais: a primeira ocorrência
-    // pode ser o breakpoint maior e fingir um sistema fixo que as
-    // outras instâncias não têm. Componente semântico (Header,
-    // Playground...) nasce da tela base escura mais larga, como o
-    // site abre e como a emissão monta o símbolo: mestre de tela
-    // de estado (aba markdown ativa) fazia o comparador cobrar
-    // painel/sombra/altura de outro estado contra a variante
-    // inicial do component set.
+    const id = `component-${components.length + 1}`;
+    const nested = new Set<string>();
+    for (const { node } of group) {
+      if (!componentByNode.has(node)) {
+        node.component = id;
+        componentByNode.set(node, id);
+      }
+      const walk = (entry: CaptureNode): void => {
+        const childId = componentByNode.get(entry);
+        if (childId && childId !== id) nested.add(childId);
+        for (const child of entry.children) walk(child);
+      };
+      walk(node);
+    }
+
     const byWidth = [...group].sort(
       (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
     );
-    const semanticMaster = group
+    const baseDarkWide = group
       .filter(
         (occurrence) =>
-          semanticComponentName(occurrence.node) !== null &&
-          occurrence.state === undefined &&
-          occurrence.theme === "dark",
+          occurrence.state === undefined && occurrence.theme === "dark",
       )
       .sort((a, b) => (b.node.rect?.width ?? 0) - (a.node.rect?.width ?? 0))[0];
     const master =
-      semanticMaster ?? (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
-
+      baseDarkWide ??
+      (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
     const named = nameComponent(
       master.node,
       group.map(({ node }) => node),
       master.ancestors,
       components.length,
     );
-    let name = named.name;
-    if (components.some((component) => component.name === name)) {
-      const alreadyUsed = components.filter((component) =>
-        component.name.startsWith(named.name),
-      ).length;
-      name = `${named.name}${alreadyUsed + 1}`;
-    }
-
-    // Classe que aparece numa ocorrência e não no mestre é variante
-    // declared do componente, não ruído.
     const masterClasses = collectClasses(master.node);
     const variants = new Set<string>();
     for (const { node } of group) {
@@ -1099,7 +1169,6 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
         if (!masterClasses.has(className)) variants.add(className);
       }
     }
-
     const otherTheme = group.find(
       (occurrence) =>
         occurrence.theme && master.theme && occurrence.theme !== master.theme,
@@ -1108,9 +1177,20 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
 
     components.push({
       id,
-      name: name,
+      name: uniqueName(named.name),
       nameProvenance: named.provenance,
       occurrences: group.length,
+      occurrencesPerScreen: perScreenMax(group),
+      componentKind:
+        semanticComponentName(master.node) !== null
+          ? "landmark"
+          : master.node.library
+            ? "library"
+            : "repeated",
+      ...(nested.size > 0 ? { nested: [...nested] } : {}),
+      evidence: [
+        perScreenMax(group) >= 2 ? "repetition-per-screen" : "identity",
+      ],
       ...(master.theme ? { modelTheme: master.theme } : {}),
       ...(variants.size > 0 ? { variants: [...variants].sort() } : {}),
       model: master.node,

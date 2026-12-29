@@ -140,6 +140,20 @@ export function isVisibleNode(node: CaptureNode): boolean {
 // Componentes, telas e tema
 // ---------------------------------------------------------------------
 
+export type ComponentKind =
+  | "tab-bar"
+  | "tab-panels"
+  | "state-region"
+  | "repeated"
+  | "landmark"
+  | "library";
+
+export interface ComponentVariantModel {
+  name: string;
+  model: CaptureNode;
+  state?: string;
+}
+
 /** Modelo deduplicado de um componente do projeto e suas ocorrências. */
 export interface ComponentModel extends VariantSet {
   id: string;
@@ -147,6 +161,14 @@ export interface ComponentModel extends VariantSet {
   /** De onde o nome veio (arquivo, export, inferência…). */
   nameProvenance?: string;
   occurrences: number;
+  occurrencesPerScreen?: number;
+  componentKind?: ComponentKind;
+  /** Eixo de estado compartilhado (barra e painel do mesmo widget). */
+  stateAxis?: string;
+  variantModels?: ComponentVariantModel[];
+  /** Componentes menores compostos dentro deste (menor-primeiro). */
+  nested?: string[];
+  evidence?: string[];
   /** Tema em que o modelo foi capturado, quando isso importa. */
   modelTheme?: ThemeMode;
   model: CaptureNode;

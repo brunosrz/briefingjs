@@ -103,6 +103,11 @@ function extractPage(config: PageConfig): RouteCapture {
     "fill-rule",
     "role",
     "aria-label",
+    "aria-current",
+    "aria-selected",
+    "aria-expanded",
+    "aria-pressed",
+    "aria-controls",
     "title",
     "name",
   ]);
