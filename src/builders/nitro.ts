@@ -1761,36 +1761,10 @@ function scriptAcoes(state: CaptureState): string {
 // de limitação por nó (pseudo/shadow/iframe/canvas/clip-path/
 // mask/filter/blend: capturado/aproximado/limitação).
 function scriptExtrator(): string {
-  const props = [
-    ...CSS_PROPERTIES,
-    "clip-path",
-    "mask-image",
-    "-webkit-mask-image",
-    "filter",
-    "backdrop-filter",
-    "mix-blend-mode",
-    "background-blend-mode",
-    // Animação/transição completas (não só nome/duração/timing).
-    "animation-delay",
-    "animation-direction",
-    "animation-fill-mode",
-    "animation-iteration-count",
-    "animation-play-state",
-    "transition-delay",
-    // Layout/texto que a lista base não cobre: grade implícita e
-    // alinhamento (stats/footer colapsavam sem), quebra de texto e
-    // recorte de conteúdo (carrossel/tabela).
-    "justify-items",
-    "align-content",
-    "grid-auto-flow",
-    "grid-auto-columns",
-    "grid-auto-rows",
-    "overflow-wrap",
-    "word-break",
-    "text-overflow",
-    "object-position",
-    "accent-color",
-  ];
+  // Lista única (CSS_PROPERTIES em core/css.ts): a lista extra que
+  // vivia aqui (filter/backdrop/clip-path/blend/animação/layout)
+  // fazia os outros caminhos de captura perderem essas props.
+  const props = [...CSS_PROPERTIES];
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);

@@ -861,6 +861,10 @@ export function mediaMatches(
 }
 
 // Propriedades que importam para o Figma (layout, cor, tipografia).
+// FONTE ÚNICA dos três caminhos de captura (extrator do nitro,
+// extrator de capture/browser.ts e cascata sem navegador daqui):
+// lista extra num caminho só fazia o vidro/ellipsis/alinhamento
+// sumirem nos outros em silêncio (equivalência).
 export const CSS_PROPERTIES = [
   "display",
   "position",
@@ -880,6 +884,11 @@ export const CSS_PROPERTIES = [
   "justify-content",
   "justify-self",
   "place-items",
+  "justify-items",
+  "align-content",
+  "grid-auto-flow",
+  "grid-auto-columns",
+  "grid-auto-rows",
   "gap",
   "row-gap",
   "column-gap",
@@ -943,6 +952,9 @@ export const CSS_PROPERTIES = [
   "text-transform",
   "text-decoration",
   "white-space",
+  "overflow-wrap",
+  "word-break",
+  "text-overflow",
   "border-radius",
   // Raio por canto (aba 7px 7px 0 0, blockquote 0 8px 8px 0):
   // sem os longhands, canto declarado sozinho sumia na captura.
@@ -973,7 +985,16 @@ export const CSS_PROPERTIES = [
   "overflow-x",
   "overflow-y",
   "object-fit",
+  "object-position",
   "box-sizing",
+  // Vidro/efeito e recorte: sem capturar, backdrop blur dos labs
+  // (16px/6px) e filter sumiam fora do extrator do nitro.
+  "filter",
+  "backdrop-filter",
+  "-webkit-backdrop-filter",
+  "clip-path",
+  "mix-blend-mode",
+  "background-blend-mode",
   "fill",
   "stroke",
   "stroke-width",
@@ -984,9 +1005,15 @@ export const CSS_PROPERTIES = [
   "transition-property",
   "transition-duration",
   "transition-timing-function",
+  "transition-delay",
   "animation-name",
   "animation-duration",
   "animation-timing-function",
+  "animation-delay",
+  "animation-direction",
+  "animation-fill-mode",
+  "animation-iteration-count",
+  "animation-play-state",
   "cursor",
 ];
 
@@ -1001,6 +1028,8 @@ const INHERITED_PROPERTIES = [
   "text-align",
   "text-transform",
   "white-space",
+  "overflow-wrap",
+  "word-break",
   "visibility",
   "fill",
   "stroke",

@@ -1228,22 +1228,10 @@ function pageExpression<Arg>(fn: (arg: Arg) => unknown, arg?: Arg): string {
     : `(${fn.toString()})(${JSON.stringify(arg)})`;
 }
 
-// Propriedades extras além das do modelo: layout de grid/flex e
-// quebra de texto que o destino precisa para posicionar.
-const EXTRA_PROPERTIES = [
-  "justify-items",
-  "align-content",
-  "grid-auto-flow",
-  "grid-auto-columns",
-  "grid-auto-rows",
-  "overflow-wrap",
-  "word-break",
-  "text-overflow",
-  "object-position",
-];
-
+// Lista única (CSS_PROPERTIES): extrator daqui, do nitro e a
+// cascata sem navegador capturam exatamente as mesmas props.
 const EXTRACT_EXPRESSION = pageExpression(extractPage, {
-  properties: [...CSS_PROPERTIES, ...EXTRA_PROPERTIES],
+  properties: [...CSS_PROPERTIES],
 });
 const SETTLE_EXPRESSION = pageExpression(settlePage);
 const RESET_EXPRESSION = pageExpression(resetBaseState);

@@ -422,6 +422,7 @@ def fazer_test(target, source, env):
             "tests/fig-pattern.test.mjs",
             "tests/fig-border-sides.test.mjs",
             "tests/fig-corner-radii.test.mjs",
+            "tests/capture-properties.test.mjs",
         ],
         ["node", "--test", "tests/compiled-bin.test.mjs"],
     ]
