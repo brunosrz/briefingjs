@@ -331,4 +331,219 @@ describe("auto layout provado pela geometria", () => {
     const overlap = nodes.find((n) => n.name?.includes("overlap"));
     expect(overlap.stackMode ?? "NONE").toBe("NONE");
   });
+
+  // Bruno, 2026-12-29: codigo/builder diz o que e auto e o que
+  // nao e. flex-wrap:wrap em uma linha so continua wrap (a quebra
+  // existe no CSS, so nao aconteceu nesta largura).
+  test("flex wrap de linha unica liga HORIZONTAL WRAP", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["abas"],
+        rect: rect(0, 0, 600, 44),
+        styles: {
+          display: "flex",
+          "flex-wrap": "wrap",
+          "align-items": "center",
+          gap: "8px 10px",
+          padding: "6px 12px",
+        },
+        children: [
+          node("div", {
+            classes: ["a"],
+            rect: rect(12, 12, 100, 20),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["b"],
+            rect: rect(122, 7, 80, 30),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["c"],
+            rect: rect(212, 12, 60, 20),
+            styles: { display: "block" },
+          }),
+        ],
+      }),
+    ]);
+    const abas = nodes.find((n) => n.name?.includes("abas"));
+    expect(abas.stackMode).toBe("HORIZONTAL");
+    expect(abas.stackWrap).toBe("WRAP");
+    expect(abas.stackSpacing).toBe(10);
+    expect(abas.stackCounterSpacing).toBe(8);
+  });
+
+  test("wrap agrupa linha por sobreposicao, nao pelo topo igual", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["grade"],
+        rect: rect(0, 0, 340, 120),
+        styles: {
+          display: "flex",
+          "flex-wrap": "wrap",
+          "align-items": "center",
+          gap: "10px",
+          padding: "10px",
+        },
+        children: [
+          node("div", {
+            classes: ["a"],
+            rect: rect(10, 20, 150, 30),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["b"],
+            rect: rect(170, 10, 150, 50),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["c"],
+            rect: rect(10, 75, 150, 30),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["d"],
+            rect: rect(170, 70, 150, 40),
+            styles: { display: "block" },
+          }),
+        ],
+      }),
+    ]);
+    const grade = nodes.find((n) => n.name?.includes("grade"));
+    expect(grade.stackMode).toBe("HORIZONTAL");
+    expect(grade.stackWrap).toBe("WRAP");
+  });
+
+  // Flutuante (controle do PDF): pai em auto layout, filho
+  // absoluto com posicao exata e ignorar layout automatico.
+  test("flutuante absoluto ignora o auto layout do pai", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["corpo-pdf"],
+        rect: rect(0, 0, 800, 560),
+        styles: {
+          display: "flex",
+          "justify-content": "center",
+          "align-items": "center",
+        },
+        children: [
+          node("div", {
+            classes: ["pagina"],
+            rect: rect(86, 26, 628, 508),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["controles"],
+            rect: rect(192, 504, 416, 38),
+            styles: {
+              display: "flex",
+              position: "absolute",
+              gap: "6px",
+              padding: "6px",
+            },
+            children: [
+              node("button", {
+                classes: ["ant"],
+                text: "Anterior",
+                rect: rect(198, 510, 100, 26),
+                styles: { display: "block", padding: "5px 10px" },
+              }),
+              node("button", {
+                classes: ["prox"],
+                text: "Proxima",
+                rect: rect(304, 510, 100, 26),
+                styles: { display: "block", padding: "5px 10px" },
+              }),
+            ],
+          }),
+        ],
+      }),
+    ]);
+    const corpo = nodes.find((n) => n.name?.includes("corpo-pdf"));
+    expect(corpo.stackMode).toBe("HORIZONTAL");
+    const controles = nodes.find((n) => n.name?.includes("controles"));
+    expect(controles.stackPositioning).toBe("ABSOLUTE");
+    expect(controles.transform.m02).toBe(192);
+    expect(controles.transform.m12).toBe(504);
+    expect(controles.stackMode).toBe("HORIZONTAL");
+  });
+
+  // Box com elementos em posicoes proprias: frame sem auto layout.
+  test("box de posicoes proprias fica sem auto layout", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["palco"],
+        rect: rect(0, 0, 500, 300),
+        styles: { display: "block", position: "relative" },
+        children: [
+          node("div", {
+            classes: ["anel"],
+            rect: rect(40, 30, 200, 200),
+            styles: { display: "block", position: "absolute" },
+          }),
+          node("div", {
+            classes: ["cartao"],
+            rect: rect(180, 90, 240, 140),
+            styles: { display: "block", position: "absolute" },
+          }),
+          node("div", {
+            classes: ["selo"],
+            rect: rect(400, 20, 60, 60),
+            styles: { display: "block", position: "absolute" },
+          }),
+        ],
+      }),
+    ]);
+    const palco = nodes.find((n) => n.name?.includes("palco"));
+    expect(palco.stackMode ?? "NONE").toBe("NONE");
+  });
+
+  test("margin auto empurrando pra direita vira grow no anterior", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["topo"],
+        rect: rect(0, 0, 800, 44),
+        styles: {
+          display: "flex",
+          "flex-wrap": "wrap",
+          "align-items": "center",
+          gap: "8px 10px",
+          padding: "6px 12px",
+        },
+        children: [
+          node("div", {
+            classes: ["pontos"],
+            rect: rect(12, 17, 44, 10),
+            styles: { display: "block" },
+          }),
+          node("span", {
+            classes: ["titulo"],
+            text: "~/playground",
+            rect: rect(66, 12, 200, 20),
+            styles: { display: "block", "font-size": "14px" },
+          }),
+          node("span", {
+            classes: ["acoes"],
+            rect: rect(628, 8, 160, 28),
+            styles: { display: "flex", "margin-left": "352px" },
+            children: [
+              node("button", {
+                classes: ["ok"],
+                text: "OK",
+                rect: rect(628, 8, 160, 28),
+                styles: { display: "block", padding: "5px 10px" },
+              }),
+            ],
+          }),
+        ],
+      }),
+    ]);
+    const topo = nodes.find((n) => n.name?.includes("topo"));
+    expect(topo.stackMode).toBe("HORIZONTAL");
+    expect(topo.stackSpacing).toBe(10);
+    const titulo = nodes.find((n) => n.name?.includes("titulo"));
+    expect(titulo.stackChildPrimaryGrow).toBe(1);
+    const acoes = nodes.find((n) => n.name?.includes("acoes"));
+    expect(acoes.stackPositioning ?? "AUTO").toBe("AUTO");
+  });
 });

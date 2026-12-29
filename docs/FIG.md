@@ -481,9 +481,16 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   reproduzem a caixa. O plano só liga quando a simulação
   (padding, gap, justify, align, wrap) reproduz a geometria
   capturada dos filhos em fluxo; overlap, reverse, transform e
-  ordem de pintura divergente ficam absolutos. Absoluto e
-  sintético (pattern, borda, range) saem do fluxo com
-  `stackPositioning=ABSOLUTE`. Fundo da tela mora no fill do
+  ordem de pintura divergente ficam absolutos — box com
+  elementos em posições próprias é frame sem Auto Layout. Quem
+  decide é o código/builder capturado: `flex-wrap: wrap` em uma
+  linha só continua WRAP, linha de wrap agrupa por sobreposição
+  no eixo contrário (align center muda o topo), margin auto
+  empurrando pra borda vira `stackChildPrimaryGrow` no irmão
+  anterior transparente. Flutuante (controle do PDF) e sintético
+  (pattern, borda, range) saem do fluxo com
+  `stackPositioning=ABSOLUTE` (ignorar layout automático) e
+  posição exata capturada. Fundo da tela mora no fill do
   próprio frame, nunca em retângulo separado.
 - Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
   (`Path{windingRule, commandsBlob, styleID}`), onde

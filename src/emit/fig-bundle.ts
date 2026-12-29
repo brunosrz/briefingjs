@@ -4554,6 +4554,7 @@ function structuralPaths(
 interface ChildLayout {
   alignSelf?: string;
   absolute?: boolean;
+  grow?: boolean;
 }
 
 function applyFlexChild(
@@ -4569,6 +4570,7 @@ function applyFlexChild(
   }
   if (childLayout?.alignSelf)
     fields.stackChildAlignSelf = childLayout.alignSelf;
+  if (childLayout?.grow) fields.stackChildPrimaryGrow = 1;
   const grow = Number(node.styles["flex-grow"]) || 0;
   if (grow > 0) fields.stackChildPrimaryGrow = grow;
 }
@@ -4748,21 +4750,34 @@ function autoLayoutPlan(
 
     // Linhas do wrap agrupadas pela geometria capturada; o Figma
     // quebra pela largura, entao o agrupamento precisa ser o que
-    // a quebra gulosa produziria.
+    // a quebra gulosa produziria. Linha e sobreposicao no eixo
+    // contrario, nao topo igual: align-items:center poe filhos de
+    // alturas diferentes com topos diferentes na mesma linha
+    // (pg-topo/editor-abas ficavam sem auto layout). Wrap de uma
+    // linha so tambem e wrap: o CSS declara a quebra, ela so nao
+    // aconteceu nesta largura (Bruno, 2026-12-29).
     const lines: PlacedChild[][] = [];
     if (candidate.wrap) {
       for (const child of visible) {
         const line = lines[lines.length - 1];
+        const lineStart = line
+          ? Math.min(...line.map(counterStartOf))
+          : Number.POSITIVE_INFINITY;
+        const lineEnd = line
+          ? Math.max(
+              ...line.map((entry) => counterStartOf(entry) + counterOf(entry)),
+            )
+          : Number.NEGATIVE_INFINITY;
+        const childStart = counterStartOf(child);
+        const childEnd = childStart + counterOf(child);
         if (
           line &&
-          Math.abs(
-            counterStartOf(child) - counterStartOf(line[0] as PlacedChild),
-          ) <= AUTO_LAYOUT_TOLERANCE
+          Math.min(lineEnd, childEnd) - Math.max(lineStart, childStart) >
+            AUTO_LAYOUT_TOLERANCE
         )
           line.push(child);
         else lines.push([child]);
       }
-      if (lines.length < 2) continue;
     } else lines.push(visible);
 
     const derivedSpacing = (): number | null => {
@@ -4844,183 +4859,228 @@ function autoLayoutPlan(
 
     // Justify/align declarados no CSS primeiro: spacing 0 com
     // space-between inventado reproduzia a geometria de um block
-    // com gap derivado e matava o hug (folga falsa).
+    // com gap derivado e matava o hug (folga falsa). Margin auto
+    // no flex (computed vira px) empurra o filho pra borda: no
+    // Figma quem absorve a folga e o irmao anterior transparente
+    // com grow, conteudo ancorado no inicio (pg-topo: titulo +
+    // acoes a direita). So linha unica e justify MIN, e so
+    // depois de esgotar spacing sem grow.
     for (const justify of justifyCandidates)
       for (const align of alignCandidates)
-        for (const alignContent of candidate.wrap ? contentCandidates : ["MIN"])
-          for (const spacing of spacingCandidates)
-            for (const counterSpacing of candidate.wrap
-              ? counterSpacingCandidates
-              : [row ? rowGap : columnGap]) {
-              // Quebra gulosa do wrap precisa reproduzir as linhas.
-              if (candidate.wrap) {
-                let greedyOk = true;
-                for (let i = 0; i < lines.length && greedyOk; i++) {
-                  const line = lines[i] as PlacedChild[];
-                  const total =
+        for (const alignContent of candidate.wrap && lines.length > 1
+          ? contentCandidates
+          : ["MIN"])
+          for (const growAt of justify === "MIN" && lines.length === 1
+            ? [
+                null,
+                ...visible
+                  .slice(1)
+                  .map((_, index) => index + 1)
+                  .filter((index) => {
+                    const previous = visible[index - 1] as PlacedChild;
+                    const background =
+                      previous.node.styles["background-color"]?.trim();
+                    return (
+                      (background === undefined ||
+                        background === "transparent" ||
+                        background === "rgba(0, 0, 0, 0)") &&
+                      !previous.node.styles["background-image"]
+                    );
+                  }),
+              ]
+            : [null])
+            for (const spacing of spacingCandidates)
+              for (const counterSpacing of candidate.wrap
+                ? counterSpacingCandidates
+                : [row ? rowGap : columnGap]) {
+                // Quebra gulosa do wrap precisa reproduzir as linhas.
+                if (candidate.wrap) {
+                  let greedyOk = true;
+                  for (let i = 0; i < lines.length && greedyOk; i++) {
+                    const line = lines[i] as PlacedChild[];
+                    const total =
+                      line.reduce((sum, child) => sum + primaryOf(child), 0) +
+                      spacing * Math.max(0, line.length - 1);
+                    if (
+                      total > innerPrimary + AUTO_LAYOUT_TOLERANCE &&
+                      line.length > 1
+                    )
+                      greedyOk = false;
+                    const next = lines[i + 1]?.[0];
+                    if (
+                      next &&
+                      total + spacing + primaryOf(next) <=
+                        innerPrimary + AUTO_LAYOUT_TOLERANCE
+                    )
+                      greedyOk = false;
+                  }
+                  if (!greedyOk) continue;
+                }
+                const lineSizes = lines.map((line) =>
+                  Math.max(...line.map(counterOf)),
+                );
+                const totalCounter =
+                  lineSizes.reduce((sum, value) => sum + value, 0) +
+                  counterSpacing * Math.max(0, lines.length - 1);
+                const freeCounter = innerCounter - totalCounter;
+                let counterCursor = padCounterStart;
+                let counterExtra = 0;
+                if (candidate.wrap) {
+                  if (alignContent === "CENTER")
+                    counterCursor += Math.max(0, freeCounter) / 2;
+                  else if (alignContent === "MAX")
+                    counterCursor += Math.max(0, freeCounter);
+                  else if (alignContent === "SPACE_BETWEEN" && lines.length > 1)
+                    counterExtra =
+                      Math.max(0, freeCounter) / (lines.length - 1);
+                  else if (alignContent === "SPACE_AROUND" && lines.length)
+                    counterExtra = Math.max(0, freeCounter) / lines.length;
+                  else if (alignContent === "SPACE_EVENLY")
+                    counterExtra =
+                      Math.max(0, freeCounter) / (lines.length + 1);
+                  if (alignContent === "SPACE_AROUND")
+                    counterCursor += counterExtra / 2;
+                  if (alignContent === "SPACE_EVENLY")
+                    counterCursor += counterExtra;
+                }
+                const alignSelf = new Map<PlacedChild, string>();
+                const freePrimaries: number[] = [];
+                let matches = true;
+                for (
+                  let lineIndex = 0;
+                  lineIndex < lines.length && matches;
+                  lineIndex++
+                ) {
+                  const line = lines[lineIndex] as PlacedChild[];
+                  // Linha unica de wrap estica pro eixo contrario
+                  // inteiro (align-content normal): align-items
+                  // posiciona dentro do container, nao da linha.
+                  const lineSize =
+                    candidate.wrap && lines.length > 1
+                      ? (lineSizes[lineIndex] as number)
+                      : innerCounter;
+                  const totalPrimary =
                     line.reduce((sum, child) => sum + primaryOf(child), 0) +
                     spacing * Math.max(0, line.length - 1);
-                  if (
-                    total > innerPrimary + AUTO_LAYOUT_TOLERANCE &&
-                    line.length > 1
-                  )
-                    greedyOk = false;
-                  const next = lines[i + 1]?.[0];
-                  if (
-                    next &&
-                    total + spacing + primaryOf(next) <=
-                      innerPrimary + AUTO_LAYOUT_TOLERANCE
-                  )
-                    greedyOk = false;
-                }
-                if (!greedyOk) continue;
-              }
-              const lineSizes = lines.map((line) =>
-                Math.max(...line.map(counterOf)),
-              );
-              const totalCounter =
-                lineSizes.reduce((sum, value) => sum + value, 0) +
-                counterSpacing * Math.max(0, lines.length - 1);
-              const freeCounter = innerCounter - totalCounter;
-              let counterCursor = padCounterStart;
-              let counterExtra = 0;
-              if (candidate.wrap) {
-                if (alignContent === "CENTER")
-                  counterCursor += Math.max(0, freeCounter) / 2;
-                else if (alignContent === "MAX")
-                  counterCursor += Math.max(0, freeCounter);
-                else if (alignContent === "SPACE_BETWEEN" && lines.length > 1)
-                  counterExtra = Math.max(0, freeCounter) / (lines.length - 1);
-                else if (alignContent === "SPACE_AROUND" && lines.length)
-                  counterExtra = Math.max(0, freeCounter) / lines.length;
-                else if (alignContent === "SPACE_EVENLY")
-                  counterExtra = Math.max(0, freeCounter) / (lines.length + 1);
-                if (alignContent === "SPACE_AROUND")
-                  counterCursor += counterExtra / 2;
-                if (alignContent === "SPACE_EVENLY")
-                  counterCursor += counterExtra;
-              }
-              const alignSelf = new Map<PlacedChild, string>();
-              const freePrimaries: number[] = [];
-              let matches = true;
-              for (
-                let lineIndex = 0;
-                lineIndex < lines.length && matches;
-                lineIndex++
-              ) {
-                const line = lines[lineIndex] as PlacedChild[];
-                const lineSize = candidate.wrap
-                  ? (lineSizes[lineIndex] as number)
-                  : innerCounter;
-                const totalPrimary =
-                  line.reduce((sum, child) => sum + primaryOf(child), 0) +
-                  spacing * Math.max(0, line.length - 1);
-                const freePrimary = innerPrimary - totalPrimary;
-                freePrimaries.push(freePrimary);
-                let cursor = padPrimaryStart;
-                let extra = 0;
-                if (justify === "CENTER")
-                  cursor += Math.max(0, freePrimary) / 2;
-                else if (justify === "MAX") cursor += Math.max(0, freePrimary);
-                else if (justify === "SPACE_BETWEEN" && line.length > 1)
-                  extra = Math.max(0, freePrimary) / (line.length - 1);
-                else if (justify === "SPACE_AROUND" && line.length)
-                  extra = Math.max(0, freePrimary) / line.length;
-                else if (justify === "SPACE_EVENLY")
-                  extra = Math.max(0, freePrimary) / (line.length + 1);
-                if (justify === "SPACE_AROUND") cursor += extra / 2;
-                if (justify === "SPACE_EVENLY") cursor += extra;
-                for (const child of line) {
-                  if (
-                    Math.abs(startOf(child) - cursor) > AUTO_LAYOUT_TOLERANCE
-                  ) {
-                    matches = false;
-                    break;
-                  }
-                  const offset = counterStartOf(child) - counterCursor;
-                  const ownAlign = alignOf(child.node.styles["align-self"]);
-                  const tries = unique([
-                    ownAlign && ownAlign !== "STRETCH" ? ownAlign : null,
-                    align,
-                    "MIN",
-                    "CENTER",
-                    "MAX",
-                    "STRETCH",
-                  ]);
-                  let childAlign: string | null = null;
-                  for (const option of tries) {
-                    const expected =
-                      option === "CENTER"
-                        ? (lineSize - counterOf(child)) / 2
-                        : option === "MAX"
-                          ? lineSize - counterOf(child)
-                          : 0;
+                  const freePrimary = innerPrimary - totalPrimary;
+                  freePrimaries.push(freePrimary);
+                  let cursor = padPrimaryStart;
+                  let extra = 0;
+                  if (justify === "CENTER")
+                    cursor += Math.max(0, freePrimary) / 2;
+                  else if (justify === "MAX")
+                    cursor += Math.max(0, freePrimary);
+                  else if (justify === "SPACE_BETWEEN" && line.length > 1)
+                    extra = Math.max(0, freePrimary) / (line.length - 1);
+                  else if (justify === "SPACE_AROUND" && line.length)
+                    extra = Math.max(0, freePrimary) / line.length;
+                  else if (justify === "SPACE_EVENLY")
+                    extra = Math.max(0, freePrimary) / (line.length + 1);
+                  if (justify === "SPACE_AROUND") cursor += extra / 2;
+                  if (justify === "SPACE_EVENLY") cursor += extra;
+                  for (const [childIndex, child] of line.entries()) {
+                    if (growAt === childIndex)
+                      cursor += Math.max(0, freePrimary);
                     if (
-                      Math.abs(offset - expected) <= AUTO_LAYOUT_TOLERANCE &&
-                      (option !== "STRETCH" ||
-                        Math.abs(counterOf(child) - lineSize) <=
-                          AUTO_LAYOUT_TOLERANCE)
+                      Math.abs(startOf(child) - cursor) > AUTO_LAYOUT_TOLERANCE
                     ) {
-                      childAlign = option;
+                      matches = false;
                       break;
                     }
+                    const offset = counterStartOf(child) - counterCursor;
+                    const ownAlign = alignOf(child.node.styles["align-self"]);
+                    const tries = unique([
+                      ownAlign && ownAlign !== "STRETCH" ? ownAlign : null,
+                      align,
+                      "MIN",
+                      "CENTER",
+                      "MAX",
+                      "STRETCH",
+                    ]);
+                    let childAlign: string | null = null;
+                    for (const option of tries) {
+                      const expected =
+                        option === "CENTER"
+                          ? (lineSize - counterOf(child)) / 2
+                          : option === "MAX"
+                            ? lineSize - counterOf(child)
+                            : 0;
+                      if (
+                        Math.abs(offset - expected) <= AUTO_LAYOUT_TOLERANCE &&
+                        (option !== "STRETCH" ||
+                          Math.abs(counterOf(child) - lineSize) <=
+                            AUTO_LAYOUT_TOLERANCE)
+                      ) {
+                        childAlign = option;
+                        break;
+                      }
+                    }
+                    if (!childAlign) {
+                      matches = false;
+                      break;
+                    }
+                    if (childAlign !== align) alignSelf.set(child, childAlign);
+                    cursor += primaryOf(child) + spacing + extra;
                   }
-                  if (!childAlign) {
-                    matches = false;
-                    break;
-                  }
-                  if (childAlign !== align) alignSelf.set(child, childAlign);
-                  cursor += primaryOf(child) + spacing + extra;
+                  counterCursor += lineSize + counterSpacing + counterExtra;
                 }
-                counterCursor += lineSize + counterSpacing + counterExtra;
+                if (!matches) continue;
+                // Hug (RESIZE_TO_FIT) so no eixo em que o conteudo
+                // preenche exato o tamanho capturado (Bruno,
+                // 2026-12-29: envolver conteudo, nao altura fixa):
+                // folga distribuida por justify/align-content ou
+                // altura/largura fixa do CSS encolheria no hug.
+                // Wrap nunca abraça o eixo primario — e a largura
+                // fixa que decide a quebra. Filho com flex-grow
+                // tambem nao: o tamanho dele nasce do container.
+                const hugPrimary =
+                  !candidate.wrap &&
+                  freePrimaries.every(
+                    (free) => Math.abs(free) <= AUTO_LAYOUT_TOLERANCE,
+                  ) &&
+                  !visible.some(
+                    (child) => Number(child.node.styles["flex-grow"]) > 0,
+                  );
+                const hugCounter =
+                  Math.abs(freeCounter) <= AUTO_LAYOUT_TOLERANCE;
+                const layout = new Map(childLayout);
+                for (const child of flow) {
+                  const own = alignSelf.get(child);
+                  if (own) layout.set(child, { alignSelf: own });
+                }
+                if (growAt !== null) {
+                  const previous = visible[growAt - 1] as PlacedChild;
+                  layout.set(previous, {
+                    ...layout.get(previous),
+                    grow: true,
+                  });
+                }
+                return {
+                  direction: candidate.direction,
+                  childLayout: layout,
+                  fields: {
+                    stackMode: row ? "HORIZONTAL" : "VERTICAL",
+                    stackWrap: candidate.wrap ? "WRAP" : "NO_WRAP",
+                    stackSpacing: spacing,
+                    ...(candidate.wrap
+                      ? { stackCounterSpacing: counterSpacing }
+                      : {}),
+                    stackHorizontalPadding: pad.left,
+                    stackVerticalPadding: pad.top,
+                    stackPaddingRight: pad.right,
+                    stackPaddingBottom: pad.bottom,
+                    stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
+                    stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
+                    stackPrimaryAlignItems: justify,
+                    stackCounterAlignItems: align === "STRETCH" ? "MIN" : align,
+                    stackCounterAlignContent:
+                      alignContent === "SPACE_BETWEEN"
+                        ? "SPACE_BETWEEN"
+                        : "AUTO",
+                    stackLayoutVersion: 1,
+                  },
+                };
               }
-              if (!matches) continue;
-              // Hug (RESIZE_TO_FIT) so no eixo em que o conteudo
-              // preenche exato o tamanho capturado (Bruno,
-              // 2026-12-29: envolver conteudo, nao altura fixa):
-              // folga distribuida por justify/align-content ou
-              // altura/largura fixa do CSS encolheria no hug.
-              // Wrap nunca abraça o eixo primario — e a largura
-              // fixa que decide a quebra. Filho com flex-grow
-              // tambem nao: o tamanho dele nasce do container.
-              const hugPrimary =
-                !candidate.wrap &&
-                freePrimaries.every(
-                  (free) => Math.abs(free) <= AUTO_LAYOUT_TOLERANCE,
-                ) &&
-                !visible.some(
-                  (child) => Number(child.node.styles["flex-grow"]) > 0,
-                );
-              const hugCounter = Math.abs(freeCounter) <= AUTO_LAYOUT_TOLERANCE;
-              const layout = new Map(childLayout);
-              for (const child of flow) {
-                const own = alignSelf.get(child);
-                if (own) layout.set(child, { alignSelf: own });
-              }
-              return {
-                direction: candidate.direction,
-                childLayout: layout,
-                fields: {
-                  stackMode: row ? "HORIZONTAL" : "VERTICAL",
-                  stackWrap: candidate.wrap ? "WRAP" : "NO_WRAP",
-                  stackSpacing: spacing,
-                  ...(candidate.wrap
-                    ? { stackCounterSpacing: counterSpacing }
-                    : {}),
-                  stackHorizontalPadding: pad.left,
-                  stackVerticalPadding: pad.top,
-                  stackPaddingRight: pad.right,
-                  stackPaddingBottom: pad.bottom,
-                  stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
-                  stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
-                  stackPrimaryAlignItems: justify,
-                  stackCounterAlignItems: align === "STRETCH" ? "MIN" : align,
-                  stackCounterAlignContent:
-                    alignContent === "SPACE_BETWEEN" ? "SPACE_BETWEEN" : "AUTO",
-                  stackLayoutVersion: 1,
-                },
-              };
-            }
   }
   return null;
 }
