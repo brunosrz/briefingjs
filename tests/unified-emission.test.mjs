@@ -986,6 +986,31 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
     const set = nodes.find((n) => n.isStateGroup);
     expect(set.stackMode).toBeUndefined();
+    // Variante sem auto layout na subarvore e instancia sem
+    // override obsoleto: derivedSymbolData emitido so carrega
+    // geometria, nao layout derivado; com stackMode dentro da
+    // variante (1035 nos no bundle real) a troca de aba nao
+    // respondeu no Figma real mesmo com hotspot/derived certos,
+    // enquanto tema/EN (Header) trocavam. Override visible:false
+    // nasceu contra o simbolo pre-variante; a variante ja
+    // codifica painel/destaque, instancia nativa nasce vazia.
+    const variantGuids = new Set(
+      nodes.filter((n) => n.variantPropSpecs?.length).map((n) => key(n.guid)),
+    );
+    for (const node of nodes) {
+      let current = node;
+      let inVariant = variantGuids.has(key(node.guid));
+      while (!inVariant && current?.parentIndex) {
+        current = byGuid.get(key(current.parentIndex.guid));
+        inVariant = current ? variantGuids.has(key(current.guid)) : false;
+      }
+      if (inVariant) expect(node.stackMode).toBeUndefined();
+    }
+    for (const instance of nodes.filter(
+      (n) =>
+        n.type === "INSTANCE" && variantGuids.has(key(n.symbolData.symbolID)),
+    ))
+      expect(instance.symbolData.symbolOverrides).toEqual([]);
     for (const instance of nodes.filter((n) => n.type === "INSTANCE")) {
       const derived = new Set(
         (instance.derivedSymbolData ?? []).map((entry) =>

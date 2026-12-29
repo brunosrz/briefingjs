@@ -2324,6 +2324,48 @@ function mergePlanMechanics(
         }
       });
 
+      // Variante sem auto layout na subarvore: o derived da
+      // instancia emitido carrega geometria (fillGeometry), nao
+      // layout derivado. Com stackMode dentro da variante
+      // (1035 nos no bundle real, apos auto layout em tudo) a
+      // troca de aba nao respondeu no Figma real mesmo com
+      // hotspot, derived e set sem stack certos, enquanto
+      // tema/EN do Header trocavam; o arquivo que trocava
+      // (2026-12-28) e o experimento nativo de 6 variantes nao
+      // tem stack dentro da variante. Posicao/tamanho exatos
+      // ja moram no transform/size de cada no, entao tirar o
+      // stack nao desloca nada; auto layout segue no resto da
+      // pagina e dos componentes sem variante. Override da
+      // instancia nasceu contra o simbolo pre-variante
+      // (visible:false de painel inativo): a variante ja
+      // codifica painel/destaque e a instancia nativa nasce
+      // com symbolOverrides vazio.
+      for (const variantSymbol of variantSymbols)
+        for (const node of [variantSymbol, ...subtreeOf(variantSymbol)])
+          for (const field of Object.keys(node))
+            if (field.startsWith("stack")) delete node[field];
+      {
+        const variantGuidKeys = new Set(
+          variantSymbols.map((entry) => guidKeyOf(entry.guid as Guid)),
+        );
+        for (const instance of nodes.filter(
+          (node) =>
+            node.type === "INSTANCE" &&
+            variantGuidKeys.has(
+              guidKeyOf(
+                ((node.symbolData as NodeRecord | undefined)
+                  ?.symbolID as Guid) ?? guid(0, 0),
+              ),
+            ),
+        )) {
+          const symbolData = instance.symbolData as NodeRecord;
+          symbolData.symbolOverrides = [];
+        }
+      }
+      limitations.push(
+        "Playground: subarvore das variantes sem auto layout (derived emitido nao carrega layout derivado; posicao exata no transform) ate codificar derived de layout provado no Figma real",
+      );
+
       // Instancia do Playground nasce com a altura do editor;
       // ela assume a altura da variante mais alta e empurra o
       // conteudo abaixo (irmaos e ancestrais), senao a troca
