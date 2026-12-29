@@ -6977,6 +6977,31 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): FigNodeChange {
 // precisam dos bytes das imagens coletados na conversão.
 let lastContext: EmitContext | null = null;
 
+// Campo de filho de auto layout so existe dentro de pai em
+// fluxo: stackPositioning/stackChild* sob pai sem stackMode e
+// estado que o Figma nativo nunca emite (sintetico de
+// borda/pattern/range nascia assim depois do auto layout em
+// tudo, e o clique de aba/tema/EN morreu no Figma real em
+// 2026-12-29). Posicao absoluta ja mora no transform; ignorar
+// layout automatico so faz sentido com pai em fluxo.
+export function stripOrphanStackFields(nodes: FigNodeChange[]): void {
+  const keyOf = (guid: FigGuidParts): string =>
+    `${guid.sessionID}:${guid.localID}`;
+  const byGuid = new Map<string, FigNodeChange>();
+  for (const node of nodes)
+    if (node.guid) byGuid.set(keyOf(node.guid as FigGuidParts), node);
+  for (const node of nodes) {
+    const parent = node.parentIndex as { guid: FigGuidParts } | undefined;
+    const parentNode = parent?.guid
+      ? byGuid.get(keyOf(parent.guid))
+      : undefined;
+    if (parentNode?.stackMode) continue;
+    delete node.stackPositioning;
+    delete node.stackChildAlignSelf;
+    delete node.stackChildPrimaryGrow;
+  }
+}
+
 export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   // Lib-specific frames (Monaco/xterm) before the generic path:
   // registry handlers rewrite collapsed lib nodes into faithful
@@ -7386,6 +7411,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     screenX += screen.size.width + 120;
   });
 
+  stripOrphanStackFields(ctx.nodes);
   return {
     type: "NODE_CHANGES",
     sessionID: 0,
@@ -7894,6 +7920,7 @@ export function singlePageMessage(
     });
   }
   for (const node of nodes) delete node.variableModeBySetMap;
+  stripOrphanStackFields(nodes);
   limitations.push(
     "frames iniciais dark/pt-BR com conteudo capturado; tema por mode sem ancora (Escuro inicial) e mecanica de variantes/locale fundida pelo emissor unificado; tema clicou escuro->claro no Figma real da equipe Vectora em 2026-12-28 (Starter nao bloqueou a action), idioma/aba seguem prova separada",
   );

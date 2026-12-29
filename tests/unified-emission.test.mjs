@@ -291,18 +291,19 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       TABS.map((tab) => `tab=${tab}`).sort(),
     );
     // Variantes em wrap (Bruno, 2026-12-29): largura que cabe
-    // 2 e depois quebra, nunca grid de auto-layout forcando a
-    // altura da linha (grafo) nas demais. Set horizontal com
-    // stackWrap=WRAP, largura fixa pra 2, altura abraçando.
-    expect(set.stackMode).toBe("HORIZONTAL");
-    expect(set.stackWrap).toBe("WRAP");
-    expect(set.stackPrimarySizing).toBe("FIXED");
-    expect(set.stackCounterSizing).toBe("RESIZE_TO_FIT");
-    expect(set.stackCounterAlignItems).toBe("MIN");
+    // 2 e depois quebra, nunca grid forcando a altura da linha
+    // (grafo) nas demais. O wrap mora nas posicoes/tamanhos,
+    // como no set nativo do experimento: declarar stackMode no
+    // state group poe as variantes em fluxo de auto layout e o
+    // clique de aba morreu com camadas esmaecidas no Figma real
+    // (2026-12-29); o arquivo anterior, sem stack no set,
+    // trocava tema/EN/aba.
+    expect(set.stackMode).toBeUndefined();
+    expect(set.stackWrap).toBeUndefined();
     const columns = new Set(variants.map((v) => v.transform.m02));
     expect(columns.size).toBe(2);
     for (const variant of variants)
-      expect(variant.stackChildAlignSelf).toBe("MIN");
+      expect(variant.stackChildAlignSelf).toBeUndefined();
     for (const variant of variants) {
       expect(variant.transform.m02).toBeGreaterThanOrEqual(20);
       expect(variant.transform.m12).toBeGreaterThanOrEqual(20);
@@ -897,9 +898,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(parent.type).toBe("SYMBOL");
       expect(parent.variantPropSpecs?.length).toBe(1);
       expect(owner.name).toStartWith("tab-hotspot-");
-      // Flutua sobre o rotulo: ignorar layout automatico, nunca
-      // filho em fluxo que o auto layout arrasta.
-      expect(owner.stackPositioning).toBe("ABSOLUTE");
+      // Flutua sobre o rotulo direto no simbolo, que nao tem
+      // auto layout: posicao ja e absoluta pelo transform e
+      // stackPositioning orfao (sem pai em fluxo) e estado que
+      // o Figma nativo nunca emite.
+      expect(owner.stackPositioning).toBeUndefined();
       // Mesmo tipo do alvo nativo: TEXT do rotulo da aba alvo,
       // fill visivel com opacidade > 0 (nada de quadro 0%).
       expect(owner.type).toBe("TEXT");
@@ -953,6 +956,54 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
           expect(action.transitionType).toBeUndefined();
           expect(action.transitionDuration).toBeUndefined();
         }
+    }
+  });
+
+  test("clique vivo: sem campo stack orfao e derived inclui dono de reaction", async () => {
+    // Figma real 2026-12-29: depois do auto layout em tudo,
+    // clique nao respondia aba/tema/EN e as camadas das
+    // variantes saiam esmaecidas. O arquivo anterior que
+    // trocava nao tinha stackMode no set nem stackPositioning
+    // orfao: 129 sinteticos (borda/pattern/range) e os 30
+    // hotspots nasciam ABSOLUTE sob pai sem auto layout, estado
+    // que o Figma nativo nunca emite (ignorar layout so existe
+    // dentro de pai em fluxo). E o derived da instancia, que o
+    // comentario promete gerar da subarvore final com hotspots
+    // incluidos, so carregava quem tinha fillGeometry: dono
+    // TEXT de reaction (hotspot, idioma) ficava fora do mapa
+    // da instancia.
+    const nodes = await unifiedFig();
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    for (const node of nodes) {
+      const parent = node.parentIndex
+        ? byGuid.get(key(node.parentIndex.guid))
+        : undefined;
+      if (parent?.stackMode) continue;
+      expect(node.stackPositioning).toBeUndefined();
+      expect(node.stackChildAlignSelf).toBeUndefined();
+      expect(node.stackChildPrimaryGrow).toBeUndefined();
+    }
+    const set = nodes.find((n) => n.isStateGroup);
+    expect(set.stackMode).toBeUndefined();
+    for (const instance of nodes.filter((n) => n.type === "INSTANCE")) {
+      const derived = new Set(
+        (instance.derivedSymbolData ?? []).map((entry) =>
+          key(entry.guidPath.guids.at(-1)),
+        ),
+      );
+      const symbol = byGuid.get(key(instance.symbolData.symbolID));
+      const owners = nodes.filter((node) => {
+        if (!node.prototypeInteractions?.length) return false;
+        let current = node;
+        while (current && current !== symbol)
+          current = current.parentIndex
+            ? byGuid.get(key(current.parentIndex.guid))
+            : undefined;
+        return current === symbol;
+      });
+      for (const owner of owners)
+        expect(derived.has(key(owner.guid))).toBe(true);
     }
   });
 

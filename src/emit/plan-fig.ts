@@ -37,6 +37,7 @@ import {
   FIG_SCHEMA,
   PAGE_BACKGROUND_COLOR,
   singlePageMessage,
+  stripOrphanStackFields,
 } from "./fig-bundle.js";
 import { writeFig } from "./fig-file.js";
 
@@ -104,25 +105,11 @@ function variantWrap(sizes: { width: number; height: number }[]): {
   return { setWidth, setHeight: y, positions };
 }
 
-// Set em wrap, nunca grid: horizontal com quebra, largura
-// fixa (cabe 2 variantes), altura abraçando as linhas,
-// respiro de 20 e alinhamento no topo sem esticar filho.
-const STATE_GROUP_WRAP = {
-  stackMode: "HORIZONTAL",
-  stackWrap: "WRAP",
-  stackSpacing: 20,
-  stackCounterSpacing: 20,
-  stackHorizontalPadding: 20,
-  stackVerticalPadding: 20,
-  stackPaddingRight: 20,
-  stackPaddingBottom: 20,
-  stackPrimarySizing: "FIXED",
-  stackCounterSizing: "RESIZE_TO_FIT",
-  stackPrimaryAlignItems: "MIN",
-  stackCounterAlignItems: "MIN",
-  stackCounterAlignContent: "AUTO",
-  stackLayoutVersion: 1,
-};
+// O wrap mora nas posicoes/tamanhos calculados, como no set
+// nativo do experimento (sem stackMode): declarar auto layout
+// no state group poe as variantes em fluxo e o clique de aba
+// morreu com camadas esmaecidas no Figma real (2026-12-29); o
+// arquivo anterior, sem stack no set, trocava tema/EN/aba.
 
 // Set como o nativo (experimento 2026-12-28): sem fill,
 // stroke roxo tracejado, canto arredondado.
@@ -364,12 +351,26 @@ function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
     const derived: FigNodeChange[] = [];
     const walk = (node: FigNodeChange): void => {
       for (const child of children.get(keyOf(node.guid as Guid)) ?? []) {
-        if (Array.isArray(child.fillGeometry) && child.fillGeometry.length)
+        // Dono de reaction entra mesmo sem fillGeometry (hotspot
+        // TEXT, span de idioma): o derivado e o mapa da
+        // instancia pra subarvore final, hotspots incluidos, e
+        // dono fora dele e clique que a instancia nao resolve
+        // (Figma real 2026-12-29, aba/tema/EN sem responder).
+        const hasGeometry =
+          Array.isArray(child.fillGeometry) && child.fillGeometry.length;
+        const hasReaction =
+          Array.isArray(child.prototypeInteractions) &&
+          child.prototypeInteractions.length;
+        if (hasGeometry || hasReaction)
           derived.push({
             guidPath: { guids: [child.guid as Guid] },
-            fillGeometry: JSON.parse(
-              JSON.stringify(child.fillGeometry),
-            ) as FigNodeChange[],
+            ...(hasGeometry
+              ? {
+                  fillGeometry: JSON.parse(
+                    JSON.stringify(child.fillGeometry),
+                  ) as FigNodeChange[],
+                }
+              : {}),
           });
         walk(child);
       }
@@ -429,7 +430,8 @@ class PlanEmitter {
     // (locale x color/bg na pagina interna), quebrando o indice
     // fracionario que ordena os filhos na importacao.
     const parent = node.parentIndex as
-      { guid: Guid; position: string } | undefined;
+      | { guid: Guid; position: string }
+      | undefined;
     if (parent) {
       const key = `${parent.guid.sessionID}:${parent.guid.localID}`;
       const index = this.siblingCounters.get(key) ?? 0;
@@ -745,6 +747,7 @@ class PlanEmitter {
       frameX += width + gap;
     });
 
+    stripOrphanStackFields(this.nodes);
     stampComponentVersions(this.nodes);
     applyDerivedSymbolData(this.nodes);
     return this.nodes;
@@ -972,7 +975,7 @@ class PlanEmitter {
         bg,
       );
       setNode.fillPaints = [];
-      Object.assign(setNode, STATE_GROUP_STROKE, STATE_GROUP_WRAP);
+      Object.assign(setNode, STATE_GROUP_STROKE);
       symbolParent = this.push(setNode);
     }
 
@@ -995,7 +998,6 @@ class PlanEmitter {
                 ? (wrap.positions[variantIndex] as { y: number }).y
                 : origin.y,
             ),
-            ...(isSet ? { stackChildAlignSelf: "MIN" } : {}),
             isSymbolPublishable: true,
             userFacingVersion: "1:1",
             sharedSymbolVersion: "1:1",
@@ -2027,7 +2029,6 @@ function mergePlanMechanics(
         size: { x: wrap.setWidth, y: groupHeight },
         fillPaints: [],
         ...STATE_GROUP_STROKE,
-        ...STATE_GROUP_WRAP,
         isStateGroup: true,
         componentPropDefs: [variantPropDef(propDefId, "tab")],
         stateGroupPropertyValueOrders: [
@@ -2037,6 +2038,10 @@ function mergePlanMechanics(
       // Experimento ampliado nativo: set isPublishable sem
       // isSymbolPublishable, frameMaskDisabled=false. O clone do
       // simbolo carregava os dois flags e mask true.
+      // Clone do simbolo pode herdar auto layout da secao; set
+      // nativo nao declara stack (ver STATE_GROUP_STROKE).
+      for (const field of Object.keys(group))
+        if (field.startsWith("stack")) delete group[field];
       delete group.isSymbolPublishable;
       group.isPublishable = true;
       group.frameMaskDisabled = false;
@@ -2138,7 +2143,9 @@ function mergePlanMechanics(
           y: number;
         };
         variantSymbol.transform = translation(wrapPosition.x, wrapPosition.y);
-        variantSymbol.stackChildAlignSelf = "MIN";
+        delete variantSymbol.stackChildAlignSelf;
+        delete variantSymbol.stackChildPrimaryGrow;
+        delete variantSymbol.stackPositioning;
         variantSymbol.size = {
           x: symbolSize.x,
           y: variantHeights[variantIndex] as number,
@@ -2205,10 +2212,12 @@ function mergePlanMechanics(
               if (descendant === panel) continue;
               if (Math.abs(scaleX - 1) > 0.01) {
                 const transform = descendant.transform as
-                  FigTransform | undefined;
+                  | FigTransform
+                  | undefined;
                 if (transform) transform.m02 *= scaleX;
                 const size = descendant.size as
-                  { x: number; y: number } | undefined;
+                  | { x: number; y: number }
+                  | undefined;
                 if (size) size.x *= scaleX;
               }
             }
@@ -2230,9 +2239,11 @@ function mergePlanMechanics(
                 );
                 if (!ancestor || ancestor === variantSymbol) break;
                 const ancestorTransform = ancestor.transform as
-                  FigTransform | undefined;
+                  | FigTransform
+                  | undefined;
                 const ancestorSize = ancestor.size as
-                  { x: number; y: number } | undefined;
+                  | { x: number; y: number }
+                  | undefined;
                 if (ancestorTransform && ancestorSize) {
                   // bottom esta nas coordenadas do ancestral atual:
                   // altura necessaria e o proprio bottom.
@@ -2263,7 +2274,8 @@ function mergePlanMechanics(
               )?.value;
               if (typeof spacing !== "number" || spacing <= 0) continue;
               const transform = descendant.transform as
-                FigTransform | undefined;
+                | FigTransform
+                | undefined;
               if (!transform || transform.m02 < 0 || transform.m02 >= 2)
                 continue;
               const parentGuid = (
@@ -2385,7 +2397,8 @@ function mergePlanMechanics(
               if (transform && transform.m12 > currentY) transform.m12 += delta;
             }
             const parentSize = parent.size as
-              { x: number; y: number } | undefined;
+              | { x: number; y: number }
+              | undefined;
             if (parentSize)
               parent.size = { x: parentSize.x, y: parentSize.y + delta };
             current = parent;
@@ -2474,10 +2487,14 @@ function mergePlanMechanics(
           delete hotspot.derivedSymbolData;
           delete hotspot.symbolData;
           // Clone do rotulo herda campos de filho de auto layout
-          // do botao; hotspot flutua sobre o rotulo, fora do
-          // fluxo (ignorar layout automatico, Bruno 2026-12-29).
+          // do botao; hotspot flutua sobre o rotulo direto no
+          // simbolo, que nao tem auto layout: posicao ja e
+          // absoluta pelo transform e stackPositioning orfao e
+          // estado que o Figma nativo nunca emite (ignorar
+          // layout so existe dentro de pai em fluxo).
           delete hotspot.stackChildPrimaryGrow;
           delete hotspot.stackChildAlignSelf;
+          delete hotspot.stackPositioning;
           nodes.push({
             ...hotspot,
             guid: alloc(),
@@ -2497,7 +2514,6 @@ function mergePlanMechanics(
             horizontalConstraint: "SCALE",
             verticalConstraint: "SCALE",
             autoRename: true,
-            stackPositioning: "ABSOLUTE",
             transform: {
               m00: labelTransform?.m00 ?? 1,
               m01: labelTransform?.m01 ?? 0,
@@ -2541,7 +2557,7 @@ function mergePlanMechanics(
       );
       if (tabTimings.size > 0)
         limitations.push(
-          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) fora do fluxo de auto layout, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
+          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) sem campo stack orfao, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
         );
     }
   }
@@ -2669,6 +2685,7 @@ function mergePlanMechanics(
     );
   // Derivado e versoes por ultimo, sobre a subarvore final
   // (hotspots incluidos), como a instancia nativa carrega.
+  stripOrphanStackFields(nodes);
   stampComponentVersions(nodes);
   applyDerivedSymbolData(nodes);
   return { limitations, intentionalDeltas };

@@ -341,12 +341,14 @@ describe("emissao .fig do plano componentes-primeiro", () => {
       }
     }
     // Variantes dentro do component set, nao fora dele. Wrap,
-    // nao grid (Bruno, 2026-12-29): horizontal com quebra,
-    // largura fixa pra 2, sem esticar altura de variante.
+    // nao grid (Bruno, 2026-12-29): posicoes cabem 2 e depois
+    // quebram, sem esticar altura de variante. O wrap mora nas
+    // posicoes, como no set nativo: declarar stackMode no
+    // state group matou o clique de aba no Figma real
+    // (2026-12-29, camadas esmaecidas).
     const set = nodes.find((node) => node.isStateGroup);
-    expect(set.stackMode).toBe("HORIZONTAL");
-    expect(set.stackWrap).toBe("WRAP");
-    expect(set.stackCounterAlignItems).toBe("MIN");
+    expect(set.stackMode).toBeUndefined();
+    expect(set.stackWrap).toBeUndefined();
     const variants = nodes.filter(
       (node) => node.parentIndex?.guid.localID === set.guid.localID,
     );

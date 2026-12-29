@@ -388,8 +388,9 @@ descoberta. Correção na raiz, em três peças:
   transition capturada do botão ou da regra do CSS do código;
   captura com reduced-motion zera a duração. Timing decide só o
   Smart Animate: sem timing provado a troca de aba nasce plain
-  (`SWAP_STATE` sem transição, hotspot TEXT direto no símbolo
-  com `stackPositioning=ABSOLUTE` fora do fluxo de auto layout)
+  (`SWAP_STATE` sem transição, hotspot TEXT direto no símbolo,
+  sem campo stack órfão: o símbolo não tem auto layout e
+  ignorar layout só existe dentro de pai em fluxo)
   e Smart Animate segue limitação nomeada, sem inventar duração
   nem matar a aba — acoplar hotspot a timing gerou `.fig` com
   zero hotspots quando o bundle foi emitido sem `cssSources`
@@ -495,7 +496,16 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   anterior transparente. Flutuante (controle do PDF) e sintético
   (pattern, borda, range) saem do fluxo com
   `stackPositioning=ABSOLUTE` (ignorar layout automático) e
-  posição exata capturada. Fundo da tela mora no fill do
+  posição exata capturada — só quando o pai tem auto layout;
+  sob pai sem fluxo o campo é órfão, estado que o Figma nativo
+  nunca emite, e é removido na emissão
+  (`stripOrphanStackFields`). Foi esse estado, junto do
+  `stackMode` declarado no component set e do dono TEXT de
+  reaction fora do `derivedSymbolData` da instância, que
+  coincidiu com clique de aba/tema/EN morto e camadas das
+  variantes esmaecidas no Figma real (2026-12-29); o arquivo
+  anterior, sem esses campos, trocava. O derivado da instância
+  agora inclui dono de reaction mesmo sem `fillGeometry`. Fundo da tela mora no fill do
   próprio frame, nunca em retângulo separado.
 - Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
   (`Path{windingRule, commandsBlob, styleID}`), onde
@@ -854,14 +864,15 @@ do tabuleiro. Regressão em `tests/pdf-canvas-layout.test.mjs`.
 
 Wrap, não grid (Bruno, 2026-12-29): o set em grade de
 auto-layout forçava a altura da linha (a do grafo) nas demais
-variantes e sobrava vazio no editor. Agora o component set
-declara wrap (`stackMode=HORIZONTAL`, `stackWrap=WRAP`,
-largura fixa que cabe 2 variantes e depois quebra, altura
-abraçando as linhas, alinhamento no topo, filho sem esticar)
-e cada variante nasce na própria altura, abraçando o próprio
+variantes e sobrava vazio no editor. O wrap mora nas posições
+calculadas (largura que cabe 2 variantes e depois quebra,
+linha = máximo do par, alinhado no topo, sem sobreposição) e
+cada variante nasce na própria altura, abraçando o próprio
 painel; só a instância na página assume a altura da variante
-mais alta, pelo transbordo acima. Posições nascem no wrap
-calculado (linha = máximo do par), sem sobreposição.
+mais alta, pelo transbordo acima. O set não declara
+`stackMode`, como o nativo do experimento: declarar auto
+layout no state group pôs as variantes em fluxo e o clique de
+aba morreu com camadas esmaecidas no Figma real (2026-12-29).
 
 Revisão da Akane sobre esse bloco: datalist detectado por regex
 de nome era heurística com ponto cego compartilhado com o teste
