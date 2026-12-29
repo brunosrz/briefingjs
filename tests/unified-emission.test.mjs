@@ -511,95 +511,92 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
-  test("estado unico: clique na barra troca barra e painel pela mesma variavel", async () => {
-    // Figma real 2026-12-29: duas actions SWAP_STATE no mesmo
-    // clique — a barra trocava e o painel nao. Change to so
-    // vale entre variantes do MESMO component set e resolve
-    // pra instancia que contem o hotspot; a segunda action,
-    // mirando simbolo de outro set, e ignorada. Barra e
-    // painel separados sincronizam por estado unico: variavel
-    // string do eixo, propriedade de variante das duas
-    // instancias ligada nela (VARIANT_PROPERTIES/
-    // RESOLVE_VARIANT). A escrita e SET_VARIABLE_MODE, nao
-    // SET_VARIABLE: variavel em prototipo (Set variable) e
-    // recurso pago e no Starter o clique nao sincronizava o
-    // painel (Figma real 2026-12-29), enquanto set-variable-
-    // mode importado ja trocou tema/idioma no Starter. Um
-    // mode por valor do eixo; o valor da variavel em cada
-    // mode e o proprio valor do eixo.
+  test("estado composto: clique troca barra e painel juntos por SWAP_STATE no mesmo set", async () => {
+    // Figma real 2026-12-29 (arquivo 5svuxHa3j8TcLoLzijzaq2):
+    // tema e EN trocaram, abas e arquivos nao, com rotulos de
+    // variantes sobrepostos. O estado unico por mode (colecao
+    // state/<eixo> com 5-6 modes + binding RESOLVE_VARIANT na
+    // propriedade de variante) nao responde no Starter, onde
+    // mode e recurso pago e so o importado de 2 modes
+    // (tema/idioma) trocou; binding de variante em instancia
+    // aninhada ainda e removido pelo Figma. Mecanismo provado
+    // neste mesmo arquivo e o Change to (SWAP_STATE) entre
+    // variantes do MESMO set. Barra e painel seguem component
+    // sets separados (menor pro maior, Bruno); quem sincroniza
+    // e o set composto do eixo, cuja variante contem a
+    // instancia da barra e a do painel daquele valor, com
+    // hotspot TEXT direto no simbolo composto. Sem colecao de
+    // estado, sem binding de variante, Smart Animate volta.
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const childrenOf = (parent) =>
+      nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(parent.guid),
+      );
+    expect(
+      nodes.some(
+        (n) => n.type === "VARIABLE_SET" && String(n.name).startsWith("state/"),
+      ),
+    ).toBe(false);
+    expect(
+      nodes.some((n) =>
+        (n.variableConsumptionMap?.entries ?? []).some(
+          (entry) => entry.variableField === "VARIANT_PROPERTIES",
+        ),
+      ),
+    ).toBe(false);
+    const sets = new Map(
+      nodes.filter((n) => n.isStateGroup).map((n) => [n.name, n]),
+    );
+    for (const name of [
+      "PlaygroundTabs",
+      "PlaygroundPanels",
+      "PlaygroundState",
+    ])
+      expect(sets.get(name)).toBeDefined();
+    const composed = sets.get("PlaygroundState");
+    expect(composed.stateGroupPropertyValueOrders[0].values).toEqual(TABS);
+    const composedSymbols = childrenOf(composed);
+    expect(composedSymbols.map((n) => n.name)).toEqual(
+      TABS.map((tab) => `tab=${tab}`),
+    );
+    for (const symbol of composedSymbols) {
+      const value = symbol.name.slice("tab=".length);
+      const instances = childrenOf(symbol).filter((n) => n.type === "INSTANCE");
+      const targets = instances.map((instance) => {
+        const target = byGuid.get(key(instance.symbolData.symbolID));
+        return `${byGuid.get(key(target.parentIndex.guid))?.name}:${target.name}`;
+      });
+      expect(targets.sort()).toEqual([
+        `PlaygroundPanels:tab=${value}`,
+        `PlaygroundTabs:tab=${value}`,
+      ]);
+      // Auto layout vertical hug na altura: barra e painel em
+      // fluxo, sem altura fixa sobrando da variante mais alta.
+      expect(symbol.stackMode).toBe("VERTICAL");
+      expect(symbol.stackPrimarySizing).toBe("RESIZE_TO_FIT");
+    }
     const hotspots = nodes.filter((n) => n.name.startsWith("tab-hotspot-"));
     expect(hotspots.length).toBe(TABS.length * (TABS.length - 1));
-    const targets = new Set();
     for (const hotspot of hotspots) {
+      const parent = byGuid.get(key(hotspot.parentIndex.guid));
+      expect(key(parent.parentIndex.guid)).toBe(key(composed.guid));
       const actions = hotspot.prototypeInteractions.flatMap(
         (interaction) => interaction.actions,
       );
-      // Uma action so, nenhuma SWAP_STATE pra outro set e
-      // nenhum SET_VARIABLE (morto no Starter).
       expect(actions).toHaveLength(1);
-      expect(actions[0].connectionType).toBe("SET_VARIABLE_MODE");
-      expect(actions[0].navigationType).toBeUndefined();
-      targets.add(key(actions[0].targetVariableSetID.guid));
-      const collection = byGuid.get(key(actions[0].targetVariableSetID.guid));
-      const mode = collection.variableSetModes.find(
-        (candidate) =>
-          key(candidate.id) === key(actions[0].targetVariableModeID),
-      );
-      expect(mode.name).toBe(hotspot.name.slice("tab-hotspot-".length));
+      expect(actions[0].connectionType).toBe("INTERNAL_NODE");
+      expect(actions[0].navigationType).toBe("SWAP_STATE");
+      const target = byGuid.get(key(actions[0].transitionNodeID));
+      expect(target.name).toBe(hotspot.name.replace("tab-hotspot-", "tab="));
+      expect(key(target.parentIndex.guid)).toBe(key(composed.guid));
+      // Timing do CSS (180ms ease) vira Smart Animate na troca.
+      expect(actions[0].transitionType).toBe("SMART_ANIMATE");
+      expect(actions[0].transitionDuration).toBeCloseTo(0.18, 5);
     }
-    // Estado unico: todos os hotspots trocam o mode da mesma
-    // colecao do eixo, modes na ordem das variantes.
-    expect(targets.size).toBe(1);
-    const stateCollection = byGuid.get([...targets][0]);
-    expect(stateCollection.type).toBe("VARIABLE_SET");
-    expect(stateCollection.variableSetModes.map((mode) => mode.name)).toEqual(
-      TABS,
-    );
-    const stateVariable = nodes.find(
-      (n) =>
-        n.type === "VARIABLE" &&
-        key(n.variableSetID.guid) === key(stateCollection.guid),
-    );
-    expect(stateVariable.variableResolvedType).toBe("STRING");
-    // Valor por mode = valor do eixo; mode inicial (primeiro)
-    // e a variante inicial, sem ancora de mode nas instancias.
-    for (const mode of stateCollection.variableSetModes) {
-      const entry = stateVariable.variableDataValues.entries.find(
-        (candidate) => key(candidate.modeID) === key(mode.id),
-      );
-      expect(entry.variableData.value.textValue).toBe(mode.name);
-    }
-    // Instancias de barra e painel na pagina: visiveis, na
-    // ordem do fluxo (barra antes do painel no pc) e com a
-    // propriedade de variante ligada na mesma variavel.
-    const sets = nodes.filter((n) => n.isStateGroup);
-    const symbolSet = new Map();
-    for (const set of sets)
-      for (const symbol of nodes.filter(
-        (n) =>
-          n.type === "SYMBOL" &&
-          n.parentIndex?.guid.localID === set.guid.localID,
-      ))
-        symbolSet.set(key(symbol.guid), set.name);
-    const instances = nodes.filter(
-      (n) => n.type === "INSTANCE" && symbolSet.has(key(n.symbolData.symbolID)),
-    );
-    expect(instances.length).toBeGreaterThan(0);
-    for (const instance of instances) {
-      expect(instance.visible).not.toBe(false);
-      const entry = (instance.variableConsumptionMap?.entries ?? []).find(
-        (candidate) => candidate.variableField === "VARIANT_PROPERTIES",
-      );
-      expect(entry).toBeDefined();
-      const expr = entry.variableData.value.expressionValue;
-      expect(expr.expressionFunction).toBe("RESOLVE_VARIANT");
-      const item = expr.expressionArguments[0].value.mapValue.values[0];
-      expect(item.key).toBe("tab");
-      expect(key(item.value.value.alias.guid)).toBe(key(stateVariable.guid));
-    }
+    // Na pagina pc: uma instancia do composto na secao, heading
+    // fora, sem instancia solta de barra/painel no pc.
     const pc = nodes.find((n) => n.name === "/ pc");
     const inPc = (node) => {
       let current = node;
@@ -611,37 +608,30 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       }
       return false;
     };
-    const pcInstances = instances.filter(inPc);
-    const barPc = pcInstances.find(
-      (n) => symbolSet.get(key(n.symbolData.symbolID)) === "PlaygroundTabs",
+    const pcInstances = nodes.filter((n) => n.type === "INSTANCE" && inPc(n));
+    const statePc = pcInstances.find((n) => n.name === "PlaygroundState");
+    expect(statePc).toBeDefined();
+    expect(statePc.visible).not.toBe(false);
+    expect(
+      pcInstances.some((n) =>
+        ["PlaygroundTabs", "PlaygroundPanels"].includes(n.name),
+      ),
+    ).toBe(false);
+    // Derived da instancia alcanca os hotspots do simbolo.
+    const derivedPaths = (statePc.derivedSymbolData ?? []).map((entry) =>
+      entry.guidPath.guids.map(key),
     );
-    const panelPc = pcInstances.find(
-      (n) => symbolSet.get(key(n.symbolData.symbolID)) === "PlaygroundPanels",
+    const initialHotspots = hotspots.filter(
+      (n) => byGuid.get(key(n.parentIndex.guid))?.name === `tab=${TABS[0]}`,
     );
-    expect(barPc).toBeDefined();
-    expect(panelPc).toBeDefined();
-    // Ordem na secao: barra antes do painel, nenhum dos dois
-    // oculto nem atras do outro no fluxo.
-    const flowIndex = (node) => {
-      let current = node;
-      const section = (() => {
-        let entry = panelPc;
-        while (entry && !String(entry.name).includes("section"))
-          entry = byGuid.get(key(entry.parentIndex.guid));
-        return entry;
-      })();
-      while (current.parentIndex?.guid.localID !== section.guid.localID)
-        current = byGuid.get(key(current.parentIndex.guid));
-      return current.parentIndex.position;
-    };
-    expect(flowIndex(barPc) < flowIndex(panelPc)).toBe(true);
+    expect(initialHotspots.length).toBe(TABS.length - 1);
+    for (const hotspot of initialHotspots)
+      expect(
+        derivedPaths.some((path) => path.at(-1) === key(hotspot.guid)),
+      ).toBe(true);
   });
 
-  test("timing do CSS nao vira Smart Animate na troca sincronizada por variavel", async () => {
-    // Barra e painel separados sincronizam por variavel
-    // (estado unico); SET_VARIABLE_MODE nao anima no Figma, entao o
-    // timing do CSS (180ms) vira limitacao nomeada, nunca
-    // duracao inventada numa action que nao a carrega.
+  test("timing do CSS vira Smart Animate na troca composta", async () => {
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundleFixture(), undefined, {
       cssSources: [
@@ -652,12 +642,23 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       ],
     });
     expect(result.ok).toBe(true);
+    // Delta composto tipado: comparador confere nome/altura/y
+    // do composto contra o expected do painel sem afrouxar.
+    expect(result.intentionalDeltas).toHaveLength(1);
+    const [composedDelta] = result.intentionalDeltas;
+    expect(composedDelta).toMatchObject({
+      kind: "composed-state",
+      componentName: "PlaygroundPanels",
+      stateName: "PlaygroundState",
+      breakpoint: "pc",
+    });
+    expect(composedDelta.deltaPx).toBeGreaterThan(0);
+    expect(composedDelta.yDeltaPx).toBeCloseTo(-composedDelta.deltaPx, 5);
     expect(
-      result.limitations.some(
-        (entry) =>
-          entry.includes("180ms") && entry.includes("nao vira Smart Animate"),
+      result.limitations.some((entry) =>
+        entry.includes("nao vira Smart Animate"),
       ),
-    ).toBe(true);
+    ).toBe(false);
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
     const actions = nodes
@@ -666,9 +667,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       .flatMap((interaction) => interaction.actions);
     expect(actions.length).toBe(TABS.length * (TABS.length - 1));
     for (const action of actions) {
-      expect(action.connectionType).toBe("SET_VARIABLE_MODE");
-      expect(action.transitionType).toBeUndefined();
-      expect(action.transitionDuration).toBeUndefined();
+      expect(action.navigationType).toBe("SWAP_STATE");
+      expect(action.transitionType).toBe("SMART_ANIMATE");
+      expect(action.transitionDuration).toBeCloseTo(0.18, 5);
     }
   });
 
@@ -728,8 +729,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(instance.derivedSymbolData?.length).toBeGreaterThan(0);
       expect(instance.fillPaints?.length).toBeGreaterThan(0);
       for (const entry of instance.derivedSymbolData) {
-        expect(entry.guidPath.guids).toHaveLength(1);
-        const target = byGuid.get(key(entry.guidPath.guids[0]));
+        // Filho direto do simbolo tem path de 1; descendente de
+        // instancia aninhada (barra/painel dentro do composto)
+        // tem path com a instancia no caminho.
+        expect(entry.guidPath.guids.length).toBeGreaterThan(0);
+        const target = byGuid.get(key(entry.guidPath.guids.at(-1)));
         expect(target).toBeDefined();
         expect(entry.fillGeometry).toEqual(target.fillGeometry);
       }
@@ -1149,16 +1153,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
-    // SET_VARIABLE_MODE tambem e a action de tema/idioma; a
-    // da aba mira a colecao do eixo (state/<eixo>).
+    // A troca da aba e Change to (SWAP_STATE) no set composto;
+    // SET_VARIABLE_MODE segue so tema/idioma.
     const swapActions = (n) =>
       (n.prototypeInteractions ?? []).flatMap((interaction) =>
         interaction.actions.filter(
-          (action) =>
-            action.connectionType === "SET_VARIABLE_MODE" &&
-            String(
-              byGuid.get(key(action.targetVariableSetID.guid))?.name,
-            ).startsWith("state/"),
+          (action) => action.navigationType === "SWAP_STATE",
         ),
       );
     const owners = nodes.filter((n) => swapActions(n).length > 0);
@@ -1185,12 +1185,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         ),
       ).toBe(true);
       for (const action of swapActions(owner)) {
-        expect(action.connectionType).toBe("SET_VARIABLE_MODE");
-        const collection = byGuid.get(key(action.targetVariableSetID.guid));
-        const mode = collection.variableSetModes.find(
-          (candidate) => key(candidate.id) === key(action.targetVariableModeID),
-        );
-        expect(mode.name).toBe(owner.name.slice("tab-hotspot-".length));
+        expect(action.connectionType).toBe("INTERNAL_NODE");
+        const target = byGuid.get(key(action.transitionNodeID));
+        expect(target.name).toBe(owner.name.replace("tab-hotspot-", "tab="));
+        // Mesmo set do simbolo que contem o hotspot: Change to
+        // so vale entre variantes do mesmo component set.
+        expect(key(target.parentIndex.guid)).toBe(key(parent.parentIndex.guid));
       }
     }
   });
@@ -1207,22 +1207,14 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const result = generateBundleFig(bundleFixture());
     expect(result.ok).toBe(true);
     expect(
-      result.limitations.some((entry) =>
-        entry.includes("nao vira Smart Animate"),
-      ),
+      result.limitations.some((entry) => entry.includes("sem timing provado")),
     ).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
-    const key = (g) => `${g.sessionID}:${g.localID}`;
-    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
     const owners = nodes.filter((n) =>
       (n.prototypeInteractions ?? []).some((interaction) =>
         interaction.actions.some(
-          (action) =>
-            action.connectionType === "SET_VARIABLE_MODE" &&
-            String(
-              byGuid.get(key(action.targetVariableSetID.guid))?.name,
-            ).startsWith("state/"),
+          (action) => action.navigationType === "SWAP_STATE",
         ),
       ),
     );
@@ -1231,7 +1223,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(owner.name).toStartWith("tab-hotspot-");
       for (const interaction of owner.prototypeInteractions)
         for (const action of interaction.actions) {
-          expect(action.connectionType).toBe("SET_VARIABLE_MODE");
+          expect(action.connectionType).toBe("INTERNAL_NODE");
           expect(action.transitionType).toBeUndefined();
           expect(action.transitionDuration).toBeUndefined();
         }
@@ -1753,7 +1745,23 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       ],
     });
     expect(result.ok).toBe(true);
-    expect(result.intentionalDeltas).toEqual([]);
+    // Sem delta de altura uniforme; o unico delta e o composto
+    // barra+painel na pagina pc (nome/altura/y exatos).
+    expect(
+      result.intentionalDeltas.filter(
+        (delta) => delta.kind === "uniform-variant-height",
+      ),
+    ).toEqual([]);
+    expect(result.intentionalDeltas).toEqual([
+      {
+        kind: "composed-state",
+        componentName: "PlaygroundPanels",
+        stateName: "PlaygroundState",
+        breakpoint: "pc",
+        deltaPx: 60,
+        yDeltaPx: -60,
+      },
+    ]);
     expect(
       result.limitations.some((entry) =>
         entry.includes("sem delta de altura uniforme"),

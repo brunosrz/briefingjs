@@ -950,37 +950,45 @@ capturados ocultos por ancestral — inclusive a prévia do
 markdown — exceto overlay nativo por tag tipada. Clique
 aba/tema/EN desta emissão segue prova no Figma real.
 
-Estado único barra/painel (issue #55, 2026-12-29): barra de abas e
-painéis são component sets separados no mesmo eixo, e duas actions
-`SWAP_STATE` no mesmo clique não sincronizam — Change to só vale
-entre variantes do mesmo set e resolve pra instância que contém o
-hotspot, então a barra trocava e o painel não (Figma real). A
-sincronia genérica de componentes separados é variável string do
-eixo: a propriedade de variante das instâncias dos dois sets liga
-nela por `variableConsumptionMap` com entrada `VARIANT_PROPERTIES`
-e expressão `RESOLVE_VARIANT` (mapa propriedade → alias, formato do
-kit nativo). A escrita não é `SET_VARIABLE`: variável em protótipo
-é recurso pago e no Starter o clique não sincronizava o painel
-(Figma real, mesma data). Quem troca é o mode — coleção própria do
-eixo (`state/<eixo>`) com um mode por valor do eixo, variável
-`current` valendo o próprio valor em cada mode, mode inicial na
-variante inicial e nenhuma âncora de mode nas instâncias — e o
-hotspot do rótulo troca com uma action `SET_VARIABLE_MODE`, o
-mesmo mecanismo que já trocou tema/idioma importados no Starter.
-Instância do eixo nasce visível e na ordem do fluxo da seção
-(barra antes do painel). Troca por mode não anima: o timing do
-CSS não vira Smart Animate nessa troca e segue limitação nomeada
-no manifesto, sem duração inventada. Clique barra+painel juntos
-segue prova no Figma real desta emissão.
+Estado composto barra/painel (issue #55, 2026-12-29): barra de
+abas e painéis são component sets separados no mesmo eixo
+(menor pro maior), e duas actions `SWAP_STATE` no mesmo clique
+não sincronizam — Change to só vale entre variantes do mesmo
+set e resolve pra instância que contém o hotspot, então a
+barra trocava e o painel não (Figma real). Estado único por
+variável também não trocou: `SET_VARIABLE` é recurso pago de
+protótipo e a coleção de modes do eixo (`state/<eixo>`, um
+mode por valor) com binding `RESOLVE_VARIANT` na propriedade
+de variante seguiu morta no Starter (arquivo
+`5svuxHa3j8TcLoLzijzaq2`: tema e EN trocaram, abas e arquivos
+não, rótulos de variantes sobrepostos) — mode é recurso pago,
+só o importado de 2 modes (tema/idioma) responde, e binding
+de variante em instância aninhada é removido pelo Figma.
+Quem sincroniza é o set composto do eixo (`PlaygroundState`,
+`ArquivosState`): a variante de cada valor contém a instância
+da barra e a do painel daquele valor, em auto layout vertical
+com hug na altura e geometria do par medido (wrapper de
+margem incluído), e o hotspot TEXT do rótulo, filho direto do
+símbolo composto e ABSOLUTE sobre o rótulo, troca a variante
+composta por `SWAP_STATE` com Smart Animate do timing do CSS
+— o mecanismo já provado neste arquivo. Na página, o par
+barra+painel vira uma instância do composto na mesma caixa,
+heading e seção fora; barra sem painel pareado no contexto
+(tablet, painel inline) segue sem troca sincronizada,
+limitação nomeada. Sem coleção de modes do eixo e sem
+binding de variante. Clique barra+painel juntos segue prova
+no Figma real desta emissão.
 
 Estado aninhado (Bruno, 2026-12-29): tablist dentro de painel
 (editor com arquivos) tem variantes próprias. Sem `tabpanel`, o
 conteúdo troca no mesmo nó: a região é o irmão da barra cujo
 conteúdo difere entre seleções capturadas (diff genérico, barra
 visível), heading/toolbar estáticos fora. Barra e região viram
-sets separados no eixo aninhado, instanciados dentro da variante
-do painel externo (símbolo menor emitido antes do pai compor), com
-coleção de modes própria e hotspot casando pelo rótulo da aba.
-Variante só nasce do valor selecionado observado em tela — aba sem
-estado capturado declarado não ganha variante inventada; os labs
+sets separados no eixo aninhado e o composto do eixo é
+instanciado dentro da variante do painel externo (símbolo
+menor emitido antes do pai compor), com hotspot casando pelo
+rótulo da aba e derived da instância externa alcançando o
+hotspot aninhado por guidPath de vários níveis. Variante só
+nasce do valor selecionado observado em tela — aba sem estado
+capturado declarado não ganha variante inventada; os labs
 declaram cada arquivo em `capture.states`.

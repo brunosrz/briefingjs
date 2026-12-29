@@ -518,6 +518,60 @@ describe("delta intencional tipado de altura uniforme no comparador", () => {
     }
   });
 
+  test("delta composto: instancia do estado confere nome, altura e y exatos", async () => {
+    // Composto barra+painel (PlaygroundState) substitui o par na
+    // pagina: contra o expected do painel, nome e o do estado,
+    // altura ganha barra+gap e y sobe o mesmo tanto. Delta
+    // tipado exato confere; sem delta ou com delta errado, a
+    // mesma geometria reprova.
+    const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
+    const tree = figTree().map((node) =>
+      node.guid === "1:6"
+        ? { ...node, name: "PlaygroundState", y: 929, height: 899 }
+        : node.guid === "1:2" || node.guid === "1:3"
+          ? { ...node, height: 5407 }
+          : node.guid === "1:4"
+            ? { ...node, height: 5263 }
+            : node.guid === "1:7"
+              ? { ...node, y: 4464 }
+              : node.guid === "1:9"
+                ? { ...node, y: 5263 }
+                : node,
+    );
+    const composed = (deltaPx, yDeltaPx) => [
+      {
+        kind: "composed-state",
+        componentName: "Playground",
+        stateName: "PlaygroundState",
+        breakpoint: "pc",
+        deltaPx,
+        yDeltaPx,
+      },
+    ];
+    const ok = buildFigNodeMap(tree, {}, reference, undefined, {
+      intentionalDeltas: composed(71, -71),
+    });
+    expect(
+      ok.findings.filter(
+        (f) =>
+          f.severity === "fail" &&
+          ["fig.name", "fig.size.height", "fig.rect.y"].includes(f.field),
+      ),
+    ).toEqual([]);
+    for (const opts of [
+      {},
+      { intentionalDeltas: composed(10, -71) },
+      { intentionalDeltas: composed(71, 0) },
+    ]) {
+      const result = buildFigNodeMap(tree, {}, reference, undefined, opts);
+      expect(
+        result.findings.some(
+          (f) => f.severity === "fail" && f.field.startsWith("fig."),
+        ),
+      ).toBe(true);
+    }
+  });
+
   test("negativo: no antes do Playground nao ganha o delta", async () => {
     const { buildFigNodeMap } = await loadContract("../src/emit/fig-nodes.ts");
     const result = buildFigNodeMap(figTree(232), {}, reference, undefined, {

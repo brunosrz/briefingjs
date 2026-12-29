@@ -24,6 +24,7 @@ import type {
   GenerationPlan,
   IntentionalGeometryDelta,
   Interaction,
+  PageBreakpoint,
   PlanComponent,
   VariableCollection,
 } from "../vtypes/components-first.js";
@@ -2093,176 +2094,27 @@ function mergePlanMechanics(
     );
   }
 
-  // Estado unico do eixo (issue #55): barra e painel sao sets
-  // separados e Change to (SWAP_STATE) so vale entre variantes
-  // do MESMO set, resolvendo pra instancia que contem o
-  // hotspot — duas actions no clique trocavam a barra e o
-  // painel ficava (Figma real 2026-12-29). Sincronia generica
-  // de componentes separados e variavel string do eixo:
-  // propriedade de variante das instancias dos dois sets
-  // ligada nela (VARIANT_PROPERTIES + RESOLVE_VARIANT, formato
-  // do kit nativo conferido no figcraft). A escrita NAO e
-  // SET_VARIABLE: variavel em prototipo e recurso pago e no
-  // Starter o clique nao sincronizava o painel (Figma real
-  // 2026-12-29). Quem troca e o mode: colecao propria do eixo
-  // com um mode por valor, valor da variavel em cada mode e o
-  // proprio valor do eixo, e hotspot com SET_VARIABLE_MODE —
-  // o mesmo mecanismo que ja trocou tema/idioma importados no
-  // Starter. Uma fonte de estado, sem nome de site: qualquer
-  // par de componentes de estado no mesmo eixo.
-  interface StateAxisRefs {
-    setGuid: Guid;
-    modeGuidByValue: Map<string, Guid>;
-  }
-  const stateAxisByAxis = new Map<string, StateAxisRefs>();
-  const axisGroups = new Map<string, typeof stateComponents>();
-  for (const component of stateComponents) {
-    if (!component.axis) continue;
-    const group = axisGroups.get(component.axis) ?? [];
-    group.push(component);
-    axisGroups.set(component.axis, group);
-  }
-  const sharedAxes = [...axisGroups.entries()].filter(
-    ([, group]) => group.length > 1,
-  );
-  if (sharedAxes.length > 0 && internal) {
-    sharedAxes.forEach(([axis, group], axisIndex) => {
-      // Valores do eixo na ordem das variantes, inicial
-      // primeiro: mode inicial da colecao (Auto) resolve a
-      // instancia pra variante inicial, sem ancora de mode.
-      const initial = group[0]?.variants[0]?.name ?? "";
-      const values = [
-        initial,
-        ...group
-          .flatMap((component) => component.variants.map((v) => v.name))
-          .filter((value, index, all) => all.indexOf(value) === index)
-          .filter((value) => value !== initial),
-      ].filter((value) => value.length > 0);
-      const stateSetGuid = alloc();
-      const modeGuidByValue = new Map<string, Guid>(
-        values.map((value) => [value, guid(2, nextModeLocal++)]),
-      );
-      stateAxisByAxis.set(axis, { setGuid: stateSetGuid, modeGuidByValue });
-      nodes.push({
-        guid: stateSetGuid,
-        phase: "CREATED",
-        parentIndex: {
-          guid: internal.guid as Guid,
-          position: position(30000 + axisIndex * 2),
-        },
-        type: "VARIABLE_SET",
-        name: `state/${axis}`,
-        isPublishable: true,
-        version: "1:1",
-        userFacingVersion: "1:1",
-        isCollectionExtendable: true,
-        sortPosition: position(2 + axisIndex),
-        variableSetModes: values.map((value, index) => ({
-          id: modeGuidByValue.get(value) as Guid,
-          name: value,
-          sortPosition: position(index),
-        })),
-      });
-      const variableGuid = alloc();
-      nodes.push({
-        guid: variableGuid,
-        phase: "CREATED",
-        parentIndex: {
-          guid: internal.guid as Guid,
-          position: position(30001 + axisIndex * 2),
-        },
-        type: "VARIABLE",
-        name: "current",
-        isPublishable: true,
-        version: "1:1",
-        userFacingVersion: "1:1",
-        sortPosition: position(0),
-        variableSetID: { guid: stateSetGuid },
-        variableResolvedType: "STRING",
-        variableDataValues: {
-          entries: values.map((value) => ({
-            modeID: modeGuidByValue.get(value) as Guid,
-            variableData: {
-              value: { textValue: value },
-              dataType: "STRING",
-              resolvedDataType: "STRING",
-            },
-          })),
-        },
-      });
-      // Instancia dos sets do eixo na pagina: variante ligada
-      // na variavel e visivel — instancia oculta ou fora da
-      // ordem do fluxo e o defeito visto no pc (2026-12-29).
-      const symbolGuids = new Set(
-        group.flatMap((component) =>
-          component.variants.flatMap((variant) => {
-            const symbol = variantSymbolOf.get(
-              `${component.name}:${variant.name}`,
-            );
-            return symbol ? [guidKeyOf(symbol.guid as Guid)] : [];
-          }),
-        ),
-      );
-      for (const node of nodes) {
-        if (node.type !== "INSTANCE") continue;
-        const symbolID = (node.symbolData as NodeRecord | undefined)
-          ?.symbolID as Guid | undefined;
-        if (!symbolID || !symbolGuids.has(guidKeyOf(symbolID))) continue;
-        node.visible = true;
-        const entry = {
-          variableField: "VARIANT_PROPERTIES",
-          variableData: {
-            value: {
-              expressionValue: {
-                expressionFunction: "RESOLVE_VARIANT",
-                expressionArguments: [
-                  {
-                    value: {
-                      mapValue: {
-                        values: [
-                          {
-                            key: "tab",
-                            value: {
-                              value: { alias: { guid: variableGuid } },
-                              dataType: "ALIAS",
-                              resolvedDataType: "STRING",
-                            },
-                          },
-                        ],
-                      },
-                    },
-                    dataType: "MAP",
-                    resolvedDataType: "MAP",
-                  },
-                ],
-              },
-            },
-            dataType: "EXPRESSION",
-            resolvedDataType: "STRING",
-          },
-        };
-        const existing = node.variableConsumptionMap as
-          | { entries: NodeRecord[] }
-          | undefined;
-        node.variableConsumptionMap = {
-          entries: [
-            ...(existing?.entries ?? []).filter(
-              (candidate) => candidate.variableField !== "VARIANT_PROPERTIES",
-            ),
-            entry,
-          ],
-        };
-      }
-    });
-  }
-
-  // Hotspot na barra: clique troca o mode do eixo
-  // (SET_VARIABLE_MODE) e barra+painel trocam juntos pela
-  // variavel ligada na propriedade de variante.
-  // TEXT filho direto do simbolo, ABSOLUTE fora do fluxo,
-  // constraints herdadas do rotulo: alvo provado no Figma
-  // real; quadro transparente nao recebe clique e reaction
-  // aninhada nao trocou.
+  // Estado composto do eixo (issue #55): barra e painel sao
+  // component sets separados (menor pro maior) e Change to
+  // (SWAP_STATE) so vale entre variantes do MESMO set,
+  // resolvendo pra instancia que contem o hotspot. Duas
+  // actions no clique trocavam a barra e o painel ficava;
+  // estado unico por mode (colecao state/<eixo> com um mode
+  // por valor + binding RESOLVE_VARIANT na propriedade de
+  // variante) tambem nao trocou no Figma real Starter
+  // (2026-12-29, arquivo 5svuxHa3j8TcLoLzijzaq2: tema e EN
+  // trocaram, abas e arquivos nao, rotulos sobrepostos) —
+  // mode e recurso pago, so o importado de 2 modes
+  // (tema/idioma) responde, e binding de variante em
+  // instancia aninhada e removido pelo Figma. Quem sincroniza
+  // barra e painel e o set composto do eixo: a variante de
+  // cada valor contem a instancia da barra e a do painel
+  // daquele valor, em auto layout vertical hug, e o hotspot
+  // TEXT direto no simbolo composto troca a variante composta
+  // por SWAP_STATE com Smart Animate do timing do CSS — o
+  // mecanismo provado neste arquivo. Sem colecao de estado,
+  // sem binding de variante, sem nome de site: qualquer par
+  // barra/painel no mesmo eixo compoe do mesmo jeito.
   const absoluteWithin = (
     node: NodeRecord,
     root: NodeRecord,
@@ -2284,17 +2136,459 @@ function mergePlanMechanics(
     }
     return { x, y };
   };
+  const nodeByGuid = (guidValue: Guid | undefined): NodeRecord | undefined =>
+    guidValue
+      ? nodes.find(
+          (entry) => guidKeyOf(entry.guid as Guid) === guidKeyOf(guidValue),
+        )
+      : undefined;
+  const parentOf = (node: NodeRecord): NodeRecord | undefined =>
+    nodeByGuid((node.parentIndex as NodeRecord | undefined)?.guid as Guid);
+  const sizeOf = (node: NodeRecord): { x: number; y: number } =>
+    node.size as { x: number; y: number };
+  const cloneNode = (node: NodeRecord): NodeRecord =>
+    JSON.parse(JSON.stringify(node)) as NodeRecord;
+  // Instancia nova de um simbolo de variante, no formato que a
+  // emissao fiel ja escreve (symbolData sem assignment: quem
+  // diz a variante e o symbolID).
+  const instanceOf = (
+    name: string,
+    symbol: NodeRecord,
+    parent: NodeRecord,
+    index: number,
+    at: { x: number; y: number },
+  ): NodeRecord => ({
+    guid: alloc(),
+    phase: "CREATED",
+    parentIndex: { guid: parent.guid as Guid, position: position(index) },
+    type: "INSTANCE",
+    name,
+    visible: true,
+    locked: false,
+    opacity: 1,
+    blendMode: "NORMAL",
+    size: { ...sizeOf(symbol) },
+    transform: translation(at.x, at.y),
+    strokeWeight: 0,
+    horizontalConstraint: "MIN",
+    strokeAlign: "INSIDE",
+    strokeJoin: "MITER",
+    verticalConstraint: "MIN",
+    fillPaints: [
+      {
+        type: "SOLID",
+        color: { r: 1, g: 1, b: 1, a: 1 },
+        opacity: 1,
+        visible: false,
+        blendMode: "NORMAL",
+      },
+    ],
+    symbolData: {
+      symbolID: symbol.guid as Guid,
+      symbolOverrides: [],
+      uniformScaleFactor: 1,
+    },
+    frameMaskDisabled: true,
+  });
+
+  interface ComposedAxis {
+    name: string;
+    symbolByValue: Map<string, NodeRecord>;
+  }
+  const composedByAxis = new Map<string, ComposedAxis>();
+  const axisGroups = new Map<string, typeof stateComponents>();
+  for (const component of stateComponents) {
+    if (!component.axis) continue;
+    const group = axisGroups.get(component.axis) ?? [];
+    group.push(component);
+    axisGroups.set(component.axis, group);
+  }
+  for (const [axis, group] of axisGroups) {
+    const bar = group.find((component) => component.kind === "tab-bar");
+    const panels = group.find((component) => component.kind === "tab-panels");
+    if (!bar || !panels) continue;
+    const values = bar.variants
+      .map((variant) => variant.name)
+      .filter((value) => variantSymbolOf.has(`${panels.name}:${value}`));
+    if (values.length < 2) continue;
+    // Pareia instancia da barra com instancia do painel pelo
+    // ancestral comum mais profundo: pc (barra em wrapper de
+    // margem, painel na secao) e aninhado (os dois dentro da
+    // variante externa) pareiam; barra sem painel no contexto
+    // (tablet, painel inline) fica sem composto, limitacao
+    // nomeada, nunca instancia inventada.
+    const instancesOf = (componentName: string): NodeRecord[] => {
+      const symbolGuids = new Set(
+        values.flatMap((value) => {
+          const symbol = variantSymbolOf.get(`${componentName}:${value}`);
+          return symbol ? [guidKeyOf(symbol.guid as Guid)] : [];
+        }),
+      );
+      return nodes.filter((node) => {
+        if (node.type !== "INSTANCE") return false;
+        const symbolID = (node.symbolData as NodeRecord | undefined)
+          ?.symbolID as Guid | undefined;
+        return symbolID !== undefined && symbolGuids.has(guidKeyOf(symbolID));
+      });
+    };
+    const ancestorsOf = (node: NodeRecord): NodeRecord[] => {
+      const chain: NodeRecord[] = [];
+      let current = parentOf(node);
+      while (current) {
+        chain.push(current);
+        current = parentOf(current);
+      }
+      return chain;
+    };
+    const barInstances = instancesOf(bar.name);
+    const panelInstances = instancesOf(panels.name);
+    // Raizes do par pelo ancestral comum mais profundo: a
+    // barra pode vir em wrapper de margem e o painel tambem
+    // (secao pc), ou os dois diretos na variante externa
+    // (arquivos no editor). Par so vale se cada raiz contem
+    // somente a sua instancia: pareamento cruzado entre
+    // contextos (mobile x pc, simbolo x pagina) so encontra
+    // ancestral comum no canvas e a raiz engoliria a arvore.
+    const pairRoots = (
+      barInstance: NodeRecord,
+      panelInstance: NodeRecord,
+    ):
+      | { common: NodeRecord; barRoot: NodeRecord; panelRoot: NodeRecord }
+      | undefined => {
+      const barChain = [barInstance, ...ancestorsOf(barInstance)];
+      const panelChain = [panelInstance, ...ancestorsOf(panelInstance)];
+      const panelGuids = new Set(
+        panelChain.map((node) => guidKeyOf(node.guid as Guid)),
+      );
+      const commonIndex = barChain.findIndex((node) =>
+        panelGuids.has(guidKeyOf(node.guid as Guid)),
+      );
+      if (commonIndex <= 0) return undefined;
+      const common = barChain[commonIndex] as NodeRecord;
+      if (common.type === "CANVAS" || common.type === "DOCUMENT")
+        return undefined;
+      const barRoot = barChain[commonIndex - 1] as NodeRecord;
+      const panelIndex = panelChain.findIndex(
+        (node) =>
+          guidKeyOf(node.guid as Guid) === guidKeyOf(common.guid as Guid),
+      );
+      if (panelIndex <= 0) return undefined;
+      const panelRoot = panelChain[panelIndex - 1] as NodeRecord;
+      const onlyInstance = (
+        root: NodeRecord,
+        instance: NodeRecord,
+      ): boolean => {
+        const inside = subtreeOf(root).filter(
+          (node) => node.type === "INSTANCE",
+        );
+        return inside.length === 1 && inside[0] === instance;
+      };
+      return onlyInstance(barRoot, barInstance) &&
+        onlyInstance(panelRoot, panelInstance)
+        ? { common, barRoot, panelRoot }
+        : undefined;
+    };
+    const pairs: { barInstance: NodeRecord; panelInstance: NodeRecord }[] = [];
+    const usedBars = new Set<string>();
+    for (const panelInstance of panelInstances) {
+      const panelAncestors = new Set(
+        ancestorsOf(panelInstance).map((node) => guidKeyOf(node.guid as Guid)),
+      );
+      let best: NodeRecord | undefined;
+      let bestDepth = -1;
+      for (const barInstance of barInstances) {
+        if (usedBars.has(guidKeyOf(barInstance.guid as Guid))) continue;
+        if (!pairRoots(barInstance, panelInstance)) continue;
+        const depth = ancestorsOf(barInstance).findIndex((node) =>
+          panelAncestors.has(guidKeyOf(node.guid as Guid)),
+        );
+        if (depth < 0) continue;
+        const score = 1000 - depth;
+        if (score > bestDepth) {
+          bestDepth = score;
+          best = barInstance;
+        }
+      }
+      if (best) {
+        usedBars.add(guidKeyOf(best.guid as Guid));
+        pairs.push({ barInstance: best, panelInstance });
+      }
+    }
+    if (pairs.length === 0) {
+      limitations.push(
+        `${bar.name}/${panels.name}: nenhuma instancia pareada barra+painel na pagina; set composto nao inventado e troca segue sem sincronia neste eixo`,
+      );
+      continue;
+    }
+    // Geometria do composto nasce do par inicial medido: barra
+    // e painel nas posicoes capturadas relativas a caixa que
+    // os dois ocupam juntos (wrapper da barra incluido).
+    const firstPair = pairs[0] as {
+      barInstance: NodeRecord;
+      panelInstance: NodeRecord;
+    };
+    const firstRoots = pairRoots(
+      firstPair.barInstance,
+      firstPair.panelInstance,
+    ) as { common: NodeRecord; barRoot: NodeRecord; panelRoot: NodeRecord };
+    const panelParent = firstRoots.common;
+    const barRoot = firstRoots.barRoot;
+    const rootOrigin = absoluteWithin(barRoot, panelParent);
+    const barOrigin = absoluteWithin(firstPair.barInstance, panelParent);
+    const panelOrigin = absoluteWithin(firstPair.panelInstance, panelParent);
+    const barOffset = {
+      x: barOrigin.x - rootOrigin.x,
+      y: barOrigin.y - rootOrigin.y,
+    };
+    const panelOffset = {
+      x: panelOrigin.x - rootOrigin.x,
+      y: panelOrigin.y - rootOrigin.y,
+    };
+    const initialBar = variantSymbolOf.get(
+      `${bar.name}:${values[0]}`,
+    ) as NodeRecord;
+    const spacing = Math.max(
+      0,
+      panelOffset.y - barOffset.y - sizeOf(initialBar).y,
+    );
+    const prefix = bar.name.replace(/(Tabs|Tab)$/, "");
+    const composedName = `${prefix}State`;
+    const propDefId = alloc();
+    const symbolByValue = new Map<string, NodeRecord>();
+    const composedSizes = values.map((value) => {
+      const barSymbol = variantSymbolOf.get(
+        `${bar.name}:${value}`,
+      ) as NodeRecord;
+      const panelSymbol = variantSymbolOf.get(
+        `${panels.name}:${value}`,
+      ) as NodeRecord;
+      return {
+        width: Math.max(
+          barOffset.x + sizeOf(barSymbol).x,
+          panelOffset.x + sizeOf(panelSymbol).x,
+        ),
+        height: panelOffset.y + sizeOf(panelSymbol).y,
+      };
+    });
+    const wrap = variantWrap(composedSizes);
+    const panelsSet = nodes.find(
+      (node) => node.isStateGroup && node.name === panels.name,
+    ) as NodeRecord;
+    const canvasGuid = (panelsSet.parentIndex as NodeRecord).guid as Guid;
+    const panelsTransform = panelsSet.transform as FigTransform;
+    const composedY = panelsTransform.m12 + sizeOf(panelsSet).y + 120;
+    // Empurra o que estava abaixo do set de paineis na pagina:
+    // o composto entra organizado depois dele, sem sobrepor
+    // componente nem frame.
+    for (const node of nodes) {
+      const parent = node.parentIndex as NodeRecord | undefined;
+      if (!parent || guidKeyOf(parent.guid as Guid) !== guidKeyOf(canvasGuid))
+        continue;
+      const transform = node.transform as FigTransform | undefined;
+      if (transform && transform.m12 >= composedY - 120 && node !== panelsSet)
+        transform.m12 += wrap.setHeight + 120;
+    }
+    const groupNode: NodeRecord = {
+      ...cloneNode(panelsSet),
+      guid: alloc(),
+      type: "FRAME",
+      name: composedName,
+      parentIndex: {
+        guid: canvasGuid,
+        position: position(40000 + composedByAxis.size),
+      },
+      transform: translation(panelsTransform.m02, composedY),
+      size: { x: wrap.setWidth, y: wrap.setHeight },
+      fillPaints: [],
+      ...STATE_GROUP_STROKE,
+      isStateGroup: true,
+      componentPropDefs: [variantPropDef(propDefId, "tab")],
+      stateGroupPropertyValueOrders: [{ property: "tab", values }],
+    };
+    for (const field of Object.keys(groupNode))
+      if (field.startsWith("stack")) delete groupNode[field];
+    delete groupNode.isSymbolPublishable;
+    delete groupNode.variantPropSpecs;
+    delete groupNode.prototypeInteractions;
+    groupNode.isPublishable = true;
+    groupNode.frameMaskDisabled = false;
+    nodes.push(groupNode);
+    values.forEach((value, index) => {
+      const barSymbol = variantSymbolOf.get(
+        `${bar.name}:${value}`,
+      ) as NodeRecord;
+      const panelSymbol = variantSymbolOf.get(
+        `${panels.name}:${value}`,
+      ) as NodeRecord;
+      const size = composedSizes[index] as { width: number; height: number };
+      const at = wrap.positions[index] as { x: number; y: number };
+      const symbol: NodeRecord = {
+        ...cloneNode(panelSymbol),
+        guid: alloc(),
+        type: "SYMBOL",
+        name: `tab=${value}`,
+        parentIndex: {
+          guid: groupNode.guid as Guid,
+          position: position(index),
+        },
+        transform: translation(at.x, at.y),
+        size: { x: size.width, y: size.height },
+        fillPaints: [
+          {
+            type: "SOLID",
+            color: { r: 1, g: 1, b: 1, a: 1 },
+            opacity: 1,
+            visible: false,
+            blendMode: "NORMAL",
+          },
+        ],
+        strokePaints: [],
+        fillGeometry: [],
+        stackMode: "VERTICAL",
+        stackSpacing: spacing,
+        stackVerticalPadding: barOffset.y,
+        stackPaddingBottom: 0,
+        stackHorizontalPadding: 0,
+        stackPaddingRight: 0,
+        stackPrimarySizing: "RESIZE_TO_FIT",
+        stackCounterSizing: "FIXED",
+        stackPrimaryAlignItems: "MIN",
+        stackCounterAlignItems: "MIN",
+        stackWrap: "NO_WRAP",
+        stackCounterAlignContent: "AUTO",
+        stackLayoutVersion: 1,
+        frameMaskDisabled: false,
+        isSymbolPublishable: true,
+        variantPropSpecs: [{ propDefId, value }],
+      };
+      delete symbol.prototypeInteractions;
+      delete symbol.stackPositioning;
+      delete symbol.stackChildAlignSelf;
+      delete symbol.stackChildPrimaryGrow;
+      nodes.push(symbol);
+      symbolByValue.set(value, symbol);
+      nodes.push(
+        instanceOf(bar.name, barSymbol, symbol, 0, {
+          x: barOffset.x,
+          y: barOffset.y,
+        }),
+      );
+      nodes.push(
+        instanceOf(panels.name, panelSymbol, symbol, 1, {
+          x: panelOffset.x,
+          y: panelOffset.y,
+        }),
+      );
+    });
+    composedByAxis.set(axis, { name: composedName, symbolByValue });
+    // Substitui cada par barra+painel por uma instancia do
+    // composto na mesma caixa: heading e secao ficam fora, a
+    // instancia nasce visivel e na ordem do fluxo.
+    const removed = new Set<string>();
+    for (const pair of pairs) {
+      const roots = pairRoots(pair.barInstance, pair.panelInstance);
+      if (!roots) continue;
+      const parent = roots.common;
+      const root = roots.barRoot;
+      const initialSymbol = symbolByValue.get(
+        values[0] as string,
+      ) as NodeRecord;
+      const composedInstance = instanceOf(
+        composedName,
+        initialSymbol,
+        parent,
+        0,
+        { x: 0, y: 0 },
+      );
+      composedInstance.parentIndex = {
+        ...(root.parentIndex as NodeRecord),
+      } as NonNullable<NodeRecord["parentIndex"]>;
+      composedInstance.transform = {
+        ...(root.transform as FigTransform),
+      };
+      if (root.stackPositioning)
+        composedInstance.stackPositioning = root.stackPositioning;
+      if (root.stackChildAlignSelf)
+        composedInstance.stackChildAlignSelf = root.stackChildAlignSelf;
+      if (root.stackChildPrimaryGrow !== undefined)
+        composedInstance.stackChildPrimaryGrow = root.stackChildPrimaryGrow;
+      nodes.push(composedInstance);
+      // Delta tipado pro comparador: contra o expected do
+      // painel, o composto na pagina tem nome do estado,
+      // altura maior e y menor no mesmo tanto (barra+gap).
+      // So em frame de breakpoint (pagina); composto aninhado
+      // dentro de simbolo nao e no expected da tela.
+      const breakpoint = [parent, ...ancestorsOf(parent)]
+        .map((node) => String(node.name).match(/ (mobile|tablet|pc)$/)?.[1])
+        .find((name): name is PageBreakpoint => name !== undefined);
+      const deltaPx = sizeOf(composedInstance).y - sizeOf(pair.panelInstance).y;
+      if (
+        breakpoint &&
+        deltaPx > 0 &&
+        !intentionalDeltas.some(
+          (delta) =>
+            delta.kind === "composed-state" &&
+            delta.componentName === panels.name &&
+            delta.breakpoint === breakpoint,
+        )
+      )
+        intentionalDeltas.push({
+          kind: "composed-state",
+          componentName: panels.name,
+          stateName: composedName,
+          breakpoint,
+          deltaPx,
+          yDeltaPx:
+            absoluteWithin(root, parent).y -
+            absoluteWithin(pair.panelInstance, parent).y,
+        });
+      for (const node of subtreeOf(root))
+        removed.add(guidKeyOf(node.guid as Guid));
+      for (const node of subtreeOf(roots.panelRoot))
+        removed.add(guidKeyOf(node.guid as Guid));
+    }
+    for (let index = nodes.length - 1; index >= 0; index--) {
+      const node = nodes[index] as NodeRecord;
+      if (removed.has(guidKeyOf(node.guid as Guid))) nodes.splice(index, 1);
+    }
+    const unpairedBars = barInstances.filter(
+      (instance) => !usedBars.has(guidKeyOf(instance.guid as Guid)),
+    );
+    if (unpairedBars.length > 0)
+      limitations.push(
+        `${composedName}: ${unpairedBars.length} instancia(s) da barra sem painel pareado no contexto (painel inline naquele tamanho) seguem sem troca sincronizada; composto cobre os contextos pareados`,
+      );
+    limitations.push(
+      `${composedName}: set composto do eixo com ${values.length} variantes (${values.join(", ")}), cada uma com instancia de ${bar.name} e ${panels.name} em auto layout vertical hug; barra e painel seguem sets separados e a troca e SWAP_STATE no composto, sem colecao de modes do eixo`,
+    );
+  }
+
+  // Hotspot TEXT do rotulo direto no simbolo composto (ou no
+  // simbolo da barra quando o eixo nao tem painel pareado):
+  // ABSOLUTE fora do fluxo, posicao exata sobre o rotulo,
+  // constraints herdadas. Alvo provado no Figma real; quadro
+  // transparente nao recebe clique e reaction aninhada nao
+  // trocou.
   const tabTimings = new Set<string>();
   for (const bar of stateComponents.filter(
     (component) => component.kind === "tab-bar",
   )) {
-    const panels = stateComponents.find(
-      (component) =>
-        component.kind === "tab-panels" && component.axis === bar.axis,
-    );
-    bar.variants.forEach((from, fromIndex) => {
+    const composed = bar.axis ? composedByAxis.get(bar.axis) : undefined;
+    bar.variants.forEach((from) => {
       const barSymbol = variantSymbolOf.get(`${bar.name}:${from.name}`);
       if (!barSymbol) return;
+      const hostSymbol = composed?.symbolByValue.get(from.name) ?? barSymbol;
+      const barInstanceInHost = composed
+        ? childrenOf(hostSymbol).find(
+            (node) => node.type === "INSTANCE" && node.name === bar.name,
+          )
+        : undefined;
+      const hostOffset = barInstanceInHost
+        ? {
+            x: (barInstanceInHost.transform as FigTransform).m02,
+            y: (barInstanceInHost.transform as FigTransform).m12,
+          }
+        : { x: 0, y: 0 };
       const buttons = childrenOf(barSymbol).filter(
         (node) => node.type === "FRAME" || node.type === "TEXT",
       );
@@ -2319,6 +2613,7 @@ function mergePlanMechanics(
             ? undefined
             : bar.variants[buttonIndex]);
         if (!to || to.name === from.name) return;
+        if (composed && !composed.symbolByValue.has(to.name)) return;
         const interaction = plan.interactions.find(
           (entry): entry is Extract<Interaction, { type: "change-variant" }> =>
             entry.type === "change-variant" &&
@@ -2343,7 +2638,7 @@ function mergePlanMechanics(
         if (!label) return;
         const at = absoluteWithin(label, barSymbol);
         const labelTransform = label.transform as FigTransform | undefined;
-        const hotspot = JSON.parse(JSON.stringify(label)) as NodeRecord;
+        const hotspot = cloneNode(label);
         delete hotspot.prototypeInteractions;
         delete hotspot.componentPropAssignments;
         delete hotspot.derivedSymbolData;
@@ -2351,48 +2646,16 @@ function mergePlanMechanics(
         delete hotspot.stackChildPrimaryGrow;
         delete hotspot.stackChildAlignSelf;
         hotspot.stackPositioning = "ABSOLUTE";
-        // Com painel no mesmo eixo, estado unico por mode:
-        // uma action SET_VARIABLE_MODE troca os dois sets
-        // ligados na variavel do eixo. SET_VARIABLE e recurso
-        // pago de prototipo e morre no Starter. Sem par,
-        // SWAP_STATE no proprio set com Smart Animate do
-        // timing do CSS, como provado no experimento nativo.
-        const stateAxis = bar.axis ? stateAxisByAxis.get(bar.axis) : undefined;
-        const modeGuid = stateAxis?.modeGuidByValue.get(to.name);
-        const actions: NodeRecord[] =
-          panels && stateAxis && modeGuid
-            ? [
-                {
-                  connectionType: "SET_VARIABLE_MODE",
-                  targetVariableSetID: { guid: stateAxis.setGuid },
-                  targetVariableModeID: modeGuid,
-                },
-              ]
-            : [
-                {
-                  connectionType: "INTERNAL_NODE",
-                  navigationType: "SWAP_STATE",
-                  transitionNodeID: variantSymbolOf.get(
-                    `${bar.name}:${to.name}`,
-                  )?.guid as Guid,
-                  ...(interaction.durationMs !== undefined
-                    ? {
-                        transitionType: "SMART_ANIMATE",
-                        transitionDuration: interaction.durationMs / 1000,
-                        easingType: easingTypeOf(interaction.easing),
-                        easingFunction: easingFunctionOf(interaction.easing),
-                      }
-                    : {}),
-                },
-              ];
-        if (!actions[0]?.targetVariableSetID && !actions[0]?.transitionNodeID)
-          return;
+        const targetSymbol = composed
+          ? composed.symbolByValue.get(to.name)
+          : variantSymbolOf.get(`${bar.name}:${to.name}`);
+        if (!targetSymbol) return;
         nodes.push({
           ...hotspot,
           guid: alloc(),
           phase: "CREATED",
           parentIndex: {
-            guid: barSymbol.guid as Guid,
+            guid: hostSymbol.guid as Guid,
             position: position(1000 + buttonIndex),
           },
           type: "TEXT",
@@ -2404,10 +2667,10 @@ function mergePlanMechanics(
           transform: {
             m00: labelTransform?.m00 ?? 1,
             m01: labelTransform?.m01 ?? 0,
-            m02: at.x,
+            m02: hostOffset.x + at.x,
             m10: labelTransform?.m10 ?? 0,
             m11: labelTransform?.m11 ?? 1,
-            m12: at.y,
+            m12: hostOffset.y + at.y,
           },
           prototypeInteractions: [
             {
@@ -2415,21 +2678,34 @@ function mergePlanMechanics(
               isDeleted: false,
               stateManagementVersion: 1,
               event: { interactionType: "ON_CLICK" },
-              actions,
+              actions: [
+                {
+                  connectionType: "INTERNAL_NODE",
+                  navigationType: "SWAP_STATE",
+                  transitionNodeID: targetSymbol.guid as Guid,
+                  ...(interaction.durationMs !== undefined
+                    ? {
+                        transitionType: "SMART_ANIMATE",
+                        transitionDuration: interaction.durationMs / 1000,
+                        easingType: easingTypeOf(interaction.easing),
+                        easingFunction: easingFunctionOf(interaction.easing),
+                      }
+                    : {}),
+                },
+              ],
             },
           ],
         });
-        void fromIndex;
       });
     });
   }
   if (tabTimings.size > 0)
     limitations.push(
-      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, estado unico do eixo em colecao de modes com SET_VARIABLE_MODE ligando barra+painel pela variavel (Change to so vale no mesmo set; SET_VARIABLE e pago e nao roda no Starter); timing do CSS ${tabTimings.has("plain sem timing provado") ? "sem timing provado" : [...tabTimings].join(", ")} nao vira Smart Animate na troca por variavel, limitacao nomeada; clique barra+painel juntos segue prova no Figma real desta emissao`,
+      `hotspot TEXT do rotulo direto no simbolo composto, ABSOLUTE fora do fluxo, troca SWAP_STATE entre variantes do mesmo set com Smart Animate do timing do CSS (${tabTimings.has("plain sem timing provado") ? "plain sem timing provado onde o codigo nao declara" : [...tabTimings].join(", ")}); clique barra+painel juntos segue prova no Figma real desta emissao`,
     );
   if (stateComponents.length > 0)
     limitations.push(
-      "instancia do painel na pagina nasce na altura capturada da variante inicial; abraco automatico ao trocar de variante (hug da instancia) segue prova no Figma real, sem delta de altura uniforme inventado",
+      "instancia do composto na pagina nasce na altura da variante inicial; abraco automatico ao trocar de variante (hug da instancia e da secao) segue prova no Figma real, sem delta de altura uniforme inventado",
     );
 
   // --- Reactions nos botoes reais de tema/idioma ---

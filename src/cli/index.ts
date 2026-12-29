@@ -516,7 +516,6 @@ async function comandoValidate(options: Opcoes): Promise<number> {
               const record = entry;
               const breakpoint = record.breakpoint;
               if (
-                record.kind !== "uniform-variant-height" ||
                 typeof record.componentName !== "string" ||
                 record.componentName === "" ||
                 (breakpoint !== "mobile" &&
@@ -527,14 +526,33 @@ async function comandoValidate(options: Opcoes): Promise<number> {
                 record.deltaPx <= 0
               )
                 return [];
-              return [
-                {
-                  kind: "uniform-variant-height",
-                  componentName: record.componentName,
-                  breakpoint: breakpoint as PageBreakpoint,
-                  deltaPx: record.deltaPx,
-                },
-              ];
+              if (record.kind === "uniform-variant-height")
+                return [
+                  {
+                    kind: "uniform-variant-height",
+                    componentName: record.componentName,
+                    breakpoint: breakpoint as PageBreakpoint,
+                    deltaPx: record.deltaPx,
+                  },
+                ];
+              if (
+                record.kind === "composed-state" &&
+                typeof record.stateName === "string" &&
+                record.stateName !== "" &&
+                typeof record.yDeltaPx === "number" &&
+                Number.isFinite(record.yDeltaPx)
+              )
+                return [
+                  {
+                    kind: "composed-state",
+                    componentName: record.componentName,
+                    stateName: record.stateName,
+                    breakpoint: breakpoint as PageBreakpoint,
+                    deltaPx: record.deltaPx,
+                    yDeltaPx: record.yDeltaPx,
+                  },
+                ];
+              return [];
             },
           )
         : [];

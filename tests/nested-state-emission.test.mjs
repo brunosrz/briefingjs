@@ -184,7 +184,14 @@ function bundle() {
 }
 
 describe("estado aninhado na emissao", () => {
-  test("arquivos viram sets proprios e instancia dentro da variante externa", async () => {
+  test("arquivos viram sets proprios e composto dentro da variante externa", async () => {
+    // Figma real 2026-12-29: abas e arquivos nao trocaram por
+    // mode/binding de variante no Starter (binding em instancia
+    // aninhada e removido pelo Figma). Barra e painel seguem
+    // sets separados; o set composto do eixo (FilesState)
+    // contem instancia da barra e do painel de cada valor e o
+    // hotspot troca a variante composta por SWAP_STATE, o
+    // mecanismo provado no Figma real. Sem colecao state/*.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundle());
     expect(result.failures).toEqual([]);
@@ -202,55 +209,69 @@ describe("estado aninhado na emissao", () => {
       for (const child of childrenOf(root)) out.push(...subtree(child));
       return out;
     };
-    for (const name of ["FilesTabs", "FilesPanels"]) {
+    expect(
+      nodes.some(
+        (n) => n.type === "VARIABLE_SET" && String(n.name).startsWith("state/"),
+      ),
+    ).toBe(false);
+    for (const name of [
+      "FilesTabs",
+      "FilesPanels",
+      "FilesState",
+      "OuterState",
+    ]) {
       const set = nodes.find((n) => n.isStateGroup && n.name === name);
       expect(set).toBeDefined();
-      expect(set.stateGroupPropertyValueOrders[0].values).toEqual(FILES);
     }
-    const outerSet = nodes.find(
+    const filesState = nodes.find(
+      (n) => n.isStateGroup && n.name === "FilesState",
+    );
+    expect(filesState.stateGroupPropertyValueOrders[0].values).toEqual(FILES);
+    for (const symbol of childrenOf(filesState)) {
+      const value = symbol.name.slice("tab=".length);
+      const targets = childrenOf(symbol)
+        .filter((n) => n.type === "INSTANCE")
+        .map((instance) => {
+          const target = byGuid.get(key(instance.symbolData.symbolID));
+          return `${byGuid.get(key(target.parentIndex.guid))?.name}:${target.name}`;
+        });
+      expect(targets.sort()).toEqual([
+        `FilesPanels:tab=${value}`,
+        `FilesTabs:tab=${value}`,
+      ]);
+    }
+    const outerPanels = nodes.find(
       (n) => n.isStateGroup && n.name === "OuterPanels",
     );
-    const editorVariant = childrenOf(outerSet).find(
+    const editorVariant = childrenOf(outerPanels).find(
       (n) => n.name === "tab=editor",
     );
     const nestedInstances = subtree(editorVariant).filter(
       (n) => n.type === "INSTANCE",
     );
-    const nestedSets = nestedInstances.map((instance) => {
-      const symbol = byGuid.get(key(instance.symbolData.symbolID));
-      return byGuid.get(key(symbol.parentIndex.guid))?.name;
-    });
-    expect(nestedSets.sort()).toEqual(["FilesPanels", "FilesTabs"]);
-    for (const instance of nestedInstances) {
-      const entries = instance.variableConsumptionMap?.entries ?? [];
-      expect(
-        entries.some((e) => e.variableField === "VARIANT_PROPERTIES"),
-      ).toBe(true);
-    }
-    const fileSet = nodes.find(
-      (n) => n.type === "VARIABLE_SET" && n.name === "state/files",
-    );
-    expect(fileSet).toBeDefined();
-    expect(fileSet.variableSetModes.map((m) => m.name)).toEqual(FILES);
+    expect(nestedInstances.map((n) => n.name)).toEqual(["FilesState"]);
     const hotspots = nodes.filter((n) =>
       ["tab-hotspot-beta", "tab-hotspot-gamma"].includes(n.name),
     );
     expect(hotspots.length).toBeGreaterThan(0);
     for (const hotspot of hotspots) {
+      const parent = byGuid.get(key(hotspot.parentIndex.guid));
+      expect(key(parent.parentIndex.guid)).toBe(key(filesState.guid));
       const actions = hotspot.prototypeInteractions.flatMap((i) => i.actions);
-      expect(actions[0].connectionType).toBe("SET_VARIABLE_MODE");
-      expect(key(actions[0].targetVariableSetID.guid)).toBe(key(fileSet.guid));
+      expect(actions).toHaveLength(1);
+      expect(actions[0].connectionType).toBe("INTERNAL_NODE");
+      expect(actions[0].navigationType).toBe("SWAP_STATE");
+      const target = byGuid.get(key(actions[0].transitionNodeID));
+      expect(target.name).toBe(hotspot.name.replace("tab-hotspot-", "tab="));
+      expect(key(target.parentIndex.guid)).toBe(key(filesState.guid));
     }
   });
 
-  test("painel externo vira instancia na pagina e derived alcanca hotspot aninhado", async () => {
-    // Figma real 2026-12-29: clique tudo morto. A variante menor
-    // (other, 200px, menos nos) era emitida primeiro pela ordem
-    // menor-primeiro e registrava o id base do componente; a
-    // instancia da pagina comparava o tamanho com ela, nao com a
-    // variante inicial (editor, 360px), e o painel nascia inline
-    // sem instancia pra trocar. E o derived da instancia externa
-    // nao alcancava o hotspot dentro da instancia aninhada.
+  test("composto externo vira instancia na pagina e derived alcanca hotspot aninhado", async () => {
+    // A instancia da pagina e a do composto externo; o derived
+    // dela precisa alcancar o hotspot dos arquivos atraves das
+    // instancias aninhadas (OuterPanels -> FilesState), senao o
+    // clique aninhado morre na apresentacao.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundle());
     expect(result.ok).toBe(true);
@@ -270,25 +291,33 @@ describe("estado aninhado na emissao", () => {
       }
       return false;
     };
-    const panelInstance = nodes.find(
-      (n) => n.type === "INSTANCE" && n.name === "OuterPanels" && inPc(n),
+    const stateInstance = nodes.find(
+      (n) => n.type === "INSTANCE" && n.name === "OuterState" && inPc(n),
     );
-    expect(panelInstance).toBeDefined();
-    const symbol = byGuid.get(key(panelInstance.symbolData.symbolID));
+    expect(stateInstance).toBeDefined();
+    const symbol = byGuid.get(key(stateInstance.symbolData.symbolID));
     expect(symbol.name).toBe("tab=editor");
-    const derivedPaths = (panelInstance.derivedSymbolData ?? []).map((entry) =>
+    const derivedPaths = (stateInstance.derivedSymbolData ?? []).map((entry) =>
       entry.guidPath.guids.map(key),
+    );
+    const filesState = nodes.find(
+      (n) => n.isStateGroup && n.name === "FilesState",
+    );
+    const alphaSymbol = nodes.find(
+      (n) =>
+        n.name === "tab=alpha" &&
+        key(n.parentIndex.guid) === key(filesState.guid),
     );
     const nestedHotspots = nodes.filter(
       (n) =>
         ["tab-hotspot-beta", "tab-hotspot-gamma"].includes(n.name) &&
-        byGuid.get(key(n.parentIndex.guid))?.name === "tab=alpha",
+        key(n.parentIndex.guid) === key(alphaSymbol.guid),
     );
-    expect(nestedHotspots.length).toBeGreaterThan(0);
+    expect(nestedHotspots.length).toBe(2);
     for (const hotspot of nestedHotspots) {
       expect(
         derivedPaths.some(
-          (path) => path.length === 2 && path[1] === key(hotspot.guid),
+          (path) => path.length === 3 && path.at(-1) === key(hotspot.guid),
         ),
       ).toBe(true);
     }

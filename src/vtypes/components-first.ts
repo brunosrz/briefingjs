@@ -306,7 +306,24 @@ export interface UniformVariantHeightDelta {
   deltaPx: number;
 }
 
-export type IntentionalGeometryDelta = UniformVariantHeightDelta;
+/**
+ * Delta do estado composto barra+painel: a instancia do composto
+ * substitui o par na pagina, entao contra o expected do painel
+ * ela tem o nome do estado, altura maior (barra+gap) e y menor
+ * no mesmo tanto. So o no do painel ganha o delta; secao e
+ * irmaos ficam no reference puro. Delta errado reprova igual.
+ */
+export interface ComposedStateDelta {
+  kind: "composed-state";
+  componentName: string;
+  stateName: string;
+  breakpoint: PageBreakpoint;
+  deltaPx: number;
+  yDeltaPx: number;
+}
+
+export type IntentionalGeometryDelta =
+  UniformVariantHeightDelta | ComposedStateDelta;
 
 export interface BundleFigResult {
   ok: boolean;

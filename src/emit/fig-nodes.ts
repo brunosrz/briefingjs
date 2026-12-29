@@ -2007,6 +2007,7 @@ export function buildFigNodeMap(
   // primeiro manda e a geometria que seguir o outro reprova.
   const heightDeltaOf = new Map<ExpectedNode, number>();
   const yDeltaOf = new Map<ExpectedNode, number>();
+  const composedNameOf = new Map<ExpectedNode, string>();
   {
     const declared = new Map<string, IntentionalGeometryDelta>();
     for (const delta of opts.intentionalDeltas ?? []) {
@@ -2015,6 +2016,31 @@ export function buildFigNodeMap(
       if (!declared.has(key)) declared.set(key, delta);
     }
     for (const delta of declared.values()) {
+      if (delta.kind === "composed-state") {
+        // Composto: so o no do painel ganha nome/altura/y do
+        // estado; ancestrais e irmaos ficam no reference puro,
+        // porque a caixa barra+painel nao muda.
+        for (const screen of roots.screens) {
+          const sizeName = screen.figName.match(
+            /· (mobile|tablet|wide|pc)(?:·|$)/,
+          )?.[1];
+          const breakpoint = sizeName === "wide" ? "pc" : sizeName;
+          if (breakpoint !== delta.breakpoint) continue;
+          const walk = (node: ExpectedNode): void => {
+            if (node.componentName === delta.componentName) {
+              heightDeltaOf.set(
+                node,
+                (heightDeltaOf.get(node) ?? 0) + delta.deltaPx,
+              );
+              yDeltaOf.set(node, (yDeltaOf.get(node) ?? 0) + delta.yDeltaPx);
+              composedNameOf.set(node, delta.stateName);
+            }
+            for (const child of node.children) walk(child);
+          };
+          walk(screen);
+        }
+        continue;
+      }
       for (const screen of roots.screens) {
         const sizeName = screen.figName.match(
           /· (mobile|tablet|wide|pc)(?:·|$)/,
@@ -2109,6 +2135,7 @@ export function buildFigNodeMap(
     const breakpointFrame = / (mobile|tablet|pc)$/.test(fig.name);
     const sameName =
       fig.name === exp.figName ||
+      fig.name === composedNameOf.get(exp) ||
       fig.name.replace(/\.vs-dark$/, ".vs") ===
         exp.figName.replace(/\.vs-dark$/, ".vs");
     if (!sameName && !expandedInstance && !breakpointFrame)
