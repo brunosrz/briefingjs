@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
 import { semanticComponentName } from "../core/components.js";
 import { detectStateComponents } from "../core/state-diff.js";
+import { deriveAxisSizing } from "../core/layout-sizing.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
@@ -5092,7 +5093,7 @@ function autoLayoutPlan(
                         break;
                       }
                     }
-                    if (childAlign !== align) alignSelf.set(child, childAlign);
+                    if (childAlign !== align || childAlign === "STRETCH") alignSelf.set(child, childAlign);
                     cursor += primaryOf(child) + spacing + extra;
                   }
                   counterCursor += lineSize + counterSpacing + counterExtra;
@@ -5106,7 +5107,18 @@ function autoLayoutPlan(
                 // Wrap nunca abraça o eixo primario — e a largura
                 // fixa que decide a quebra. Filho com flex-grow
                 // tambem nao: o tamanho dele nasce do container.
+                // Sizing por eixo do CSS (issue #55 bloco 5):
+                // container block preenche a largura (fill), nao
+                // abraça so porque o conteudo coincidiu com a
+                // largura capturada; altura abraça. Inline-flex/
+                // grid abraça os dois. Hug so no eixo hug E com
+                // conteudo preenchendo exato (folga de justify/
+                // min-height encolheria no resize-to-fit).
+                const sizing = deriveAxisSizing(node);
+                const primaryAxis = row ? sizing.width : sizing.height;
+                const counterAxis = row ? sizing.height : sizing.width;
                 const hugPrimary =
+                  primaryAxis === "hug" &&
                   !candidate.wrap &&
                   freePrimaries.every(
                     (free) => Math.abs(free) <= AUTO_LAYOUT_TOLERANCE,
@@ -5115,6 +5127,7 @@ function autoLayoutPlan(
                     (child) => Number(child.node.styles["flex-grow"]) > 0,
                   );
                 const hugCounter =
+                  counterAxis === "hug" &&
                   Math.abs(freeCounter) <= AUTO_LAYOUT_TOLERANCE;
                 const layout = new Map(childLayout);
                 for (const child of flow) {
