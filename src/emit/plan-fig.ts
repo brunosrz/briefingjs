@@ -2550,11 +2550,19 @@ function mergePlanMechanics(
             visible: true,
             locked: false,
             opacity: 1,
-            // TEXT nativo do experimento: constraints SCALE nos
-            // dois eixos e autoRename ligado (o clone do rotulo
-            // fiel trazia MIN/false).
-            horizontalConstraint: "SCALE",
-            verticalConstraint: "SCALE",
+            // Constraints herdadas do rotulo clonado (MIN/MIN),
+            // nunca SCALE forcado: o TEXT do experimento nativo
+            // era o proprio rotulo, com instancia do tamanho
+            // exato do simbolo. Aqui o hotspot mora sobre um
+            // rotulo MIN e a instancia reserva a altura da
+            // variante mais alta (1059 contra 828 do tab=editor
+            // no bundle real); SCALE escalava a posicao do
+            // hotspot dentro da instancia esticada (~78px pra
+            // baixo do rotulo), sobrepondo rotulos e tirando a
+            // reaction de cima do clique (Figma real
+            // 2026-12-29). Clone fiel so coincide com o rotulo
+            // sob qualquer tamanho de instancia se as
+            // constraints forem as mesmas.
             autoRename: true,
             transform: {
               m00: labelTransform?.m00 ?? 1,

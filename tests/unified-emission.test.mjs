@@ -501,13 +501,20 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         expect(entry.fillGeometry).toEqual(target.fillGeometry);
       }
     }
-    // Hotspot como o TEXT nativo: constraints SCALE nos dois
-    // eixos e autoRename ligado.
+    // Hotspot e clone do rotulo: constraints herdadas do
+    // rotulo (MIN/MIN), nunca SCALE forcado. O TEXT do
+    // experimento nativo era o proprio rotulo e a instancia
+    // tinha o tamanho exato do simbolo; aqui o hotspot mora
+    // sobre um rotulo MIN e a instancia reserva a altura da
+    // variante mais alta (1059 contra 828 do tab=editor no
+    // bundle real): SCALE deslocava o hotspot ~78px pra
+    // baixo do rotulo, rotulos sobrepostos e clique no rotulo
+    // sem reaction (Figma real 2026-12-29).
     for (const hotspot of nodes.filter((n) =>
       n.name.startsWith("tab-hotspot-"),
     )) {
-      expect(hotspot.horizontalConstraint).toBe("SCALE");
-      expect(hotspot.verticalConstraint).toBe("SCALE");
+      expect(hotspot.horizontalConstraint).toBe("MIN");
+      expect(hotspot.verticalConstraint).toBe("MIN");
       expect(hotspot.autoRename).toBe(true);
     }
   });

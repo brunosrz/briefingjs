@@ -274,7 +274,16 @@ descoberta. Correção na raiz, em três peças:
   pra toda instância (fiel e plano), versões distintas
   derivadas do guid de set/variante, `sortPosition='"'`,
   fill branco invisível em variante/instância sem fill e
-  hotspot `SCALE`/`autoRename`. Regressões em
+  hotspot com `autoRename`. O `SCALE` do TEXT nativo não se
+  copia pro hotspot: lá o TEXT era o próprio rótulo e a
+  instância tinha o tamanho exato do símbolo; aqui o hotspot
+  é clone sobre um rótulo `MIN` e a instância reserva a
+  altura da variante mais alta (1059 contra 828 do
+  `tab=editor`), então `SCALE` escalava a posição do hotspot
+  dentro da instância esticada (~78px pra baixo do rótulo),
+  sobrepondo rótulos e tirando a reaction de cima do clique
+  (Figma real 2026-12-29, aba sem trocar). Hotspot herda as
+  constraints do rótulo clonado. Regressões em
   `tests/unified-emission.test.mjs` e `tests/plan-fig.test.mjs`;
   clique na instância segue prova no Figma real.
   Troca destravou e o conteúdo não (Figma real
