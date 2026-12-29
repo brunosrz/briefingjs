@@ -6,7 +6,7 @@ const { planGeneration, validateGenerationPlan } = await planApi();
 describe("componentes e variantes primeiro", () => {
   test("Playground e um componente com variante por aba", () => {
     const plan = planGeneration()(siteFixture());
-    const playground = plan.components.find((c) => c.name === "Playground");
+    const playground = plan.components.find((c) => c.name === "PlaygroundTabs");
     expect(playground.variants.map((v) => v.name)).toEqual(playgroundTabs);
     expect(playground.properties).toContainEqual(
       expect.objectContaining({ name: "tab", type: "variant" }),
@@ -26,7 +26,7 @@ describe("componentes e variantes primeiro", () => {
 
   test("identidade estavel de camada entre variantes do Playground", () => {
     const plan = planGeneration()(siteFixture());
-    const playground = plan.components.find((c) => c.name === "Playground");
+    const playground = plan.components.find((c) => c.name === "PlaygroundTabs");
     const layerSets = playground.variants.map((v) => v.layers.join("|"));
     expect(new Set(layerSets).size).toBe(1);
   });
@@ -43,11 +43,7 @@ describe("componentes e variantes primeiro", () => {
 
   test("negativo: camada renomeada numa variante reprova identidade", () => {
     const fixture = siteFixture();
-    fixture.components[0].variants[1].layers = [
-      "playground/root",
-      "playground/tabs",
-      "playground/painel-renomeado",
-    ];
+    fixture.components[0].variants[1].layers = ["playground/tabs", "playground/renomeado"];
     const verdict = validateGenerationPlan()(planGeneration()(fixture));
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.map((f) => f.gate)).toContain(

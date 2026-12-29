@@ -1338,7 +1338,7 @@ class PlanEmitter {
 
     // Conteudo do plano antes das instancias: texto ligado ao
     // locale e fill ligado a paleta visiveis no topo da pagina,
-    // nao escondidos abaixo do Playground na prova de clique.
+    // nao escondidos abaixo do painel na prova de clique.
     let y = controlsHeight + 16;
     plan.nodes.forEach((node, index) => {
       const fills = (node.fills ?? []).flatMap((fill) => {
@@ -1482,7 +1482,7 @@ export function generatePlanFig(plan: GenerationPlan): Uint8Array {
 // ------------------------------------------------------------------
 // Emissor unificado: a mecanica do plano (variantes, locale,
 // reactions) fundida na mensagem FIEL da pagina unica — um caminho
-// so, sem desenho sintetico paralelo. O simbolo Playground real
+// so, sem desenho sintetico paralelo. O simbolo de estado real
 // vira component set clonando a propria subarvore fiel por aba
 // (painel da aba visivel, os outros ocultos), o locale do plano
 // vira colecao com binding nos textos fieis e os botoes reais de
@@ -1940,859 +1940,278 @@ function mergePlanMechanics(
     );
   }
 
-  // --- Playground fiel -> component set com variante por aba ---
-  const playground = plan.components.find(
-    (component) => component.name === "Playground",
+  // --- Eixo de estado generico: barra e painel separados ---
+  // Issue #55 (Bruno): variante e o componente que muda, do
+  // menor pro maior. A barra de abas e o painel sao component
+  // sets separados com o mesmo eixo; a secao fica frame fiel
+  // com heading + instancia da barra + instancia do painel.
+  // Nenhum nome/classe de site decide aqui: o plano traz kind/
+  // axis do detector de diff e os simbolos fieis ja nascem
+  // Name/variant da tela de estado inicializada.
+  const stateComponents = plan.components.filter(
+    (component) => component.axis && component.variants.length > 1,
   );
-  const symbol = nodes.find(
-    (node) => node.type === "SYMBOL" && node.name === "Playground",
-  );
-  const variantNames =
-    playground?.variants.map((variant) => variant.name) ?? [];
-  if (symbol && variantNames.length > 1) {
-    // Painel/barra podem morar num wrapper (Tabs.Root do Radix
-    // renderiza div sem classe): busca na subarvore, sem entrar
-    // em painel aninhado.
-    const panelsOf = (root: NodeRecord): NodeRecord[] => {
-      const found: NodeRecord[] = [];
-      const walk = (node: NodeRecord): void => {
-        for (const child of childrenOf(node)) {
-          if (String(child.name).includes("tab-painel")) found.push(child);
-          else walk(child);
-        }
-      };
-      walk(root);
-      return found;
-    };
-    const tabsBarOf = (root: NodeRecord): NodeRecord | undefined =>
-      subtreeOf(root).find((node) => String(node.name).includes(".tabs"));
-    const panels = panelsOf(symbol);
-    const tabsBar = tabsBarOf(symbol);
-    if (panels.length !== variantNames.length || !tabsBar) {
+  const variantSymbolOf = new Map<string, NodeRecord>();
+  for (const component of stateComponents) {
+    const symbols = component.variants.map((variant) =>
+      nodes.find(
+        (node) =>
+          node.type === "SYMBOL" &&
+          node.name === `${component.name}/${variant.name}`,
+      ),
+    );
+    if (symbols.some((symbol) => symbol === undefined)) {
       limitations.push(
-        `Playground sem component set: ${panels.length} paineis fieis pra ${variantNames.length} variantes do plano (ou sem barra de abas) — nao invento variante sem painel real`,
+        `${component.name}: simbolos de variante ausentes na emissao fiel (${component.variants.map((v) => v.name).join(", ")}); component set nao inventado`,
       );
-    } else {
-      const symbolSize = symbol.size as { x: number; y: number };
-      const symbolTransform = symbol.transform as FigTransform;
-      const propDefId = alloc();
-      // Bruno, 2026-12-29: cada aba e o componente, nao a secao
-      // inteira. A variante contem a barra de abas (destaque e
-      // hotspot do clique moram nela) e SO o painel da aba —
-      // sem eyebrow/h2/descricao duplicados e sem os outros
-      // paineis ocultos dentro, que desenhavam elementos extras
-      // no topo da variante no Figma real. A secao vira frame
-      // em auto layout na pagina, com a instancia dentro.
-      const absoluteWithin = (
-        node: NodeRecord,
-        root: NodeRecord,
-      ): { x: number; y: number } => {
-        let x = 0;
-        let y = 0;
-        let current: NodeRecord | undefined = node;
-        while (current && current !== root) {
-          const transform = current.transform as FigTransform | undefined;
-          x += transform?.m02 ?? 0;
-          y += transform?.m12 ?? 0;
-          const parentGuid = (current.parentIndex as NodeRecord | undefined)
-            ?.guid as Guid | undefined;
-          current = parentGuid
-            ? nodes.find(
-                (entry) =>
-                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
-              )
-            : undefined;
-        }
-        return { x, y };
-      };
-      const tabsAt = absoluteWithin(tabsBar, symbol);
-      const tabsSize = tabsBar.size as { x: number; y: number };
-      const visiblePanel = panels.find((panel) => panel.visible !== false);
-      const modelPanel = visiblePanel ?? panels[0];
-      const panelAt = modelPanel
-        ? absoluteWithin(modelPanel, symbol)
-        : { x: 0, y: tabsAt.y + tabsSize.y };
-      const panelGap = Math.max(0, panelAt.y - (tabsAt.y + tabsSize.y));
-      const modelPanelHeight = modelPanel
-        ? (modelPanel.size as { x: number; y: number }).y
-        : symbolSize.y;
-      const modelPanelWidth = modelPanel
-        ? (modelPanel.size as { x: number; y: number }).x
-        : symbolSize.x;
-      // Teto de sanidade (Akane): painel com altura capturada
-      // errada nao estica o absurdo — ate 2x o painel modelo,
-      // acima corta no teto com limitacao nomeada.
-      const panelHeightCeiling = modelPanelHeight * 2;
-      const sanePanelHeights = panels.map((panel, index) => {
-        const height = (panel.size as { x: number; y: number }).y;
-        if (height <= panelHeightCeiling) return height;
+      continue;
+    }
+    const present = symbols as NodeRecord[];
+    present.forEach((symbol, index) => {
+      variantSymbolOf.set(
+        `${component.name}:${component.variants[index]?.name}`,
+        symbol,
+      );
+    });
+    const propDefId = alloc();
+    if (component.kind === "tab-panels" && present.length > 1) {
+      const modelHeight = (present[0]?.size as { y: number }).y;
+      const ceiling = modelHeight * 2;
+      present.forEach((symbol, index) => {
+        const size = symbol.size as { x: number; y: number };
+        if (size.y <= ceiling) return;
         limitations.push(
-          `painel ${variantNames[index] ?? index} do Playground com altura capturada ${Math.round(height)}px acima do teto de sanidade ${Math.round(panelHeightCeiling)}px (2x o painel modelo ${Math.round(modelPanelHeight)}px): variante cortada no teto, altura capturada nao confiavel`,
+          `painel ${component.variants[index]?.name} de ${component.name} com altura capturada ${Math.round(size.y)}px acima do teto de sanidade ${Math.round(ceiling)}px (2x o painel modelo ${Math.round(modelHeight)}px): variante cortada no teto, altura capturada nao confiavel`,
         );
-        return panelHeightCeiling;
+        symbol.size = { x: size.x, y: ceiling };
       });
-      const variantHeights = sanePanelHeights.map(
-        (height) => tabsSize.y + panelGap + height,
-      );
-      const tallestVariantHeight = Math.max(...variantHeights);
-      const wrap = variantWrap(
-        variantHeights.map((height) => ({ width: symbolSize.x, height })),
-      );
-      const groupHeight = wrap.setHeight;
-      const group: NodeRecord = {
-        ...JSON.parse(JSON.stringify(symbol)),
-        guid: alloc(),
-        type: "FRAME",
-        name: "Playground",
-        size: { x: wrap.setWidth, y: groupHeight },
-        fillPaints: [],
-        ...STATE_GROUP_STROKE,
-        isStateGroup: true,
-        componentPropDefs: [variantPropDef(propDefId, "tab")],
-        stateGroupPropertyValueOrders: [
-          { property: "tab", values: [...variantNames] },
-        ],
-      };
-      for (const field of Object.keys(group))
-        if (field.startsWith("stack")) delete group[field];
-      delete group.isSymbolPublishable;
-      group.isPublishable = true;
-      group.frameMaskDisabled = false;
-      group.version = "1:1";
-      group.userFacingVersion = "1:1";
-      nodes.push(group);
-      const extraHeight = groupHeight - symbolSize.y;
-      const canvasGuid = (symbol.parentIndex as NodeRecord).guid as Guid;
+    }
+    const sizes = present.map((symbol) => {
+      const size = symbol.size as { x: number; y: number };
+      return { width: size.x, height: size.y };
+    });
+    const wrap = variantWrap(sizes);
+    const first = present[0] as NodeRecord;
+    const firstTransform = first.transform as FigTransform;
+    const canvasGuid = (first.parentIndex as NodeRecord).guid as Guid;
+    const group: NodeRecord = {
+      ...JSON.parse(JSON.stringify(first)),
+      guid: alloc(),
+      type: "FRAME",
+      name: component.name,
+      parentIndex: {
+        guid: canvasGuid,
+        position: (first.parentIndex as NodeRecord).position as string,
+      },
+      transform: translation(firstTransform.m02, firstTransform.m12),
+      size: { x: wrap.setWidth, y: wrap.setHeight },
+      fillPaints: [],
+      ...STATE_GROUP_STROKE,
+      isStateGroup: true,
+      componentPropDefs: [variantPropDef(propDefId, "tab")],
+      stateGroupPropertyValueOrders: [
+        {
+          property: "tab",
+          values: component.variants.map((variant) => variant.name),
+        },
+      ],
+    };
+    for (const field of Object.keys(group))
+      if (field.startsWith("stack")) delete group[field];
+    delete group.isSymbolPublishable;
+    delete group.variantPropSpecs;
+    group.isPublishable = true;
+    group.frameMaskDisabled = false;
+    nodes.push(group);
+    // Simbolos de variante ocupavam a area de componentes em
+    // pilha; o set em wrap pode ser mais alto que a primeira
+    // variante: empurra o que estava abaixo do inicio do set.
+    const extraHeight = Math.max(
+      0,
+      wrap.setHeight -
+        present.reduce(
+          (sum, symbol) => sum + (symbol.size as { y: number }).y + 120,
+          0,
+        ),
+    );
+    if (extraHeight > 0) {
       for (const node of nodes) {
-        if (node === group || node === symbol) continue;
+        if (node === group || present.includes(node)) continue;
         const parent = node.parentIndex as NodeRecord | undefined;
         if (!parent || guidKeyOf(parent.guid as Guid) !== guidKeyOf(canvasGuid))
           continue;
         const transform = node.transform as FigTransform | undefined;
-        if (transform && transform.m12 > symbolTransform.m12)
+        if (transform && transform.m12 > firstTransform.m12)
           transform.m12 += extraHeight;
       }
+    }
+    present.forEach((symbol, index) => {
+      const variant = component.variants[index] as { name: string };
+      symbol.parentIndex = {
+        guid: group.guid as Guid,
+        position: position(index),
+      };
+      symbol.name = `tab=${variant.name}`;
+      const at = wrap.positions[index] as { x: number; y: number };
+      symbol.transform = translation(at.x, at.y);
+      delete symbol.stackChildAlignSelf;
+      delete symbol.stackChildPrimaryGrow;
+      delete symbol.stackPositioning;
+      symbol.variantPropSpecs = [{ propDefId, value: variant.name }];
+      delete symbol.isPublishable;
+      symbol.isSymbolPublishable = true;
+    });
+    limitations.push(
+      `${component.name}: component set ${component.kind ?? "state"} com ${component.variants.length} variantes (${component.variants.map((v) => v.name).join(", ")}) em wrap, cada uma na propria altura, sem heading de secao nem paineis ocultos dentro`,
+    );
+  }
 
-      const originalSubtree = subtreeOf(symbol);
-      // Template da secao antes de podar a variante inicial: a
-      // instancia na pagina expande pra frame da secao com o
-      // heading capturado e a instancia da aba dentro.
-      const sectionTemplate = JSON.parse(
-        JSON.stringify(originalSubtree),
-      ) as NodeRecord[];
-      const sectionInstances = nodes.filter(
-        (node) =>
-          node.type === "INSTANCE" &&
-          guidKeyOf(
-            ((node.symbolData as NodeRecord | undefined)?.symbolID as Guid) ??
-              guid(0, 0),
-          ) === guidKeyOf(symbol.guid as Guid),
-      );
-      // Destaque da aba no modelo: ativo contra inativos. Cada
-      // variante reaplica ativo na propria aba antes dos
-      // hotspots clonarem o rotulo.
-      const modelButtons = childrenOf(tabsBar).filter(
+  // Hotspot na barra: clique troca barra E painel do mesmo eixo
+  // (duas actions SWAP_STATE). TEXT filho direto do simbolo,
+  // ABSOLUTE fora do fluxo, constraints herdadas do rotulo:
+  // alvo provado no Figma real; quadro transparente nao recebe
+  // clique e reaction aninhada nao trocou.
+  const absoluteWithin = (
+    node: NodeRecord,
+    root: NodeRecord,
+  ): { x: number; y: number } => {
+    let x = 0;
+    let y = 0;
+    let current: NodeRecord | undefined = node;
+    while (current && current !== root) {
+      const transform = current.transform as FigTransform | undefined;
+      x += transform?.m02 ?? 0;
+      y += transform?.m12 ?? 0;
+      const parentGuid = (current.parentIndex as NodeRecord | undefined)
+        ?.guid as Guid | undefined;
+      current = parentGuid
+        ? nodes.find(
+            (entry) =>
+              guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+          )
+        : undefined;
+    }
+    return { x, y };
+  };
+  const tabTimings = new Set<string>();
+  for (const bar of stateComponents.filter(
+    (component) => component.kind === "tab-bar",
+  )) {
+    const panels = stateComponents.find(
+      (component) =>
+        component.kind === "tab-panels" && component.axis === bar.axis,
+    );
+    bar.variants.forEach((from, fromIndex) => {
+      const barSymbol = variantSymbolOf.get(`${bar.name}:${from.name}`);
+      if (!barSymbol) return;
+      const buttons = childrenOf(barSymbol).filter(
         (node) => node.type === "FRAME" || node.type === "TEXT",
       );
-      const activeButtonIndex = Math.max(
-        0,
-        panels.findIndex((panel) => panel.visible !== false),
-      );
-      const tabStyleOf = (button: NodeRecord | undefined) => {
-        if (!button) return undefined;
+      buttons.forEach((button, buttonIndex) => {
+        const to = bar.variants[buttonIndex];
+        if (!to || to.name === from.name) return;
+        const interaction = plan.interactions.find(
+          (
+            entry,
+          ): entry is Extract<Interaction, { type: "change-variant" }> =>
+            entry.type === "change-variant" &&
+            entry.component === bar.name &&
+            entry.from === from.name &&
+            entry.to === to.name,
+        );
+        if (!interaction) return;
+        if (interaction.durationMs !== undefined)
+          tabTimings.add(
+            `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
+          );
+        else tabTimings.add("plain sem timing provado");
         const label = subtreeOf(button).find(
-          (node) => node.type === "TEXT" && node.visible !== false,
-        );
-        const cloneField = <T>(value: T | undefined): T | undefined =>
-          value === undefined
-            ? undefined
-            : (JSON.parse(JSON.stringify(value)) as T);
-        return {
-          buttonFill: cloneField(button.fillPaints),
-          buttonStroke: cloneField(button.strokePaints),
-          buttonEffects: cloneField(button.effects),
-          labelFill: cloneField(label?.fillPaints),
-        };
-      };
-      const activeTabStyle = tabStyleOf(modelButtons[activeButtonIndex]);
-      const inactiveTabStyle = tabStyleOf(
-        modelButtons.find((_, index) => index !== activeButtonIndex),
-      );
-      const variantSymbols: NodeRecord[] = [];
-
-      variantNames.forEach((variantName, variantIndex) => {
-        let variantSymbol: NodeRecord;
-        let variantTabsBar: NodeRecord;
-        let variantPanel: NodeRecord;
-        if (variantIndex === 0) {
-          variantSymbol = symbol;
-          variantTabsBar = tabsBar;
-          variantPanel = panels[0] as NodeRecord;
-          // Poda a secao: fica raiz + barra + painel da aba.
-          const keep = new Set<NodeRecord>([
-            variantSymbol,
-            ...subtreeOf(variantTabsBar),
-            ...subtreeOf(variantPanel),
-          ]);
-          for (let index = nodes.length - 1; index >= 0; index--) {
-            const node = nodes[index] as NodeRecord;
-            if (originalSubtree.includes(node) && !keep.has(node))
-              nodes.splice(index, 1);
-          }
-        } else {
-          const remap = new Map<string, Guid>();
-          const clones = originalSubtree.map((node) => {
-            const clone = JSON.parse(JSON.stringify(node)) as NodeRecord;
-            const newGuid = alloc();
-            remap.set(guidKeyOf(node.guid as Guid), newGuid);
-            clone.guid = newGuid;
-            return clone;
-          });
-          clones.forEach((clone, index) => {
-            const original = originalSubtree[index] as NodeRecord;
-            const parent = original.parentIndex as NodeRecord | undefined;
-            if (parent) {
-              const mapped = remap.get(guidKeyOf(parent.guid as Guid));
-              clone.parentIndex = {
-                guid: mapped ?? (parent.guid as Guid),
-                position: parent.position as string,
-              };
-            }
-          });
-          variantSymbol = clones[0] as NodeRecord;
-          const cloneOf = (original: NodeRecord): NodeRecord =>
-            clones[originalSubtree.indexOf(original)] as NodeRecord;
-          variantTabsBar = cloneOf(tabsBar);
-          variantPanel = cloneOf(panels[variantIndex] as NodeRecord);
-          // subtreeOf le de nodes; clones ainda fora dela, entao
-          // a subarvore do clone se monta pelo parentIndex local.
-          const localSubtree = (root: NodeRecord): NodeRecord[] => {
-            const out: NodeRecord[] = [];
-            const walk = (entry: NodeRecord): void => {
-              out.push(entry);
-              for (const clone of clones)
-                if (
-                  clone.parentIndex &&
-                  guidKeyOf((clone.parentIndex as NodeRecord).guid as Guid) ===
-                    guidKeyOf(entry.guid as Guid)
-                )
-                  walk(clone);
-            };
-            walk(root);
-            return out;
-          };
-          const kept = new Set<NodeRecord>([
-            variantSymbol,
-            ...localSubtree(variantTabsBar),
-            ...localSubtree(variantPanel),
-          ]);
-          nodes.push(...clones.filter((clone) => kept.has(clone)));
-        }
-        variantSymbol.parentIndex = {
-          guid: group.guid as Guid,
-          position: position(variantIndex),
-        };
-        variantSymbol.name = `tab=${variantName}`;
-        const wrapPosition = wrap.positions[variantIndex] as {
-          x: number;
-          y: number;
-        };
-        variantSymbol.transform = translation(wrapPosition.x, wrapPosition.y);
-        delete variantSymbol.stackChildAlignSelf;
-        delete variantSymbol.stackChildPrimaryGrow;
-        delete variantSymbol.stackPositioning;
-        variantSymbol.size = {
-          x: symbolSize.x,
-          y: variantHeights[variantIndex] as number,
-        };
-        variantSymbol.variantPropSpecs = [{ propDefId, value: variantName }];
-        delete variantSymbol.isPublishable;
-        variantSymbol.isSymbolPublishable = true;
-        variantSymbol.userFacingVersion = "1:1";
-        variantSymbol.sharedSymbolVersion = "1:1";
-        // Raiz da variante em auto layout vertical: barra e
-        // painel em fluxo, nessa ordem de camada. Hotspot nasce
-        // depois ABSOLUTE fora do fluxo.
-        Object.assign(variantSymbol, {
-          stackMode: "VERTICAL",
-          stackWrap: "NO_WRAP",
-          stackSpacing: panelGap,
-          stackHorizontalPadding: Math.min(tabsAt.x, panelAt.x),
-          stackVerticalPadding: 0,
-          stackPaddingRight: 0,
-          stackPaddingBottom: 0,
-          stackPrimarySizing: "RESIZE_TO_FIT",
-          stackCounterSizing: "FIXED",
-          stackPrimaryAlignItems: "MIN",
-          stackCounterAlignItems: "MIN",
-          stackCounterAlignContent: "AUTO",
-          stackLayoutVersion: 1,
-        });
-        variantSymbols.push(variantSymbol);
-
-        variantTabsBar.parentIndex = {
-          guid: variantSymbol.guid as Guid,
-          position: position(0),
-        };
-        variantTabsBar.transform = translation(tabsAt.x, 0);
-        variantTabsBar.visible = true;
-        delete variantTabsBar.stackPositioning;
-        delete variantTabsBar.stackChildAlignSelf;
-        delete variantTabsBar.stackChildPrimaryGrow;
-
-        // Painel da aba: unico na variante, visivel com a
-        // geometria do painel modelo. Descendente capturado
-        // oculto por ancestral liga junto (senao o miolo
-        // esvazia, inclusive a previa do markdown); overlay
-        // nativo (datalist) nunca liga, pela tag tipada.
-        const ownSize = variantPanel.size as { x: number; y: number };
-        variantPanel.parentIndex = {
-          guid: variantSymbol.guid as Guid,
-          position: position(1),
-        };
-        variantPanel.transform = translation(panelAt.x, tabsSize.y + panelGap);
-        variantPanel.size = {
-          x: modelPanelWidth,
-          y: sanePanelHeights[variantIndex] as number,
-        };
-        variantPanel.visible = true;
-        delete variantPanel.stackPositioning;
-        delete variantPanel.stackChildAlignSelf;
-        delete variantPanel.stackChildPrimaryGrow;
-        const descendants = subtreeOf(variantPanel);
-        const nativeOverlay = new Set<NodeRecord>();
-        for (const descendant of descendants) {
-          if (descendant.sourceTag === "datalist")
-            for (const entry of subtreeOf(descendant)) nativeOverlay.add(entry);
-        }
-        const scaleX = ownSize.x > 0 ? modelPanelWidth / ownSize.x : 1;
-        for (const descendant of descendants) {
-          descendant.visible = !nativeOverlay.has(descendant);
-          if (descendant === variantPanel) continue;
-          if (Math.abs(scaleX - 1) > 0.01) {
-            const transform = descendant.transform as FigTransform | undefined;
-            if (transform) transform.m02 *= scaleX;
-            const size = descendant.size as
-              | { x: number; y: number }
-              | undefined;
-            if (size) size.x *= scaleX;
-          }
-        }
-        variantPanel.visible = true;
-        // Respiro de rotulo curto com letter-spacing colado na
-        // borda do pai, como no emissor fiel.
-        for (const descendant of descendants) {
-          if (descendant.type !== "TEXT") continue;
-          const characters = (descendant.textData as NodeRecord | undefined)
-            ?.characters;
-          if (typeof characters !== "string") continue;
-          const trimmed = characters.trim();
-          if (!trimmed || trimmed.length > 12 || trimmed.includes("\n"))
-            continue;
-          const spacing = (descendant.letterSpacing as NodeRecord | undefined)
-            ?.value;
-          if (typeof spacing !== "number" || spacing <= 0) continue;
-          const transform = descendant.transform as FigTransform | undefined;
-          if (!transform || transform.m02 < 0 || transform.m02 >= 2) continue;
-          const parentGuid = (descendant.parentIndex as NodeRecord | undefined)
-            ?.guid as Guid | undefined;
-          const parent = parentGuid
-            ? nodes.find(
-                (entry) =>
-                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
-              )
-            : undefined;
-          if (!parent || parent.name === descendant.name) continue;
-          transform.m02 += 2;
-        }
-        // Destaque na aba da variante, inativo nas outras.
-        if (activeTabStyle && inactiveTabStyle) {
-          const buttons = childrenOf(variantTabsBar).filter(
-            (node) => node.type === "FRAME" || node.type === "TEXT",
-          );
-          buttons.forEach((button, buttonIndex) => {
-            const style =
-              buttonIndex === variantIndex ? activeTabStyle : inactiveTabStyle;
-            const cloneField = <T>(value: T): T =>
-              JSON.parse(JSON.stringify(value)) as T;
-            if (style.buttonFill === undefined) delete button.fillPaints;
-            else button.fillPaints = cloneField(style.buttonFill);
-            if (style.buttonStroke === undefined) delete button.strokePaints;
-            else button.strokePaints = cloneField(style.buttonStroke);
-            if (style.buttonEffects === undefined) delete button.effects;
-            else button.effects = cloneField(style.buttonEffects);
-            const label = subtreeOf(button).find(
-              (node) => node.type === "TEXT" && node.visible !== false,
-            );
-            if (label === button) {
-              if (style.labelFill === undefined) delete button.fillPaints;
-              else button.fillPaints = cloneField(style.labelFill);
-            } else if (label) {
-              if (style.labelFill === undefined) delete label.fillPaints;
-              else label.fillPaints = cloneField(style.labelFill);
-            }
-          });
-        }
-      });
-
-      // Override da instancia nasceu contra o simbolo da secao:
-      // a variante ja codifica painel/destaque e a instancia
-      // nativa nasce com symbolOverrides vazio.
-      for (const instance of sectionInstances) {
-        const symbolData = instance.symbolData as NodeRecord;
-        symbolData.symbolOverrides = [];
-      }
-      limitations.push(
-        "Playground: variante e a aba (barra + painel dela, sem heading nem paineis ocultos), secao como frame em auto layout com a instancia dentro; clique provado so no Figma real desta emissao",
-      );
-
-      // Secao na pagina: frame em auto layout com o heading
-      // capturado e a instancia da aba na altura da variante
-      // mais alta, empurrando o conteudo abaixo pra troca de
-      // aba nao cobrir a secao seguinte (delta tipado).
-      {
-        const parentOf = (node: NodeRecord): NodeRecord | undefined => {
-          const parentGuid = (node.parentIndex as NodeRecord | undefined)
-            ?.guid as Guid | undefined;
-          return parentGuid
-            ? nodes.find(
-                (entry) =>
-                  guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
-              )
-            : undefined;
-        };
-        const templateRoot = sectionTemplate[0] as NodeRecord;
-        const templateChildren = sectionTemplate.filter(
           (node) =>
-            node.parentIndex &&
-            guidKeyOf((node.parentIndex as NodeRecord).guid as Guid) ===
-              guidKeyOf(templateRoot.guid as Guid),
+            node.type === "TEXT" &&
+            node.visible !== false &&
+            typeof (node.textData as NodeRecord | undefined)?.characters ===
+              "string" &&
+            String((node.textData as NodeRecord).characters).trim().length >
+              0,
         );
-        const templateSubtree = (root: NodeRecord): NodeRecord[] => {
-          const out: NodeRecord[] = [];
-          const walk = (entry: NodeRecord): void => {
-            out.push(entry);
-            for (const node of sectionTemplate)
-              if (
-                node.parentIndex &&
-                guidKeyOf((node.parentIndex as NodeRecord).guid as Guid) ===
-                  guidKeyOf(entry.guid as Guid)
-              )
-                walk(node);
-          };
-          walk(root);
-          return out;
-        };
-        const containsTabsOrPanel = (root: NodeRecord): boolean =>
-          templateSubtree(root).some(
-            (node) =>
-              String(node.name).includes(".tabs") ||
-              String(node.name).includes("tab-painel"),
-          );
-        // No simbolo, wrapper margin de heading nasce vazio ao
-        // lado do conteudo (transform do conteudo e relativo ao
-        // wrapper): ele e o espacador que posiciona o proximo
-        // filho, nao um item de fluxo proprio.
-        const headingChildren: NodeRecord[] = [];
-        const headingOffsetY = new Map<NodeRecord, number>();
-        let spacerY: number | undefined;
-        for (const child of templateChildren) {
-          if (containsTabsOrPanel(child)) continue;
-          if (child.name === "margin" && templateSubtree(child).length === 1) {
-            spacerY = (child.transform as FigTransform).m12;
-            continue;
-          }
-          headingChildren.push(child);
-          const childY = (child.transform as FigTransform).m12;
-          if (spacerY !== undefined && childY < spacerY)
-            headingOffsetY.set(child, spacerY);
-          spacerY = undefined;
-        }
-        for (const instance of sectionInstances) {
-          const instanceSize = instance.size as
-            | { x: number; y: number }
-            | undefined;
-          const instanceTransform = instance.transform as
-            | FigTransform
-            | undefined;
-          if (!instanceSize || !instanceTransform) continue;
-          const sectionHeight = tabsAt.y + tallestVariantHeight;
-          const delta = sectionHeight - instanceSize.y;
-          const section: NodeRecord = {
-            ...JSON.parse(JSON.stringify(templateRoot)),
-            guid: alloc(),
-            type: "FRAME",
-            name: "section#playground.secao.playground",
-            parentIndex: instance.parentIndex as {
-              guid: Guid;
-              position: string;
-            },
-            transform: JSON.parse(JSON.stringify(instanceTransform)),
-            size: { x: instanceSize.x, y: sectionHeight },
-          };
-          delete section.variantPropSpecs;
-          delete section.isSymbolPublishable;
-          delete section.isPublishable;
-          delete section.symbolData;
-          nodes.push(section);
-          // Heading clonado do template, na geometria capturada.
-          const headingClones: NodeRecord[] = [];
-          for (const child of headingChildren) {
-            const remap = new Map<string, Guid>();
-            const clones = templateSubtree(child).map((node) => {
-              const clone = JSON.parse(JSON.stringify(node)) as NodeRecord;
-              const newGuid = alloc();
-              remap.set(guidKeyOf(node.guid as Guid), newGuid);
-              clone.guid = newGuid;
-              return clone;
-            });
-            clones.forEach((clone, index) => {
-              const original = templateSubtree(child)[index] as NodeRecord;
-              const parent = original.parentIndex as NodeRecord | undefined;
-              if (parent) {
-                const mapped = remap.get(guidKeyOf(parent.guid as Guid));
-                clone.parentIndex = {
-                  guid: mapped ?? (section.guid as Guid),
-                  position: parent.position as string,
-                };
+        if (!label) return;
+        const at = absoluteWithin(label, barSymbol);
+        const labelTransform = label.transform as FigTransform | undefined;
+        const hotspot = JSON.parse(JSON.stringify(label)) as NodeRecord;
+        delete hotspot.prototypeInteractions;
+        delete hotspot.componentPropAssignments;
+        delete hotspot.derivedSymbolData;
+        delete hotspot.symbolData;
+        delete hotspot.stackChildPrimaryGrow;
+        delete hotspot.stackChildAlignSelf;
+        hotspot.stackPositioning = "ABSOLUTE";
+        const swap = (target: NodeRecord | undefined): NodeRecord | null =>
+          target
+            ? {
+                connectionType: "INTERNAL_NODE",
+                navigationType: "SWAP_STATE",
+                transitionNodeID: target.guid as Guid,
+                ...(interaction.durationMs !== undefined
+                  ? {
+                      transitionType: "SMART_ANIMATE",
+                      transitionDuration: interaction.durationMs / 1000,
+                      easingType: easingTypeOf(interaction.easing),
+                      easingFunction: easingFunctionOf(interaction.easing),
+                    }
+                  : {}),
               }
-            });
-            nodes.push(...clones);
-            const headingClone = clones[0] as NodeRecord;
-            const offsetY = headingOffsetY.get(child);
-            if (offsetY !== undefined) {
-              const transform = headingClone.transform as FigTransform;
-              headingClone.transform = {
-                ...transform,
-                m12: transform.m12 + offsetY,
-              };
-            }
-            headingClones.push(headingClone);
-          }
-          // Fluxo da secao: heading visivel + instancia, ordem
-          // de camada = ordem visual; fora do fluxo (border-top)
-          // ABSOLUTE com posicao exata.
-          const flow = [
-            ...headingClones.filter(
-              (node) => node.visible !== false && node.name !== "border-top",
-            ),
-            instance,
-          ].sort(
-            (a, b) =>
-              (a === instance
-                ? tabsAt.y
-                : ((a.transform as FigTransform).m12 ?? 0)) -
-              (b === instance
-                ? tabsAt.y
-                : ((b.transform as FigTransform).m12 ?? 0)),
-          );
-          const flowY = (node: NodeRecord): number =>
-            node === instance
-              ? tabsAt.y
-              : ((node.transform as FigTransform).m12 ?? 0);
-          const flowHeight = (node: NodeRecord): number =>
-            node === instance
-              ? tallestVariantHeight
-              : (node.size as { y: number }).y;
-          const gaps = flow
-            .slice(1)
-            .map(
-              (node, index) =>
-                flowY(node) -
-                (flowY(flow[index] as NodeRecord) +
-                  flowHeight(flow[index] as NodeRecord)),
-            );
-          const spacing = gaps.length ? Math.max(0, Math.min(...gaps)) : 0;
-          const rootFlow = flow.map((child, index) => {
-            const extra =
-              index === 0
-                ? 0
-                : Math.max(0, (gaps[index - 1] as number) - spacing);
-            const childX =
-              child === instance
-                ? 0
-                : ((child.transform as FigTransform).m02 ?? 0);
-            if (extra <= 1.6 && childX <= 0) return child;
-            const wrapper: NodeRecord = {
-              guid: alloc(),
-              phase: "CREATED",
-              parentIndex: {
-                guid: section.guid as Guid,
-                position: position(index),
-              },
-              type: "FRAME",
-              name: "margin",
-              visible: true,
-              locked: false,
-              opacity: 1,
-              blendMode: "NORMAL",
-              size: {
-                x: instanceSize.x,
-                y: flowHeight(child) + extra,
-              },
-              transform: translation(0, flowY(child) - extra),
-              fillPaints: [],
-              strokePaints: [],
-              frameMaskDisabled: true,
-              stackMode: "VERTICAL",
-              stackWrap: "NO_WRAP",
-              stackSpacing: 0,
-              stackHorizontalPadding: childX,
-              stackVerticalPadding: extra,
-              stackPaddingRight: 0,
-              stackPaddingBottom: 0,
-              stackPrimarySizing: "RESIZE_TO_FIT",
-              stackCounterSizing: "FIXED",
-              stackPrimaryAlignItems: "MIN",
-              stackCounterAlignItems: "MIN",
-              stackCounterAlignContent: "AUTO",
-              stackLayoutVersion: 1,
-            };
-            nodes.push(wrapper);
-            child.parentIndex = {
-              guid: wrapper.guid as Guid,
-              position: position(0),
-            };
-            child.transform = translation(childX, extra);
-            delete child.stackPositioning;
-            delete child.stackChildAlignSelf;
-            delete child.stackChildPrimaryGrow;
-            return wrapper;
-          });
-          rootFlow.forEach((child, index) => {
-            child.parentIndex = {
-              guid: section.guid as Guid,
-              position: position(index),
-            };
-            delete child.stackPositioning;
-            delete child.stackChildAlignSelf;
-            delete child.stackChildPrimaryGrow;
-          });
-          headingClones
-            .filter((node) => !flow.includes(node))
-            .forEach((child, index) => {
-              child.parentIndex = {
-                guid: section.guid as Guid,
-                position: position(rootFlow.length + index),
-              };
-              child.stackPositioning = "ABSOLUTE";
-            });
-          instance.size = { x: symbolSize.x, y: tallestVariantHeight };
-          if (!flow.includes(instance)) {
-            instance.parentIndex = {
-              guid: section.guid as Guid,
-              position: position(rootFlow.length - 1),
-            };
-            instance.transform = translation(0, tabsAt.y);
-          }
-          delete instance.stackPositioning;
-          delete instance.stackChildAlignSelf;
-          delete instance.stackChildPrimaryGrow;
-          Object.assign(section, {
-            stackMode: "VERTICAL",
-            stackWrap: "NO_WRAP",
-            stackSpacing: spacing,
-            stackHorizontalPadding: 0,
-            stackVerticalPadding: flow.length
-              ? flowY(flow[0] as NodeRecord)
-              : 0,
-            stackPaddingRight: 0,
-            stackPaddingBottom: 0,
-            stackPrimarySizing: "RESIZE_TO_FIT",
-            stackCounterSizing: "FIXED",
-            stackPrimaryAlignItems: "MIN",
-            stackCounterAlignItems: "MIN",
-            stackCounterAlignContent: "AUTO",
-            stackLayoutVersion: 1,
-          });
-          if (delta <= 0) continue;
-          {
-            let frame: NodeRecord | undefined = section;
-            while (frame) {
-              const parent = parentOf(frame);
-              if (!parent || parent.type === "CANVAS") break;
-              frame = parent;
-            }
-            const breakpoint = String(frame?.name ?? "").match(
-              / (mobile|tablet|pc)$/,
-            )?.[1] as PageBreakpoint | undefined;
-            if (breakpoint)
-              intentionalDeltas.push({
-                kind: "uniform-variant-height",
-                componentName: "Playground",
-                breakpoint,
-                deltaPx: delta,
-              });
-            else
-              limitations.push(
-                `Playground: secao com delta pra altura da variante mais alta ${Math.round(delta)}px fora de frame mobile/tablet/pc (${String(frame?.name ?? "?")}): delta nao declarado, comparador cobra o reference puro`,
-              );
-          }
-          let current: NodeRecord | undefined = section;
-          while (current) {
-            const parent = parentOf(current);
-            if (!parent || parent.type === "CANVAS") break;
-            const currentY =
-              (current.transform as FigTransform | undefined)?.m12 ?? 0;
-            for (const sibling of childrenOf(parent)) {
-              if (sibling === current) continue;
-              const transform = sibling.transform as FigTransform | undefined;
-              if (transform && transform.m12 > currentY) transform.m12 += delta;
-            }
-            const parentSize = parent.size as
-              | { x: number; y: number }
-              | undefined;
-            if (parentSize)
-              parent.size = { x: parentSize.x, y: parentSize.y + delta };
-            current = parent;
-          }
-        }
-      }
-
-      // Reactions em hotspot TEXT direto no simbolo da
-      // variante, como o BOTAO interno do experimento ampliado
-      // nativo: TEXT com fill opaco visivel, filho direto do
-      // SYMBOL, troca nos dois sentidos. Reaction aninhada em
-      // div.tabs>button>TEXT nao trocou (d22e45f, 8f59b38) e
-      // hotspot FRAME com fill 0% direto no simbolo tambem nao
-      // (d08cb5c, arquivo 5eolxDFlT8phLwtdyQiH4G: interaction
-      // presente no componente e na instancia, clique na
-      // apresentacao nao troca) — quadro transparente nao
-      // recebe clique de prototipo. Alvo provado e o TEXT:
-      // clone fiel do rotulo real (mesmos caracteres, fonte e
-      // fill, sobre o rotulo) no topo da variante.
-      const tabTimings = new Set<string>();
-      variantNames.forEach((fromName, fromIndex) => {
-        const variantSymbol = variantSymbols[fromIndex] as NodeRecord;
-        const bar = tabsBarOf(variantSymbol);
-        if (!bar) return;
-        const buttons = childrenOf(bar).filter(
-          (node) => node.type === "FRAME" || node.type === "TEXT",
-        );
-        buttons.forEach((button, buttonIndex) => {
-          const toName = variantNames[buttonIndex];
-          if (!toName || toName === fromName) return;
-          const interaction = plan.interactions.find(
-            (
-              entry,
-            ): entry is Extract<Interaction, { type: "change-variant" }> =>
-              entry.type === "change-variant" &&
-              entry.from === fromName &&
-              entry.to === toName,
-          );
-          if (!interaction) return;
-          // Timing decide so o Smart Animate; sem timing provado
-          // a troca nasce plain. Acoplar a existencia do hotspot
-          // a duracao matou a aba no .fig gerado sem cssSources
-          // (2026-12-29: tema/EN trocavam, aba nao).
-          if (interaction.durationMs !== undefined)
-            tabTimings.add(
-              `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
-            );
-          else tabTimings.add("plain sem timing provado");
-          const label = subtreeOf(button).find(
-            (node) =>
-              node.type === "TEXT" &&
-              node.visible !== false &&
-              typeof (node.textData as NodeRecord | undefined)?.characters ===
-                "string" &&
-              String((node.textData as NodeRecord).characters).trim().length >
-                0,
-          );
-          if (!label) return;
-          const at = absoluteWithin(label, variantSymbol);
-          const labelTransform = label.transform as FigTransform | undefined;
-          const hotspot = JSON.parse(JSON.stringify(label)) as NodeRecord;
-          delete hotspot.prototypeInteractions;
-          delete hotspot.componentPropAssignments;
-          delete hotspot.derivedSymbolData;
-          delete hotspot.symbolData;
-          // Clone do rotulo herda campos de filho de auto layout
-          // do botao; hotspot flutua sobre o rotulo direto no
-          // simbolo, cuja raiz agora e auto layout VERTICAL:
-          // sem ABSOLUTE ele vira item de fluxo e o relayout da
-          // instancia tira a reaction de cima do rotulo (aba
-          // morta no Figma real 2026-12-29 apos bf73563). Fora
-          // do fluxo e ABSOLUTE com posicao exata, como o
-          // controle flutuante do PDF; se a raiz nao ligar auto
-          // layout, stripOrphanStackFields remove o campo orfao.
-          delete hotspot.stackChildPrimaryGrow;
-          delete hotspot.stackChildAlignSelf;
-          hotspot.stackPositioning = "ABSOLUTE";
-          nodes.push({
-            ...hotspot,
-            guid: alloc(),
-            phase: "CREATED",
-            parentIndex: {
-              guid: variantSymbol.guid as Guid,
-              position: position(1000 + buttonIndex),
+            : null;
+        const actions = [
+          swap(variantSymbolOf.get(`${bar.name}:${to.name}`)),
+          panels
+            ? swap(variantSymbolOf.get(`${panels.name}:${to.name}`))
+            : null,
+        ].filter((action) => action !== null);
+        if (actions.length === 0) return;
+        nodes.push({
+          ...hotspot,
+          guid: alloc(),
+          phase: "CREATED",
+          parentIndex: {
+            guid: barSymbol.guid as Guid,
+            position: position(1000 + buttonIndex),
+          },
+          type: "TEXT",
+          name: `tab-hotspot-${to.name}`,
+          visible: true,
+          locked: false,
+          opacity: 1,
+          autoRename: true,
+          transform: {
+            m00: labelTransform?.m00 ?? 1,
+            m01: labelTransform?.m01 ?? 0,
+            m02: at.x,
+            m10: labelTransform?.m10 ?? 0,
+            m11: labelTransform?.m11 ?? 1,
+            m12: at.y,
+          },
+          prototypeInteractions: [
+            {
+              id: alloc(),
+              isDeleted: false,
+              stateManagementVersion: 1,
+              event: { interactionType: "ON_CLICK" },
+              actions,
             },
-            type: "TEXT",
-            name: `tab-hotspot-${toName}`,
-            visible: true,
-            locked: false,
-            opacity: 1,
-            // Constraints herdadas do rotulo clonado (MIN/MIN),
-            // nunca SCALE forcado: o TEXT do experimento nativo
-            // era o proprio rotulo, com instancia do tamanho
-            // exato do simbolo. Aqui o hotspot mora sobre um
-            // rotulo MIN e a instancia reserva a altura da
-            // variante mais alta (1059 contra 828 do tab=editor
-            // no bundle real); SCALE escalava a posicao do
-            // hotspot dentro da instancia esticada (~78px pra
-            // baixo do rotulo), sobrepondo rotulos e tirando a
-            // reaction de cima do clique (Figma real
-            // 2026-12-29). Clone fiel so coincide com o rotulo
-            // sob qualquer tamanho de instancia se as
-            // constraints forem as mesmas.
-            autoRename: true,
-            transform: {
-              m00: labelTransform?.m00 ?? 1,
-              m01: labelTransform?.m01 ?? 0,
-              m02: at.x,
-              m10: labelTransform?.m10 ?? 0,
-              m11: labelTransform?.m11 ?? 1,
-              m12: at.y,
-            },
-            prototypeInteractions: [
-              {
-                id: alloc(),
-                isDeleted: false,
-                stateManagementVersion: 1,
-                event: { interactionType: "ON_CLICK" },
-                actions: [
-                  {
-                    connectionType: "INTERNAL_NODE",
-                    navigationType: "SWAP_STATE",
-                    transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
-                    ...(interaction.durationMs !== undefined
-                      ? {
-                          transitionType: "SMART_ANIMATE",
-                          transitionDuration: interaction.durationMs / 1000,
-                          easingType: easingTypeOf(interaction.easing),
-                          easingFunction: easingFunctionOf(interaction.easing),
-                        }
-                      : {}),
-                  },
-                ],
-              },
-            ],
-          });
+          ],
         });
+        void fromIndex;
       });
-
-      // Instancia existente ja aponta pra variante inicial pelo
-      // symbolID; assignment de texto pra definicao VARIANT nao
-      // existe no formato real e prendia a troca de aba.
-      limitations.push(
-        `Playground: component set fiel com ${variantNames.length} variantes (${variantNames.join(", ")}), painel real por aba com descendentes visiveis, geometria escalada pra largura do painel modelo e destaque na aba da variante`,
-      );
-      if (tabTimings.size > 0)
-        limitations.push(
-          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) ABSOLUTE fora do fluxo da raiz em auto layout, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
-        );
-    }
+    });
   }
+  if (tabTimings.size > 0)
+    limitations.push(
+      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, troca barra+painel do mesmo eixo ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; sincronia das duas actions e clique na instancia seguem prova no Figma real desta emissao`,
+    );
+  if (stateComponents.length > 0)
+    limitations.push(
+      "instancia do painel na pagina nasce na altura capturada da variante inicial; abraco automatico ao trocar de variante (hug da instancia) segue prova no Figma real, sem delta de altura uniforme inventado",
+    );
 
   // --- Reactions nos botoes reais de tema/idioma ---
   const themeSet = nodes.find(
@@ -2957,7 +2376,7 @@ export function generateBundleFig(
   }
   // Emissor UNIFICADO: conteudo fiel da pagina unica com a
   // mecanica do plano fundida na mesma mensagem (variantes do
-  // Playground, locale, reactions). Nao ha segundo desenho.
+  // eixo de estado, locale, reactions). Nao ha segundo desenho.
   const real = singlePageMessage(bundle, route);
   const mechanics = mergePlanMechanics(real.message, plan);
   return {

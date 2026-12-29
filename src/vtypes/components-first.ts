@@ -47,11 +47,15 @@ export interface SiteVariant {
 
 export interface SiteComponent {
   name: string;
+  kind?: string;
+  axis?: string;
   variants: SiteVariant[];
 }
 
 export interface SiteAnimation {
   name: string;
+  component?: string;
+  axis?: string;
   trigger: string;
   from: string;
   to: string;
@@ -139,6 +143,7 @@ export interface PlanVariant {
 export interface PlanComponent {
   name: string;
   kind?: string;
+  axis?: string;
   nested?: boolean;
   properties: { name: string; type: "variant" }[];
   variants: PlanVariant[];
@@ -148,6 +153,8 @@ export type Interaction =
   | {
       type: "change-variant";
       name: string;
+      component?: string;
+      axis?: string;
       trigger: string;
       from: string;
       to: string;

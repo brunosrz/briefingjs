@@ -26,6 +26,7 @@ import type {
 import { isJsonObject, type JsonValue } from "../vtypes/json.js";
 import { parseColor } from "./colors.js";
 import { semanticComponentName } from "./components.js";
+import { detectStateComponents } from "./state-diff.js";
 import type { CaptureBundle, CaptureNode, Screen } from "./model.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
@@ -81,11 +82,13 @@ function localeCollection(site: SiteInput): VariableCollection {
 function planComponents(site: SiteInput): PlanComponent[] {
   const components: PlanComponent[] = site.components.map((component) => ({
     name: component.name,
+    ...(component.kind ? { kind: component.kind } : {}),
+    ...(component.axis ? { axis: component.axis } : {}),
     properties:
       component.variants.length > 1
         ? [
             {
-              name: component.name === "Playground" ? "tab" : "variant",
+              name: component.axis ? "tab" : "variant",
               type: "variant" as const,
             },
           ]
@@ -128,6 +131,8 @@ function planInteractions(site: SiteInput): Interaction[] {
   for (const animation of site.animations) {
     const component = site.components.find(
       (entry) =>
+        (animation.component === undefined ||
+          entry.name === animation.component) &&
         entry.variants.some((variant) => variant.name === animation.from) &&
         entry.variants.some((variant) => variant.name === animation.to),
     );
@@ -144,6 +149,8 @@ function planInteractions(site: SiteInput): Interaction[] {
       seen.add(key);
       interactions.push({
         type: "change-variant",
+        ...(component ? { component: component.name } : {}),
+        ...(component?.axis ? { axis: component.axis } : {}),
         name:
           from === animation.from && to === animation.to
             ? animation.name
@@ -258,7 +265,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     }
   }
 
-  let layerIdentityBroken = false;
+  const layerIdentityBroken = new Set<string>();
   for (const component of plan.components ?? []) {
     if (GENERIC_COMPONENT_NAMES.has(component.name)) {
       fail(
@@ -273,8 +280,13 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
     const first = component.variants[0];
     if (first === undefined) continue;
     for (const variant of component.variants.slice(1)) {
+      // Painel de aba: conteudo e altura proprios por variante
+      // sao o desenho (issue #55), nao quebra de identidade.
+      // Identidade de camada vale pra barra (Smart Animate
+      // casa rotulo com rotulo) e componentes comuns.
+      if (component.kind === "tab-panels") continue;
       if (!sameLayers(first.layers, variant.layers)) {
-        layerIdentityBroken = true;
+        layerIdentityBroken.add(component.name);
         fail(
           "variant.layer-identity",
           `${component.name}/${variant.name} renomeia camada da variante ${first.name}`,
@@ -304,7 +316,7 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
         `${interaction.name} promete Smart Animate sem duracao/easing capturados do codigo`,
       );
     }
-    if (interaction.animation === "smart-animate" && layerIdentityBroken) {
+    if (interaction.animation === "smart-animate" && interaction.component !== undefined && layerIdentityBroken.has(interaction.component)) {
       fail(
         "animation.smart-animate",
         `${interaction.name} promete Smart Animate sem identidade de camada entre variantes`,
@@ -641,53 +653,22 @@ function findNode(
   return null;
 }
 
-function tabVariants(screens: Screen[]): string[] {
-  const tabs: string[] = [];
-  for (const screen of screens) {
-    const list = findNode(
-      screen.root,
-      (node) => node.attributes?.role === "tablist",
-    );
-    if (!list) continue;
-    for (const child of list.children) {
-      const tab = child.attributes?.["data-aba"];
-      if (tab && !tabs.includes(tab)) tabs.push(tab);
-    }
-    if (tabs.length > 0) break;
-  }
-  return tabs;
-}
-
 function bundleComponents(
   bundle: CaptureBundle,
   screens: Screen[],
 ): SiteComponent[] {
   const byName = new Map<string, { width: number; component: SiteComponent }>();
   for (const component of bundle.components) {
-    const name = semanticComponentName(component.model) ?? component.name;
-    if (
-      semanticComponentName(component.model) === null &&
-      name !== component.name
-    ) {
-      continue;
-    }
-    // Lixo conhecido da deteccao antiga nao entra nem renomeado.
-    if (
-      /^(Inicio|Topo|RodapeComBloco|MonacoAriaContainer)/.test(
-        component.name,
-      ) &&
-      semanticComponentName(component.model) === null
-    ) {
-      continue;
-    }
+    const semantic = semanticComponentName(component.model);
+    // Secao/main do bundle antigo nao e componente (issue #55):
+    // componente nasce do menor pro maior, secao e frame.
+    if (!semantic && !component.componentKind && ["section", "main"].includes(component.model.tag)) continue;
+    const name = semantic ?? component.name;
+    if (/aria-container/.test(component.model.classes.join(" "))) continue;
     const layers = modelLayers(component.model);
-    // Variante de classe (vs-dark, controles-visiveis) nao e
-    // variante de aba: so o Playground tem variantes de estado.
     const variantNames =
-      name === "Playground" &&
-      component.variants !== undefined &&
-      component.variants.length > 0
-        ? component.variants
+      component.variantModels && component.variantModels.length > 1
+        ? component.variantModels.map((variant) => variant.name)
         : ["default"];
     const width = component.model.rect?.width ?? 0;
     const existing = byName.get(name);
@@ -696,6 +677,10 @@ function bundleComponents(
         width,
         component: {
           name,
+          ...(component.componentKind
+            ? { kind: component.componentKind }
+            : {}),
+          ...(component.stateAxis ? { axis: component.stateAxis } : {}),
           variants: variantNames.map((variant) => ({
             name: variant,
             layers: [...layers],
@@ -704,68 +689,113 @@ function bundleComponents(
       });
     }
   }
-  // Playground nasce do tablist capturado mesmo quando a deteccao
-  // antiga o engoliu dentro do main: variantes sao as abas reais.
-  const tabs = tabVariants(screens);
-  if (tabs.length > 1) {
-    const section = screens
-      .map((screen) =>
-        findNode(
-          screen.root,
-          (node) =>
-            node.classes.includes("playground") || node.id === "playground",
-        ),
-      )
-      .find((node) => node !== null);
-    const layers = section ? modelLayers(section) : ["playground/root"];
-    byName.set("Playground", {
-      width: section?.rect?.width ?? 0,
+  // Eixo de estado derivado das telas (diff generico, issue #55):
+  // barra e painel separados, mesmo eixo, sem nome de site.
+  for (const draft of detectStateComponents(screens)) {
+    byName.set(draft.name, {
+      width: draft.model.rect?.width ?? 0,
       component: {
-        name: "Playground",
-        variants: tabs.map((name) => ({ name, layers: [...layers] })),
+        name: draft.name,
+        kind: draft.componentKind,
+        axis: draft.stateAxis,
+        variants: draft.variantModels.map((variant) => ({
+          name: variant.name,
+          layers: modelLayers(variant.model),
+          ...(variant.model.rect
+            ? { height: variant.model.rect.height }
+            : {}),
+        })),
       },
     });
   }
   return [...byName.values()].map((entry) => entry.component);
 }
 
-// Timing da troca de aba vem do codigo capturado (transition do
-// botao da aba), nunca inventado. Captura com reduced-motion zera
-// a duracao: sem timing provado, limitacao nomeada e nenhuma
-// interacao fingida.
 export interface BundleCssSource {
   path?: string;
   css: string;
 }
 
-// Timing da aba no CSS do codigo: a captura roda com
-// reduced-motion e zera a transition computada, mas a regra
-// .playground .tabs button do projeto declara duracao/easing.
-// Bloco @media reduced-motion nao e a regra base: fora da busca.
+interface TabContext {
+  tab: CaptureNode;
+  ancestors: CaptureNode[];
+}
+
+function firstTabContext(screens: Screen[]): TabContext | null {
+  for (const screen of screens) {
+    let found: TabContext | null = null;
+    const walk = (node: CaptureNode, ancestors: CaptureNode[]): void => {
+      if (found) return;
+      if (node.attributes?.role === "tab") {
+        found = { tab: node, ancestors };
+        return;
+      }
+      for (const child of node.children) walk(child, [...ancestors, node]);
+    };
+    walk(screen.root, []);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Seletor CSS casa o caminho capturado da aba (tag/classe/role). */
+function selectorMatchesTab(selector: string, context: TabContext): boolean {
+  const compounds = selector
+    .split(/\s*>\s*|\s+/)
+    .filter((part) => part !== "" && part !== "*");
+  if (compounds.length === 0) return false;
+  const chain = [...context.ancestors, context.tab];
+  let index = 0;
+  for (const compound of compounds) {
+    const classes = [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+    const tag = compound.match(/^[a-zA-Z][\w-]*/)?.[0]?.toLowerCase();
+    const role = compound.match(/\[role=["']?([\w-]+)["']?\]/)?.[1];
+    let matched = false;
+    while (index < chain.length) {
+      const node = chain[index] as CaptureNode;
+      index++;
+      if (
+        (!tag || node.tag === tag) &&
+        classes.every((name) => node.classes.includes(name as string)) &&
+        (!role || node.attributes?.role === role)
+      ) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return false;
+  }
+  return true;
+}
+
 function tabTimingFromCss(
   cssSources: BundleCssSource[],
-): { durationMs: number; easing?: string } | null {
+  context: TabContext,
+): { durationMs: number; easing?: string; selector: string } | null {
   for (const source of cssSources) {
     const withoutReduced = source.css.replace(
       /@media[^{]*prefers-reduced-motion[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g,
       "",
     );
-    const rule = withoutReduced.match(
-      /\.playground\s+\.tabs\s+button\s*\{([^}]*)\}/,
-    );
-    if (!rule) continue;
-    const transition = (rule[1] ?? "").match(/transition\s*:\s*([^;]+);/);
-    if (!transition) continue;
-    const first = (transition[1] ?? "").split(",")[0] ?? "";
-    const duration = first.match(/(\d+(?:\.\d+)?)(ms|s)\b/);
-    if (!duration) continue;
-    const value = Number.parseFloat(duration[1] ?? "0");
-    const durationMs = Math.round(duration[2] === "s" ? value * 1000 : value);
-    if (!(durationMs > 0)) continue;
-    const easing = first.match(
-      /cubic-bezier\([^)]*\)|ease-in-out|ease-out|ease-in|ease|linear/,
-    )?.[0];
-    return { durationMs, ...(easing ? { easing } : {}) };
+    for (const rule of withoutReduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selectors = (rule[1] ?? "").split(",").map((part) => part.trim());
+      const selector = selectors.find((candidate) =>
+        selectorMatchesTab(candidate, context),
+      );
+      if (!selector) continue;
+      const transition = (rule[2] ?? "").match(/transition\s*:\s*([^;]+);/);
+      if (!transition) continue;
+      const first = (transition[1] ?? "").split(",")[0] ?? "";
+      const duration = first.match(/(\d+(?:\.\d+)?)(ms|s)\b/);
+      if (!duration) continue;
+      const value = Number.parseFloat(duration[1] ?? "0");
+      const durationMs = Math.round(duration[2] === "s" ? value * 1000 : value);
+      if (!(durationMs > 0)) continue;
+      const easing = first.match(
+        /cubic-bezier\([^)]*\)|ease-in-out|ease-out|ease-in|ease|linear/,
+      )?.[0];
+      return { durationMs, ...(easing ? { easing } : {}), selector };
+    }
   }
   return null;
 }
@@ -775,58 +805,62 @@ function bundleAnimations(
   limitations: string[],
   cssSources: BundleCssSource[] = [],
 ): SiteInput["animations"] {
-  const tabs = tabVariants(screens);
-  if (tabs.length < 2) return [];
-  let durationMs: number | undefined;
-  let easing: string | undefined;
-  for (const screen of screens) {
-    const button = findNode(
-      screen.root,
-      (node) => node.attributes?.["data-aba"] !== undefined,
-    );
-    const raw = button?.styles["transition-duration"]?.split(",")[0]?.trim();
-    if (!raw) continue;
-    const parsed = raw.endsWith("ms")
-      ? Number.parseFloat(raw)
-      : raw.endsWith("s")
-        ? Number.parseFloat(raw) * 1000
-        : Number.NaN;
-    if (Number.isFinite(parsed) && parsed > 0) {
-      durationMs = Math.round(parsed);
-      easing = button?.styles["transition-timing-function"]
-        ?.split(",")[0]
-        ?.trim();
-      break;
+  const drafts = detectStateComponents(screens).filter(
+    (draft) => draft.componentKind === "tab-bar",
+  );
+  const context = firstTabContext(screens);
+  const animations: SiteInput["animations"] = [];
+  for (const draft of drafts) {
+    const values = draft.variantModels.map((variant) => variant.name);
+    if (values.length < 2) continue;
+    let durationMs: number | undefined;
+    let easing: string | undefined;
+    const raw = context?.tab.styles["transition-duration"]
+      ?.split(",")[0]
+      ?.trim();
+    if (raw) {
+      const parsed = raw.endsWith("ms")
+        ? Number.parseFloat(raw)
+        : raw.endsWith("s")
+          ? Number.parseFloat(raw) * 1000
+          : Number.NaN;
+      if (Number.isFinite(parsed) && parsed > 0) {
+        durationMs = Math.round(parsed);
+        easing = context?.tab.styles["transition-timing-function"]
+          ?.split(",")[0]
+          ?.trim();
+      }
     }
-  }
-  let source = "transition capturada do botao da aba";
-  if (durationMs === undefined) {
-    const fromCss = tabTimingFromCss(cssSources);
-    if (fromCss) {
-      durationMs = fromCss.durationMs;
-      easing = fromCss.easing;
-      source = "transition da regra .playground .tabs button no CSS do codigo";
+    let source = "transition capturada do elemento da aba";
+    if (durationMs === undefined && context) {
+      const fromCss = tabTimingFromCss(cssSources, context);
+      if (fromCss) {
+        durationMs = fromCss.durationMs;
+        easing = fromCss.easing;
+        source = `transition da regra ${fromCss.selector} no CSS do codigo`;
+      }
     }
-  }
-  if (durationMs === undefined) {
-    limitations.push(
-      "troca de aba do Playground sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado, timing precisa vir da analise do CSS do codigo; a troca nasce plain pra aba nao morrer sem timing",
-    );
-  }
-  return [
-    {
-      name: "playground-tab",
+    if (durationMs === undefined) {
+      limitations.push(
+        `troca de aba ${draft.stateAxis} sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado; a troca nasce plain pra aba nao morrer sem timing`,
+      );
+    }
+    animations.push({
+      name: `${draft.stateAxis}-tab`,
+      component: draft.name,
+      axis: draft.stateAxis,
       trigger: "click",
-      from: tabs[0] as string,
-      to: tabs[1] as string,
+      from: values[0] as string,
+      to: values[1] as string,
       ...(durationMs !== undefined ? { durationMs } : {}),
       ...(easing ? { easing } : {}),
       source:
         durationMs !== undefined
           ? source
           : "troca de aba capturada sem timing provado",
-    },
-  ];
+    });
+  }
+  return animations;
 }
 
 // Texto que muda entre idiomas na mesma posicao da arvore (mesmo

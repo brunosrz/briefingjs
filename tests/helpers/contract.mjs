@@ -62,10 +62,22 @@ export function siteFixture(overrides = {}) {
     ],
     components: [
       {
-        name: "Playground",
+        name: "PlaygroundTabs",
+        kind: "tab-bar",
+        axis: "playground",
         variants: playgroundTabs.map((tab) => ({
           name: tab,
-          layers: ["playground/root", "playground/tabs", "playground/panel"],
+          layers: ["playground/tabs", "playground/tab"],
+          height: 44,
+        })),
+      },
+      {
+        name: "PlaygroundPanels",
+        kind: "tab-panels",
+        axis: "playground",
+        variants: playgroundTabs.map((tab) => ({
+          name: tab,
+          layers: ["playground/panel"],
           height: 480,
         })),
       },
@@ -77,6 +89,8 @@ export function siteFixture(overrides = {}) {
     animations: [
       {
         name: "playground-tab-switch",
+        component: "PlaygroundTabs",
+        axis: "playground",
         trigger: "click",
         from: "editor",
         to: "terminal",

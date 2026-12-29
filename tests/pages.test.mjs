@@ -30,7 +30,7 @@ describe("pagina unica por ultimo, 3 frames nela", () => {
     const plan = planGeneration()(siteFixture());
     for (const frame of plan.page.frames) {
       expect(frame.instances).toContainEqual(
-        expect.objectContaining({ component: "Playground" }),
+        expect.objectContaining({ component: "PlaygroundTabs" }),
       );
     }
   });

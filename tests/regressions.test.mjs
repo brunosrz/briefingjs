@@ -95,7 +95,7 @@ describe("regressoes do modelo antigo", () => {
   test("happy: terminal e editor sao variantes, nao paginas nem frames", () => {
     const plan = planGeneration()(siteFixture());
     expect(plan.page.frames.length).toBe(3);
-    const playground = plan.components.find((c) => c.name === "Playground");
+    const playground = plan.components.find((c) => c.name === "PlaygroundTabs");
     expect(playground.variants.map((v) => v.name)).toEqual(
       expect.arrayContaining(["editor", "terminal"]),
     );

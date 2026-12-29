@@ -21,6 +21,7 @@
 import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
 import { semanticComponentName } from "../core/components.js";
+import { detectStateComponents } from "../core/state-diff.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
@@ -7139,7 +7140,12 @@ export function stripOrphanStackFields(nodes: FigNodeChange[]): void {
     const parentNode = parent?.guid
       ? byGuid.get(keyOf(parent.guid))
       : undefined;
-    if (parentNode?.stackMode) continue;
+    if (parentNode?.stackMode) {
+      // Oculto em fluxo empurra irmaos no relayout (issue #55):
+      // fora do fluxo com posicao exata, como flutuante.
+      if (node.visible === false) node.stackPositioning = "ABSOLUTE";
+      continue;
+    }
     delete node.stackPositioning;
     delete node.stackChildAlignSelf;
     delete node.stackChildPrimaryGrow;
@@ -7156,10 +7162,20 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ...screen,
       root: applyLibHandlers(screen.root),
     })),
-    components: rawBundle.components.map((component) => ({
-      ...component,
-      model: applyLibHandlers(component.model),
-    })),
+    components: rawBundle.components.flatMap((component) => {
+      if (!component.variantModels || component.variantModels.length < 2) {
+        return [{ ...component, model: applyLibHandlers(component.model) }];
+      }
+      // Variante e simbolo proprio (issue #55): o plano agrupa os
+      // simbolos Name/variant num component set; instancia da
+      // pagina aponta pra variante inicial pelo id base.
+      return component.variantModels.map((variant) => ({
+        ...component,
+        id: `${component.id}:${variant.name}`,
+        name: `${component.name}/${variant.name}`,
+        model: applyLibHandlers(variant.model),
+      }));
+    }),
   };
   const ctx: EmitContext = {
     nodes: [],
@@ -7427,14 +7443,19 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       symbol.name = component.name;
       symbol.isSymbolPublishable = true;
       symbol.isPublishable = true;
-      ctx.symbols.set(component.id, {
+      const symbolInfo = {
         guid: symbol.guid as FigGuidParts,
         size,
         name: component.name,
         texts: ctx.collectingTexts ?? [],
         images: ctx.collectingImages ?? [],
         nodes: ctx.collectingNodes ?? [],
-      });
+      };
+      ctx.symbols.set(component.id, symbolInfo);
+      const baseId = component.id.split(":")[0] as string;
+      if (baseId !== component.id && !ctx.symbols.has(baseId)) {
+        ctx.symbols.set(baseId, symbolInfo);
+      }
     }
     delete ctx.collectingTexts;
     delete ctx.collectingImages;
@@ -7675,9 +7696,15 @@ export function singlePageMessage(
     return [chosen];
   });
 
-  // Componentes nomeados de verdade; lixo da deteccao antiga
-  // (main inteiro, aria-container) fora, duplicado por breakpoint
-  // fica o modelo mais largo.
+  // Componentes da pagina: landmarks/dialog genericos + eixo de
+  // estado derivado das telas (barra e painel separados, issue
+  // #55). Secao e frame que contem instancias, nunca variante;
+  // nenhum nome/classe de site decide componente aqui.
+  const clonedScreens = rawBundle.screens.map((screen) => ({
+    ...screen,
+    root: cloneCaptureNode(screen.root, new Set()),
+  }));
+  const stateDrafts = detectStateComponents(clonedScreens);
   const byName = new Map<
     string,
     { width: number; component: CaptureBundle["components"][number] }
@@ -7688,42 +7715,9 @@ export function singlePageMessage(
     const width = component.model.rect?.width ?? 0;
     const existing = byName.get(name);
     if (!existing || width > existing.width) {
-      byName.set(name, {
-        width,
-        component: { ...component, name },
-      });
+      byName.set(name, { width, component: { ...component, name } });
     }
   }
-  // Playground como componente a partir da secao capturada na tela
-  // pc: a deteccao antiga o engolia dentro do main.
-  if (!byName.has("Playground")) {
-    const pc = screens.find((screen) => breakpointOf(screen) === "pc");
-    const section = pc
-      ? findCaptureNode(
-          pc.root,
-          (node) =>
-            node.classes.includes("playground") || node.id === "playground",
-        )
-      : null;
-    if (section) {
-      byName.set("Playground", {
-        width: section.rect?.width ?? 0,
-        component: {
-          id: "playground",
-          name: "Playground",
-          occurrences: screens.length,
-          modelTheme: "dark",
-          model: section,
-        },
-      });
-    }
-  }
-  // Modelo do componente no tema em que o site abre (escuro): o
-  // modelo detectado nasce da primeira tela (clara) e o simbolo
-  // light dentro do frame escuro dependia do mode da instancia
-  // alcancar o conteudo — icone do sol renderizou caixinha vazia
-  // no Figma real. Troca o modelo pelo no correspondente da tela
-  // pc escura quando ele existe.
   const pcScreen = screens.find(
     (screen) => breakpointOf(screen) === "pc" && screen.themeName === "dark",
   );
@@ -7738,197 +7732,78 @@ export function singlePageMessage(
       ? { ...component, model: darkModel, modelTheme: "dark" as const }
       : component;
   });
-  // Painéis do Playground a partir da tela de estado da aba:
-  // Radix monta só o painel ativo (os outros só existem no
-  // estado) e o lab html traz todo painel no DOM base, mas
-  // oculto e sem inicializar — xterm sem texto, grafo em
-  // "Carregando", canvas sem bitmap. A variante precisa do
-  // painel real capturado no estado largo: ausente entra,
-  // casca é substituída pelo painel inicializado mais rico.
-  // Sem isso a aba trocava pra um miolo vazio (Figma real
-  // usZY8WiWcGaUPOA5fIBatf, head 1d6f496).
-  const playgroundComponent = components.find(
-    (component) => component.name === "Playground",
-  );
-  if (playgroundComponent) {
-    const model = cloneCaptureNode(playgroundComponent.model, new Set());
-    const panelParentOf = (
-      root: CaptureNode,
-    ): { parent: CaptureNode; panels: CaptureNode[] } | null => {
-      const walk = (node: CaptureNode): CaptureNode | null => {
-        if (node.children.some((child) => child.classes.includes("tab-painel")))
-          return node;
-        for (const child of node.children) {
-          const found = walk(child);
-          if (found) return found;
-        }
-        return null;
-      };
-      const parent = walk(root);
-      return parent
-        ? {
-            parent,
-            panels: parent.children.filter((child) =>
-              child.classes.includes("tab-painel"),
-            ),
-          }
-        : null;
-    };
-    const target = panelParentOf(model);
-    if (target && target.panels.length > 0) {
-      const anchor = target.panels[0] as CaptureNode;
-      const identityOf = (panel: CaptureNode, state?: string): string =>
-        panel.attributes?.["data-painel"] ??
-        panel.id?.match(/content-([\w-]+)$/)?.[1] ??
-        state?.replace(/^playground-/, "") ??
-        "";
-      const shiftRects = (node: CaptureNode, dx: number, dy: number): void => {
-        if (node.rect) {
-          node.rect = {
-            ...node.rect,
-            x: node.rect.x + dx,
-            y: node.rect.y + dy,
-          };
-        }
-        for (const child of node.children) shiftRects(child, dx, dy);
-      };
-      // Riqueza do miolo: bitmap capturado, texto de no
-      // reconhecido (xterm/grafo/pdf colapsados), texto visivel
-      // e caixa real. Casca oculta tem rotulo e status, mas nao
-      // tem nada disso no miolo.
-      const panelRichness = (panel: CaptureNode): number => {
-        let score = 0;
-        const walk = (node: CaptureNode): void => {
-          score += 1;
-          if (node.image?.data)
-            score += Math.min(500, node.image.data.length / 200);
-          const text = node.text?.trim() ?? "";
-          if (text) {
-            const recognized =
-              node.attributes?.["data-briefingjs-reconhecido"] !== undefined;
-            score += Math.min(recognized ? 500 : 120, text.length);
-          }
-          if (!node.hidden && node.rect)
-            score += Math.min(
-              100,
-              (node.rect.width * node.rect.height) / 20000,
-            );
-          for (const child of node.children) walk(child);
-        };
-        walk(panel);
-        return score;
-      };
-      // Melhor tela de estado por aba: pc, escuro (tema em que o
-      // site abre e o simbolo nasce), pt-BR. Sem escuro, o
-      // painel claro ainda e o miolo real — limitacao nomeada.
-      const statePanelFor = (
-        tab: string,
-      ): { panel: CaptureNode; themeName: string | undefined } | null => {
-        const candidates = rawBundle.screens
-          .filter(
-            (screen) =>
-              screen.state === `playground-${tab}` &&
-              breakpointOf(screen) === "pc",
-          )
-          .sort((a, b) => {
-            const rank = (screen: (typeof rawBundle.screens)[number]) =>
-              (screen.themeName === "dark" ? 0 : 2) +
-              (screen.language === "pt-BR" ? 0 : 1);
-            return rank(a) - rank(b);
-          });
-        for (const screen of candidates) {
-          const section = findCaptureNode(
-            screen.root,
-            (node) =>
-              node.classes.includes("playground") || node.id === "playground",
-          );
-          const source = section ? panelParentOf(section) : null;
-          const panel = source?.panels.find(
-            (candidate) => identityOf(candidate, screen.state) === tab,
-          );
-          if (panel) return { panel, themeName: screen.themeName };
-        }
-        return null;
-      };
-      const tabsInOrder = [
-        ...new Set(
-          rawBundle.screens
-            .filter((screen) => screen.state?.startsWith("playground-"))
-            .map((screen) => screen.state?.replace(/^playground-/, "") ?? ""),
-        ),
-      ];
-      for (const tab of tabsInOrder) {
-        const found = statePanelFor(tab);
-        if (!found) continue;
-        const existingIndex = target.parent.children.findIndex(
-          (child) =>
-            child.classes.includes("tab-painel") && identityOf(child) === tab,
-        );
-        const existing =
-          existingIndex >= 0
-            ? target.parent.children[existingIndex]
-            : undefined;
-        if (existing) {
-          const shellScore = panelRichness(existing);
-          const stateScore = panelRichness(found.panel);
-          // Painel base ja inicializado (editor ativo) fica: so
-          // troca casca por miolo comprovadamente mais rico.
-          if (stateScore <= shellScore + Math.max(50, shellScore * 0.25))
-            continue;
-        }
-        const clone = cloneCaptureNode(found.panel, new Set());
-        clone.hidden = true;
-        if (clone.rect && anchor.rect) {
-          shiftRects(
-            clone,
-            anchor.rect.x - clone.rect.x,
-            anchor.rect.y - clone.rect.y,
-          );
-        }
-        if (existingIndex >= 0) target.parent.children[existingIndex] = clone;
-        else target.parent.children.push(clone);
-        substitutedPanels.push(tab);
-        limitations.push(
-          existing
-            ? `painel ${tab} do Playground substituido pelo painel inicializado da tela de estado ${found.themeName ?? "?"} (casca oculta do DOM base sem miolo)`
-            : `painel ${tab} do Playground unido ao modelo a partir da tela de estado ${found.themeName ?? "?"} (so o painel ativo estava no DOM base)`,
-        );
+  for (const draft of stateDrafts) {
+    const id = `state-${draft.stateAxis}-${draft.componentKind}`;
+    for (const node of draft.nodes) node.component = id;
+    components.push({
+      id,
+      name: draft.name,
+      nameProvenance: draft.nameProvenance,
+      occurrences: draft.occurrences,
+      componentKind: draft.componentKind,
+      stateAxis: draft.stateAxis,
+      variantModels: draft.variantModels,
+      variants: draft.variantModels.map((variant) => variant.name),
+      evidence: ["state-diff"],
+      modelTheme: "dark",
+      model: draft.model,
+    });
+    if (draft.componentKind === "tab-panels") {
+      for (const variant of draft.variantModels) {
+        substitutedPanels.push(variant.name);
       }
-      // Ordem das abas: painel unido entra na posicao da aba,
-      // nao no fim, pra variante casar painel com aba pelo indice.
-      const tabOrder = rawBundle.screens
-        .filter((screen) => screen.state?.startsWith("playground-"))
-        .map((screen) => screen.state?.replace(/^playground-/, "") ?? "");
-      const orderedTabs = [...new Set(tabOrder)];
-      if (orderedTabs.length > 1) {
-        const panels = target.parent.children.filter((child) =>
-          child.classes.includes("tab-painel"),
-        );
-        const sorted = [...panels].sort(
-          (a, b) =>
-            orderedTabs.indexOf(identityOf(a)) -
-            orderedTabs.indexOf(identityOf(b)),
-        );
-        let panelIndex = 0;
-        target.parent.children = target.parent.children.map((child) =>
-          child.classes.includes("tab-painel")
-            ? (sorted[panelIndex++] as CaptureNode)
-            : child,
-        );
-      }
-      playgroundComponent.model = model;
+      limitations.push(
+        `${draft.name}: painel de cada variante vem da tela de estado inicializada (diff generico), sem casca oculta da base`,
+      );
     }
   }
+  // Painel oculto e variante, nao elemento da pagina: sai das
+  // arvores dos frames (heading e barra ficam, painel visivel
+  // vira instancia). Sem isso o frame carregava todos os paineis
+  // ocultos como elementos extras.
+  const hiddenPanelNodes = new Set<CaptureNode>();
+  for (const draft of stateDrafts) {
+    if (draft.componentKind !== "tab-panels") continue;
+    for (const node of draft.nodes) {
+      if (node.hidden) hiddenPanelNodes.add(node);
+    }
+  }
+  const pruneHiddenPanels = (node: CaptureNode): void => {
+    node.children = node.children.filter(
+      (child) => !hiddenPanelNodes.has(child),
+    );
+    for (const child of node.children) pruneHiddenPanels(child);
+  };
+  for (const screen of clonedScreens) pruneHiddenPanels(screen.root);
+  const frameScreens = screens.map((screen) => {
+    const cloned = clonedScreens.find(
+      (candidate) =>
+        candidate.route === screen.route &&
+        candidate.size.name === screen.size.name &&
+        candidate.themeName === screen.themeName &&
+        candidate.language === screen.language &&
+        candidate.state === screen.state,
+    );
+    return cloned ?? screen;
+  });
   const keptIds = new Set(components.map((component) => component.id));
   const bundle: CaptureBundle = {
     ...rawBundle,
-    screens: screens.map((screen) => ({
+    screens: frameScreens.map((screen) => ({
       ...screen,
       root: cloneCaptureNode(screen.root, keptIds),
     })),
     components: components.map((component) => ({
       ...component,
       model: cloneCaptureNode(component.model, keptIds),
+      ...(component.variantModels
+        ? {
+            variantModels: component.variantModels.map((variant) => ({
+              ...variant,
+              model: cloneCaptureNode(variant.model, keptIds),
+            })),
+          }
+        : {}),
     })),
   };
 

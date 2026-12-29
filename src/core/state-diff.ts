@@ -166,7 +166,7 @@ function panelsFor(
             findAll(other, (inner) => inner === node).length > 0,
         ),
     );
-    if (shallow.length >= 2) return shallow;
+    if (shallow.length >= 1) return shallow;
     if (ancestor.tag === "section" || ancestor.tag === "main") break;
   }
   return [];
@@ -290,10 +290,12 @@ export function detectStateComponents(
       );
       // Sem diff de selecao entre estados: nenhum eixo.
       if (values.length < 2 || selectedValues.size < 2) return;
-      const panelCount = Math.max(
-        ...perScreen.map((entry) => entry.panels.length),
+      // Radix monta so o painel ativo: um por tela, valores
+      // distintos entre estados provam o eixo.
+      const distinctPanels = new Set(
+        perScreen.flatMap((entry) => [...entry.panelValues]),
       );
-      if (panelCount < 2) return;
+      if (distinctPanels.size < 2) return;
 
       seenAxes.add(axis);
       const baseName = pascal(label) || "Tabs";

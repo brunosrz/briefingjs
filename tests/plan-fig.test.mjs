@@ -84,7 +84,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     expect(labels).toContain("frames");
     // Component set mora na pagina unica, nao em pagina propria.
     const playground = nodes.find(
-      (node) => node.isStateGroup && node.name === "Playground",
+      (node) => node.isStateGroup && node.name === "PlaygroundTabs",
     );
     expect(onPage(playground)).toBe(true);
     // Frames mobile/tablet/pc lado a lado, sem sobreposicao, com
@@ -141,7 +141,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
     const { mensagem } = await emitFixture();
     const nodes = nodesOf(mensagem);
     const stateGroup = nodes.find(
-      (node) => node.isStateGroup && node.name === "Playground",
+      (node) => node.isStateGroup && node.name === "PlaygroundTabs",
     );
     expect(stateGroup).toBeDefined();
     expect(stateGroup.componentPropDefs).toHaveLength(1);
@@ -167,11 +167,7 @@ describe("emissao .fig do plano componentes-primeiro", () => {
         )
         .map((node) => node.name)
         .sort();
-      expect(layers).toEqual([
-        "playground/panel",
-        "playground/root",
-        "playground/tabs",
-      ]);
+      expect(layers).toEqual(["playground/tab", "playground/tabs"]);
     }
   });
 
@@ -630,17 +626,8 @@ describe("emissao .fig do plano componentes-primeiro", () => {
           label.textData.characters.length * label.fontSize * 0.55,
         );
       }
-      const panel = nodes.find(
-        (node) =>
-          node.name === "playground/panel" &&
-          node.parentIndex.guid.localID === variant.guid.localID,
-      );
-      expect(panel.transform.m12).toBeGreaterThanOrEqual(
-        tabsLayer.transform.m12 + tabsLayer.size.y,
-      );
-      expect(panel.transform.m12 + panel.size.y).toBeLessThanOrEqual(
-        variant.size.y,
-      );
+      // Painel e set separado (issue #55), nao camada da barra.
+      expect(nodes.some((node) => node.isStateGroup && node.name === "PlaygroundPanels")).toBe(true);
     }
   });
 

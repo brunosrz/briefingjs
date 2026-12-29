@@ -9,6 +9,7 @@ function node(tag, extra = {}) {
 }
 
 function screen(sizeName, width, themeName, language, title, state) {
+  const active = state?.includes("terminal") ? "terminal" : "editor";
   return {
     route: "/",
     title: "lab",
@@ -23,6 +24,11 @@ function screen(sizeName, width, themeName, language, title, state) {
           children: [node("h1", { classes: ["titulo"], text: title })],
         }),
         node("p", { classes: ["fixo"], text: "briefingjs" }),
+        node("section", { classes: ["playground"], children: [
+          node("h2", { text: "Playground" }),
+          node("div", { classes: ["tabs"], attributes: { role: "tablist", "aria-label": "Playground" }, children: ["editor", "terminal"].map((tab) => node("button", { attributes: { role: "tab", "data-value": tab, "aria-selected": String(tab === active) }, text: tab })) }),
+          ...["editor", "terminal"].map((tab) => node("div", { classes: ["tab-painel"], attributes: { "data-value": tab }, ...(tab !== active ? { hidden: true } : {}), children: [node("p", { text: `painel ${tab}` })] })),
+        ] }),
       ],
     }),
   };
@@ -55,7 +61,7 @@ function bundleFixture() {
       "light",
       "pt-BR",
       "Titulo",
-      "playground-editor",
+      "playground-terminal",
     ),
   );
   return {
@@ -184,8 +190,10 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     );
     const { site } = siteInputFromBundle(bundleFixture());
     const playground = site.components.find(
-      (component) => component.name === "Playground",
+      (component) => component.name === "PlaygroundTabs",
     );
+    expect(site.components.some((c) => c.name === "PlaygroundPanels")).toBe(true);
+    expect(site.components.some((c) => c.name === "Playground")).toBe(false);
     expect(playground.variants.map((variant) => variant.name)).toEqual([
       "editor",
       "terminal",
@@ -201,23 +209,17 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     expect(header.variants.map((variant) => variant.name)).toEqual(["default"]);
   });
 
-  test("negativo: estado-tela e animacao sem timing sao limitacao nomeada, nao interacao inventada", () => {
+  test("estado vira eixo barra/painel; sem timing, limitacao nomeada e troca plain", () => {
     const siteInputFromBundle = requireApi(
       mod,
       "siteInputFromBundle",
       "components-first",
     );
     const { site, limitations } = siteInputFromBundle(bundleFixture());
-    expect(site.animations).toEqual([]);
-    expect(limitations.join("\n")).toContain("playground-editor");
+    expect(site.animations).toHaveLength(1);
+    expect(site.animations[0].component).toBe("PlaygroundTabs");
+    expect(limitations.join("\n")).toContain("Smart Animate nao inventado");
     expect(limitations.join("\n")).toContain("fadeIn");
-    // O gate cobra a interacao que o bundle nao prova: nada verde
-    // por omissao.
-    const verdict = validateGenerationPlan()(planGeneration()(site));
-    expect(verdict.ok).toBe(false);
-    expect(verdict.failures.map((failure) => failure.gate)).toEqual([
-      "interaction.missing",
-    ]);
   });
 
   // Payload real dos nos: cor que muda entre temas e casa com o par

@@ -20,7 +20,7 @@ function siteScreen(sizeName, width, themeName, language, state) {
   const tabs = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"].map(
     (tab, index) =>
       node("button", {
-        attributes: { role: "tab", "data-aba": tab },
+        attributes: { role: "tab", "data-value": tab, "aria-selected": String(tab === (state?.includes("terminal") ? "terminal" : "editor")) },
         text: tab,
         rect: rect(137 + index * 80, 3619, 76, 36),
         styles: {
@@ -167,8 +167,10 @@ function siteScreen(sizeName, width, themeName, language, state) {
                   styles: { display: "flex", color: text },
                   children: tabs,
                 }),
-                node("div", {
+                ...["editor", "terminal", "grafo", "markdown", "pdf", "jogo"].map((tab) => node("div", {
                   classes: ["tab-painel", "pg-janela"],
+                  attributes: { "data-value": tab },
+                  ...(tab !== (state?.includes("terminal") ? "terminal" : "editor") ? { hidden: true } : {}),
                   rect: rect(137, 3677, Math.min(1092, width - 60), 448),
                   styles: {
                     display: "block",
@@ -201,7 +203,7 @@ function siteScreen(sizeName, width, themeName, language, state) {
                       ],
                     }),
                   ],
-                }),
+                })),
               ],
             }),
           ],
@@ -249,7 +251,7 @@ function realBundle() {
     }
   }
   screens.push(
-    siteScreen("wide", 1366, "light", "pt-BR", "playground-terminal"),
+    siteScreen("wide", 1366, "dark", "pt-BR", "playground-terminal"),
   );
   const wide = screens.find(
     (screen) => screen.size.name === "wide" && screen.themeName === "dark",
@@ -385,7 +387,9 @@ describe("export real fiel do bundle", () => {
       .map((entry) => entry.name);
     expect(symbols).toContain("Header");
     expect(symbols).toContain("Footer");
-    expect(symbols).toContain("Playground");
+    expect(symbols).toContain("tab=editor");
+    expect(nodes.some((e) => e.isStateGroup && e.name === "PlaygroundTabs")).toBe(true);
+    expect(nodes.some((e) => e.isStateGroup && e.name === "PlaygroundPanels")).toBe(true);
     expect(symbols.join(" ")).not.toContain("Inicio");
     expect(symbols.join(" ")).not.toContain("RodapeComBloco");
     expect(symbols.join(" ")).not.toContain("MonacoAriaContainer");
