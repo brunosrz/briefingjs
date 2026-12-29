@@ -346,9 +346,16 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       const panels = childrenOf(variant).filter((n) =>
         String(n.name).includes("tab-painel"),
       );
-      expect(panels).toHaveLength(TABS.length);
+      // Bruno, 2026-12-29: variante e a aba (barra + painel
+      // dela), nao a secao inteira com os outros paineis
+      // ocultos dentro. Um painel so por variante, sem heading
+      // da secao duplicado.
+      expect(panels).toHaveLength(1);
       const visible = panels.filter((panel) => panel.visible !== false);
       expect(visible).toHaveLength(1);
+      expect(
+        childrenOf(variant).some((n) => String(n.name).startsWith("h2")),
+      ).toBe(false);
       const texts = childrenOf(visible[0]).map((n) => n.textData?.characters);
       expect(texts).toContain(`painel ${tab}`);
       // Conteudo do painel mostrado visivel de verdade: no
@@ -397,6 +404,62 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         // sempre com cor de inativa.
         expect(hotspot.fillPaints[0].color.b).toBeCloseTo(0.667, 2);
       }
+    }
+  });
+
+  test("secao Playground e frame em auto layout com instancia da aba dentro", async () => {
+    const bundle = bundleFixture();
+    const sectionOf = (screen) => screen.root.children[1].children[1];
+    const pcDark = bundle.screens.find(
+      (screen) =>
+        screen.size.name === "wide" &&
+        screen.themeName === "dark" &&
+        screen.language === "pt-BR",
+    );
+    bundle.components = [
+      {
+        id: "playground",
+        name: "Playground",
+        occurrences: 3,
+        modelTheme: "dark",
+        model: JSON.parse(JSON.stringify(sectionOf(pcDark))),
+      },
+    ];
+    for (const screen of bundle.screens)
+      sectionOf(screen).component = "playground";
+    const nodes = await unifiedFig(bundle);
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const instance = nodes.find(
+      (n) =>
+        n.type === "INSTANCE" &&
+        byGuid.get(key(n.symbolData.symbolID))?.name === "tab=editor",
+    );
+    expect(instance).toBeDefined();
+    const section = byGuid.get(key(instance.parentIndex.guid));
+    // A instancia nao substitui a secao: ela mora dentro do
+    // frame da secao, em auto layout vertical (Bruno,
+    // 2026-12-29).
+    expect(section.type).toBe("FRAME");
+    expect(section.name).toContain("section#playground");
+    expect(section.stackMode).toBe("VERTICAL");
+    const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
+    for (const variant of nodes.filter(
+      (n) =>
+        n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
+    )) {
+      const children = nodes.filter(
+        (n) => n.parentIndex && key(n.parentIndex.guid) === key(variant.guid),
+      );
+      const flow = children.filter(
+        (n) => !String(n.name).startsWith("tab-hotspot-"),
+      );
+      expect(flow).toHaveLength(2);
+      expect(flow.some((n) => String(n.name).includes(".tabs"))).toBe(true);
+      expect(flow.some((n) => String(n.name).includes("tab-painel"))).toBe(
+        true,
+      );
+      expect(variant.stackMode).toBe("VERTICAL");
     }
   });
 
@@ -1375,9 +1438,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // vazio que a altura uniforme deixava no set em grid.
     const heightOf = (tab) =>
       variants.find((variant) => variant.name === `tab=${tab}`).size.y;
-    expect(heightOf("editor")).toBe(560);
-    expect(heightOf("terminal")).toBe(560);
-    expect(heightOf("grafo")).toBe(712);
+    expect(heightOf("editor")).toBe(472);
+    expect(heightOf("terminal")).toBe(472);
+    expect(heightOf("grafo")).toBe(692);
     const graph = variants.find((variant) => variant.name === "tab=grafo");
     const graphTexts = subtree(graph)
       .filter(effectivelyVisible)
@@ -1430,7 +1493,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       Object.fromEntries(
         variants.map((variant) => [variant.name, variant.size.y]),
       ),
-    ).toEqual({ "tab=editor": 560, "tab=terminal": 560, "tab=grafo": 912 });
+    ).toEqual({ "tab=editor": 472, "tab=terminal": 472, "tab=grafo": 892 });
   });
 
   test("instancia na altura da variante mais alta declara delta tipado", async () => {
@@ -1476,7 +1539,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         kind: "uniform-variant-height",
         componentName: "Playground",
         breakpoint: "pc",
-        deltaPx: 152,
+        deltaPx: 132,
       },
     ]);
   });

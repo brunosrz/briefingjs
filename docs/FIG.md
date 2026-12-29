@@ -936,3 +936,16 @@ do grafo/pdf mora dentro do clone `tab=editor`; a identidade da
 substituição é o painel nomeado (`data-painel`), não a variante
 que contém o clone conferido. Aba errada nomeada segue reprovando.
 Build-check dos labs segue prova do CI após o push.
+
+Variante é a aba, não a seção (Bruno, 2026-12-29): a variante
+clonava a seção Playground inteira com os outros painéis ocultos
+dentro, heading duplicado por variante e elementos extras no
+topo no Figma real. Agora cada variante do component set contém
+só a barra de abas (destaque e hotspot do clique) e o painel da
+própria aba, em auto layout vertical, sem painel oculto nenhum;
+a seção na página é frame em auto layout com o heading capturado
+e a instância da aba dentro, na altura da variante mais alta
+(delta tipado como acima). Painel mostrado liga os descendentes
+capturados ocultos por ancestral — inclusive a prévia do
+markdown — exceto overlay nativo por tag tipada. Clique
+aba/tema/EN desta emissão segue prova no Figma real.
