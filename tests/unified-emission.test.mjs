@@ -283,6 +283,31 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(variants.map((v) => v.name).sort()).toEqual(
       TABS.map((tab) => `tab=${tab}`).sort(),
     );
+    // Variantes em grade 2 colunas dentro dos bounds do set,
+    // sem sobreposicao: empilhadas numa coluna so o set real
+    // tinha 6617px de altura e no canvas do Bruno (2026-12-29)
+    // so tab=editor aparecia, o resto vazio com marcadores.
+    const columns = new Set(variants.map((v) => v.transform.m02));
+    expect(columns.size).toBe(2);
+    for (const variant of variants) {
+      expect(variant.transform.m02).toBeGreaterThanOrEqual(20);
+      expect(variant.transform.m12).toBeGreaterThanOrEqual(20);
+      expect(variant.transform.m02 + variant.size.x).toBeLessThanOrEqual(
+        set.size.x - 20,
+      );
+      expect(variant.transform.m12 + variant.size.y).toBeLessThanOrEqual(
+        set.size.y - 20,
+      );
+      expect(variant.visible).toBe(true);
+    }
+    const rows = Math.ceil(variants.length / 2);
+    expect(set.size.y).toBeLessThanOrEqual(
+      rows * (variants[0].size.y + 40) + 40,
+    );
+    // Set como o nativo: sem fill, stroke roxo tracejado.
+    expect(set.fillPaints ?? []).toHaveLength(0);
+    expect(set.strokePaints?.length).toBeGreaterThan(0);
+    expect(set.dashPattern).toEqual([10, 5]);
     // Conteudo fiel dentro da variante: painel da aba visivel,
     // os outros ocultos, texto real do painel presente.
     const key = (g) => `${g.sessionID}:${g.localID}`;

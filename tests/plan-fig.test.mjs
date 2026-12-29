@@ -300,7 +300,14 @@ describe("emissao .fig do plano componentes-primeiro", () => {
       expect(node.opacity).toBeGreaterThan(0);
       expect(node.size.x).toBeGreaterThan(0);
       expect(node.size.y).toBeGreaterThan(0);
-      expect(node.fillPaints?.length).toBeGreaterThan(0);
+      // Component set como o nativo: sem fill, stroke tracejado.
+      if (node.isStateGroup) {
+        expect(node.fillPaints ?? []).toHaveLength(0);
+        expect(node.strokePaints?.length).toBeGreaterThan(0);
+        expect(node.dashPattern).toEqual([10, 5]);
+      } else {
+        expect(node.fillPaints?.length).toBeGreaterThan(0);
+      }
       expect(node.fillGeometry?.length).toBeGreaterThan(0);
     }
     const texts = nodes.filter((node) => node.type === "TEXT");
@@ -481,10 +488,13 @@ describe("emissao .fig do plano componentes-primeiro", () => {
           paint.colorVar?.value?.alias?.guid?.localID ===
           variableByName.get(variable)?.localID,
       );
-    // Superficies visiveis: paginas, controles, instancias, set,
+    // Superficies visiveis: paginas, controles, instancias,
     // variantes, camadas e abas — nenhuma com fill solto.
-    const surfaces = nodes.filter((node) =>
-      ["FRAME", "SYMBOL", "INSTANCE"].includes(node.type),
+    // O set fica fora: nativo sem fill, so stroke tracejado.
+    const surfaces = nodes.filter(
+      (node) =>
+        ["FRAME", "SYMBOL", "INSTANCE"].includes(node.type) &&
+        !node.isStateGroup,
     );
     expect(surfaces.length).toBeGreaterThan(0);
     for (const surface of surfaces) {

@@ -70,6 +70,50 @@ function translation(x: number, y: number): FigTransform {
   return { m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: y };
 }
 
+// Grade de variantes do component set: 2 colunas, editor no
+// canto superior esquerdo (default do Figma). Coluna unica
+// empilhada gerava set de 6617px no Playground real e no
+// canvas do Bruno (2026-12-29) so tab=editor aparecia, o
+// resto vazio com marcadores — grade abraça todas as
+// variantes nos bounds do set, sem sobreposicao.
+function variantGrid(
+  count: number,
+  width: number,
+  height: number,
+): {
+  setWidth: number;
+  setHeight: number;
+  positions: { x: number; y: number }[];
+} {
+  const columns = Math.min(2, Math.max(1, count));
+  const rows = Math.ceil(count / columns);
+  return {
+    setWidth: columns * width + (columns + 1) * 20,
+    setHeight: rows * height + (rows + 1) * 20,
+    positions: Array.from({ length: count }, (_, index) => ({
+      x: 20 + (index % columns) * (width + 20),
+      y: 20 + Math.floor(index / columns) * (height + 20),
+    })),
+  };
+}
+
+// Set como o nativo (experimento 2026-12-28): sem fill,
+// stroke roxo tracejado, canto arredondado.
+const STATE_GROUP_STROKE = {
+  strokePaints: [
+    {
+      type: "SOLID",
+      color: { r: 0.592, g: 0.278, b: 1, a: 1 },
+      opacity: 1,
+      visible: true,
+      blendMode: "NORMAL",
+    },
+  ],
+  strokeWeight: 1,
+  dashPattern: [10, 5],
+  cornerRadius: 5,
+};
+
 type Rgba = { r: number; g: number; b: number; a: number };
 
 function solid(color: Rgba): FigNodeChange {
@@ -714,12 +758,13 @@ class PlanEmitter {
       240,
       ...component.variants.map((variant) => variant.height ?? 480),
     );
-    return isSet
-      ? {
-          width: variantWidth + 40,
-          height: component.variants.length * (variantHeight + 40) + 40,
-        }
-      : { width: variantWidth, height: variantHeight };
+    if (!isSet) return { width: variantWidth, height: variantHeight };
+    const grid = variantGrid(
+      component.variants.length,
+      variantWidth,
+      variantHeight,
+    );
+    return { width: grid.setWidth, height: grid.setHeight };
   }
 
   private variantWidth(): number {
@@ -869,36 +914,42 @@ class PlanEmitter {
       a: 1,
     });
 
+    const grid = variantGrid(
+      component.variants.length,
+      variantWidth,
+      variantHeight,
+    );
     let symbolParent = parent;
     if (isSet && property) {
       const propDefId = this.alloc();
       refs.propDefId = propDefId;
       refs.propertyName = property.name;
-      // Set contem as variantes empilhadas: tamanho que abraca
+      // Set contem as variantes em grade: tamanho que abraca
       // todas, nao caixa menor que o conteudo.
-      symbolParent = this.push(
-        this.drawable(
-          {
-            ...this.base(component.name, "FRAME", parent, index),
-            isStateGroup: true,
-            isPublishable: true,
-            frameMaskDisabled: false,
-            version: "1:1",
-            userFacingVersion: "1:1",
-            transform: translation(origin.x, origin.y),
-            componentPropDefs: [variantPropDef(propDefId, property.name)],
-            stateGroupPropertyValueOrders: [
-              {
-                property: property.name,
-                values: component.variants.map((variant) => variant.name),
-              },
-            ],
-          },
-          variantWidth + 40,
-          component.variants.length * (variantHeight + 40) + 40,
-          bg,
-        ),
+      const setNode = this.drawable(
+        {
+          ...this.base(component.name, "FRAME", parent, index),
+          isStateGroup: true,
+          isPublishable: true,
+          frameMaskDisabled: false,
+          version: "1:1",
+          userFacingVersion: "1:1",
+          transform: translation(origin.x, origin.y),
+          componentPropDefs: [variantPropDef(propDefId, property.name)],
+          stateGroupPropertyValueOrders: [
+            {
+              property: property.name,
+              values: component.variants.map((variant) => variant.name),
+            },
+          ],
+        },
+        grid.setWidth,
+        grid.setHeight,
+        bg,
       );
+      setNode.fillPaints = [];
+      Object.assign(setNode, STATE_GROUP_STROKE);
+      symbolParent = this.push(setNode);
     }
 
     component.variants.forEach((variant, variantIndex) => {
@@ -913,8 +964,12 @@ class PlanEmitter {
               variantIndex,
             ),
             transform: translation(
-              isSet ? 20 : origin.x,
-              isSet ? 20 + variantIndex * (variantHeight + 40) : origin.y,
+              isSet
+                ? (grid.positions[variantIndex] as { x: number }).x
+                : origin.x,
+              isSet
+                ? (grid.positions[variantIndex] as { y: number }).y
+                : origin.y,
             ),
             isSymbolPublishable: true,
             userFacingVersion: "1:1",
@@ -1929,19 +1984,20 @@ function mergePlanMechanics(
         ...sanePanelHeights.map((height) => modelPanelY + height + 20),
       );
       const variantHeights = variantNames.map(() => uniformVariantHeight);
-      const variantTops: number[] = [];
-      let stackY = 20;
-      for (const height of variantHeights) {
-        variantTops.push(stackY);
-        stackY += height + 40;
-      }
-      const groupHeight = stackY;
+      const grid = variantGrid(
+        variantNames.length,
+        symbolSize.x,
+        uniformVariantHeight,
+      );
+      const groupHeight = grid.setHeight;
       const group: NodeRecord = {
         ...JSON.parse(JSON.stringify(symbol)),
         guid: alloc(),
         type: "FRAME",
         name: "Playground",
-        size: { x: symbolSize.x + 40, y: groupHeight },
+        size: { x: grid.setWidth, y: groupHeight },
+        fillPaints: [],
+        ...STATE_GROUP_STROKE,
         isStateGroup: true,
         componentPropDefs: [variantPropDef(propDefId, "tab")],
         stateGroupPropertyValueOrders: [
@@ -2047,10 +2103,11 @@ function mergePlanMechanics(
           position: position(variantIndex),
         };
         variantSymbol.name = `tab=${variantName}`;
-        variantSymbol.transform = translation(
-          20,
-          variantTops[variantIndex] as number,
-        );
+        const gridPosition = grid.positions[variantIndex] as {
+          x: number;
+          y: number;
+        };
+        variantSymbol.transform = translation(gridPosition.x, gridPosition.y);
         variantSymbol.size = {
           x: symbolSize.x,
           y: variantHeights[variantIndex] as number,
