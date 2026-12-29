@@ -1880,7 +1880,7 @@ function recognizedViewportText(exp: ExpectedNode, figText: string): boolean {
   );
 }
 
-function score(fig: FigNode, exp: ExpectedNode): number {
+function score(fig: FigNode, exp: ExpectedNode, composedName?: string): number {
   // Id diferente e identidade diferente (painel radix
   // content-editor x content-markdown): prefixo de tag nao casa
   // um painel com o outro, cada um fica nao-casado nomeado.
@@ -1899,6 +1899,7 @@ function score(fig: FigNode, exp: ExpectedNode): number {
     return 0;
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
+  else if (composedName && fig.name === composedName) pontos += 4;
   else if (exp.componentName && fig.name === exp.componentName) pontos += 4;
   else if (exp.tag && fig.name.startsWith(exp.tag)) pontos += 1;
   if (fig.text && exp.text && normText(fig.text) === normText(exp.text))
@@ -2008,6 +2009,7 @@ export function buildFigNodeMap(
   const heightDeltaOf = new Map<ExpectedNode, number>();
   const yDeltaOf = new Map<ExpectedNode, number>();
   const composedNameOf = new Map<ExpectedNode, string>();
+  const consumedByComposed = new Set<ExpectedNode>();
   {
     const declared = new Map<string, IntentionalGeometryDelta>();
     for (const delta of opts.intentionalDeltas ?? []) {
@@ -2027,6 +2029,11 @@ export function buildFigNodeMap(
           const breakpoint = sizeName === "wide" ? "pc" : sizeName;
           if (breakpoint !== delta.breakpoint) continue;
           const walk = (node: ExpectedNode): void => {
+            if (
+              delta.barComponentName &&
+              node.componentName === delta.barComponentName
+            )
+              consumedByComposed.add(node);
             if (node.componentName === delta.componentName) {
               heightDeltaOf.set(
                 node,
@@ -2709,6 +2716,7 @@ export function buildFigNodeMap(
     // so the sequence DP pairs against parentIndex.position,
     // which ships in paint order, not DOM order.
     const expFilhos = exp.children
+      .filter((child) => !consumedByComposed.has(child))
       .map((child, index) => ({ child, index }))
       .sort((a, b) => a.child.paintZ - b.child.paintZ || a.index - b.index)
       .map(({ child }) => child);
@@ -2772,8 +2780,9 @@ export function buildFigNodeMap(
         const figFilho = restantes[i] as FigNode;
         const expFilho = expFilhos[j] as ExpectedNode;
         const casar =
-          score(figFilho, expFilho) > 0
-            ? score(figFilho, expFilho) + (dp[i + 1]?.[j + 1] ?? 0)
+          score(figFilho, expFilho, composedNameOf.get(expFilho)) > 0
+            ? score(figFilho, expFilho, composedNameOf.get(expFilho)) +
+              (dp[i + 1]?.[j + 1] ?? 0)
             : -Infinity;
         (dp[i] as number[])[j] = Math.max(
           casar,
@@ -2789,9 +2798,10 @@ export function buildFigNodeMap(
       if (
         figFilho &&
         expFilho &&
-        score(figFilho, expFilho) > 0 &&
+        score(figFilho, expFilho, composedNameOf.get(expFilho)) > 0 &&
         (dp[i]?.[j] ?? 0) ===
-          score(figFilho, expFilho) + (dp[i + 1]?.[j + 1] ?? 0)
+          score(figFilho, expFilho, composedNameOf.get(expFilho)) +
+            (dp[i + 1]?.[j + 1] ?? 0)
       ) {
         map[figFilho.guid] = expFilho.id;
         casados.add(figFilho.guid);

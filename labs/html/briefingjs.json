@@ -15,7 +15,7 @@
     "states": [
       {
         "name": "playground-editor",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -31,7 +31,7 @@
       },
       {
         "name": "playground-terminal",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -47,7 +47,7 @@
       },
       {
         "name": "playground-grafo",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -67,7 +67,7 @@
       },
       {
         "name": "playground-markdown",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -83,7 +83,7 @@
       },
       {
         "name": "playground-pdf",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -99,7 +99,7 @@
       },
       {
         "name": "playground-jogo",
-        "breakpoints": ["mobile", "wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -295,7 +295,7 @@
       },
       {
         "name": "arquivo-vectora",
-        "breakpoints": ["wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -311,7 +311,7 @@
       },
       {
         "name": "arquivo-imagens",
-        "breakpoints": ["wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -327,7 +327,7 @@
       },
       {
         "name": "arquivo-healthcheck",
-        "breakpoints": ["wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [
@@ -343,7 +343,7 @@
       },
       {
         "name": "arquivo-ability",
-        "breakpoints": ["wide"],
+        "breakpoints": ["mobile", "tablet", "wide"],
         "themes": ["dark"],
         "locales": ["pt-BR", "en"],
         "actions": [

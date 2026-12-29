@@ -95,6 +95,37 @@ describe("pdf: pagina centralizada e toolbar flutuante visivel", () => {
   });
 });
 
+describe("pdf: toolbar estreita quebra em linhas", () => {
+  test("mobile: rotulos nao espremem em caixa de poucos px", async () => {
+    const { pdfHandler } = await import("../src/libs/pdf.ts");
+    const node = pdfNode({
+      "data-briefingjs-lib-controls-rect": "89,304,178,104",
+      "data-briefingjs-lib-controls-visible": "true",
+    });
+    node.rect = { x: 17, y: 0, width: 356, height: 420 };
+    const emitted = pdfHandler.emit(node, pdfHandler.extract(node));
+    const controls = emitted.children.find((child) =>
+      child.classes.includes("lib-pdf-controls"),
+    );
+    for (const item of controls.children) {
+      assert.ok(
+        item.rect.width >= 50,
+        `${item.text} estreito ${item.rect.width}`,
+      );
+      assert.ok(
+        item.rect.x + item.rect.width <=
+          controls.rect.x + controls.rect.width + 1,
+      );
+      assert.ok(
+        item.rect.y + item.rect.height <=
+          controls.rect.y + controls.rect.height + 1,
+      );
+    }
+    const rows = new Set(controls.children.map((c) => Math.round(c.rect.y)));
+    assert.ok(rows.size >= 2, "toolbar mobile nao quebrou em linhas");
+  });
+});
+
 describe("jogo: meta do canvas dentro do tabuleiro, sem corte", () => {
   test("meta nasce no rodape interno do canvas, largura contida", async () => {
     const { canvasHandler } = await import("../src/libs/canvas.ts");

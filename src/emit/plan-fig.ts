@@ -2535,6 +2535,7 @@ function mergePlanMechanics(
         intentionalDeltas.push({
           kind: "composed-state",
           componentName: panels.name,
+          barComponentName: bar.name,
           stateName: composedName,
           breakpoint,
           deltaPx,

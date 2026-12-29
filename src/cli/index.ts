@@ -546,6 +546,10 @@ async function comandoValidate(options: Opcoes): Promise<number> {
                   {
                     kind: "composed-state",
                     componentName: record.componentName,
+                    ...(typeof record.barComponentName === "string" &&
+                    record.barComponentName !== ""
+                      ? { barComponentName: record.barComponentName }
+                      : {}),
                     stateName: record.stateName,
                     breakpoint: breakpoint as PageBreakpoint,
                     deltaPx: record.deltaPx,

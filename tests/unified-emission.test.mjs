@@ -478,10 +478,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const nodes = await unifiedFig(bundle);
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    // Instancia do composto na secao (a do painel mora dentro do
+    // simbolo composto, tambem tab=editor).
     const instance = nodes.find(
       (n) =>
         n.type === "INSTANCE" &&
-        byGuid.get(key(n.symbolData.symbolID))?.name === "tab=editor",
+        n.name === "PlaygroundState" &&
+        byGuid.get(key(n.parentIndex.guid))?.type === "FRAME",
     );
     expect(instance).toBeDefined();
     const section = byGuid.get(key(instance.parentIndex.guid));
@@ -629,6 +632,86 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(
         derivedPaths.some((path) => path.at(-1) === key(hotspot.guid)),
       ).toBe(true);
+  });
+
+  test("tres tamanhos: composto clicavel em mobile, tablet e pc", async () => {
+    // Issue #55 bloco 6: clicar nos tres tamanhos. Estado
+    // capturado em cada breakpoint gera set proprio por tamanho;
+    // sem isso tablet/mobile ficavam com painel inline morto.
+    const bundle = bundleFixture();
+    for (const [size, width] of [
+      ["mobile", 390],
+      ["tablet", 834],
+    ]) {
+      for (const tab of TABS.slice(1)) {
+        const state = screen(size, width, "dark", "pt-BR", tab);
+        state.state = `tab-${tab}`;
+        state.size = { ...state.size, name: `${size}·dark·pt-BR·tab-${tab}` };
+        bundle.screens.push(state);
+      }
+    }
+    const nodes = await unifiedFig(bundle);
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const sets = new Map(
+      nodes.filter((n) => n.isStateGroup).map((n) => [n.name, n]),
+    );
+    for (const name of [
+      "PlaygroundState",
+      "PlaygroundTabletState",
+      "PlaygroundMobileState",
+      "PlaygroundTabletPanels",
+      "PlaygroundMobilePanels",
+    ])
+      expect(sets.get(name)).toBeDefined();
+    for (const [frameName, stateName] of [
+      ["/ pc", "PlaygroundState"],
+      ["/ tablet", "PlaygroundTabletState"],
+      ["/ mobile", "PlaygroundMobileState"],
+    ]) {
+      const frame = nodes.find((n) => n.name === frameName);
+      expect(frame).toBeDefined();
+      const inside = (node) => {
+        let current = node;
+        while (current) {
+          if (current === frame) return true;
+          current = current.parentIndex
+            ? byGuid.get(key(current.parentIndex.guid))
+            : undefined;
+        }
+        return false;
+      };
+      const instance = nodes.find(
+        (n) => n.type === "INSTANCE" && n.name === stateName && inside(n),
+      );
+      expect(instance).toBeDefined();
+      expect(instance.visible).not.toBe(false);
+      const derived = new Set(
+        (instance.derivedSymbolData ?? []).map((entry) =>
+          key(entry.guidPath.guids.at(-1)),
+        ),
+      );
+      const set = sets.get(stateName);
+      const initial = nodes.find(
+        (n) =>
+          n.name === `tab=${TABS[0]}` &&
+          key(n.parentIndex.guid) === key(set.guid),
+      );
+      const hotspots = nodes.filter(
+        (n) =>
+          n.name.startsWith("tab-hotspot-") &&
+          key(n.parentIndex.guid) === key(initial.guid),
+      );
+      expect(hotspots.length).toBe(TABS.length - 1);
+      for (const hotspot of hotspots) {
+        expect(derived.has(key(hotspot.guid))).toBe(true);
+        const actions = hotspot.prototypeInteractions.flatMap(
+          (interaction) => interaction.actions,
+        );
+        expect(actions[0].navigationType).toBe("SWAP_STATE");
+        expect(actions[0].transitionType).toBe("SMART_ANIMATE");
+      }
+    }
   });
 
   test("timing do CSS vira Smart Animate na troca composta", async () => {
@@ -1756,6 +1839,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       {
         kind: "composed-state",
         componentName: "PlaygroundPanels",
+        barComponentName: "PlaygroundTabs",
         stateName: "PlaygroundState",
         breakpoint: "pc",
         deltaPx: 60,
