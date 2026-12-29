@@ -524,7 +524,14 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   do menor gap mais wrapper `margin` transparente em fluxo com
   o excedente como padding, porque o Figma não tem margem por
   filho; tabela é fluxo (`table`/`tbody` empilham, `tr`
-  enfileira). Fundo da tela mora no fill do
+  enfileira). Raiz da variante em auto layout exige o fluxo
+  exato: ordem de camada (`parentIndex.position`) igual à
+  ordem de fluxo e filho direto fora dele (hotspot sobre o
+  rótulo, `border-top`, painel oculto da outra aba) com
+  `stackPositioning=ABSOLUTE`; sem isso o relayout da
+  instância tira o hotspot de cima do rótulo e a aba morre
+  com a variante certa no editor (2026-12-29, após `bf73563`).
+  Fundo da tela mora no fill do
   próprio frame, nunca em retângulo separado.
 - Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
   (`Path{windingRule, commandsBlob, styleID}`), onde

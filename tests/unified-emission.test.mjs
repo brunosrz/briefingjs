@@ -905,11 +905,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(parent.type).toBe("SYMBOL");
       expect(parent.variantPropSpecs?.length).toBe(1);
       expect(owner.name).toStartWith("tab-hotspot-");
-      // Flutua sobre o rotulo direto no simbolo, que nao tem
-      // auto layout: posicao ja e absoluta pelo transform e
-      // stackPositioning orfao (sem pai em fluxo) e estado que
-      // o Figma nativo nunca emite.
-      expect(owner.stackPositioning).toBeUndefined();
+      // Flutua sobre o rotulo direto no simbolo, cuja raiz e
+      // auto layout VERTICAL: ABSOLUTE (ignorar layout) com
+      // posicao exata, senao vira item de fluxo e o relayout
+      // da instancia tira a reaction de cima do rotulo.
+      expect(owner.stackPositioning).toBe("ABSOLUTE");
       // Mesmo tipo do alvo nativo: TEXT do rotulo da aba alvo,
       // fill visivel com opacidade > 0 (nada de quadro 0%).
       expect(owner.type).toBe("TEXT");
@@ -1015,6 +1015,42 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         expect(node.stackMode).toBe("HORIZONTAL");
       if (variantGuids.has(key(node.guid)))
         expect(node.stackMode).toBe("VERTICAL");
+    }
+    // Raiz da variante em auto layout (bf73563) com clique vivo:
+    // filho direto fora do fluxo calculado (hotspot sobre o
+    // rotulo, border-top, painel oculto da outra aba) nasce
+    // ABSOLUTE (ignorar layout automatico), senao vira item de
+    // fluxo e o relayout da instancia tira o hotspot de cima do
+    // rotulo — aba morta no Figma real 2026-12-29 com a variante
+    // markdown visualmente certa no editor. E a ordem de camada
+    // (parentIndex.position, que era paint order com painel
+    // antes de h2/abas) precisa ser a ordem de fluxo (y
+    // crescente): auto layout do Figma ordena pela camada, nao
+    // pelo transform gravado.
+    for (const variant of nodes.filter((n) => variantGuids.has(key(n.guid)))) {
+      const direct = nodes
+        .filter(
+          (n) => n.parentIndex && key(n.parentIndex.guid) === key(variant.guid),
+        )
+        .sort((a, b) =>
+          String(a.parentIndex.position) < String(b.parentIndex.position)
+            ? -1
+            : 1,
+        );
+      const flow = direct.filter(
+        (n) => n.visible !== false && n.stackPositioning !== "ABSOLUTE",
+      );
+      expect(flow.length).toBeGreaterThan(1);
+      for (let i = 1; i < flow.length; i++)
+        expect(flow[i].transform.m12).toBeGreaterThanOrEqual(
+          flow[i - 1].transform.m12,
+        );
+      for (const child of direct) {
+        if (String(child.name).startsWith("tab-hotspot-"))
+          expect(child.stackPositioning).toBe("ABSOLUTE");
+        if (child.visible === false || child.name === "border-top")
+          expect(child.stackPositioning).toBe("ABSOLUTE");
+      }
     }
     for (const instance of nodes.filter(
       (n) =>

@@ -2366,14 +2366,14 @@ function mergePlanMechanics(
         const lastBottom =
           (lastNode.transform as FigTransform).m12 +
           (lastNode.size as { y: number }).y;
-        flow.forEach((child, index) => {
+        const rootFlow = flow.map((child, index) => {
           const transform = child.transform as FigTransform;
           const childSize = child.size as { x: number; y: number };
           const extra =
             index === 0
               ? 0
               : Math.max(0, (gaps[index - 1] as number) - spacing);
-          if (extra <= 1.6 && transform.m02 <= 0) return;
+          if (extra <= 1.6 && transform.m02 <= 0) return child;
           const wrapper: NodeRecord = {
             guid: alloc(),
             phase: "CREATED",
@@ -2409,7 +2409,54 @@ function mergePlanMechanics(
             position: position(0),
           };
           child.transform = translation(transform.m02, extra);
+          // Dentro do wrapper o relayout e padding + align MIN:
+          // alignSelf/grow herdados do plano da secao deslocariam
+          // o filho da posicao exata que o padding reproduz.
+          delete child.stackChildAlignSelf;
+          delete child.stackChildPrimaryGrow;
+          delete child.stackPositioning;
+          return wrapper;
         });
+        // Fluxo da raiz e exatamente rootFlow, nesta ordem:
+        // auto layout do Figma ordena pela camada
+        // (parentIndex.position, que aqui era paint order com
+        // painel antes de h2/abas), nao pelo transform gravado,
+        // e filho visivel fora da lista sem ABSOLUTE vira item
+        // de fluxo no relayout da instancia. Foi assim que a
+        // aba morreu de novo (Figma real 2026-12-29, variante
+        // markdown certa no editor): hotspot e border-top sem
+        // stackPositioning entraram no fluxo VERTICAL da raiz e
+        // o hotspot saiu de cima do rotulo. Fora do fluxo
+        // (border-top, painel oculto da outra aba; hotspot nasce
+        // depois ja ABSOLUTE) ignora o layout automatico com a
+        // posicao exata, depois do fluxo na camada.
+        const rootFlowSet = new Set(rootFlow);
+        rootFlow.forEach((child, index) => {
+          child.parentIndex = {
+            guid: variantSymbol.guid as Guid,
+            position: position(index),
+          };
+          delete child.stackPositioning;
+          delete child.stackChildAlignSelf;
+          delete child.stackChildPrimaryGrow;
+        });
+        childrenOf(variantSymbol)
+          .filter((child) => !rootFlowSet.has(child))
+          .sort((a, b) =>
+            String((a.parentIndex as { position: string }).position) <
+            String((b.parentIndex as { position: string }).position)
+              ? -1
+              : 1,
+          )
+          .forEach((child, index) => {
+            child.parentIndex = {
+              guid: variantSymbol.guid as Guid,
+              position: position(rootFlow.length + index),
+            };
+            child.stackPositioning = "ABSOLUTE";
+            delete child.stackChildAlignSelf;
+            delete child.stackChildPrimaryGrow;
+          });
         Object.assign(variantSymbol, {
           stackMode: "VERTICAL",
           stackWrap: "NO_WRAP",
@@ -2455,7 +2502,7 @@ function mergePlanMechanics(
         }
       }
       limitations.push(
-        "Playground: auto layout dentro das variantes com derived de geometria resolvida (transform/size); clique provado so no Figma real desta emissao",
+        "Playground: auto layout dentro das variantes com derived de geometria resolvida (transform/size), fluxo da raiz na ordem de camada e fora-de-fluxo ABSOLUTE; clique provado so no Figma real desta emissao",
       );
 
       // Instancia do Playground nasce com a altura do editor;
@@ -2622,13 +2669,16 @@ function mergePlanMechanics(
           delete hotspot.symbolData;
           // Clone do rotulo herda campos de filho de auto layout
           // do botao; hotspot flutua sobre o rotulo direto no
-          // simbolo, que nao tem auto layout: posicao ja e
-          // absoluta pelo transform e stackPositioning orfao e
-          // estado que o Figma nativo nunca emite (ignorar
-          // layout so existe dentro de pai em fluxo).
+          // simbolo, cuja raiz agora e auto layout VERTICAL:
+          // sem ABSOLUTE ele vira item de fluxo e o relayout da
+          // instancia tira a reaction de cima do rotulo (aba
+          // morta no Figma real 2026-12-29 apos bf73563). Fora
+          // do fluxo e ABSOLUTE com posicao exata, como o
+          // controle flutuante do PDF; se a raiz nao ligar auto
+          // layout, stripOrphanStackFields remove o campo orfao.
           delete hotspot.stackChildPrimaryGrow;
           delete hotspot.stackChildAlignSelf;
-          delete hotspot.stackPositioning;
+          hotspot.stackPositioning = "ABSOLUTE";
           nodes.push({
             ...hotspot,
             guid: alloc(),
@@ -2699,7 +2749,7 @@ function mergePlanMechanics(
       );
       if (tabTimings.size > 0)
         limitations.push(
-          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) sem campo stack orfao, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
+          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) ABSOLUTE fora do fluxo da raiz em auto layout, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
         );
     }
   }
