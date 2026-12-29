@@ -155,7 +155,9 @@ function panelsFor(
       .filter(
         (node) =>
           !tabs.includes(node) &&
-          findAll(node, (inner) => roleOf(inner) === "tablist").length === 0,
+          // Painel pode conter tablist aninhado proprio (editor
+          // com abas de arquivo): exclui so quem contem ESTA barra.
+          findAll(node, (inner) => inner === bar.node).length === 0,
       );
     // So o nivel mais raso de candidato: painel nao contem painel.
     const shallow = candidates.filter(
@@ -266,7 +268,17 @@ export function detectStateComponents(
           const panels = panelsFor(screen, bar, tabs);
           const panelValues = new Set(panels.map(panelValue));
           const selected = selectedTab(bar.node);
-          const value = selected ? tabValue(selected, panelValues) : null;
+          // Bundle capturado antes de aria-selected entrar na
+          // captura: o painel visivel diz o valor selecionado
+          // (diff de visibilidade, generico).
+          const visiblePanel = panels.find(
+            (panel) => panel.hidden !== true,
+          );
+          const value = selected
+            ? tabValue(selected, panelValues)
+            : visiblePanel
+              ? panelValue(visiblePanel)
+              : null;
           return { screen, bar, tabs, panels, panelValues, value };
         })
         .filter((entry) => entry !== null);
