@@ -175,6 +175,139 @@ describe("auto layout provado pela geometria", () => {
     expect(badge.stackPositioning).toBe("ABSOLUTE");
   });
 
+  test("frame da tela envolve o conteudo: VERTICAL hug na altura, largura fixa do breakpoint", async () => {
+    const nodes = await nodesOf([]);
+    const frame = nodes.find((n) => n.type === "FRAME" && n.name.includes("·"));
+    expect(frame.stackMode).toBe("VERTICAL");
+    expect(frame.stackPrimarySizing).toBe("RESIZE_TO_FIT");
+    expect(frame.stackCounterSizing).toBe("FIXED");
+    expect(frame.stackSpacing).toBe(0);
+  });
+
+  test("container que o conteudo preenche exato nasce hug nos dois eixos", async () => {
+    const nodes = await nodesOf([
+      node("section", {
+        classes: ["stack"],
+        rect: rect(0, 0, 400, 140),
+        styles: { display: "block", padding: "24px" },
+        children: [
+          node("div", {
+            classes: ["a"],
+            rect: rect(24, 24, 352, 40),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["b"],
+            rect: rect(24, 80, 352, 36),
+            styles: { display: "block" },
+          }),
+        ],
+      }),
+    ]);
+    const stack = nodes.find((n) => n.name?.includes("stack"));
+    expect(stack.stackMode).toBe("VERTICAL");
+    // Altura = padding + filhos + gap exatos: hug reproduz o tamanho.
+    expect(stack.stackPrimarySizing).toBe("RESIZE_TO_FIT");
+    // Largura = padding + filho mais largo exatos: hug tambem.
+    expect(stack.stackCounterSizing).toBe("RESIZE_TO_FIT");
+  });
+
+  test("wrap abraça a altura das linhas mas a largura que quebra segue fixa", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["grid"],
+        rect: rect(0, 0, 320, 160),
+        styles: {
+          display: "grid",
+          "grid-template-columns": "150px 150px",
+          gap: "20px",
+        },
+        children: [0, 1, 2, 3].map((i) =>
+          node("div", {
+            classes: [`cell-${i}`],
+            rect: rect((i % 2) * 170, Math.floor(i / 2) * 90, 150, 70),
+            styles: { display: "block" },
+          }),
+        ),
+      }),
+    ]);
+    const grid = nodes.find((n) => n.name?.includes("grid"));
+    expect(grid.stackWrap).toBe("WRAP");
+    expect(grid.stackPrimarySizing).toBe("FIXED");
+    expect(grid.stackCounterSizing).toBe("RESIZE_TO_FIT");
+  });
+
+  test("folga distribuida (space-between) nao vira hug: encolheria o container", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["bar"],
+        rect: rect(0, 0, 400, 48),
+        styles: {
+          display: "flex",
+          "justify-content": "space-between",
+          "align-items": "center",
+          padding: "0px 16px",
+        },
+        children: [
+          node("div", {
+            classes: ["a"],
+            rect: rect(16, 14, 80, 20),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["b"],
+            rect: rect(304, 14, 80, 20),
+            styles: { display: "block" },
+          }),
+        ],
+      }),
+    ]);
+    const bar = nodes.find((n) => n.name?.includes("bar"));
+    expect(bar.stackMode).toBe("HORIZONTAL");
+    expect(bar.stackPrimarySizing).toBe("FIXED");
+    expect(bar.stackCounterSizing).toBe("FIXED");
+  });
+
+  test("componente grid com z-index sem sobreposicao e pseudo absoluto atras vira Auto Layout", async () => {
+    const nodes = await nodesOf([
+      node("section", {
+        classes: ["hero"],
+        rect: rect(0, 0, 1092, 800),
+        styles: {
+          display: "grid",
+          gap: "32px",
+          padding: "64px 0px 80px",
+          position: "relative",
+        },
+        children: [
+          node("div", {
+            classes: ["glow"],
+            rect: rect(-174, 0, 1440, 800),
+            styles: { display: "block", position: "absolute", "z-index": "-1" },
+          }),
+          node("div", {
+            classes: ["copy"],
+            rect: rect(0, 72, 556, 640),
+            styles: { display: "block", position: "relative", "z-index": "1" },
+          }),
+          node("div", {
+            classes: ["visual"],
+            rect: rect(588, 187, 504, 410),
+            styles: { display: "grid", position: "relative" },
+          }),
+        ],
+      }),
+    ]);
+    const hero = nodes.find((n) => n.name?.includes("hero"));
+    expect(hero.stackMode).toBe("HORIZONTAL");
+    expect(hero.stackSpacing).toBe(32);
+    const glow = nodes.find((n) => n.name?.includes("glow"));
+    expect(glow.stackPositioning).toBe("ABSOLUTE");
+    // Pseudo z-1 pinta atras do fluxo: posicao de camada menor.
+    const copy = nodes.find((n) => n.name?.includes("copy"));
+    expect(glow.parentIndex.position < copy.parentIndex.position).toBe(true);
+  });
+
   test("geometria que auto layout nao reproduz nao liga stackMode", async () => {
     const nodes = await nodesOf([
       node("div", {

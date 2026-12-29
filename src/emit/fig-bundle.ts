@@ -4618,7 +4618,6 @@ function autoLayoutPlan(
       childLayout.set(child, { absolute: true });
       continue;
     }
-    if (paintOrderKey(child.node) !== 0) return null;
     if (Number(styles.order) !== 0 && styles.order !== undefined) return null;
     const position = (styles.position ?? "static").trim();
     if (
@@ -4633,6 +4632,24 @@ function autoLayoutPlan(
   }
   const visible = flow.filter((child) => !child.node.hidden);
   if (!visible.length) return null;
+  // Z-index em filho de fluxo (hero-copy z-1 sobre o glow) nao
+  // impede Auto Layout quando os filhos em fluxo nao se
+  // sobrepoem: a ordem de camada do fluxo e a do DOM e o
+  // absoluto z negativo pinta atras (emitNode). Sobreposto com
+  // z divergente, a pintura mudaria — sem plano.
+  if (visible.some((child) => paintOrderKey(child.node) !== 0)) {
+    for (let i = 0; i < visible.length; i++)
+      for (let j = i + 1; j < visible.length; j++) {
+        const a = visible[i] as PlacedChild;
+        const b = visible[j] as PlacedChild;
+        const overlap =
+          a.x < b.x + b.box.width &&
+          b.x < a.x + a.box.width &&
+          a.y < b.y + b.box.height &&
+          b.y < a.y + a.box.height;
+        if (overlap) return null;
+      }
+  }
 
   const borderWidth = (side: Side): number =>
     borderSidesOf(node.styles).find((entry) => entry.side === side)?.width ?? 0;
@@ -4825,15 +4842,16 @@ function autoLayoutPlan(
       "SPACE_EVENLY",
     ]);
 
-    for (const spacing of spacingCandidates)
-      for (const counterSpacing of candidate.wrap
-        ? counterSpacingCandidates
-        : [row ? rowGap : columnGap])
-        for (const justify of justifyCandidates)
-          for (const align of alignCandidates)
-            for (const alignContent of candidate.wrap
-              ? contentCandidates
-              : ["MIN"]) {
+    // Justify/align declarados no CSS primeiro: spacing 0 com
+    // space-between inventado reproduzia a geometria de um block
+    // com gap derivado e matava o hug (folga falsa).
+    for (const justify of justifyCandidates)
+      for (const align of alignCandidates)
+        for (const alignContent of candidate.wrap ? contentCandidates : ["MIN"])
+          for (const spacing of spacingCandidates)
+            for (const counterSpacing of candidate.wrap
+              ? counterSpacingCandidates
+              : [row ? rowGap : columnGap]) {
               // Quebra gulosa do wrap precisa reproduzir as linhas.
               if (candidate.wrap) {
                 let greedyOk = true;
@@ -4883,6 +4901,7 @@ function autoLayoutPlan(
                   counterCursor += counterExtra;
               }
               const alignSelf = new Map<PlacedChild, string>();
+              const freePrimaries: number[] = [];
               let matches = true;
               for (
                 let lineIndex = 0;
@@ -4897,6 +4916,7 @@ function autoLayoutPlan(
                   line.reduce((sum, child) => sum + primaryOf(child), 0) +
                   spacing * Math.max(0, line.length - 1);
                 const freePrimary = innerPrimary - totalPrimary;
+                freePrimaries.push(freePrimary);
                 let cursor = padPrimaryStart;
                 let extra = 0;
                 if (justify === "CENTER")
@@ -4955,6 +4975,23 @@ function autoLayoutPlan(
                 counterCursor += lineSize + counterSpacing + counterExtra;
               }
               if (!matches) continue;
+              // Hug (RESIZE_TO_FIT) so no eixo em que o conteudo
+              // preenche exato o tamanho capturado (Bruno,
+              // 2026-12-29: envolver conteudo, nao altura fixa):
+              // folga distribuida por justify/align-content ou
+              // altura/largura fixa do CSS encolheria no hug.
+              // Wrap nunca abraça o eixo primario — e a largura
+              // fixa que decide a quebra. Filho com flex-grow
+              // tambem nao: o tamanho dele nasce do container.
+              const hugPrimary =
+                !candidate.wrap &&
+                freePrimaries.every(
+                  (free) => Math.abs(free) <= AUTO_LAYOUT_TOLERANCE,
+                ) &&
+                !visible.some(
+                  (child) => Number(child.node.styles["flex-grow"]) > 0,
+                );
+              const hugCounter = Math.abs(freeCounter) <= AUTO_LAYOUT_TOLERANCE;
               const layout = new Map(childLayout);
               for (const child of flow) {
                 const own = alignSelf.get(child);
@@ -4974,8 +5011,8 @@ function autoLayoutPlan(
                   stackVerticalPadding: pad.top,
                   stackPaddingRight: pad.right,
                   stackPaddingBottom: pad.bottom,
-                  stackPrimarySizing: "FIXED",
-                  stackCounterSizing: "FIXED",
+                  stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
+                  stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
                   stackPrimaryAlignItems: justify,
                   stackCounterAlignItems: align === "STRETCH" ? "MIN" : align,
                   stackCounterAlignContent:
@@ -6343,12 +6380,19 @@ function emitNode(
     // quando emitidos por último. parentIndex.position é a ordem
     // de pintura no Figma; a emissão continua na ordem do DOM.
     const paintIndex = new Map<number, number>();
-    // Com Auto Layout a ordem das camadas e a ordem do fluxo:
-    // plano so liga sem z-index divergente (autoLayoutPlan).
+    // Com Auto Layout a ordem das camadas dos filhos em fluxo e
+    // a ordem do DOM (e a ordem do fluxo); absoluto fora do
+    // fluxo pinta atras com z negativo e na frente sem ele.
     box.children
       .map((child, childIndex) => ({
         childIndex,
-        z: plan ? 0 : paintOrderKey(child.node),
+        z: plan
+          ? plan.childLayout.get(child)?.absolute
+            ? paintOrderKey(child.node) < 0
+              ? -1
+              : 1
+            : 0
+          : paintOrderKey(child.node),
       }))
       .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
       .forEach((entry, order) => {
@@ -6641,7 +6685,18 @@ function wrapTextNode(
   fields.strokePaints = [];
   // Wrapper de texto (botao/link) tambem e Auto Layout: padding
   // do elemento e centragem flex/grid viram stack configurado,
-  // texto como filho em fluxo.
+  // texto como filho em fluxo. Hug no eixo em que padding +
+  // glifo/linha reproduzem a caixa capturada (botao abraça o
+  // rotulo); caixa fixa maior que o texto segue FIXED.
+  const hugWidth =
+    metrics.singleLine &&
+    Math.abs(
+      size.width -
+        (padLeft + padRight + metrics.glyphWidth * metrics.fontScale),
+    ) <= 10;
+  const hugHeight =
+    metrics.singleLine &&
+    Math.abs(size.height - (padTop + padBottom + lineHeightPx)) <= 4;
   Object.assign(backgroundFields, {
     stackMode: flexColumn ? "VERTICAL" : "HORIZONTAL",
     stackWrap: "NO_WRAP",
@@ -6650,8 +6705,12 @@ function wrapTextNode(
     stackVerticalPadding: padTop,
     stackPaddingRight: padRight,
     stackPaddingBottom: padBottom,
-    stackPrimarySizing: "FIXED",
-    stackCounterSizing: "FIXED",
+    stackPrimarySizing: (flexColumn ? hugHeight : hugWidth)
+      ? "RESIZE_TO_FIT"
+      : "FIXED",
+    stackCounterSizing: (flexColumn ? hugWidth : hugHeight)
+      ? "RESIZE_TO_FIT"
+      : "FIXED",
     stackPrimaryAlignItems: flexColumn
       ? verticalCenter
         ? "CENTER"
@@ -7186,6 +7245,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     const screenBackground =
       (screenTheme ? basicColor(bundle.theme[screenTheme]["--page"]) : null) ??
       pageBackground;
+    const rootMargin = marginsOf(screen.root, screen.size.width);
     const frame: FigNodeChange = {
       ...commonFields(
         ctx,
@@ -7209,6 +7269,23 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
       strokePaints: [],
       frameMaskDisabled: false,
+      // Frame da tela e Auto Layout vertical envolvendo o
+      // conteudo (Bruno, 2026-12-29): altura hug
+      // (RESIZE_TO_FIT), nunca fixa em 5398; largura fixa e o
+      // breakpoint. Margem da raiz vira padding do frame.
+      stackMode: "VERTICAL",
+      stackWrap: "NO_WRAP",
+      stackSpacing: 0,
+      stackHorizontalPadding: rootMargin.left,
+      stackVerticalPadding: rootMargin.top,
+      stackPaddingRight: 0,
+      stackPaddingBottom: 0,
+      stackPrimarySizing: "RESIZE_TO_FIT",
+      stackCounterSizing: "FIXED",
+      stackPrimaryAlignItems: "MIN",
+      stackCounterAlignItems: "MIN",
+      stackCounterAlignContent: "AUTO",
+      stackLayoutVersion: 1,
       ...(variableNames.length && screenTheme
         ? { variableModeBySetMap: modeMapFor(collectionLocal, screenTheme) }
         : {}),
@@ -7224,7 +7301,6 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
     };
     ctx.nodes.push(frame);
-    const rootMargin = marginsOf(screen.root, screen.size.width);
     const nodesBeforeRoot = ctx.nodes.length;
     // Frame e raiz nunca nascem ocultos: a tela base é o estado
     // visível, o que quer que a captura tenha marcado na raiz.

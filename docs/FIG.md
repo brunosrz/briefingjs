@@ -469,8 +469,16 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   (`stackHorizontalPadding`/`stackVerticalPadding`/
   `stackPaddingRight`/`stackPaddingBottom`),
   `stackPrimaryAlignItems`, `stackCounterAlignItems`,
-  `stackChildAlignSelf` quando difere do pai, sizing FIXED e
-  `stackLayoutVersion=1`. O plano só liga quando a simulação
+  `stackChildAlignSelf` quando difere do pai e
+  `stackLayoutVersion=1`. Sizing é hug (`RESIZE_TO_FIT`) no eixo
+  em que o conteúdo preenche exato o tamanho capturado — envolver
+  conteúdo, não tamanho fixo (Bruno, 2026-12-29) — e `FIXED` onde
+  há folga distribuída (justify/align-content), tamanho fixo do
+  CSS, wrap no eixo primário (a largura fixa decide a quebra) ou
+  filho com `flex-grow`. O frame de cada tela (mobile/tablet/pc)
+  é Auto Layout vertical com altura hug e largura fixa do
+  breakpoint; botão/link abraça o rótulo quando padding + glifo
+  reproduzem a caixa. O plano só liga quando a simulação
   (padding, gap, justify, align, wrap) reproduz a geometria
   capturada dos filhos em fluxo; overlap, reverse, transform e
   ordem de pintura divergente ficam absolutos. Absoluto e
