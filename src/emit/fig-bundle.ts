@@ -4765,9 +4765,15 @@ function autoLayoutPlan(
           ]
         : grid
           ? [
+              // Coluna de grid nao e wrap: item alem das colunas
+              // vai pra proxima linha, mas linha unica nao refluia
+              // pra baixo se o container encolher 1-2px (grade
+              // 545+545 em 1088 quebrava a segunda coluna pra
+              // baixo do preview, print do Bruno 2026-12-29).
+              // Multiplas linhas nao casam no nowrap e caem no wrap.
+              { direction: "row", wrap: false },
               { direction: "row", wrap: true },
               { direction: "column", wrap: false },
-              { direction: "row", wrap: false },
             ]
           : [
               { direction: "column", wrap: false },
@@ -5195,6 +5201,24 @@ function autoLayoutPlan(
                     grow: true,
                   });
                 }
+                // bordersTakeSpace (stroke uniforme): o Figma ja
+                // recua o conteudo pela borda no relayout, entao o
+                // padding emitido e so o padding CSS/margem alem
+                // dela. Somar a borda aqui contava duas vezes:
+                // filho fill encolhia 2px (grade 1090 -> 1088 no
+                // print do Bruno, 2026-12-29) e a segunda coluna
+                // quebrava pra baixo. A simulacao acima segue com
+                // borda+padding, que e a geometria capturada.
+                const uniform = uniformBorder(borderSidesOf(node.styles));
+                const strokeInset =
+                  uniform &&
+                  !/transparent|rgba\(0,\s*0,\s*0,\s*0\)/.test(
+                    (uniform.colorRaw ?? "").trim().toLowerCase(),
+                  )
+                    ? uniform.width
+                    : 0;
+                const emittedPad = (value: number): number =>
+                  Math.max(0, value - strokeInset);
                 return {
                   direction: candidate.direction,
                   childLayout: layout,
@@ -5207,14 +5231,18 @@ function autoLayoutPlan(
                     ...(candidate.wrap
                       ? { stackCounterSpacing: counterSpacing }
                       : {}),
-                    stackHorizontalPadding: row
-                      ? padPrimaryStart
-                      : padCounterStart,
-                    stackVerticalPadding: row
-                      ? padCounterStart
-                      : padPrimaryStart,
-                    stackPaddingRight: row ? padPrimaryEnd : padCounterEnd,
-                    stackPaddingBottom: row ? padCounterEnd : padPrimaryEnd,
+                    stackHorizontalPadding: emittedPad(
+                      row ? padPrimaryStart : padCounterStart,
+                    ),
+                    stackVerticalPadding: emittedPad(
+                      row ? padCounterStart : padPrimaryStart,
+                    ),
+                    stackPaddingRight: emittedPad(
+                      row ? padPrimaryEnd : padCounterEnd,
+                    ),
+                    stackPaddingBottom: emittedPad(
+                      row ? padCounterEnd : padPrimaryEnd,
+                    ),
                     stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
                     stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
                     stackPrimaryAlignItems: justify,

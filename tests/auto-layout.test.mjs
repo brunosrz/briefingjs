@@ -652,3 +652,64 @@ describe("wrapper margin em wrap", () => {
     expect(y).toBe(172);
   });
 });
+
+describe("grid de colunas dentro de pai com borda", () => {
+  test("borda nao conta duas vezes e linha unica de grid nao quebra", async () => {
+    const nodes = await nodesOf([
+      node("div", {
+        classes: ["janela"],
+        rect: rect(0, 0, 1092, 406),
+        styles: {
+          display: "block",
+          border: "1px solid #2b2b31",
+          "border-width": "1px",
+          "border-style": "solid",
+          "border-color": "#2b2b31",
+        },
+        children: [
+          node("div", {
+            classes: ["topo"],
+            rect: rect(1, 1, 1090, 44),
+            styles: { display: "block" },
+          }),
+          node("div", {
+            classes: ["grade"],
+            rect: rect(1, 45, 1090, 360),
+            styles: {
+              display: "grid",
+              "grid-template-columns": "545px 545px",
+            },
+            children: [
+              node("div", {
+                classes: ["fonte"],
+                rect: rect(1, 45, 545, 360),
+                styles: { display: "block" },
+              }),
+              node("div", {
+                classes: ["preview"],
+                rect: rect(546, 45, 545, 360),
+                styles: { display: "block" },
+              }),
+            ],
+          }),
+        ],
+      }),
+    ]);
+    const janela = nodes.find((n) => n.name?.includes("janela"));
+    // bordersTakeSpace: o Figma ja recua o conteudo pela borda;
+    // padding do stack e so o padding CSS (0), senao a grade
+    // encolhe 2px e a segunda coluna cai pra linha de baixo.
+    expect(janela.bordersTakeSpace).toBe(true);
+    expect(janela.stackHorizontalPadding).toBe(0);
+    expect(janela.stackPaddingRight).toBe(0);
+    expect(janela.stackVerticalPadding).toBe(0);
+    expect(janela.stackPaddingBottom).toBe(0);
+    const grade = nodes.find((n) => n.name?.includes("grade"));
+    expect(grade.stackMode).toBe("HORIZONTAL");
+    // Coluna de grid nao e wrap: item nao refluia pra baixo.
+    expect(grade.stackWrap).toBe("NO_WRAP");
+    const preview = nodes.find((n) => n.name?.includes("preview"));
+    expect(preview.transform.m02).toBe(545);
+    expect(preview.transform.m12).toBe(0);
+  });
+});
