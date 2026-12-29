@@ -781,9 +781,11 @@ function recordEngineArtifacts(engine: EngineArtifact): ArtifactRecord[] {
 
 /** Artefatos conhecidos da emissão: promoção substitui estes e
  * remove resíduo de emissão anterior (ex.: palette.jpg de quando
- * o opt-in estava ligado) sem tocar em arquivo alheio do destino. */
+ * o opt-in estava ligado) sem tocar em arquivo alheio do destino.
+ * Export só com nomes em inglês: os nomes legados em português
+ * (paleta/, prova.txt, relatorio.*, briefing.fig) entram na
+ * limpeza pra não duplicar pasta ao lado da atual (palette/). */
 const KNOWN_ARTIFACTS = [
-  "bundle-graph.json",
   "bundle-graph.json",
   "bundle.json",
   "reference.json",
@@ -798,6 +800,11 @@ const KNOWN_ARTIFACTS = [
   "briefingjs-manifest.json",
   "palette",
   "screenshots",
+  "paleta",
+  "prova.txt",
+  "relatorio.md",
+  "relatorio.pdf",
+  "briefing.fig",
 ];
 
 /**
@@ -872,13 +879,13 @@ export async function emitAll(
     const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, reference);
     write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
 
-    const paleta = await exportPalette(
+    const paletteResult = await exportPalette(
       captureBundle,
       join(quarantine, "palette"),
       fonte,
       { jpg: paletteJpg },
     );
-    const warnings: string[] = [...paleta.warnings];
+    const warnings: string[] = [...paletteResult.warnings];
     if (!paletteJpg)
       warnings.push(
         "palette.jpg fora da emissão (opt-in fora do núcleo: paletteJpg/--palette-jpg pra gerar)",
@@ -886,7 +893,7 @@ export async function emitAll(
     const paletteSvg = existsSync(join(quarantine, "palette", "palette.svg"))
       ? readFileSync(join(quarantine, "palette", "palette.svg"), "utf8")
       : null;
-    for (const name of paleta.files) {
+    for (const name of paletteResult.files) {
       const full = join(quarantine, "palette", name);
       if (!existsSync(full)) continue;
       written.push({
@@ -967,7 +974,7 @@ export async function emitAll(
       warnings: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,
-        jpgGenerated: paleta.files.includes("palette.jpg"),
+        jpgGenerated: paletteResult.files.includes("palette.jpg"),
       },
       screenshots: {
         pairs: (opts.screenshots ?? []).map((pair) => ({
@@ -1087,8 +1094,8 @@ export async function emitAll(
 
     // Promoção: destino só recebe o conjunto varrido e aprovado.
     mkdirSync(destination, { recursive: true });
-    for (const conhecido of KNOWN_ARTIFACTS)
-      rmSync(join(destination, conhecido), { recursive: true, force: true });
+    for (const known of KNOWN_ARTIFACTS)
+      rmSync(join(destination, known), { recursive: true, force: true });
     for (const input of readdirSync(quarantine))
       cpSync(join(quarantine, input), join(destination, input), {
         recursive: true,

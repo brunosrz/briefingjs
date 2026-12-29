@@ -275,7 +275,7 @@ fixture com evidência (célula sem prova recente desce de nível):
 ## Provas desta rodada (labs, em cópias fora do repo)
 
 - **Vanilla (`labs/html`)**, via CLI: pasta servida intacta +
-  `export/<nome>/` com `.fig`, prova, paleta, relatório, gabarito,
+  `export/<name>/` só com nomes em inglês: `briefingjs.fig`, `proof.txt`, `palette/`, `report.md`, `reference.json`,
   grafo e manifesto na mesma rodada — 4 telas, 2396 nós, 13
   componentes, 13 tokens, 6 assets. Comparador: geometria, texto,
   estilo, theme e contagens passam; reprova **77 achados de nome
