@@ -150,6 +150,7 @@ export type ComponentKind =
 
 export interface ComponentVariantModel {
   name: string;
+  label?: string;
   model: CaptureNode;
   state?: string;
 }

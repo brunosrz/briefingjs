@@ -41,6 +41,8 @@ export interface SiteString {
 
 export interface SiteVariant {
   name: string;
+  /** Rotulo visivel da aba (casa hotspot por valor, nao indice). */
+  label?: string;
   layers: string[];
   height?: number;
 }
@@ -136,6 +138,7 @@ export interface VariableCollection {
 
 export interface PlanVariant {
   name: string;
+  label?: string;
   layers: string[];
   height?: number;
 }

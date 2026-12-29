@@ -2271,7 +2271,25 @@ function mergePlanMechanics(
         (node) => node.type === "FRAME" || node.type === "TEXT",
       );
       buttons.forEach((button, buttonIndex) => {
-        const to = bar.variants[buttonIndex];
+        // Casa pelo rotulo visivel da aba: variante so existe pro
+        // valor observado, indice deslocaria o alvo no subconjunto.
+        const buttonLabel = subtreeOf(button).find(
+          (node) =>
+            node.type === "TEXT" &&
+            typeof (node.textData as NodeRecord | undefined)?.characters ===
+              "string",
+        )?.textData as NodeRecord | undefined;
+        const labelText =
+          typeof buttonLabel?.characters === "string"
+            ? buttonLabel.characters.trim()
+            : "";
+        const to =
+          bar.variants.find(
+            (variant) => variant.label && variant.label.trim() === labelText,
+          ) ??
+          (bar.variants.some((variant) => variant.label)
+            ? undefined
+            : bar.variants[buttonIndex]);
         if (!to || to.name === from.name) return;
         const interaction = plan.interactions.find(
           (entry): entry is Extract<Interaction, { type: "change-variant" }> =>

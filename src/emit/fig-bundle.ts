@@ -7408,7 +7408,15 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   let pageIndex = 0;
   let componentY = 0;
   let widestSymbol = 0;
-  for (const component of bundle.components) {
+  // Menor-primeiro tambem na emissao: simbolo aninhado (arquivos
+  // dentro do painel) precisa existir antes do pai compor a
+  // instancia dele; pai primeiro nascia com copia plain dentro.
+  const subtreeNodes = (node: CaptureNode): number =>
+    1 + node.children.reduce((sum, child) => sum + subtreeNodes(child), 0);
+  const orderedComponents = [...bundle.components].sort(
+    (a, b) => subtreeNodes(a.model) - subtreeNodes(b.model),
+  );
+  for (const component of orderedComponents) {
     // Símbolo nasce dos paints do modelo, capturado numa tela de um
     // tema só: emitir assumindo o padrão casava título claro com
     // token escuro e invertia os dois modes. Tema do modelo manda;
@@ -7773,9 +7781,13 @@ export function singlePageMessage(
       ? { ...component, model: darkModel, modelTheme: "dark" as const }
       : component;
   });
+  const stateIdByNode = new Map<CaptureNode, string>();
   for (const draft of stateDrafts) {
     const id = `state-${draft.stateAxis}-${draft.componentKind}`;
-    for (const node of draft.nodes) node.component = id;
+    for (const node of draft.nodes) {
+      node.component = id;
+      stateIdByNode.set(node, id);
+    }
     components.push({
       id,
       name: draft.name,
@@ -7786,7 +7798,7 @@ export function singlePageMessage(
       variantModels: draft.variantModels,
       variants: draft.variantModels.map((variant) => variant.name),
       evidence: ["state-diff"],
-      modelTheme: "dark",
+      modelTheme: draft.modelTheme ?? "dark",
       model: draft.model,
     });
     if (draft.componentKind === "tab-panels") {
@@ -7798,6 +7810,21 @@ export function singlePageMessage(
       );
     }
   }
+  // Componente aninhado dentro da variante de outro (arquivos
+  // dentro do painel): o clone da variante perdeu a marcacao;
+  // caminha fonte e clone em paralelo copiando o id do menor.
+  const propagateNested = (source: CaptureNode, model: CaptureNode): void => {
+    const nestedId = stateIdByNode.get(source);
+    if (nestedId && model.component === undefined) model.component = nestedId;
+    source.children.forEach((child, index) => {
+      const modelChild = model.children[index];
+      if (modelChild) propagateNested(child, modelChild);
+    });
+  };
+  for (const draft of stateDrafts)
+    for (const variant of draft.variantModels)
+      if (variant.source) propagateNested(variant.source, variant.model);
+
   // Painel oculto e variante, nao elemento da pagina: sai das
   // arvores dos frames (heading e barra ficam, painel visivel
   // vira instancia). Sem isso o frame carregava todos os paineis

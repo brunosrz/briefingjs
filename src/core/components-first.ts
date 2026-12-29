@@ -95,6 +95,7 @@ function planComponents(site: SiteInput): PlanComponent[] {
         : [],
     variants: component.variants.map((variant) => ({
       name: variant.name,
+      ...(variant.label ? { label: variant.label } : {}),
       layers: [...variant.layers],
       ...(variant.height !== undefined ? { height: variant.height } : {}),
     })),
@@ -695,6 +696,7 @@ function bundleComponents(
         axis: draft.stateAxis,
         variants: draft.variantModels.map((variant) => ({
           name: variant.name,
+          ...(variant.label ? { label: variant.label } : {}),
           layers: modelLayers(variant.model),
           ...(variant.model.rect ? { height: variant.model.rect.height } : {}),
         })),

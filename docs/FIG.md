@@ -972,3 +972,15 @@ Instância do eixo nasce visível e na ordem do fluxo da seção
 CSS não vira Smart Animate nessa troca e segue limitação nomeada
 no manifesto, sem duração inventada. Clique barra+painel juntos
 segue prova no Figma real desta emissão.
+
+Estado aninhado (Bruno, 2026-12-29): tablist dentro de painel
+(editor com arquivos) tem variantes próprias. Sem `tabpanel`, o
+conteúdo troca no mesmo nó: a região é o irmão da barra cujo
+conteúdo difere entre seleções capturadas (diff genérico, barra
+visível), heading/toolbar estáticos fora. Barra e região viram
+sets separados no eixo aninhado, instanciados dentro da variante
+do painel externo (símbolo menor emitido antes do pai compor), com
+coleção de modes própria e hotspot casando pelo rótulo da aba.
+Variante só nasce do valor selecionado observado em tela — aba sem
+estado capturado declarado não ganha variante inventada; os labs
+declaram cada arquivo em `capture.states`.

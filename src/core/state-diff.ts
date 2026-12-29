@@ -17,7 +17,15 @@ export interface StateComponentDraft {
   nameProvenance: string;
   componentKind: "tab-bar" | "tab-panels";
   stateAxis: string;
-  variantModels: { name: string; model: CaptureNode; state?: string }[];
+  variantModels: {
+    name: string;
+    label?: string;
+    model: CaptureNode;
+    /** No capturado de onde o clone nasceu (marcar aninhado). */
+    source?: CaptureNode;
+    state?: string;
+  }[];
+  modelTheme?: "dark" | "light";
   model: CaptureNode;
   occurrences: number;
   /** Nos capturados que pertencem a este componente (todas as telas). */
@@ -168,10 +176,116 @@ function panelsFor(
             findAll(other, (inner) => inner === node).length > 0,
         ),
     );
-    if (shallow.length >= 1) return shallow;
+    // Painel de aba: um visivel por vez. Grupo com varios
+    // visiveis e coincidencia de data-* em outro widget (nos do
+    // grafo com valor igual ao da aba aninhada), nao painel.
+    if (
+      shallow.length >= 1 &&
+      shallow.filter((node) => node.hidden !== true).length <= 1
+    )
+      return shallow;
     if (ancestor.tag === "section" || ancestor.tag === "main") break;
   }
   return [];
+}
+
+/** Assinatura de conteudo: texto/atributo/estrutura, sem geometria. */
+function contentSignature(node: CaptureNode): string {
+  return JSON.stringify({
+    tag: node.tag,
+    id: node.id,
+    classes: node.classes,
+    attributes: node.attributes,
+    text: node.text,
+    hidden: node.hidden,
+    children: node.children.map(contentSignature),
+  });
+}
+
+interface ContentRegion {
+  /** Niveis acima da barra ate o pai da regiao (1 = pai direto). */
+  ancestorLevels: number;
+  childIndex: number;
+}
+
+function regionNode(bar: Found, region: ContentRegion): CaptureNode | null {
+  const parent = bar.ancestors[bar.ancestors.length - region.ancestorLevels];
+  return parent?.children[region.childIndex] ?? null;
+}
+
+/**
+ * Tablist sem tabpanel (conteudo troca no mesmo no, ex.: editor
+ * com arquivos): a regiao e o irmao da barra (ou de um ancestral
+ * dela) cujo conteudo difere entre selecoes, com a barra visivel.
+ * Heading/toolbar estaticos nao diferem e ficam fora; mais de um
+ * irmao diferindo no mesmo nivel e diff contaminado, sem regiao.
+ */
+function contentRegionFor(
+  entries: { bar: Found; value: string | null }[],
+): ContentRegion | null {
+  const selected = entries.filter(
+    (entry): entry is { bar: Found; value: string } =>
+      entry.value !== null &&
+      entry.bar.node.hidden !== true &&
+      entry.bar.ancestors.every((ancestor) => ancestor.hidden !== true),
+  );
+  if (new Set(selected.map((entry) => entry.value)).size < 2) return null;
+  const maxLevels = Math.min(
+    ...selected.map((entry) => entry.bar.ancestors.length),
+  );
+  for (let levels = 1; levels <= maxLevels; levels++) {
+    const parents = selected.map(
+      (entry) =>
+        entry.bar.ancestors[entry.bar.ancestors.length - levels] as CaptureNode,
+    );
+    if (
+      parents.some(
+        (parent) =>
+          parent.tag === "section" ||
+          parent.tag === "main" ||
+          parent.tag === "body",
+      )
+    )
+      break;
+    const childCount = Math.min(
+      ...parents.map((parent) => parent.children.length),
+    );
+    const differing: number[] = [];
+    for (let index = 0; index < childCount; index++) {
+      const nodes = parents.map(
+        (parent) => parent.children[index] as CaptureNode,
+      );
+      // O filho no caminho da barra nao e regiao (contem a barra).
+      if (
+        nodes.some(
+          (node, entryIndex) =>
+            node ===
+              (selected[entryIndex] as (typeof selected)[number]).bar.node ||
+            findAll(
+              node,
+              (inner) =>
+                inner ===
+                (selected[entryIndex] as (typeof selected)[number]).bar.node,
+            ).length > 0,
+        )
+      )
+        continue;
+      if (nodes.some((node) => roleOf(node) === "tablist")) continue;
+      const signatures = new Map<string, string>();
+      selected.forEach((entry, entryIndex) => {
+        if (!signatures.has(entry.value))
+          signatures.set(
+            entry.value,
+            contentSignature(nodes[entryIndex] as CaptureNode),
+          );
+      });
+      if (new Set(signatures.values()).size > 1) differing.push(index);
+    }
+    if (differing.length === 1)
+      return { ancestorLevels: levels, childIndex: differing[0] as number };
+    if (differing.length > 1) return null;
+  }
+  return null;
 }
 
 function breakpointOf(screen: Screen): string {
@@ -227,8 +341,11 @@ function screenGroups(screens: Screen[]): ScreenGroup[] {
 export function detectStateComponents(
   screens: Screen[],
 ): StateComponentDraft[] {
-  const drafts: StateComponentDraft[] = [];
-  const seenAxes = new Set<string>();
+  // Eixo por identidade (label + valores das abas): grupos
+  // diferentes (tema/breakpoint) podem revelar eixos diferentes
+  // (aninhado so visivel num estado/tema); fica o par com mais
+  // variantes observadas, modelo do grupo representativo.
+  const draftsByAxis = new Map<string, StateComponentDraft[]>();
 
   for (const group of screenGroups(screens)) {
     const groupScreens = [group.base, ...group.states];
@@ -241,8 +358,7 @@ export function detectStateComponents(
         baseBar.node.attributes?.["aria-label"]?.trim() ||
         baseBar.node.id ||
         `Tabs${barIndex + 1}`;
-      const axis = slug(label) || `tabs-${barIndex + 1}`;
-      if (seenAxes.has(axis)) return;
+      const axisBase = slug(label) || `tabs-${barIndex + 1}`;
 
       // Barra correspondente em cada tela do grupo: mesmo
       // aria-label/id, ou mesma posicao entre tablists.
@@ -282,48 +398,93 @@ export function detectStateComponents(
         .filter((entry) => entry !== null);
       if (perScreen.length < 2) return;
 
-      const values: string[] = [];
+      const allValues: string[] = [];
+      const labelByValue = new Map<string, string>();
       for (const entry of perScreen) {
         const allPanelValues = new Set(
           perScreen.flatMap((item) => [...item.panelValues]),
         );
         for (const tab of entry.tabs) {
           const value = tabValue(tab, allPanelValues);
-          if (value && !values.includes(value)) values.push(value);
+          if (value && !allValues.includes(value)) {
+            allValues.push(value);
+            labelByValue.set(value, textOf(tab));
+          }
         }
       }
       const selectedValues = new Set(
         perScreen.map((entry) => entry.value).filter((value) => value),
       );
-      // Sem diff de selecao entre estados: nenhum eixo.
-      if (values.length < 2 || selectedValues.size < 2) return;
+      // Sem diff de selecao entre estados: nenhum eixo. Variante
+      // so do valor selecionado observado em tela: aba nunca
+      // capturada nao ganha variante inventada.
+      const values = allValues.filter((value) => selectedValues.has(value));
+      if (values.length < 2) return;
       // Radix monta so o painel ativo: um por tela, valores
-      // distintos entre estados provam o eixo.
+      // distintos entre estados provam o eixo. Sem painel
+      // semantico, regiao de conteudo por diff (no reutilizado).
       const distinctPanels = new Set(
         perScreen.flatMap((entry) => [...entry.panelValues]),
       );
-      if (distinctPanels.size < 2) return;
-
-      seenAxes.add(axis);
+      const region =
+        distinctPanels.size < 2 ? contentRegionFor(perScreen) : null;
+      if (distinctPanels.size < 2 && !region) return;
+      // Identidade do eixo e estrutural, nao o label: aria-label
+      // traduzido (Arquivos/Files) e o mesmo widget, nao dois.
+      const barPath = [...baseBar.ancestors, baseBar.node]
+        .map(
+          (node) =>
+            `${node.tag}${node.id ? `#${node.id}` : ""}.${node.classes.join(".")}`,
+        )
+        .join(">");
+      const axisKey = `${group.base.route}|${barPath}|${allValues.join(",")}`;
+      const axisTaken = [...draftsByAxis.entries()].some(
+        ([key, pair]) => key !== axisKey && pair[0]?.stateAxis === axisBase,
+      );
+      const axis = axisTaken ? `${axisBase}-${barIndex + 1}` : axisBase;
       const baseName = pascal(label) || "Tabs";
       const barVariants = values.map((value) => {
         const entry =
-          perScreen.find((item) => item.value === value) ?? perScreen[0];
+          perScreen.find(
+            (item) =>
+              item.value === value &&
+              item.bar.ancestors.every((ancestor) => ancestor.hidden !== true),
+          ) ?? perScreen.find((item) => item.value === value);
         return {
           name: value,
+          ...(labelByValue.get(value)
+            ? { label: labelByValue.get(value) as string }
+            : {}),
           model: clone((entry as NonNullable<typeof entry>).bar.node),
+          source: (entry as NonNullable<typeof entry>).bar.node,
           ...(entry?.screen.state ? { state: entry.screen.state } : {}),
         };
       });
       const panelVariants = values.map((value) => {
         let model: CaptureNode | null = null;
+        let source: CaptureNode | undefined;
         let state: string | undefined;
+        if (region) {
+          const entry = perScreen.find(
+            (item) =>
+              item.value === value &&
+              item.bar.ancestors.every((ancestor) => ancestor.hidden !== true),
+          );
+          const node = entry ? regionNode(entry.bar, region) : null;
+          if (node) {
+            model = clone(node);
+            model.hidden = false;
+            source = node;
+            state = entry?.screen.state;
+          }
+        }
         for (const entry of perScreen) {
           const panel = entry.panels.find(
             (candidate) => panelValue(candidate) === value,
           );
           if (panel && panel.hidden !== true) {
             model = clone(panel);
+            source = panel;
             state = entry.screen.state;
             break;
           }
@@ -336,6 +497,7 @@ export function detectStateComponents(
             if (panel) {
               model = clone(panel);
               model.hidden = false;
+              source = panel;
               state = entry.screen.state;
               break;
             }
@@ -343,7 +505,11 @@ export function detectStateComponents(
         }
         return {
           name: value,
+          ...(labelByValue.get(value)
+            ? { label: labelByValue.get(value) as string }
+            : {}),
           model: model as CaptureNode,
+          ...(source ? { source } : {}),
           ...(state ? { state } : {}),
         };
       });
@@ -362,10 +528,15 @@ export function detectStateComponents(
         if (!bar) continue;
         barNodes.push(bar.node);
         const tabs = tabsOf(bar.node);
-        panelNodes.push(...panelsFor(screen, bar, tabs));
+        if (region) {
+          const node = regionNode(bar, region);
+          if (node) panelNodes.push(node);
+        } else {
+          panelNodes.push(...panelsFor(screen, bar, tabs));
+        }
       }
 
-      drafts.push(
+      const pair: StateComponentDraft[] = [
         {
           name: `${baseName}Tabs`,
           nameProvenance: `role=tablist "${label}" com diff de selecao entre estados`,
@@ -375,6 +546,7 @@ export function detectStateComponents(
           model: (barVariants[0] as (typeof barVariants)[number]).model,
           occurrences: barNodes.length,
           nodes: barNodes,
+          modelTheme: group.dark ? "dark" : "light",
         },
         {
           name: `${baseName}Panels`,
@@ -385,14 +557,15 @@ export function detectStateComponents(
           model: (panelVariants[0] as (typeof panelVariants)[number]).model,
           occurrences: panelNodes.length,
           nodes: panelNodes,
+          modelTheme: group.dark ? "dark" : "light",
         },
-      );
+      ];
+      const existing = draftsByAxis.get(axisKey);
+      if (!existing || values.length > (existing[0]?.variantModels.length ?? 0))
+        draftsByAxis.set(axisKey, pair);
     });
-    // Um grupo representativo basta pros eixos; outros breakpoints
-    // projetam por identidade nos nos marcados.
-    if (drafts.length > 0) break;
   }
-  return drafts;
+  return [...draftsByAxis.values()].flat();
 }
 
 export type { ComponentModel };

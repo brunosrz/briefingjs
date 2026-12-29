@@ -194,3 +194,161 @@ describe("issue 55 bloco 2: contagem por tela", () => {
     expect(components.length).toBeLessThanOrEqual(3);
   });
 });
+
+describe("estado aninhado: tablist sem tabpanel, conteudo troca no mesmo no", () => {
+  const screen = (active, state, language = "en", filesLabel = "Files") => {
+    const fileTab = (value) =>
+      node("button", {
+        attributes: {
+          role: "tab",
+          "aria-selected": String(active === value),
+          "data-file": value,
+        },
+        text: `${value}.txt`,
+        rect: rect(value === "alpha" ? 0 : 90, 120, 90, 28),
+        children: [node("span", { text: `${value}.txt` })],
+      });
+    const outerPanel = (value) =>
+      node("div", {
+        attributes: { role: "tabpanel", "data-value": value },
+        hidden: value !== "editor",
+        rect: rect(0, 80, 400, 240),
+        children:
+          value === "editor"
+            ? [
+                node("div", {
+                  text: "window title",
+                  rect: rect(0, 80, 400, 32),
+                }),
+                node("div", {
+                  attributes: { role: "tablist", "aria-label": filesLabel },
+                  rect: rect(0, 120, 270, 28),
+                  children: [
+                    fileTab("alpha"),
+                    fileTab("beta"),
+                    fileTab("gamma"),
+                  ],
+                }),
+                node("div", {
+                  classes: ["content-region"],
+                  rect: rect(0, 156, 400, 160),
+                  children: [
+                    node("pre", { text: `code ${active}` }),
+                    node("p", { text: `output ${active}` }),
+                  ],
+                }),
+              ]
+            : [node("p", { text: "other panel" })],
+      });
+    return {
+      route: "/",
+      title: "generic",
+      size: { name: "wide", width: 800, height: 600 },
+      themeName: "dark",
+      language,
+      ...(state ? { state } : {}),
+      root: node("body", {
+        children: [
+          node("main", {
+            children: [
+              node("section", {
+                children: [
+                  node("h2", { text: "Outer heading" }),
+                  node("div", {
+                    attributes: { role: "tablist", "aria-label": "Outer" },
+                    rect: rect(0, 40, 160, 32),
+                    children: ["editor", "other"].map((value) =>
+                      node("button", {
+                        attributes: {
+                          role: "tab",
+                          "aria-selected": String(value === "editor"),
+                          "data-value": value,
+                        },
+                        text: value,
+                        rect: rect(value === "editor" ? 0 : 80, 40, 80, 32),
+                        children: [node("span", { text: value })],
+                      }),
+                    ),
+                  }),
+                  outerPanel("editor"),
+                  outerPanel("other"),
+                  // Coincidencia de data-* em outro widget visivel:
+                  // varios visiveis nao sao painel da aba aninhada.
+                  node("div", {
+                    attributes: { "data-value": "alpha" },
+                    text: "graph node alpha",
+                  }),
+                  node("div", {
+                    attributes: { "data-value": "beta" },
+                    text: "graph node beta",
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    };
+  };
+
+  test("gera barra e conteudo aninhados com todas as variantes capturadas", () => {
+    const components = detectComponents([
+      screen("alpha"),
+      screen("beta", "file-beta"),
+      screen("gamma", "file-gamma"),
+      // Estado externo: painel editor oculto, selecao interna
+      // continua alpha; nao pode apagar o eixo aninhado.
+      (() => {
+        const s = screen("alpha", "outer-other");
+        const section = s.root.children[0].children[0];
+        section.children[1].children[0].attributes["aria-selected"] = "false";
+        section.children[1].children[1].attributes["aria-selected"] = "true";
+        section.children[2].hidden = true;
+        section.children[3].hidden = false;
+        return s;
+      })(),
+      // Mesmo widget em outro idioma: label traduzido nao
+      // duplica o eixo.
+      screen("alpha", undefined, "pt-BR", "Arquivos"),
+      screen("beta", "file-beta", "pt-BR", "Arquivos"),
+      screen("gamma", "file-gamma", "pt-BR", "Arquivos"),
+    ]);
+    const nested = components.filter((c) => c.stateAxis === "files");
+    expect(nested.map((c) => c.componentKind).sort()).toEqual([
+      "tab-bar",
+      "tab-panels",
+    ]);
+    for (const component of nested) {
+      expect(component.variantModels.map((v) => v.name)).toEqual([
+        "alpha",
+        "beta",
+        "gamma",
+      ]);
+    }
+    const panels = nested.find((c) => c.componentKind === "tab-panels");
+    expect(JSON.stringify(panels.variantModels[1].model)).toContain(
+      "code beta",
+    );
+    expect(JSON.stringify(panels.variantModels[1].model)).not.toContain(
+      "window title",
+    );
+    expect(JSON.stringify(panels.variantModels[1].model)).not.toContain(
+      "Outer heading",
+    );
+  });
+
+  test("valor de aba sem estado capturado nao inventa variante", () => {
+    const components = detectComponents([
+      screen("alpha"),
+      screen("beta", "file-beta"),
+    ]);
+    const nested = components.filter((c) => c.stateAxis === "files");
+    expect(nested).toHaveLength(2);
+    for (const component of nested) {
+      expect(component.variantModels.map((v) => v.name)).toEqual([
+        "alpha",
+        "beta",
+      ]);
+    }
+  });
+});

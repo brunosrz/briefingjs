@@ -293,8 +293,8 @@
       {
         "name": "arquivo-vectora",
         "breakpoints": ["wide"],
-        "themes": ["light"],
-        "locales": ["pt-BR"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
         "actions": [
           {
             "type": "click",
@@ -302,7 +302,55 @@
           },
           {
             "type": "wait",
-            "ms": 300
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "arquivo-imagens",
+        "breakpoints": ["wide"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-arquivo=\"imagens\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "arquivo-healthcheck",
+        "breakpoints": ["wide"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-arquivo=\"healthcheck\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
+          }
+        ]
+      },
+      {
+        "name": "arquivo-ability",
+        "breakpoints": ["wide"],
+        "themes": ["dark"],
+        "locales": ["pt-BR", "en"],
+        "actions": [
+          {
+            "type": "click",
+            "selector": "[data-arquivo=\"ability\"]"
+          },
+          {
+            "type": "wait",
+            "ms": 600
           }
         ]
       }

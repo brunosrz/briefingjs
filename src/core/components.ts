@@ -1037,7 +1037,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       variantModels: draft.variantModels,
       variants: draft.variantModels.map((variant) => variant.name),
       evidence: ["state-diff"],
-      modelTheme: "dark",
+      modelTheme: draft.modelTheme ?? "dark",
       model: draft.model,
     });
   }
