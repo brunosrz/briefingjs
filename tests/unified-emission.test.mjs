@@ -1456,6 +1456,112 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     );
   });
 
+  test("ContactDialog fechado no modelo nasce com conteudo visivel no simbolo", async () => {
+    // Print do Bruno 2026-12-29: ContactDialog 360x299 vazio no
+    // canvas. O modelo vem da tela base (dialog fechado) e a
+    // captura propaga hidden pros filhos; o simbolo e a definicao
+    // do componente, entao o conteudo tem que desenhar nele. Filho
+    // com display:none proprio segue oculto, e menu oculto dentro
+    // de componente visivel tambem (override da instancia manda).
+    const bundle = bundleFixture();
+    const text = "rgb(250, 250, 250)";
+    bundle.components = [
+      {
+        id: "component-dialog",
+        name: "ContactDialog",
+        occurrences: 12,
+        modelTheme: "dark",
+        model: node("dialog", {
+          id: "dialog-contato",
+          hidden: true,
+          rect: rect(0, 0, 0, 0),
+          styles: { display: "none", color: text },
+          children: [
+            node("h2", {
+              id: "dialog-titulo",
+              text: "Vamos conversar",
+              hidden: true,
+              rect: rect(0, 0, 0, 0),
+              styles: { display: "block", color: text },
+            }),
+            node("p", {
+              text: "Aberto a conversas",
+              hidden: true,
+              rect: rect(0, 0, 0, 0),
+              styles: { display: "block", color: text },
+            }),
+            node("span", {
+              text: "segredo display none",
+              hidden: true,
+              rect: rect(0, 0, 0, 0),
+              styles: { display: "none", color: text },
+            }),
+          ],
+        }),
+      },
+      {
+        id: "component-header",
+        name: "Header",
+        occurrences: 12,
+        modelTheme: "dark",
+        model: node("header", {
+          classes: ["topo"],
+          rect: rect(0, 0, 800, 64),
+          styles: { display: "flex", color: text },
+          children: [
+            node("nav", {
+              classes: ["menu-fechado"],
+              hidden: true,
+              rect: rect(0, 0, 0, 0),
+              styles: { display: "none", color: text },
+              children: [
+                node("a", {
+                  text: "item menu fechado",
+                  hidden: true,
+                  rect: rect(0, 0, 0, 0),
+                  styles: { display: "block", color: text },
+                }),
+              ],
+            }),
+          ],
+        }),
+      },
+    ];
+    const nodes = await unifiedFig(bundle);
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const subtree = (root) => {
+      const out = [];
+      const walk = (entry) => {
+        out.push(entry);
+        for (const child of nodes.filter(
+          (n) => n.parentIndex && key(n.parentIndex.guid) === key(entry.guid),
+        ))
+          walk(child);
+      };
+      walk(root);
+      return out;
+    };
+    const dialog = nodes.find(
+      (n) => n.type === "SYMBOL" && n.name === "ContactDialog",
+    );
+    expect(dialog).toBeDefined();
+    expect(dialog.visible).toBe(true);
+    const dialogTexts = subtree(dialog).filter((n) => n.textData?.characters);
+    const byText = new Map(
+      dialogTexts.map((n) => [n.textData.characters, n.visible]),
+    );
+    expect(byText.get("Vamos conversar")).toBe(true);
+    expect(byText.get("Aberto a conversas")).toBe(true);
+    expect(byText.get("segredo display none")).toBe(false);
+    const header = nodes.find(
+      (n) => n.type === "SYMBOL" && n.name === "Header",
+    );
+    const menuText = subtree(header).find(
+      (n) => n.textData?.characters === "item menu fechado",
+    );
+    expect(menuText.visible).toBe(false);
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");

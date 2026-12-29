@@ -6299,6 +6299,64 @@ function revealModelGeometry(node: CaptureNode): CaptureNode {
   return clone;
 }
 
+// Visibilidade dentro do símbolo: a da captura com a raiz
+// forçada visível, porque o símbolo é a definição do componente.
+// Modelo oculto como um todo (dialog fechado na tela base) tinha
+// hidden propagado pros filhos pela captura, e restaurar o
+// original esvaziava o ContactDialog no canvas (360×299 sem
+// conteúdo, print do Bruno 2026-12-29). Abaixo da raiz, só nasce
+// oculto quem tem motivo próprio (display:none, visibility,
+// clone declarado, dialog/template fechado, input hidden, fora
+// do documento) ou descende de quem tem — menu fechado dentro de
+// componente visível segue oculto e a instância liga via override.
+function ownHiddenReason(
+  node: CaptureNode,
+  parent: CaptureNode | null,
+): boolean {
+  if (
+    parent?.tag === "details" &&
+    parent.attributes?.open === undefined &&
+    node.tag !== "summary"
+  )
+    return true;
+  if (node.styles.display === "none") return true;
+  if (
+    node.styles.visibility === "hidden" ||
+    node.styles.visibility === "collapse"
+  )
+    return true;
+  if (node.attributes?.["data-briefingjs-clone"] !== undefined) return true;
+  if (node.tag === "template") return true;
+  if (node.tag === "dialog" && node.attributes?.open === undefined) return true;
+  if (node.tag === "input" && node.attributes?.type === "hidden") return true;
+  if (
+    node.rect &&
+    node.rect.width > 0 &&
+    node.rect.height > 0 &&
+    (node.rect.x + node.rect.width <= 0 || node.rect.y + node.rect.height <= 0)
+  )
+    return true;
+  return false;
+}
+
+function symbolHiddenPaths(
+  node: CaptureNode,
+  path: string,
+  ancestorHidden: boolean,
+  out: Map<string, boolean>,
+): void {
+  out.set(path, ancestorHidden);
+  if (collectTextRuns(node)) return;
+  effectiveChildren(node).forEach((child, index) => {
+    symbolHiddenPaths(
+      child,
+      `${path}/${child.tag}.${child.classes[0] ?? ""}[${index}]`,
+      ancestorHidden || ownHiddenReason(child, node),
+      out,
+    );
+  });
+}
+
 // Só variável de projeto vira variável do .fig: biblioteca separada
 // na captura (bibliotecaVars) e namespace de biblioteca ficam fora.
 function themeVariableNames(bundle: CaptureBundle): string[] {
@@ -6557,13 +6615,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     const modelTexts = new Map<string, string>();
     const modelImages = new Map<string, CaptureNode>();
     const modelHidden = new Map<string, boolean>();
-    structuralPaths(
-      component.model,
-      modelPath,
-      modelTexts,
-      modelImages,
-      modelHidden,
-    );
+    structuralPaths(component.model, modelPath, modelTexts, modelImages);
+    symbolHiddenPaths(component.model, modelPath, false, modelHidden);
     ctx.textPathQueue = [...modelTexts.keys()];
     ctx.imagePathQueue = [...modelImages.keys()];
     ctx.viewport = { width: 1366, height: 768 };
@@ -6585,9 +6638,11 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       modelBox,
       true,
     );
-    // Geometria revelada, visibilidade original: filho oculto no
-    // modelo volta a nascer oculto no símbolo, com caixa real pra
-    // instância que o liga via override.
+    // Geometria revelada, visibilidade do símbolo (raiz forçada
+    // visível, motivo próprio abaixo dela): filho oculto por
+    // motivo próprio volta a nascer oculto, com caixa real pra
+    // instância que o liga via override; filho só herdando o
+    // oculto da raiz (dialog fechado) desenha na definição.
     const emittedByGuid = new Map(
       ctx.nodes
         .slice(nodesBefore)
