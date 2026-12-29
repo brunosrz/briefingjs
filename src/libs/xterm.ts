@@ -61,7 +61,7 @@ export const xtermHandler: LibHandler<XtermState> = {
     if (cursorLine !== undefined) {
       const column = Math.min(state.cursorColumn, cursorLine.length);
       visibleLines[state.cursorRow] =
-        cursorLine.slice(0, column) + "█" + cursorLine.slice(column + 1);
+        `${cursorLine.slice(0, column)}█${cursorLine.slice(column + 1)}`;
     }
     const screen: CaptureNode = {
       tag: "pre",

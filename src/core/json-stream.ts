@@ -84,12 +84,12 @@ const OMIT = Symbol("omit");
 function resolveValue(
   value: JsonStreamValue,
   key: string,
-  ancestors: Set<object>,
+  ancestors: Set<JsonContainer>,
 ): JsonStreamValue | typeof OMIT {
   if (value === undefined) return OMIT;
   const toJson = toJsonOf(value);
   if (toJson === null) return value;
-  const source = value as object;
+  const source: JsonContainer = value as JsonContainer;
   if (ancestors.has(source))
     throw new TypeError("Converting circular structure to JSON");
   ancestors.add(source);
@@ -110,7 +110,7 @@ function writeValue(
   rawValue: JsonStreamValue,
   key: string,
   depth: number,
-  ancestors: Set<object>,
+  ancestors: Set<JsonContainer>,
 ): boolean {
   // false = omitido: o pai decide (objeto omite, array escreve null).
   // A resolução vem antes de qualquer byte do campo, então toJSON
@@ -125,7 +125,7 @@ function writeResolved(
   value: JsonStreamValue,
   rawValue: JsonStreamValue,
   depth: number,
-  ancestors: Set<object>,
+  ancestors: Set<JsonContainer>,
 ): boolean {
   if (value === null || typeof value === "boolean") {
     writer.write(String(value));
