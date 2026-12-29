@@ -123,6 +123,44 @@ describe("capture properties equivalence", () => {
     expect(volta["animation-play-state"]).toBe("paused");
   });
 
+  test("inset com calc() não parte no meio da função", () => {
+    // O full-bleed do hero é `inset: 0 calc(50% - 50vw)`
+    // (labs/html/css/geral.css, ::before/::after); partir por
+    // espaço cru gerava right "calc(50%", bottom "-" e left
+    // "50vw)" na cascata sem navegador, enquanto o computed do
+    // navegador guarda os longhands inteiros.
+    const rules = parseCss(`
+      .hero::before { content: ""; position: absolute; inset: 0 calc(50% - 50vw); }
+      .cheio { inset: 10px; }
+      .tres { inset: 1px min(2px, 3vw) 4px; }
+    `);
+    const hero = computeStyles(
+      { tag: "div", classes: ["hero"], attributes: {} },
+      rules,
+      {},
+      {},
+      {},
+      {},
+      "before",
+    );
+    expect(hero.top).toBe("0");
+    expect(hero.right).toBe("calc(50% - 50vw)");
+    expect(hero.bottom).toBe("0");
+    expect(hero.left).toBe("calc(50% - 50vw)");
+    const stylesOf = (className) =>
+      computeStyles(
+        { tag: "div", classes: [className], attributes: {} },
+        rules,
+        {},
+        {},
+        {},
+      );
+    expect(stylesOf("cheio").left).toBe("10px");
+    expect(stylesOf("tres").right).toBe("min(2px, 3vw)");
+    expect(stylesOf("tres").left).toBe("min(2px, 3vw)");
+    expect(stylesOf("tres").bottom).toBe("4px");
+  });
+
   test("extratores não mantêm lista extra divergente", () => {
     const browser = readFileSync("src/capture/browser.ts", "utf8");
     const nitro = readFileSync("src/builders/nitro.ts", "utf8");

@@ -1121,7 +1121,12 @@ function expandShorthand(property: string, value: string): [string, string][] {
     ];
   }
   if (property === "inset") {
-    const [top, right = top, bottom = top, left = right] = value.split(/\s+/);
+    // inset: 0 calc(50% - 50vw) — partir por espaço cru truncava
+    // o calc( no meio e o full-bleed do hero perdia right/left.
+    const [top, right = top, bottom = top, left = right] = splitTopLevel(
+      value,
+      " ",
+    ).filter(Boolean);
     return [
       ["top", top ?? "auto"],
       ["right", right ?? "auto"],
