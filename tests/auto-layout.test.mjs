@@ -184,7 +184,7 @@ describe("auto layout provado pela geometria", () => {
     expect(frame.stackSpacing).toBe(0);
   });
 
-  test("container que o conteudo preenche exato nasce hug nos dois eixos", async () => {
+  test("container block: altura hug, largura fill (nao hug por coincidencia)", async () => {
     const nodes = await nodesOf([
       node("section", {
         classes: ["stack"],
@@ -208,8 +208,10 @@ describe("auto layout provado pela geometria", () => {
     expect(stack.stackMode).toBe("VERTICAL");
     // Altura = padding + filhos + gap exatos: hug reproduz o tamanho.
     expect(stack.stackPrimarySizing).toBe("RESIZE_TO_FIT");
-    // Largura = padding + filho mais largo exatos: hug tambem.
-    expect(stack.stackCounterSizing).toBe("RESIZE_TO_FIT");
+    // Largura de block e fill: coincidencia geometrica nao vira
+    // hug (issue #55 bloco 5), senao redimensionar o pai/EN
+    // encolheria a secao pro conteudo.
+    expect(stack.stackCounterSizing).toBe("FIXED");
   });
 
   test("wrap abraça a altura das linhas mas a largura que quebra segue fixa", async () => {

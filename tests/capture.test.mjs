@@ -17,7 +17,8 @@ describe("captura pro modelo novo", () => {
   test("estados do Playground capturados como variantes do componente", () => {
     const capturePlan = requireApi(mod, "capturePlan", "capture");
     const plan = capturePlan(siteFixture());
-    expect(plan.componentStates.Playground).toContain("terminal");
+    expect(plan.componentStates.PlaygroundTabs).toContain("terminal");
+    expect(plan.componentStates.PlaygroundPanels).toContain("terminal");
     expect(plan.captures.every((c) => !c.state)).toBe(true);
   });
 
