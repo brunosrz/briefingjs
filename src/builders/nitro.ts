@@ -4672,16 +4672,10 @@ export async function buildFigmaArtifacts(
       failOnSecret: true,
       screenshots: [...screenshots, ...externos],
       screenshotArtifacts,
-      extraArtifacts: [
-        {
-          path: "bundle-graph.json",
-          content: `${JSON.stringify(graph, null, 2)}\n`,
-        },
-        {
-          path: "bundle.json",
-          content: `${JSON.stringify(bundle, null, 2)}\n`,
-        },
-      ],
+      // bundle.json em streaming pelo emitAll (json, sem string
+      // gigante retida); bundle-graph.json o próprio emitAll
+      // escreve — duplicar aqui segurava outra cópia de 100+ MB.
+      extraArtifacts: [{ path: "bundle.json", json: bundle }],
       limitations,
       manifestExtra: {
         site: site.name,
