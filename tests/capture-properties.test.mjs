@@ -76,6 +76,53 @@ describe("capture properties equivalence", () => {
     expect(styles["word-break"]).toBe("break-all");
   });
 
+  test("shorthand transition/animation expande pros longhands capturados", () => {
+    // Os labs declaram movimento só no shorthand (transition: em
+    // 24 regras, animation: no cursor piscando); sem expandir, a
+    // cascata sem navegador descartava tudo — o shorthand não está
+    // em CSS_PROPERTIES — e o relatório de movimento saía vazio,
+    // enquanto o caminho com navegador guarda os longhands.
+    const rules = parseCss(`
+      .btn { transition: transform 180ms ease, border-color 180ms ease 40ms, background 180ms cubic-bezier(0.2, 0, 0, 1); }
+      .cursor { animation: piscar 1.15s steps(2, start) infinite; }
+      .parado { transition: none; animation: none; }
+      .volta { animation: surgir 0.6s ease-out 0.1s 2 alternate both paused; }
+    `);
+    const stylesOf = (className) =>
+      computeStyles(
+        { tag: "div", classes: [className], attributes: {} },
+        rules,
+        {},
+        {},
+        {},
+      );
+    const btn = stylesOf("btn");
+    expect(btn["transition-property"]).toBe(
+      "transform, border-color, background",
+    );
+    expect(btn["transition-duration"]).toBe("180ms, 180ms, 180ms");
+    expect(btn["transition-delay"]).toBe("0s, 40ms, 0s");
+    expect(btn["transition-timing-function"]).toBe(
+      "ease, ease, cubic-bezier(0.2, 0, 0, 1)",
+    );
+    const cursor = stylesOf("cursor");
+    expect(cursor["animation-name"]).toBe("piscar");
+    expect(cursor["animation-duration"]).toBe("1.15s");
+    expect(cursor["animation-timing-function"]).toBe("steps(2, start)");
+    expect(cursor["animation-iteration-count"]).toBe("infinite");
+    const parado = stylesOf("parado");
+    expect(parado["transition-property"]).toBe("none");
+    expect(parado["transition-duration"]).toBe("0s");
+    expect(parado["animation-name"]).toBe("none");
+    const volta = stylesOf("volta");
+    expect(volta["animation-name"]).toBe("surgir");
+    expect(volta["animation-delay"]).toBe("0.1s");
+    expect(volta["animation-iteration-count"]).toBe("2");
+    expect(volta["animation-direction"]).toBe("alternate");
+    expect(volta["animation-fill-mode"]).toBe("both");
+    expect(volta["animation-play-state"]).toBe("paused");
+  });
+
   test("extratores não mantêm lista extra divergente", () => {
     const browser = readFileSync("src/capture/browser.ts", "utf8");
     const nitro = readFileSync("src/builders/nitro.ts", "utf8");

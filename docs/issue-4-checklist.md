@@ -72,7 +72,11 @@ emit|compare`) — `src/`; contratos em `src/core/contracts.ts`.
 - [~] "Paleta catalogada, não ligada" — paints literais × ligados
   são contados no manifesto e viram limitação no comparador
   (`inspectFigPaints`); na base `7530b9e`, `boundToVariable: 0`.
-- [ ] Animações/transições capturadas — não provado.
+- [~] Animações/transições capturadas — longhands no computed e,
+  desde o PR empilhado sobre o #46, shorthand `transition:`/
+  `animation:` expandido na cascata sem navegador (equivalência
+  provada em `tests/capture-properties.test.mjs` e no CSS real dos
+  labs); movimento no `.fig`/Figma real segue sem prova.
 - [ ] Traduções (PT/EN) capturadas — `themes`/`locales` na config
       são aceitos e declareds, captura multi-tema/idioma não roda.
 - [ ] Monaco/xterm/PDF renderizados no export — sem prova nesta
