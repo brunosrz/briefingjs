@@ -2065,11 +2065,153 @@ function mergePlanMechanics(
     );
   }
 
-  // Hotspot na barra: clique troca barra E painel do mesmo eixo
-  // (duas actions SWAP_STATE). TEXT filho direto do simbolo,
-  // ABSOLUTE fora do fluxo, constraints herdadas do rotulo:
-  // alvo provado no Figma real; quadro transparente nao recebe
-  // clique e reaction aninhada nao trocou.
+  // Estado unico do eixo (issue #55): barra e painel sao sets
+  // separados e Change to (SWAP_STATE) so vale entre variantes
+  // do MESMO set, resolvendo pra instancia que contem o
+  // hotspot — duas actions no clique trocavam a barra e o
+  // painel ficava (Figma real 2026-12-29). Sincronia generica
+  // de componentes separados e variavel string do eixo:
+  // propriedade de variante das instancias dos dois sets
+  // ligada nela (VARIANT_PROPERTIES + RESOLVE_VARIANT, formato
+  // do kit nativo conferido no figcraft) e hotspot escrevendo
+  // nela com SET_VARIABLE. Uma fonte de estado, sem nome de
+  // site: qualquer par de componentes de estado no mesmo eixo.
+  const stateVariableByAxis = new Map<string, Guid>();
+  const axisGroups = new Map<string, typeof stateComponents>();
+  for (const component of stateComponents) {
+    if (!component.axis) continue;
+    const group = axisGroups.get(component.axis) ?? [];
+    group.push(component);
+    axisGroups.set(component.axis, group);
+  }
+  const sharedAxes = [...axisGroups.entries()].filter(
+    ([, group]) => group.length > 1,
+  );
+  if (sharedAxes.length > 0 && internal) {
+    const stateSetGuid = alloc();
+    const stateModeGuid = guid(2, nextModeLocal++);
+    nodes.push({
+      guid: stateSetGuid,
+      phase: "CREATED",
+      parentIndex: {
+        guid: internal.guid as Guid,
+        position: position(30000),
+      },
+      type: "VARIABLE_SET",
+      name: "state",
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      isCollectionExtendable: true,
+      sortPosition: position(2),
+      variableSetModes: [
+        { id: stateModeGuid, name: "default", sortPosition: position(0) },
+      ],
+    });
+    sharedAxes.forEach(([axis, group], axisIndex) => {
+      const initial = group[0]?.variants[0]?.name ?? "";
+      const variableGuid = alloc();
+      stateVariableByAxis.set(axis, variableGuid);
+      nodes.push({
+        guid: variableGuid,
+        phase: "CREATED",
+        parentIndex: {
+          guid: internal.guid as Guid,
+          position: position(30001 + axisIndex),
+        },
+        type: "VARIABLE",
+        name: `state/${axis}`,
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
+        sortPosition: position(axisIndex),
+        variableSetID: { guid: stateSetGuid },
+        variableResolvedType: "STRING",
+        variableDataValues: {
+          entries: [
+            {
+              modeID: stateModeGuid,
+              variableData: {
+                value: { textValue: initial },
+                dataType: "STRING",
+                resolvedDataType: "STRING",
+              },
+            },
+          ],
+        },
+      });
+      // Instancia dos sets do eixo na pagina: variante ligada
+      // na variavel e visivel — instancia oculta ou fora da
+      // ordem do fluxo e o defeito visto no pc (2026-12-29).
+      const symbolGuids = new Set(
+        group.flatMap((component) =>
+          component.variants.flatMap((variant) => {
+            const symbol = variantSymbolOf.get(
+              `${component.name}:${variant.name}`,
+            );
+            return symbol ? [guidKeyOf(symbol.guid as Guid)] : [];
+          }),
+        ),
+      );
+      for (const node of nodes) {
+        if (node.type !== "INSTANCE") continue;
+        const symbolID = (node.symbolData as NodeRecord | undefined)
+          ?.symbolID as Guid | undefined;
+        if (!symbolID || !symbolGuids.has(guidKeyOf(symbolID))) continue;
+        node.visible = true;
+        const entry = {
+          variableField: "VARIANT_PROPERTIES",
+          variableData: {
+            value: {
+              expressionValue: {
+                expressionFunction: "RESOLVE_VARIANT",
+                expressionArguments: [
+                  {
+                    value: {
+                      mapValue: {
+                        values: [
+                          {
+                            key: "tab",
+                            value: {
+                              value: { alias: { guid: variableGuid } },
+                              dataType: "ALIAS",
+                              resolvedDataType: "STRING",
+                            },
+                          },
+                        ],
+                      },
+                    },
+                    dataType: "MAP",
+                    resolvedDataType: "MAP",
+                  },
+                ],
+              },
+            },
+            dataType: "EXPRESSION",
+            resolvedDataType: "STRING",
+          },
+        };
+        const existing = node.variableConsumptionMap as
+          | { entries: NodeRecord[] }
+          | undefined;
+        node.variableConsumptionMap = {
+          entries: [
+            ...(existing?.entries ?? []).filter(
+              (candidate) => candidate.variableField !== "VARIANT_PROPERTIES",
+            ),
+            entry,
+          ],
+        };
+      }
+    });
+  }
+
+  // Hotspot na barra: clique escreve o estado unico do eixo
+  // (SET_VARIABLE) e barra+painel trocam juntos pela variavel.
+  // TEXT filho direto do simbolo, ABSOLUTE fora do fluxo,
+  // constraints herdadas do rotulo: alvo provado no Figma
+  // real; quadro transparente nao recebe clique e reaction
+  // aninhada nao trocou.
   const absoluteWithin = (
     node: NodeRecord,
     root: NodeRecord,
@@ -2140,29 +2282,45 @@ function mergePlanMechanics(
         delete hotspot.stackChildPrimaryGrow;
         delete hotspot.stackChildAlignSelf;
         hotspot.stackPositioning = "ABSOLUTE";
-        const swap = (target: NodeRecord | undefined): NodeRecord | null =>
-          target
-            ? {
-                connectionType: "INTERNAL_NODE",
-                navigationType: "SWAP_STATE",
-                transitionNodeID: target.guid as Guid,
-                ...(interaction.durationMs !== undefined
-                  ? {
-                      transitionType: "SMART_ANIMATE",
-                      transitionDuration: interaction.durationMs / 1000,
-                      easingType: easingTypeOf(interaction.easing),
-                      easingFunction: easingFunctionOf(interaction.easing),
-                    }
-                  : {}),
-              }
-            : null;
-        const actions = [
-          swap(variantSymbolOf.get(`${bar.name}:${to.name}`)),
-          panels
-            ? swap(variantSymbolOf.get(`${panels.name}:${to.name}`))
-            : null,
-        ].filter((action) => action !== null);
-        if (actions.length === 0) return;
+        // Com painel no mesmo eixo, estado unico por variavel:
+        // uma action SET_VARIABLE troca os dois sets ligados.
+        // Sem par, SWAP_STATE no proprio set com Smart Animate
+        // do timing do CSS, como provado no experimento nativo.
+        const stateVariable = bar.axis
+          ? stateVariableByAxis.get(bar.axis)
+          : undefined;
+        const actions: NodeRecord[] =
+          panels && stateVariable
+            ? [
+                {
+                  connectionType: "SET_VARIABLE",
+                  targetVariable: { id: { guid: stateVariable } },
+                  targetVariableData: {
+                    value: { textValue: to.name },
+                    dataType: "STRING",
+                    resolvedDataType: "STRING",
+                  },
+                },
+              ]
+            : [
+                {
+                  connectionType: "INTERNAL_NODE",
+                  navigationType: "SWAP_STATE",
+                  transitionNodeID: variantSymbolOf.get(
+                    `${bar.name}:${to.name}`,
+                  )?.guid as Guid,
+                  ...(interaction.durationMs !== undefined
+                    ? {
+                        transitionType: "SMART_ANIMATE",
+                        transitionDuration: interaction.durationMs / 1000,
+                        easingType: easingTypeOf(interaction.easing),
+                        easingFunction: easingFunctionOf(interaction.easing),
+                      }
+                    : {}),
+                },
+              ];
+        if (!actions[0]?.targetVariable && !actions[0]?.transitionNodeID)
+          return;
         nodes.push({
           ...hotspot,
           guid: alloc(),
@@ -2201,7 +2359,7 @@ function mergePlanMechanics(
   }
   if (tabTimings.size > 0)
     limitations.push(
-      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, troca barra+painel do mesmo eixo ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; sincronia das duas actions e clique na instancia seguem prova no Figma real desta emissao`,
+      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, estado unico do eixo em variavel string com SET_VARIABLE ligando barra+painel (Change to so vale no mesmo set); timing do CSS ${tabTimings.has("plain sem timing provado") ? "sem timing provado" : [...tabTimings].join(", ")} nao vira Smart Animate na troca por variavel, limitacao nomeada; clique barra+painel juntos segue prova no Figma real desta emissao`,
     );
   if (stateComponents.length > 0)
     limitations.push(

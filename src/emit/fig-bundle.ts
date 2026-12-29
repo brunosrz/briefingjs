@@ -163,11 +163,19 @@ export const FIG_SCHEMA: KiwiSchema = {
     enumDefinition("EmojiImageSet", "APPLE=0 NOTO=1"),
     enumDefinition(
       "VariableResolvedDataType",
-      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4 MAP=5",
     ),
     enumDefinition(
       "VariableDataType",
-      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4 EXPRESSION=5 MAP=6",
+    ),
+    // Expressao de variavel (mesma fonte kiwi): RESOLVE_VARIANT
+    // liga a propriedade de variante da instancia numa variavel
+    // string — e o estado unico que sincroniza barra e painel
+    // separados, porque Change to so vale dentro do mesmo set.
+    enumDefinition(
+      "ExpressionFunction",
+      "ADDITION=0 SUBTRACTION=1 RESOLVE_VARIANT=2 MULTIPLY=3 DIVIDE=4 EQUALS=5 NOT_EQUAL=6 LESS_THAN=7 LESS_THAN_OR_EQUAL=8 GREATER_THAN=9 GREATER_THAN_OR_EQUAL=10 AND=11 OR=12 NOT=13 VAR_MODE_LOOKUP=16 NEGATE=17",
     ),
     enumDefinition(
       "VariableScope",
@@ -277,8 +285,18 @@ export const FIG_SCHEMA: KiwiSchema = {
     messageDefinition("VariableSetID", "guid:GUID=1 assetRef:AssetRef=2"),
     messageDefinition(
       "VariableAnyValue",
-      "boolValue:bool=1 textValue:string=2 floatValue:float=3 alias:VariableID=4 colorValue:Color=5",
+      "boolValue:bool=1 textValue:string=2 floatValue:float=3 alias:VariableID=4 colorValue:Color=5 expressionValue:Expression=6 mapValue:VariableMap=7",
     ),
+    messageDefinition(
+      "Expression",
+      "expressionFunction:ExpressionFunction=1 expressionArguments:VariableData[]=2",
+    ),
+    messageDefinition(
+      "VariableMapValue",
+      "key:string=1 value:VariableData=2 guidKey:GUID=3",
+    ),
+    messageDefinition("VariableMap", "values:VariableMapValue[]=1"),
+    messageDefinition("PrototypeVariableTarget", "id:VariableID=1"),
     messageDefinition(
       "VariableData",
       "value:VariableAnyValue=1 dataType:VariableDataType=2 resolvedDataType:VariableResolvedDataType=3",
@@ -350,7 +368,7 @@ export const FIG_SCHEMA: KiwiSchema = {
     ),
     messageDefinition(
       "PrototypeAction",
-      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariableData:VariableData=20 conditions:VariableData[]=23 conditionalActions:ConditionalActions[]=24 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
+      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariable:PrototypeVariableTarget=19 targetVariableData:VariableData=20 conditions:VariableData[]=23 conditionalActions:ConditionalActions[]=24 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
     ),
     messageDefinition(
       "PrototypeInteraction",

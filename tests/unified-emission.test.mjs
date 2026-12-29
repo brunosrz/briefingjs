@@ -511,12 +511,114 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     }
   });
 
-  test("aba troca variante com Smart Animate 180ms do CSS", async () => {
-    // Experimento ampliado nativo 2026-12-28: botao interno
-    // direto no simbolo troca nos dois sentidos com Smart
-    // Animate. Nossa reaction morava aninhada (tabs>button>texto)
-    // e nao trocou no head plain 8f59b38. Hotspot direto no
-    // simbolo, como o BOTAO nativo, com timing do CSS.
+  test("estado unico: clique na barra troca barra e painel pela mesma variavel", async () => {
+    // Figma real 2026-12-29: duas actions SWAP_STATE no mesmo
+    // clique — a barra trocava e o painel nao. Change to so
+    // vale entre variantes do MESMO component set e resolve
+    // pra instancia que contem o hotspot; a segunda action,
+    // mirando simbolo de outro set, e ignorada. Barra e
+    // painel separados sincronizam por estado unico: variavel
+    // string do eixo, propriedade de variante das duas
+    // instancias ligada nela (VARIANT_PROPERTIES/
+    // RESOLVE_VARIANT) e hotspot com uma action SET_VARIABLE.
+    const nodes = await unifiedFig();
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const hotspots = nodes.filter((n) => n.name.startsWith("tab-hotspot-"));
+    expect(hotspots.length).toBe(TABS.length * (TABS.length - 1));
+    const targets = new Set();
+    for (const hotspot of hotspots) {
+      const actions = hotspot.prototypeInteractions.flatMap(
+        (interaction) => interaction.actions,
+      );
+      // Uma action so, e nenhuma SWAP_STATE pra outro set.
+      expect(actions).toHaveLength(1);
+      expect(actions[0].connectionType).toBe("SET_VARIABLE");
+      expect(actions[0].navigationType).toBeUndefined();
+      targets.add(key(actions[0].targetVariable.id.guid));
+      expect(actions[0].targetVariableData.value.textValue).toBe(
+        hotspot.name.slice("tab-hotspot-".length),
+      );
+    }
+    // Estado unico: todos os hotspots escrevem na mesma
+    // variavel string, inicial na variante inicial.
+    expect(targets.size).toBe(1);
+    const stateVariable = byGuid.get([...targets][0]);
+    expect(stateVariable.type).toBe("VARIABLE");
+    expect(stateVariable.variableResolvedType).toBe("STRING");
+    expect(
+      stateVariable.variableDataValues.entries[0].variableData.value.textValue,
+    ).toBe(TABS[0]);
+    // Instancias de barra e painel na pagina: visiveis, na
+    // ordem do fluxo (barra antes do painel no pc) e com a
+    // propriedade de variante ligada na mesma variavel.
+    const sets = nodes.filter((n) => n.isStateGroup);
+    const symbolSet = new Map();
+    for (const set of sets)
+      for (const symbol of nodes.filter(
+        (n) =>
+          n.type === "SYMBOL" &&
+          n.parentIndex?.guid.localID === set.guid.localID,
+      ))
+        symbolSet.set(key(symbol.guid), set.name);
+    const instances = nodes.filter(
+      (n) => n.type === "INSTANCE" && symbolSet.has(key(n.symbolData.symbolID)),
+    );
+    expect(instances.length).toBeGreaterThan(0);
+    for (const instance of instances) {
+      expect(instance.visible).not.toBe(false);
+      const entry = (instance.variableConsumptionMap?.entries ?? []).find(
+        (candidate) => candidate.variableField === "VARIANT_PROPERTIES",
+      );
+      expect(entry).toBeDefined();
+      const expr = entry.variableData.value.expressionValue;
+      expect(expr.expressionFunction).toBe("RESOLVE_VARIANT");
+      const item = expr.expressionArguments[0].value.mapValue.values[0];
+      expect(item.key).toBe("tab");
+      expect(key(item.value.value.alias.guid)).toBe(key(stateVariable.guid));
+    }
+    const pc = nodes.find((n) => n.name === "/ pc");
+    const inPc = (node) => {
+      let current = node;
+      while (current) {
+        if (current === pc) return true;
+        current = current.parentIndex
+          ? byGuid.get(key(current.parentIndex.guid))
+          : undefined;
+      }
+      return false;
+    };
+    const pcInstances = instances.filter(inPc);
+    const barPc = pcInstances.find(
+      (n) => symbolSet.get(key(n.symbolData.symbolID)) === "PlaygroundTabs",
+    );
+    const panelPc = pcInstances.find(
+      (n) => symbolSet.get(key(n.symbolData.symbolID)) === "PlaygroundPanels",
+    );
+    expect(barPc).toBeDefined();
+    expect(panelPc).toBeDefined();
+    // Ordem na secao: barra antes do painel, nenhum dos dois
+    // oculto nem atras do outro no fluxo.
+    const flowIndex = (node) => {
+      let current = node;
+      const section = (() => {
+        let entry = panelPc;
+        while (entry && !String(entry.name).includes("section"))
+          entry = byGuid.get(key(entry.parentIndex.guid));
+        return entry;
+      })();
+      while (current.parentIndex?.guid.localID !== section.guid.localID)
+        current = byGuid.get(key(current.parentIndex.guid));
+      return current.parentIndex.position;
+    };
+    expect(flowIndex(barPc) < flowIndex(panelPc)).toBe(true);
+  });
+
+  test("timing do CSS nao vira Smart Animate na troca sincronizada por variavel", async () => {
+    // Barra e painel separados sincronizam por variavel
+    // (estado unico); SET_VARIABLE nao anima no Figma, entao o
+    // timing do CSS (180ms) vira limitacao nomeada, nunca
+    // duracao inventada numa action que nao a carrega.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundleFixture(), undefined, {
       cssSources: [
@@ -529,24 +631,21 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(result.ok).toBe(true);
     expect(
       result.limitations.some(
-        (entry) => entry.includes("Smart Animate") && entry.includes("180ms"),
+        (entry) =>
+          entry.includes("180ms") && entry.includes("nao vira Smart Animate"),
       ),
     ).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
-    const swaps = nodes
+    const actions = nodes
+      .filter((n) => n.name.startsWith("tab-hotspot-"))
       .flatMap((n) => n.prototypeInteractions ?? [])
-      .flatMap((interaction) => interaction.actions)
-      .filter((action) => action.navigationType === "SWAP_STATE");
-    // Grafo completo: cada variante troca pras outras duas,
-    // um hotspot por aba alvo.
-    expect(swaps.length).toBe(2 * TABS.length * (TABS.length - 1));
-    for (const action of swaps) {
-      expect(action.transitionType).toBe("SMART_ANIMATE");
-      expect(action.transitionDuration).toBeCloseTo(0.18);
-      expect(action.easingType).toBe("CUSTOM_CUBIC");
-      expect(action.easingFunction[1]).toBeCloseTo(0.1);
-      expect(action.transitionShouldSmartAnimate).toBeUndefined();
+      .flatMap((interaction) => interaction.actions);
+    expect(actions.length).toBe(TABS.length * (TABS.length - 1));
+    for (const action of actions) {
+      expect(action.connectionType).toBe("SET_VARIABLE");
+      expect(action.transitionType).toBeUndefined();
+      expect(action.transitionDuration).toBeUndefined();
     }
   });
 
@@ -1030,7 +1129,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const swapActions = (n) =>
       (n.prototypeInteractions ?? []).flatMap((interaction) =>
         interaction.actions.filter(
-          (action) => action.navigationType === "SWAP_STATE",
+          (action) => action.connectionType === "SET_VARIABLE",
         ),
       );
     const owners = nodes.filter((n) => swapActions(n).length > 0);
@@ -1057,9 +1156,10 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         ),
       ).toBe(true);
       for (const action of swapActions(owner)) {
-        expect(action.connectionType).toBe("INTERNAL_NODE");
-        expect(action.transitionType).toBe("SMART_ANIMATE");
-        expect(action.transitionDuration).toBeCloseTo(0.18);
+        expect(action.connectionType).toBe("SET_VARIABLE");
+        expect(action.targetVariableData.value.textValue).toBe(
+          owner.name.slice("tab-hotspot-".length),
+        );
       }
     }
   });
@@ -1069,15 +1169,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // nasceu com ZERO hotspots — a existencia da troca estava
     // acoplada ao timing da animacao, e tema/EN trocavam mas a
     // aba nao. Troca de variante e interacao do componente;
-    // timing so decide o Smart Animate. Sem timing provado,
-    // SWAP_STATE plain com limitacao nomeada, nunca aba morta
-    // nem duracao inventada.
+    // timing nao decide a troca. Sem timing provado, estado
+    // unico por variavel com limitacao nomeada, nunca aba
+    // morta nem duracao inventada.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
     const result = generateBundleFig(bundleFixture());
     expect(result.ok).toBe(true);
     expect(
       result.limitations.some((entry) =>
-        entry.includes("Smart Animate nao inventado"),
+        entry.includes("nao vira Smart Animate"),
       ),
     ).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
@@ -1085,7 +1185,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const owners = nodes.filter((n) =>
       (n.prototypeInteractions ?? []).some((interaction) =>
         interaction.actions.some(
-          (action) => action.navigationType === "SWAP_STATE",
+          (action) => action.connectionType === "SET_VARIABLE",
         ),
       ),
     );
@@ -1094,7 +1194,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(owner.name).toStartWith("tab-hotspot-");
       for (const interaction of owner.prototypeInteractions)
         for (const action of interaction.actions) {
-          expect(action.navigationType).toBe("SWAP_STATE");
+          expect(action.connectionType).toBe("SET_VARIABLE");
           expect(action.transitionType).toBeUndefined();
           expect(action.transitionDuration).toBeUndefined();
         }

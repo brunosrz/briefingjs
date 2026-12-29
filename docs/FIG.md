@@ -949,3 +949,21 @@ e a instância da aba dentro, na altura da variante mais alta
 capturados ocultos por ancestral — inclusive a prévia do
 markdown — exceto overlay nativo por tag tipada. Clique
 aba/tema/EN desta emissão segue prova no Figma real.
+
+Estado único barra/painel (issue #55, 2026-12-29): barra de abas e
+painéis são component sets separados no mesmo eixo, e duas actions
+`SWAP_STATE` no mesmo clique não sincronizam — Change to só vale
+entre variantes do mesmo set e resolve pra instância que contém o
+hotspot, então a barra trocava e o painel não (Figma real). A
+sincronia genérica de componentes separados é variável string do
+eixo (coleção `state`, variável `state/<eixo>`): a propriedade de
+variante das instâncias dos dois sets liga nela por
+`variableConsumptionMap` com entrada `VARIANT_PROPERTIES` e
+expressão `RESOLVE_VARIANT` (mapa propriedade → alias, formato do
+kit nativo), e o hotspot do rótulo escreve nela com uma action
+`SET_VARIABLE` (`targetVariable`/`targetVariableData`). Instância
+do eixo nasce visível e na ordem do fluxo da seção (barra antes do
+painel). `SET_VARIABLE` não anima: o timing do CSS não vira Smart
+Animate nessa troca e segue limitação nomeada no manifesto, sem
+duração inventada. Clique barra+painel juntos segue prova no Figma
+real desta emissão.
