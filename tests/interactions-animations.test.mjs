@@ -62,13 +62,28 @@ describe("interacoes e animacoes do codigo", () => {
     },
   );
 
-  test("negativo: animacao sem duracao/easing do codigo reprova, nao inventa", () => {
+  test("sem duracao/easing a troca nasce plain; Smart Animate forjado reprova", () => {
+    // Timing decide a animacao, nao a existencia da troca:
+    // acoplar os dois matou a aba no .fig sem cssSources
+    // (2026-12-29). Plain sem duracao inventada passa; prometer
+    // Smart Animate sem timing segue reprovando.
     const fixture = siteFixture({
       animations: [
         { name: "a", trigger: "click", from: "editor", to: "terminal" },
       ],
     });
-    const verdict = validateGenerationPlan()(planGeneration()(fixture));
+    const plan = planGeneration()(fixture);
+    const changes = plan.interactions.filter(
+      (i) => i.type === "change-variant",
+    );
+    expect(changes.length).toBeGreaterThan(0);
+    for (const change of changes) {
+      expect(change.animation).toBe("none");
+      expect(change.durationMs).toBeUndefined();
+    }
+    expect(validateGenerationPlan()(plan).ok).toBe(true);
+    for (const change of changes) change.animation = "smart-animate";
+    const verdict = validateGenerationPlan()(plan);
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.map((f) => f.gate)).toContain("animation.timing");
   });

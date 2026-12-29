@@ -1152,10 +1152,16 @@ class PlanEmitter {
           navigationType: "SWAP_STATE",
           // Preenchido em resolveTabReactions com o guid real.
           transitionNodeID: guid(0, 0),
-          transitionType: "SMART_ANIMATE",
-          transitionDuration: (interaction.durationMs ?? 300) / 1000,
-          easingType: easingTypeOf(interaction.easing),
-          ...(easingFunction ? { easingFunction } : {}),
+          // Sem timing do codigo, troca plain: duracao nao se
+          // inventa e a aba nao morre por falta de animacao.
+          ...(interaction.durationMs !== undefined
+            ? {
+                transitionType: "SMART_ANIMATE",
+                transitionDuration: interaction.durationMs / 1000,
+                easingType: easingTypeOf(interaction.easing),
+                ...(easingFunction ? { easingFunction } : {}),
+              }
+            : {}),
           __targetVariant: to,
           __component: component.name,
         },
@@ -2440,10 +2446,16 @@ function mergePlanMechanics(
               entry.from === fromName &&
               entry.to === toName,
           );
-          if (!interaction || interaction.durationMs === undefined) return;
-          tabTimings.add(
-            `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
-          );
+          if (!interaction) return;
+          // Timing decide so o Smart Animate; sem timing provado
+          // a troca nasce plain. Acoplar a existencia do hotspot
+          // a duracao matou a aba no .fig gerado sem cssSources
+          // (2026-12-29: tema/EN trocavam, aba nao).
+          if (interaction.durationMs !== undefined)
+            tabTimings.add(
+              `${interaction.durationMs}ms ${interaction.easing ?? "ease"}`,
+            );
+          else tabTimings.add("plain sem timing provado");
           const label = subtreeOf(button).find(
             (node) =>
               node.type === "TEXT" &&
@@ -2461,6 +2473,11 @@ function mergePlanMechanics(
           delete hotspot.componentPropAssignments;
           delete hotspot.derivedSymbolData;
           delete hotspot.symbolData;
+          // Clone do rotulo herda campos de filho de auto layout
+          // do botao; hotspot flutua sobre o rotulo, fora do
+          // fluxo (ignorar layout automatico, Bruno 2026-12-29).
+          delete hotspot.stackChildPrimaryGrow;
+          delete hotspot.stackChildAlignSelf;
           nodes.push({
             ...hotspot,
             guid: alloc(),
@@ -2480,6 +2497,7 @@ function mergePlanMechanics(
             horizontalConstraint: "SCALE",
             verticalConstraint: "SCALE",
             autoRename: true,
+            stackPositioning: "ABSOLUTE",
             transform: {
               m00: labelTransform?.m00 ?? 1,
               m01: labelTransform?.m01 ?? 0,
@@ -2499,10 +2517,14 @@ function mergePlanMechanics(
                     connectionType: "INTERNAL_NODE",
                     navigationType: "SWAP_STATE",
                     transitionNodeID: variantSymbols[buttonIndex]?.guid as Guid,
-                    transitionType: "SMART_ANIMATE",
-                    transitionDuration: interaction.durationMs / 1000,
-                    easingType: easingTypeOf(interaction.easing),
-                    easingFunction: easingFunctionOf(interaction.easing),
+                    ...(interaction.durationMs !== undefined
+                      ? {
+                          transitionType: "SMART_ANIMATE",
+                          transitionDuration: interaction.durationMs / 1000,
+                          easingType: easingTypeOf(interaction.easing),
+                          easingFunction: easingFunctionOf(interaction.easing),
+                        }
+                      : {}),
                   },
                 ],
               },
@@ -2519,7 +2541,7 @@ function mergePlanMechanics(
       );
       if (tabTimings.size > 0)
         limitations.push(
-          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}; clique na instancia segue prova no Figma real`,
+          `Playground: hotspot TEXT do rotulo direto no simbolo (alvo do botao interno nativo; quadro transparente nao recebe clique) fora do fluxo de auto layout, troca de aba ${tabTimings.has("plain sem timing provado") ? "plain sem timing provado" : `com Smart Animate do timing do CSS: ${[...tabTimings].join(", ")}`}; clique na instancia segue prova no Figma real`,
         );
     }
   }
@@ -2670,15 +2692,11 @@ export function generateBundleFig(
   );
   const plan = planGeneration(site);
   const verdict = validateGenerationPlan(plan);
-  // Timing de aba sem prova no bundle e limitacao nomeada, nao
-  // bloqueio da emissao fiel: Smart Animate nao se inventa, mas o
-  // site real tambem nao fica refem dele (Bruno, 2026-12-28).
-  const timingLimitation = limitations.some((entry) =>
-    entry.includes("Smart Animate nao inventado"),
-  );
-  const failures = verdict.failures.filter(
-    (failure) => !(failure.gate === "interaction.missing" && timingLimitation),
-  );
+  // Timing de aba sem prova e limitacao nomeada e troca plain,
+  // nao aba morta nem bloqueio: Smart Animate nao se inventa,
+  // mas a interacao do componente nao fica refem dele
+  // (2026-12-29, .fig sem cssSources nasceu sem hotspot).
+  const failures = verdict.failures;
   if (failures.length > 0) {
     return {
       ok: false,

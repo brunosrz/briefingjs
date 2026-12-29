@@ -151,7 +151,8 @@ function planInteractions(site: SiteInput): Interaction[] {
         trigger: animation.trigger,
         from,
         to,
-        animation: "smart-animate",
+        animation:
+          animation.durationMs !== undefined ? "smart-animate" : "none",
         ...(animation.durationMs !== undefined
           ? { durationMs: animation.durationMs }
           : {}),
@@ -294,13 +295,16 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
 
   for (const interaction of plan.interactions ?? []) {
     if (interaction.type !== "change-variant") continue;
-    if (interaction.durationMs === undefined || !interaction.easing) {
+    if (
+      interaction.animation === "smart-animate" &&
+      (interaction.durationMs === undefined || !interaction.easing)
+    ) {
       fail(
         "animation.timing",
-        `${interaction.name} sem duracao/easing capturados do codigo`,
+        `${interaction.name} promete Smart Animate sem duracao/easing capturados do codigo`,
       );
     }
-    if (layerIdentityBroken) {
+    if (interaction.animation === "smart-animate" && layerIdentityBroken) {
       fail(
         "animation.smart-animate",
         `${interaction.name} promete Smart Animate sem identidade de camada entre variantes`,
@@ -806,9 +810,8 @@ function bundleAnimations(
   }
   if (durationMs === undefined) {
     limitations.push(
-      "troca de aba do Playground sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado, timing precisa vir da analise do CSS do codigo",
+      "troca de aba do Playground sem duracao/easing capturados (reduced-motion zera transition na captura): Smart Animate nao inventado, timing precisa vir da analise do CSS do codigo; a troca nasce plain pra aba nao morrer sem timing",
     );
-    return [];
   }
   return [
     {
@@ -816,9 +819,12 @@ function bundleAnimations(
       trigger: "click",
       from: tabs[0] as string,
       to: tabs[1] as string,
-      durationMs,
+      ...(durationMs !== undefined ? { durationMs } : {}),
       ...(easing ? { easing } : {}),
-      source,
+      source:
+        durationMs !== undefined
+          ? source
+          : "troca de aba capturada sem timing provado",
     },
   ];
 }

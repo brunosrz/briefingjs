@@ -385,10 +385,15 @@ descoberta. Correção na raiz, em três peças:
   geometria, fills, textos, fontes e imagens capturados. Cor de
   tema de biblioteca (Monaco vs/vs-dark) é constante literal
   nomeada, fora da paleta, sem bloquear. Timing de aba vem da
-  transition capturada do botão; captura com reduced-motion zera
-  a duração, então no bundle atual Smart Animate segue limitação
-  nomeada (timing precisa vir da análise do CSS do código), sem
-  bloquear a emissão fiel e sem inventar duração. Tema/idioma
+  transition capturada do botão ou da regra do CSS do código;
+  captura com reduced-motion zera a duração. Timing decide só o
+  Smart Animate: sem timing provado a troca de aba nasce plain
+  (`SWAP_STATE` sem transição, hotspot TEXT direto no símbolo
+  com `stackPositioning=ABSOLUTE` fora do fluxo de auto layout)
+  e Smart Animate segue limitação nomeada, sem inventar duração
+  nem matar a aba — acoplar hotspot a timing gerou `.fig` com
+  zero hotspots quando o bundle foi emitido sem `cssSources`
+  (2026-12-29). Tema/idioma
   clicando e component set de variantes do Playground seguem
   prova separada no Figma real.
 

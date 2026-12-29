@@ -897,6 +897,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(parent.type).toBe("SYMBOL");
       expect(parent.variantPropSpecs?.length).toBe(1);
       expect(owner.name).toStartWith("tab-hotspot-");
+      // Flutua sobre o rotulo: ignorar layout automatico, nunca
+      // filho em fluxo que o auto layout arrasta.
+      expect(owner.stackPositioning).toBe("ABSOLUTE");
       // Mesmo tipo do alvo nativo: TEXT do rotulo da aba alvo,
       // fill visivel com opacidade > 0 (nada de quadro 0%).
       expect(owner.type).toBe("TEXT");
@@ -913,6 +916,43 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         expect(action.transitionType).toBe("SMART_ANIMATE");
         expect(action.transitionDuration).toBeCloseTo(0.18);
       }
+    }
+  });
+
+  test("sem timing do CSS a aba ainda troca: hotspot plain, Smart Animate nao inventado", async () => {
+    // Regressao 2026-12-29: .fig gerado do bundle sem cssSources
+    // nasceu com ZERO hotspots — a existencia da troca estava
+    // acoplada ao timing da animacao, e tema/EN trocavam mas a
+    // aba nao. Troca de variante e interacao do componente;
+    // timing so decide o Smart Animate. Sem timing provado,
+    // SWAP_STATE plain com limitacao nomeada, nunca aba morta
+    // nem duracao inventada.
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundleFixture());
+    expect(result.ok).toBe(true);
+    expect(
+      result.limitations.some((entry) =>
+        entry.includes("Smart Animate nao inventado"),
+      ),
+    ).toBe(true);
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const owners = nodes.filter((n) =>
+      (n.prototypeInteractions ?? []).some((interaction) =>
+        interaction.actions.some(
+          (action) => action.navigationType === "SWAP_STATE",
+        ),
+      ),
+    );
+    expect(owners.length).toBe(TABS.length * (TABS.length - 1));
+    for (const owner of owners) {
+      expect(owner.name).toStartWith("tab-hotspot-");
+      for (const interaction of owner.prototypeInteractions)
+        for (const action of interaction.actions) {
+          expect(action.navigationType).toBe("SWAP_STATE");
+          expect(action.transitionType).toBeUndefined();
+          expect(action.transitionDuration).toBeUndefined();
+        }
     }
   });
 

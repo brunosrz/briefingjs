@@ -151,7 +151,9 @@ export type Interaction =
       trigger: string;
       from: string;
       to: string;
-      animation: "smart-animate";
+      // Troca de variante existe sem timing provado (plain);
+      // Smart Animate so com duracao/easing do codigo.
+      animation: "smart-animate" | "none";
       durationMs?: number;
       easing?: string;
       limitation?: string;
