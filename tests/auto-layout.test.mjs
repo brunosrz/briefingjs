@@ -270,7 +270,7 @@ describe("auto layout provado pela geometria", () => {
     expect(bar.stackCounterSizing).toBe("FIXED");
   });
 
-  test("componente grid com z-index sem sobreposicao e pseudo absoluto atras vira Auto Layout", async () => {
+  test("z-index divergente da ordem de fluxo nao vira Auto Layout e pintura CSS se mantem", async () => {
     const nodes = await nodesOf([
       node("section", {
         classes: ["hero"],
@@ -301,13 +301,14 @@ describe("auto layout provado pela geometria", () => {
       }),
     ]);
     const hero = nodes.find((n) => n.name?.includes("hero"));
-    expect(hero.stackMode).toBe("HORIZONTAL");
-    expect(hero.stackSpacing).toBe(32);
+    // copy z=1 antes de visual z=auto no DOM: camada do auto
+    // layout inverteria a pintura CSS — frame livre.
+    expect(hero.stackMode).toBeUndefined();
     const glow = nodes.find((n) => n.name?.includes("glow"));
-    expect(glow.stackPositioning).toBe("ABSOLUTE");
-    // Pseudo z-1 pinta atras do fluxo: posicao de camada menor.
     const copy = nodes.find((n) => n.name?.includes("copy"));
-    expect(glow.parentIndex.position < copy.parentIndex.position).toBe(true);
+    const visual = nodes.find((n) => n.name?.includes("visual"));
+    expect(glow.parentIndex.position < visual.parentIndex.position).toBe(true);
+    expect(visual.parentIndex.position < copy.parentIndex.position).toBe(true);
   });
 
   test("geometria que auto layout nao reproduz nao liga stackMode", async () => {
@@ -612,5 +613,42 @@ describe("auto layout provado pela geometria", () => {
     expect(secao.stackMode).toBe("VERTICAL");
     expect(secao.stackVerticalPadding).toBe(40);
     expect(secao.stackSpacing).toBe(20);
+  });
+});
+
+describe("wrapper margin em wrap", () => {
+  test("respiro contrario na segunda linha mantem y da linha", async () => {
+    const item = (cls, y, height) =>
+      node("div", {
+        classes: [cls],
+        rect: rect(0, y, 300, height),
+        styles: { display: "block" },
+      });
+    const nodes = await nodesOf([
+      node("form", {
+        classes: ["grade"],
+        rect: rect(0, 0, 300, 220),
+        styles: { display: "grid", gap: "10px" },
+        children: [item("a", 0, 100), item("b", 110, 50), item("c", 172, 40)],
+      }),
+    ]);
+    const c = nodes.find((n) => n.name?.includes(".c"));
+    const byGuid = new Map(
+      nodes.map((n) => [`${n.guid.sessionID}:${n.guid.localID}`, n]),
+    );
+    let y = 0;
+    let current = c;
+    while (current?.transform) {
+      y += current.transform.m12 ?? 0;
+      const parent = current.parentIndex?.guid;
+      current = parent
+        ? byGuid.get(`${parent.sessionID}:${parent.localID}`)
+        : undefined;
+      if (current?.name?.includes("grade")) {
+        y += current.transform?.m12 ?? 0;
+        break;
+      }
+    }
+    expect(y).toBe(172);
   });
 });

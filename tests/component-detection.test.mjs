@@ -517,3 +517,113 @@ describe("constância de cor estado dark × base light", () => {
     );
   });
 });
+
+describe("issue 55: mestre na mediana visivel", () => {
+  const card = (width, extra = {}) =>
+    node("article", {
+      classes: ["produto-card"],
+      rect: { x: 0, y: 0, width, height: 80 },
+      children: [node("h3", { text: "Titulo" }), node("p", { text: "x" })],
+      ...extra,
+    });
+  const page = (themeName, cards, state) => ({
+    route: "/",
+    title: "lab",
+    size: { name: "wide", width: 1366, height: 800 },
+    themeName,
+    language: "pt-BR",
+    ...(state ? { state } : {}),
+    root: node("body", { children: [node("main", { children: cards })] }),
+  });
+  const masterOf = (screens) =>
+    detectComponents(screens).find((c) =>
+      c.model.classes.includes("produto-card"),
+    );
+
+  test("largo nao vence: mestre dark/base na mediana das visiveis", () => {
+    const master = masterOf([
+      page("dark", [card(100), card(200)]),
+      page("dark", [card(900)]),
+      page("light", [card(200)]),
+    ]);
+    expect(master.model.rect.width).toBe(200);
+    expect(master.modelTheme).toBe("dark");
+    expect(master.model.hidden).not.toBe(true);
+  });
+
+  test("oculto na base, visivel no estado: mestre do estado na mediana", () => {
+    const hidden = card(0, { hidden: true });
+    hidden.rect = { x: 0, y: 0, width: 0, height: 0 };
+    const master = masterOf([
+      page("dark", [hidden, card(0, { hidden: true })]),
+      page("dark", [card(300), card(500)], "aberto"),
+      page("dark", [card(900)], "aberto"),
+    ]);
+    expect(master.model.rect.width).toBe(500);
+    expect(master.model.hidden).not.toBe(true);
+    expect(master.modelTheme).toBe("dark");
+  });
+});
+
+describe("issue 55: teto anti-fragmentacao entre stacks", () => {
+  const page = (themeName, children, state) => ({
+    route: "/",
+    title: "lab",
+    size: { name: "wide", width: 1366, height: 800 },
+    themeName,
+    language: "pt-BR",
+    ...(state ? { state } : {}),
+    root: node("body", { children: [node("main", { children })] }),
+  });
+
+  test("svg icone repetido nao vira componente", () => {
+    const icon = () =>
+      node("svg", {
+        classes: ["lucide", "lucide-arrow-right"],
+        rect: { x: 0, y: 0, width: 16, height: 16 },
+        children: [node("path"), node("path")],
+      });
+    const components = detectComponents([
+      page("dark", [icon(), icon(), icon()]),
+      page("light", [icon(), icon(), icon()]),
+    ]);
+    expect(components.some((c) => c.model.tag === "svg")).toBe(false);
+  });
+
+  test("fragmento singleton dentro de pai com assinatura variavel nao explode", () => {
+    const section = (extra) =>
+      node("section", {
+        classes: ["contato"],
+        rect: { x: 0, y: 0, width: 800, height: 400 },
+        children: [
+          node("div", {
+            classes: ["contato-info"],
+            rect: { x: 0, y: 0, width: 400, height: 200 },
+            children: [
+              node("h2", { text: "Contato" }),
+              node("p", { text: "x" }),
+            ],
+          }),
+          ...(extra
+            ? [
+                node("div", {
+                  classes: ["extra"],
+                  children: [
+                    node("span", { text: "y" }),
+                    node("span", { text: "z" }),
+                  ],
+                }),
+              ]
+            : []),
+        ],
+      });
+    const components = detectComponents([
+      page("dark", [section(false)]),
+      page("dark", [section(true)], "aberto"),
+      page("light", [section(false)]),
+    ]);
+    expect(
+      components.some((c) => c.model.classes.includes("contato-info")),
+    ).toBe(false);
+  });
+});

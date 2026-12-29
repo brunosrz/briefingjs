@@ -4561,6 +4561,9 @@ interface ChildLayout {
   extraPrimary?: number;
   /** Offset contrario pequeno (respiro de rotulo): wrapper margin. */
   extraCounter?: number;
+  /** Linha do wrap: inicio/tamanho no eixo contrario. */
+  lineCounterStart?: number;
+  lineCounterSize?: number;
 }
 
 function applyFlexChild(
@@ -4643,23 +4646,13 @@ function autoLayoutPlan(
   }
   const visible = flow.filter((child) => !child.node.hidden);
   if (!visible.length) return null;
-  // Z-index em filho de fluxo (hero-copy z-1 sobre o glow) nao
-  // impede Auto Layout quando os filhos em fluxo nao se
-  // sobrepoem: a ordem de camada do fluxo e a do DOM e o
-  // absoluto z negativo pinta atras (emitNode). Sobreposto com
-  // z divergente, a pintura mudaria — sem plano.
-  if (visible.some((child) => paintOrderKey(child.node) !== 0)) {
-    for (let i = 0; i < visible.length; i++)
-      for (let j = i + 1; j < visible.length; j++) {
-        const a = visible[i] as PlacedChild;
-        const b = visible[j] as PlacedChild;
-        const overlap =
-          a.x < b.x + b.box.width &&
-          b.x < a.x + a.box.width &&
-          a.y < b.y + b.box.height &&
-          b.y < a.y + a.box.height;
-        if (overlap) return null;
-      }
+  // Ordem de pintura CSS diferente da ordem de fluxo: no Figma
+  // a camada do auto layout e a ordem dos filhos, entao o plano
+  // inverteria a pintura (z-index divergente -> frame livre).
+  for (let i = 1; i < visible.length; i++) {
+    const prev = visible[i - 1] as PlacedChild;
+    const curr = visible[i] as PlacedChild;
+    if (paintOrderKey(curr.node) < paintOrderKey(prev.node)) return null;
   }
 
   const borderWidth = (side: Side): number =>
@@ -4989,6 +4982,10 @@ function autoLayoutPlan(
                 const alignSelf = new Map<PlacedChild, string>();
                 const extraPrimary = new Map<PlacedChild, number>();
                 const extraCounter = new Map<PlacedChild, number>();
+                const lineOf = new Map<
+                  PlacedChild,
+                  { start: number; size: number }
+                >();
                 const freePrimaries: number[] = [];
                 let matches = true;
                 for (
@@ -5041,6 +5038,7 @@ function autoLayoutPlan(
                   if (justify === "SPACE_AROUND") cursor += extra / 2;
                   if (justify === "SPACE_EVENLY") cursor += extra;
                   for (const [childIndex, child] of line.entries()) {
+                    lineOf.set(child, { start: counterCursor, size: lineSize });
                     const margin = lineExtras[childIndex] ?? 0;
                     if (margin > AUTO_LAYOUT_TOLERANCE)
                       extraPrimary.set(child, margin);
@@ -5135,12 +5133,20 @@ function autoLayoutPlan(
                   const own = alignSelf.get(child);
                   const margin = extraPrimary.get(child);
                   const counterMargin = extraCounter.get(child);
-                  if (own || margin || counterMargin)
+                  if (own || margin || counterMargin) {
+                    const line = lineOf.get(child);
                     layout.set(child, {
                       ...(own ? { alignSelf: own } : {}),
                       ...(margin ? { extraPrimary: margin } : {}),
                       ...(counterMargin ? { extraCounter: counterMargin } : {}),
+                      ...(line
+                        ? {
+                            lineCounterStart: line.start,
+                            lineCounterSize: line.size,
+                          }
+                        : {}),
                     });
+                  }
                 }
                 if (growAt !== null) {
                   const previous = visible[growAt - 1] as PlacedChild;
@@ -6572,8 +6578,10 @@ function emitNode(
         // Wrapper margin transparente em fluxo: padding primario
         // e a margem excedente, filho na posicao exata dentro.
         const row = plan.direction === "row";
+        const lineStart = layout?.lineCounterStart ?? plan.counterStart;
+        const lineSize = layout?.lineCounterSize ?? plan.counterSize;
         const counterOffset =
-          layout?.extraCounter ?? (row ? child.y : child.x) - plan.counterStart;
+          layout?.extraCounter ?? (row ? child.y : child.x) - lineStart;
         const wrapper = commonFields(
           ctx,
           ownGuid,
@@ -6581,11 +6589,11 @@ function emitNode(
           "FRAME",
           "margin",
           {
-            width: row ? child.box.width + margin : plan.counterSize,
-            height: row ? plan.counterSize : child.box.height + margin,
+            width: row ? child.box.width + margin : lineSize,
+            height: row ? lineSize : child.box.height + margin,
           },
-          row ? child.x - margin : plan.counterStart,
-          row ? plan.counterStart : child.y - margin,
+          row ? child.x - margin : lineStart,
+          row ? lineStart : child.y - margin,
           !child.node.hidden,
         );
         Object.assign(wrapper, {
@@ -7187,6 +7195,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         ...component,
         id: `${component.id}:${variant.name}`,
         name: `${component.name}/${variant.name}`,
+        instanceName: component.name,
         model: applyLibHandlers(variant.model),
       }));
     }),
@@ -7460,7 +7469,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       const symbolInfo = {
         guid: symbol.guid as FigGuidParts,
         size,
-        name: component.name,
+        name: component.instanceName ?? component.name,
         texts: ctx.collectingTexts ?? [],
         images: ctx.collectingImages ?? [],
         nodes: ctx.collectingNodes ?? [],

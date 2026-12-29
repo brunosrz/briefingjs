@@ -970,7 +970,10 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       subtreeSize(node, sizes) >= 3 &&
       node.tag !== "body" &&
       node.tag !== "html" &&
-      node.tag !== "main"
+      node.tag !== "main" &&
+      // Svg e glifo/asset folha, nao componente de UI: icone de
+      // biblioteca repetido inflava instancias entre stacks.
+      node.tag !== "svg"
     ) {
       const key = signature(node, signatures);
       const group = groups.get(key) ?? [];
@@ -1090,10 +1093,15 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     // Teto anti-fragmentacao: fragmento que so existe dentro de um
     // mesmo pai repetido, sem evidencia independente, e parte do
     // pai — nao vira componente por div.
+    // Pai pela identidade (tag+classe/id), nao assinatura
+    // inteira: estado/tema muda a assinatura do pai entre telas
+    // e o fragmento escapava do teto numa stack so.
     const parentSignatures = new Set(
       group.map(({ ancestors }) => {
         const parent = ancestors[ancestors.length - 1];
-        return parent ? signature(parent, signatures) : "";
+        return parent
+          ? (identityOf(parent) ?? signature(parent, signatures))
+          : "";
       }),
     );
     const nestedOnly =
@@ -1109,7 +1117,8 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
             .filter(
               (other) =>
                 other !== group &&
-                signature(other[0]?.node as CaptureNode, signatures) ===
+                (identityOf(other[0]?.node as CaptureNode) ??
+                  signature(other[0]?.node as CaptureNode, signatures)) ===
                   [...parentSignatures][0],
             )
             .map(perScreenMax),
@@ -1142,17 +1151,39 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       walk(node);
     }
 
-    const byWidth = [...group].sort(
-      (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
+    // Mestre na mediana das larguras visiveis (issue #55): o
+    // extremo largo estica a instancia e o oculto 0x0 da base
+    // nasce casca. Alvo global, pool em camadas (dark/base
+    // primeiro pra ancorar o mode), ocorrencia real mais
+    // proxima do alvo — rect/filhos/texto da mesma ocorrencia.
+    const visible = group.filter(
+      (occurrence) =>
+        occurrence.node.hidden !== true &&
+        (occurrence.node.rect?.width ?? 0) > 0,
     );
-    const baseDarkWide = group
-      .filter(
-        (occurrence) =>
-          occurrence.state === undefined && occurrence.theme === "dark",
-      )
-      .sort((a, b) => (b.node.rect?.width ?? 0) - (a.node.rect?.width ?? 0))[0];
-    const master =
-      baseDarkWide ?? (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
+    const visibleWidths = visible
+      .map((occurrence) => occurrence.node.rect?.width ?? 0)
+      .sort((a, b) => a - b);
+    const targetWidth =
+      visibleWidths[Math.floor(visibleWidths.length / 2)] ?? 0;
+    const pools: Occurrence[][] = [
+      visible.filter((o) => o.state === undefined && o.theme === "dark"),
+      visible.filter((o) => o.theme === "dark"),
+      visible.filter((o) => o.state === undefined),
+      visible,
+    ];
+    const pool = pools.find((entries) => entries.length > 0);
+    const master = pool
+      ? ([...pool].sort(
+          (a, b) =>
+            Math.abs((a.node.rect?.width ?? 0) - targetWidth) -
+              Math.abs((b.node.rect?.width ?? 0) - targetWidth) ||
+            subtreeSize(b.node, sizes) - subtreeSize(a.node, sizes) ||
+            a.screenIndex - b.screenIndex,
+        )[0] as Occurrence)
+      : ([...group].sort(
+          (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
+        )[Math.floor(group.length / 2)] as Occurrence);
     const named = nameComponent(
       master.node,
       group.map(({ node }) => node),

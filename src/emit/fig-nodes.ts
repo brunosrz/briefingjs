@@ -407,6 +407,8 @@ interface ExpectedNode {
   id: string;
   /** Nome expected no .fig (seletor, componente ou frame). */
   figName: string;
+  /** Seletor DOM do no: identidade da expansao inline de componente. */
+  selector: string;
   tag: string | null;
   text: string | null;
   width: number | null;
@@ -1337,6 +1339,7 @@ function expectedFromTree(
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
+    selector: selectorOf(no),
     tag: str(no.tag),
     // Valor de controle nativo não é text: o slider desenha
     // trilho/thumb, não o número como span fantasma.
@@ -1547,6 +1550,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       screens.push({
         id: `frame:${route}@${nomeTamanho}`,
         figName: `${route} · ${nomeTamanho}`,
+        selector: `${route} · ${nomeTamanho}`,
         tag: null,
         text: null,
         width: num(size.width),
@@ -1636,6 +1640,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       screens.push({
         id: e.id as string,
         figName: `${route} · ${bp}`,
+        selector: `${route} · ${bp}`,
         tag: null,
         text: null,
         width: rectOf(e).width,
@@ -1677,6 +1682,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       components.push({
         id,
         figName: name,
+        selector: name,
         tag: model ? str(model.tag) : null,
         text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null, // símbolo nasce na mediana das instâncias
@@ -1744,6 +1750,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       components.push({
         id: e.id as string,
         figName: str(e.name) ?? (e.id as string),
+        selector: str(e.name) ?? (e.id as string),
         tag: model ? str(model.tag) : null,
         text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null,
@@ -1880,6 +1887,16 @@ function score(fig: FigNode, exp: ExpectedNode): number {
   const figId = fig.name.match(/#([\w-]+)/)?.[1];
   const expId = exp.figName.match(/#([\w-]+)/)?.[1];
   if (figId && expId && figId !== expId) return 0;
+  // Componente expandido inline casa pelo seletor (ou nome do
+  // componente); prefixo de tag + largura nao casa irmao errado.
+  if (
+    exp.componentName &&
+    fig.type !== "INSTANCE" &&
+    fig.type !== "SYMBOL" &&
+    fig.name !== exp.selector &&
+    fig.name !== exp.componentName
+  )
+    return 0;
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
   else if (exp.componentName && fig.name === exp.componentName) pontos += 4;
@@ -2081,7 +2098,10 @@ export function buildFigNodeMap(
     // Instância expandida por fidelidade (tamanho capturado difere
     // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
     // componente na geometria daquela tela, não divergência.
-    const expandedInstance = exp.componentName !== null && fig.type === "FRAME";
+    const expandedInstance =
+      exp.componentName !== null &&
+      (fig.type === "FRAME" || fig.type === "TEXT" || fig.type === "VECTOR") &&
+      (fig.name === exp.selector || fig.name === exp.componentName);
     // Frame da pagina unica ("/ mobile") casa com a tela
     // dark/pt-BR do breakpoint: nome e o modelo novo, nao
     // divergencia. Classe de tema de lib (vs x vs-dark) e mode,
@@ -2114,6 +2134,7 @@ export function buildFigNodeMap(
       fig.type !== "INSTANCE" &&
       fig.type !== "SYMBOL" &&
       fig.type !== "FRAME" &&
+      !expandedInstance &&
       !exp.id.includes("#model")
     )
       divergencia(
@@ -2499,7 +2520,16 @@ export function buildFigNodeMap(
     }
     // Fundo da tela mora no fill do frame (Bruno, 2026-12-29):
     // retangulo screen-background separado nao casa e reprova.
-    const restantes = figFilhos.filter((child) => {
+    const expandMargin = (children: FigNode[]): FigNode[] =>
+      children.flatMap((child) => {
+        if (child.type === "FRAME" && child.name === "margin") {
+          map[child.guid] = exp.id;
+          casados.add(child.guid);
+          return expandMargin(childrenOf.get(child.guid) ?? []);
+        }
+        return [child];
+      });
+    const restantes = expandMargin(figFilhos).filter((child) => {
       if (
         exp.tag === "input" &&
         exp.inputType === "range" &&

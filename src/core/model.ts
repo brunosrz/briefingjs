@@ -158,6 +158,8 @@ export interface ComponentVariantModel {
 export interface ComponentModel extends VariantSet {
   id: string;
   name: string;
+  /** Nome base da instancia quando o simbolo e variante (Name/variant). */
+  instanceName?: string;
   /** De onde o nome veio (arquivo, export, inferência…). */
   nameProvenance?: string;
   occurrences: number;
