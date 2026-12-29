@@ -2017,6 +2017,53 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(menuText.visible).toBe(false);
   });
 
+  test("cabecalho sticky/fixed fica visivel na rolagem do prototipo (scrollBehavior)", async () => {
+    // Defeito 2026-12-29: abas e arquivos trocavam, tema e EN
+    // mortos — o clique rolou a apresentacao e o cabecalho
+    // sticky do site sumiu sob a barra do Figma, porque a
+    // emissao nao traduzia position sticky/fixed pro
+    // scrollBehavior do Figma. Sem isso o controle de tema/
+    // idioma so existe no topo inicial da rolagem.
+    const bundle = bundleFixture();
+    for (const screen of bundle.screens) {
+      const header = screen.root.children.find(
+        (child) => child.tag === "header",
+      );
+      header.styles = { ...header.styles, position: "sticky", top: "0px" };
+      const main = screen.root.children.find((child) => child.tag === "main");
+      const floater = node("div", {
+        classes: ["flutuante"],
+        rect: rect(16, 120, 48, 48),
+        styles: { display: "block", position: "fixed", bottom: "16px" },
+      });
+      main.children.push(floater);
+    }
+    const nodes = await unifiedFig(bundle);
+    const headers = nodes.filter((n) => String(n.name).startsWith("header"));
+    expect(headers.length).toBeGreaterThan(0);
+    for (const header of headers)
+      expect(header.scrollBehavior).toBe("STICKY_SCROLLS");
+    const floaters = nodes.filter((n) => String(n.name).includes("flutuante"));
+    expect(floaters.length).toBeGreaterThan(0);
+    for (const floater of floaters)
+      expect(floater.scrollBehavior).toBe(
+        "FIXED_WHEN_CHILD_OF_SCROLLING_FRAME",
+      );
+    // Negativo: conteudo estatico nao ganha comportamento de
+    // rolagem inventado.
+    const mains = nodes.filter((n) => String(n.name).startsWith("main"));
+    expect(mains.length).toBeGreaterThan(0);
+    for (const main of mains) expect(main.scrollBehavior).toBeUndefined();
+    // O alvo do clique continua existindo com a reaction.
+    expect(
+      nodes.some(
+        (n) =>
+          String(n.name).includes("botao-tema") &&
+          (n.prototypeInteractions ?? []).length > 0,
+      ),
+    ).toBe(true);
+  });
+
   test("emitAll da producao emite o caminho unificado, nao 35 telas", async () => {
     const { emitAll } = await import("../src/emit/emit.ts");
     const outDir = join(mkdtempSync(join(tmpdir(), "briefingjs-")), "export");

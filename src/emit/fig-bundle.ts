@@ -145,6 +145,14 @@ export const FIG_SCHEMA: KiwiSchema = {
     enumDefinition("StackWrap", "NO_WRAP=0 WRAP=1"),
     enumDefinition("StackCounterAlignContent", "AUTO=0 SPACE_BETWEEN=1"),
     enumDefinition("StackPositioning", "AUTO=0 ABSOLUTE=1"),
+    // ScrollBehavior/scrollBehavior=186 (mesma fonte kiwi):
+    // position sticky/fixed do CSS vira comportamento de
+    // rolagem do prototipo, senao o cabecalho sticky some da
+    // apresentacao ao rolar e tema/idioma ficam inclicaveis.
+    enumDefinition(
+      "ScrollBehavior",
+      "SCROLLS=0 FIXED_WHEN_CHILD_OF_SCROLLING_FRAME=1 STICKY_SCROLLS=2",
+    ),
     enumDefinition(
       "TextAlignHorizontal",
       "LEFT=0 CENTER=1 RIGHT=2 JUSTIFIED=3",
@@ -466,6 +474,7 @@ export const FIG_SCHEMA: KiwiSchema = {
         "textExplicitLayoutVersion:uint=396 autoRename:bool=14",
         "stackCounterAlignContent:StackCounterAlignContent=343",
         "stackLayoutVersion:uint=525 styleID:uint=526",
+        "scrollBehavior:ScrollBehavior=186",
       ].join(" "),
     ),
     messageDefinition(
@@ -2978,6 +2987,19 @@ function isAbsolute(node: CaptureNode): boolean {
   );
 }
 
+// position sticky/fixed do CSS e comportamento na rolagem, nao
+// so geometria inicial: sem scrollBehavior o prototipo rola o
+// cabecalho sticky pra fora da apresentacao e os controles
+// dele (tema, idioma) ficam inclicaveis depois de rolar ate
+// uma secao (Figma real 2026-12-29). Generico: vale pra
+// qualquer elemento sticky/fixed de qualquer site.
+function scrollBehaviorOf(node: CaptureNode): FigNodeChange["scrollBehavior"] {
+  const position = (node.styles.position ?? "").trim().toLowerCase();
+  if (position === "sticky") return "STICKY_SCROLLS";
+  if (position === "fixed") return "FIXED_WHEN_CHILD_OF_SCROLLING_FRAME";
+  return undefined;
+}
+
 // Ordem de pintura entre irmãos, simplificada: z-index explícito em
 // elemento posicionado vence; o resto mantém a ordem do DOM em 0.
 function paintOrderKey(node: CaptureNode): number {
@@ -5309,6 +5331,8 @@ function emitInstance(
     uniformScaleFactor: 1,
   };
   fields.frameMaskDisabled = true;
+  const instanceScroll = scrollBehaviorOf(node);
+  if (instanceScroll) fields.scrollBehavior = instanceScroll;
   applyFlexChild(fields, node, parentFlex, childLayout);
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
@@ -6409,6 +6433,8 @@ function emitNode(
   // tag, nao por regex sobre o nome seletor — datalist sem
   // id/classe escapava do padrao e desenhava (Akane).
   fields.sourceTag = node.tag;
+  const nodeScroll = scrollBehaviorOf(node);
+  if (nodeScroll) fields.scrollBehavior = nodeScroll;
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
       guid: fields.guid as FigGuidParts,
