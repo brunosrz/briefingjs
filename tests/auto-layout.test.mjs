@@ -546,4 +546,69 @@ describe("auto layout provado pela geometria", () => {
     const acoes = nodes.find((n) => n.name?.includes("acoes"));
     expect(acoes.stackPositioning ?? "AUTO").toBe("AUTO");
   });
+
+  test("tabela e fluxo e margem de block vira padding", async () => {
+    const nodes = await nodesOf([
+      node("table", {
+        classes: ["repos"],
+        rect: rect(0, 0, 600, 120),
+        styles: { display: "table" },
+        children: [
+          node("tbody", {
+            rect: rect(0, 0, 600, 120),
+            styles: { display: "table-row-group" },
+            children: [0, 1].map((row) =>
+              node("tr", {
+                rect: rect(0, row * 60, 600, 60),
+                styles: { display: "table-row" },
+                children: [0, 1].map((col) =>
+                  node("td", {
+                    text: `c${row}${col}`,
+                    rect: rect(col * 300, row * 60, 300, 60),
+                    styles: { display: "table-cell" },
+                  }),
+                ),
+              }),
+            ),
+          }),
+        ],
+      }),
+      node("section", {
+        classes: ["secao"],
+        rect: rect(0, 200, 600, 300),
+        styles: { display: "block", padding: "0px 32px" },
+        children: [
+          node("h2", {
+            text: "Titulo",
+            rect: rect(32, 240, 400, 40),
+            styles: { display: "block", "font-size": "32px" },
+          }),
+          node("p", {
+            text: "Texto",
+            rect: rect(32, 300, 400, 24),
+            styles: { display: "block" },
+          }),
+          node("p", {
+            text: "Outro",
+            rect: rect(32, 360, 400, 24),
+            styles: { display: "block" },
+          }),
+        ],
+      }),
+    ]);
+    expect(nodes.find((n) => n.name?.includes("repos")).stackMode).toBe(
+      "VERTICAL",
+    );
+    expect(
+      nodes
+        .filter((n) => n.name === "tr")
+        .every((n) => n.stackMode === "HORIZONTAL"),
+    ).toBe(true);
+    const secao = nodes.find((n) => n.name?.includes("secao"));
+    // margem variavel entre filhos vira wrapper margin em fluxo
+    expect(nodes.some((n) => n.name === "margin" && n.stackMode)).toBe(true);
+    expect(secao.stackMode).toBe("VERTICAL");
+    expect(secao.stackVerticalPadding).toBe(40);
+    expect(secao.stackSpacing).toBe(20);
+  });
 });

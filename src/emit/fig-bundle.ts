@@ -4555,6 +4555,10 @@ interface ChildLayout {
   alignSelf?: string;
   absolute?: boolean;
   grow?: boolean;
+  /** Margem primaria alem do spacing: wrapper margin em fluxo. */
+  extraPrimary?: number;
+  /** Offset contrario pequeno (respiro de rotulo): wrapper margin. */
+  extraCounter?: number;
 }
 
 function applyFlexChild(
@@ -4586,6 +4590,8 @@ interface AutoLayoutPlan {
   fields: FigNodeChange;
   direction: "row" | "column";
   childLayout: Map<PlacedChild, ChildLayout>;
+  counterStart: number;
+  counterSize: number;
 }
 
 const AUTO_LAYOUT_TOLERANCE = 1.6;
@@ -4596,10 +4602,11 @@ function autoLayoutPlan(
   box: Box,
 ): AutoLayoutPlan | null {
   const display = (node.styles.display ?? "block").trim().toLowerCase();
-  if (
-    ["none", "contents", "table", "table-row", "table-cell"].includes(display)
-  )
-    return null;
+  if (["none", "contents", "table-cell"].includes(display)) return null;
+  // Tabela e fluxo: table/tbody empilham linhas, tr enfileira
+  // celulas (gabarito do site: table+table-row-group+table-row).
+  const tableColumn = display === "table" || display === "table-row-group";
+  const tableRow = display === "table-row";
   const flex = display === "flex" || display === "inline-flex";
   const grid = display === "grid" || display === "inline-grid";
   const directionCss = (node.styles["flex-direction"] ?? "row").trim();
@@ -4710,36 +4717,33 @@ function autoLayoutPlan(
   ];
 
   type Candidate = { direction: "row" | "column"; wrap: boolean };
-  const candidates: Candidate[] = flex
-    ? [
-        {
-          direction: directionCss.startsWith("column") ? "column" : "row",
-          wrap: (node.styles["flex-wrap"] ?? "").trim() === "wrap",
-        },
-      ]
-    : grid
-      ? [
-          { direction: "row", wrap: true },
-          { direction: "column", wrap: false },
-          { direction: "row", wrap: false },
-        ]
-      : [
-          { direction: "column", wrap: false },
-          { direction: "row", wrap: true },
-          { direction: "row", wrap: false },
-        ];
+  const candidates: Candidate[] = tableColumn
+    ? [{ direction: "column", wrap: false }]
+    : tableRow
+      ? [{ direction: "row", wrap: false }]
+      : flex
+        ? [
+            {
+              direction: directionCss.startsWith("column") ? "column" : "row",
+              wrap: (node.styles["flex-wrap"] ?? "").trim() === "wrap",
+            },
+          ]
+        : grid
+          ? [
+              { direction: "row", wrap: true },
+              { direction: "column", wrap: false },
+              { direction: "row", wrap: false },
+            ]
+          : [
+              { direction: "column", wrap: false },
+              { direction: "row", wrap: true },
+              { direction: "row", wrap: false },
+            ];
 
   for (const candidate of candidates) {
     const row = candidate.direction === "row";
     const primarySize = row ? size.width : size.height;
     const counterSize = row ? size.height : size.width;
-    const padPrimaryStart = row ? pad.left : pad.top;
-    const padPrimaryEnd = row ? pad.right : pad.bottom;
-    const padCounterStart = row ? pad.top : pad.left;
-    const padCounterEnd = row ? pad.bottom : pad.right;
-    const innerPrimary = primarySize - padPrimaryStart - padPrimaryEnd;
-    const innerCounter = counterSize - padCounterStart - padCounterEnd;
-    if (innerPrimary <= 0 || innerCounter <= 0) continue;
     const startOf = (child: PlacedChild): number => (row ? child.x : child.y);
     const counterStartOf = (child: PlacedChild): number =>
       row ? child.y : child.x;
@@ -4747,6 +4751,30 @@ function autoLayoutPlan(
       row ? child.box.width : child.box.height;
     const counterOf = (child: PlacedChild): number =>
       row ? child.box.height : child.box.width;
+    // Block/tabela: margem do primeiro/ultimo filho vira padding
+    // do container no Figma (nao existe margem por filho). So
+    // absorve offset alem do padding declarado; flex/grid mantem
+    // o padding do CSS, onde offset e justify/align.
+    const absorbMargin = !flex && !grid && !candidate.wrap;
+    const firstStart = Math.min(...visible.map(startOf));
+    const lastEnd = Math.max(
+      ...visible.map((child) => startOf(child) + primaryOf(child)),
+    );
+    const padPrimaryStart = absorbMargin
+      ? Math.max(row ? pad.left : pad.top, firstStart)
+      : row
+        ? pad.left
+        : pad.top;
+    const padPrimaryEnd = absorbMargin
+      ? Math.max(row ? pad.right : pad.bottom, primarySize - lastEnd)
+      : row
+        ? pad.right
+        : pad.bottom;
+    const padCounterStart = row ? pad.top : pad.left;
+    const padCounterEnd = row ? pad.bottom : pad.right;
+    const innerPrimary = primarySize - padPrimaryStart - padPrimaryEnd;
+    const innerCounter = counterSize - padCounterStart - padCounterEnd;
+    if (innerPrimary <= 0 || innerCounter <= 0) continue;
 
     // Linhas do wrap agrupadas pela geometria capturada; o Figma
     // quebra pela largura, entao o agrupamento precisa ser o que
@@ -4807,9 +4835,20 @@ function autoLayoutPlan(
       gaps.sort((a, b) => a - b);
       return gaps[Math.floor(gaps.length / 2)] ?? null;
     };
+    const minSpacing = (): number | null => {
+      const gaps: number[] = [];
+      for (const line of lines)
+        for (let i = 1; i < line.length; i++)
+          gaps.push(
+            startOf(line[i] as PlacedChild) -
+              (startOf(line[i - 1] as PlacedChild) +
+                primaryOf(line[i - 1] as PlacedChild)),
+          );
+      return gaps.length ? Math.min(...gaps) : null;
+    };
     const spacingCandidates = [
       ...new Set(
-        [row ? columnGap : rowGap, derivedSpacing()]
+        [row ? columnGap : rowGap, derivedSpacing(), minSpacing()]
           .filter((value): value is number => value !== null && value >= -0.01)
           .map((value) => Math.max(0, value)),
       ),
@@ -4889,7 +4928,9 @@ function autoLayoutPlan(
                   }),
               ]
             : [null])
-            for (const spacing of spacingCandidates)
+            for (const spacing of justify === "MIN"
+              ? [...spacingCandidates].sort((a, b) => b - a)
+              : spacingCandidates)
               for (const counterSpacing of candidate.wrap
                 ? counterSpacingCandidates
                 : [row ? rowGap : columnGap]) {
@@ -4944,6 +4985,8 @@ function autoLayoutPlan(
                     counterCursor += counterExtra;
                 }
                 const alignSelf = new Map<PlacedChild, string>();
+                const extraPrimary = new Map<PlacedChild, number>();
+                const extraCounter = new Map<PlacedChild, number>();
                 const freePrimaries: number[] = [];
                 let matches = true;
                 for (
@@ -4959,9 +5002,26 @@ function autoLayoutPlan(
                     candidate.wrap && lines.length > 1
                       ? (lineSizes[lineIndex] as number)
                       : innerCounter;
+                  // Margem variavel (block/flex): spacing e o menor
+                  // gap e o excedente de cada filho vira wrapper
+                  // margin em fluxo, porque Figma nao tem margem
+                  // por filho. So justify MIN sem wrap: distribuicao
+                  // de folga nao se mistura com margem.
+                  const lineExtras = line.map((child, index) => {
+                    if (index === 0 || justify !== "MIN" || candidate.wrap)
+                      return 0;
+                    const previous = line[index - 1] as PlacedChild;
+                    return Math.max(
+                      0,
+                      startOf(child) -
+                        (startOf(previous) + primaryOf(previous)) -
+                        spacing,
+                    );
+                  });
                   const totalPrimary =
                     line.reduce((sum, child) => sum + primaryOf(child), 0) +
-                    spacing * Math.max(0, line.length - 1);
+                    spacing * Math.max(0, line.length - 1) +
+                    lineExtras.reduce((sum, value) => sum + value, 0);
                   const freePrimary = innerPrimary - totalPrimary;
                   freePrimaries.push(freePrimary);
                   let cursor = padPrimaryStart;
@@ -4979,6 +5039,10 @@ function autoLayoutPlan(
                   if (justify === "SPACE_AROUND") cursor += extra / 2;
                   if (justify === "SPACE_EVENLY") cursor += extra;
                   for (const [childIndex, child] of line.entries()) {
+                    const margin = lineExtras[childIndex] ?? 0;
+                    if (margin > AUTO_LAYOUT_TOLERANCE)
+                      extraPrimary.set(child, margin);
+                    cursor += margin;
                     if (growAt === childIndex)
                       cursor += Math.max(0, freePrimary);
                     if (
@@ -5016,8 +5080,16 @@ function autoLayoutPlan(
                       }
                     }
                     if (!childAlign) {
-                      matches = false;
-                      break;
+                      // Respiro contrario pequeno (label inset 2px)
+                      // nao casa align nenhum: wrapper margin com
+                      // padding contrario preserva a posicao exata.
+                      if (offset > 0 && offset <= 8) {
+                        childAlign = "MIN";
+                        extraCounter.set(child, offset);
+                      } else {
+                        matches = false;
+                        break;
+                      }
                     }
                     if (childAlign !== align) alignSelf.set(child, childAlign);
                     cursor += primaryOf(child) + spacing + extra;
@@ -5046,7 +5118,14 @@ function autoLayoutPlan(
                 const layout = new Map(childLayout);
                 for (const child of flow) {
                   const own = alignSelf.get(child);
-                  if (own) layout.set(child, { alignSelf: own });
+                  const margin = extraPrimary.get(child);
+                  const counterMargin = extraCounter.get(child);
+                  if (own || margin || counterMargin)
+                    layout.set(child, {
+                      ...(own ? { alignSelf: own } : {}),
+                      ...(margin ? { extraPrimary: margin } : {}),
+                      ...(counterMargin ? { extraCounter: counterMargin } : {}),
+                    });
                 }
                 if (growAt !== null) {
                   const previous = visible[growAt - 1] as PlacedChild;
@@ -5058,6 +5137,8 @@ function autoLayoutPlan(
                 return {
                   direction: candidate.direction,
                   childLayout: layout,
+                  counterStart: padCounterStart,
+                  counterSize: innerCounter,
                   fields: {
                     stackMode: row ? "HORIZONTAL" : "VERTICAL",
                     stackWrap: candidate.wrap ? "WRAP" : "NO_WRAP",
@@ -5065,10 +5146,14 @@ function autoLayoutPlan(
                     ...(candidate.wrap
                       ? { stackCounterSpacing: counterSpacing }
                       : {}),
-                    stackHorizontalPadding: pad.left,
-                    stackVerticalPadding: pad.top,
-                    stackPaddingRight: pad.right,
-                    stackPaddingBottom: pad.bottom,
+                    stackHorizontalPadding: row
+                      ? padPrimaryStart
+                      : padCounterStart,
+                    stackVerticalPadding: row
+                      ? padCounterStart
+                      : padPrimaryStart,
+                    stackPaddingRight: row ? padPrimaryEnd : padCounterEnd,
+                    stackPaddingBottom: row ? padCounterEnd : padPrimaryEnd,
                     stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
                     stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
                     stackPrimaryAlignItems: justify,
@@ -6462,6 +6547,65 @@ function emitNode(
       ctx.currentPath = parentPath
         ? `${parentPath}/${child.node.tag}.${child.node.classes[0] ?? ""}[${childIndex}]`
         : undefined;
+      const layout = plan?.childLayout.get(child);
+      const margin = layout?.extraPrimary ?? 0;
+      if (
+        plan &&
+        (margin > AUTO_LAYOUT_TOLERANCE || layout?.extraCounter) &&
+        !layout?.grow
+      ) {
+        // Wrapper margin transparente em fluxo: padding primario
+        // e a margem excedente, filho na posicao exata dentro.
+        const row = plan.direction === "row";
+        const counterOffset =
+          layout?.extraCounter ?? (row ? child.y : child.x) - plan.counterStart;
+        const wrapper = commonFields(
+          ctx,
+          ownGuid,
+          paintIndex.get(childIndex) ?? childIndex,
+          "FRAME",
+          "margin",
+          {
+            width: row ? child.box.width + margin : plan.counterSize,
+            height: row ? plan.counterSize : child.box.height + margin,
+          },
+          row ? child.x - margin : plan.counterStart,
+          row ? plan.counterStart : child.y - margin,
+          !child.node.hidden,
+        );
+        Object.assign(wrapper, {
+          fillPaints: [],
+          strokePaints: [],
+          frameMaskDisabled: true,
+          stackMode: row ? "HORIZONTAL" : "VERTICAL",
+          stackWrap: "NO_WRAP",
+          stackSpacing: 0,
+          stackHorizontalPadding: row ? margin : counterOffset,
+          stackVerticalPadding: row ? counterOffset : margin,
+          stackPaddingRight: 0,
+          stackPaddingBottom: 0,
+          stackPrimarySizing: "RESIZE_TO_FIT",
+          stackCounterSizing: "FIXED",
+          stackPrimaryAlignItems: "MIN",
+          stackCounterAlignItems: "MIN",
+          stackCounterAlignContent: "AUTO",
+          stackLayoutVersion: 1,
+        });
+        ctx.nodes.push(wrapper);
+        emitNode(
+          ctx,
+          child.node,
+          wrapper.guid as FigGuidParts,
+          0,
+          row ? margin : counterOffset,
+          row ? counterOffset : margin,
+          child.box,
+          false,
+          plan.direction,
+          layout?.alignSelf ? { alignSelf: layout.alignSelf } : undefined,
+        );
+        return;
+      }
       emitNode(
         ctx,
         child.node,
@@ -6472,7 +6616,7 @@ function emitNode(
         child.box,
         false,
         plan?.direction,
-        plan?.childLayout.get(child),
+        layout,
       );
     });
     ctx.currentPath = parentPath;

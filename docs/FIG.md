@@ -514,7 +514,17 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   coincidiu com clique de aba/tema/EN morto e camadas das
   variantes esmaecidas no Figma real (2026-12-29); o arquivo
   anterior, sem esses campos, trocava. O derivado da instância
-  agora inclui dono de reaction mesmo sem `fillGeometry`. Fundo da tela mora no fill do
+  agora inclui dono de reaction mesmo sem `fillGeometry` e
+  carrega a geometria resolvida de cada descendente
+  (`transform`/`size`/`fillGeometry`/`strokeGeometry`/`effects`,
+  como o derived nativo): só `fillGeometry` não mapeava a
+  subárvore em auto layout da variante na instância e o clique
+  morria, então variante mantém auto layout na raiz e na
+  subárvore. Margem variável entre filhos (block) vira spacing
+  do menor gap mais wrapper `margin` transparente em fluxo com
+  o excedente como padding, porque o Figma não tem margem por
+  filho; tabela é fluxo (`table`/`tbody` empilham, `tr`
+  enfileira). Fundo da tela mora no fill do
   próprio frame, nunca em retângulo separado.
 - Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
   (`Path{windingRule, commandsBlob, styleID}`), onde

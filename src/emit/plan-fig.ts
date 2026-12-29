@@ -356,22 +356,29 @@ function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
         // instancia pra subarvore final, hotspots incluidos, e
         // dono fora dele e clique que a instancia nao resolve
         // (Figma real 2026-12-29, aba/tema/EN sem responder).
-        const hasGeometry =
-          Array.isArray(child.fillGeometry) && child.fillGeometry.length;
-        const hasReaction =
-          Array.isArray(child.prototypeInteractions) &&
-          child.prototypeInteractions.length;
-        if (hasGeometry || hasReaction)
-          derived.push({
-            guidPath: { guids: [child.guid as Guid] },
-            ...(hasGeometry
-              ? {
-                  fillGeometry: JSON.parse(
-                    JSON.stringify(child.fillGeometry),
-                  ) as FigNodeChange[],
-                }
-              : {}),
-          });
+        // Derived nativo e cache de geometria resolvida de cada
+        // descendente (guidPath+transform+size+fillGeometry+
+        // strokeGeometry+effects, fixture medium-complex): so
+        // fillGeometry nao mapeia subarvore em auto layout da
+        // variante na instancia e o clique morre (Figma real
+        // 2026-12-29). Todo descendente entra, dono de reaction
+        // (hotspot TEXT, span de idioma) inclusive.
+        const clone = <T>(value: T): T =>
+          JSON.parse(JSON.stringify(value)) as T;
+        derived.push({
+          guidPath: { guids: [child.guid as Guid] },
+          ...(child.transform ? { transform: clone(child.transform) } : {}),
+          ...(child.size ? { size: clone(child.size) } : {}),
+          ...(Array.isArray(child.fillGeometry) && child.fillGeometry.length
+            ? { fillGeometry: clone(child.fillGeometry) }
+            : {}),
+          ...(Array.isArray(child.strokeGeometry) && child.strokeGeometry.length
+            ? { strokeGeometry: clone(child.strokeGeometry) }
+            : {}),
+          ...(Array.isArray(child.effects) && child.effects.length
+            ? { effects: clone(child.effects) }
+            : {}),
+        });
         walk(child);
       }
     };
@@ -2324,26 +2331,111 @@ function mergePlanMechanics(
         }
       });
 
-      // Variante sem auto layout na subarvore: o derived da
-      // instancia emitido carrega geometria (fillGeometry), nao
-      // layout derivado. Com stackMode dentro da variante
-      // (1035 nos no bundle real, apos auto layout em tudo) a
-      // troca de aba nao respondeu no Figma real mesmo com
-      // hotspot, derived e set sem stack certos, enquanto
-      // tema/EN do Header trocavam; o arquivo que trocava
-      // (2026-12-28) e o experimento nativo de 6 variantes nao
-      // tem stack dentro da variante. Posicao/tamanho exatos
-      // ja moram no transform/size de cada no, entao tirar o
-      // stack nao desloca nada; auto layout segue no resto da
-      // pagina e dos componentes sem variante. Override da
-      // instancia nasceu contra o simbolo pre-variante
-      // (visible:false de painel inativo): a variante ja
-      // codifica painel/destaque e a instancia nativa nasce
-      // com symbolOverrides vazio.
-      for (const variantSymbol of variantSymbols)
-        for (const node of [variantSymbol, ...subtreeOf(variantSymbol)])
-          for (const field of Object.keys(node))
-            if (field.startsWith("stack")) delete node[field];
+      // Raiz da variante em auto layout: o simbolo nasce com os
+      // paineis revelados sobrepostos e o plano da secao nao liga
+      // na emissao do simbolo. Com a visibilidade por variante ja
+      // aplicada, o fluxo visivel (eyebrow..painel) vira VERTICAL
+      // com spacing do menor gap; margem excedente e respiro
+      // contrario viram wrapper margin, como no emissor fiel.
+      for (const variantSymbol of variantSymbols) {
+        const rootSize = variantSymbol.size as { x: number; y: number };
+        const flow = childrenOf(variantSymbol)
+          .filter(
+            (node) =>
+              node.visible !== false &&
+              node.name !== "border-top" &&
+              !String(node.name).startsWith("tab-hotspot-"),
+          )
+          .sort(
+            (a, b) =>
+              ((a.transform as FigTransform).m12 ?? 0) -
+              ((b.transform as FigTransform).m12 ?? 0),
+          );
+        if (flow.length < 2) continue;
+        const gaps = flow.slice(1).map((node, index) => {
+          const previous = flow[index] as NodeRecord;
+          return (
+            (node.transform as FigTransform).m12 -
+            ((previous.transform as FigTransform).m12 +
+              (previous.size as { y: number }).y)
+          );
+        });
+        const spacing = Math.max(0, Math.min(...gaps));
+        const firstY = ((flow[0] as NodeRecord).transform as FigTransform).m12;
+        const lastNode = flow[flow.length - 1] as NodeRecord;
+        const lastBottom =
+          (lastNode.transform as FigTransform).m12 +
+          (lastNode.size as { y: number }).y;
+        flow.forEach((child, index) => {
+          const transform = child.transform as FigTransform;
+          const childSize = child.size as { x: number; y: number };
+          const extra =
+            index === 0
+              ? 0
+              : Math.max(0, (gaps[index - 1] as number) - spacing);
+          if (extra <= 1.6 && transform.m02 <= 0) return;
+          const wrapper: NodeRecord = {
+            guid: alloc(),
+            phase: "CREATED",
+            parentIndex: child.parentIndex as { guid: Guid; position: string },
+            type: "FRAME",
+            name: "margin",
+            visible: true,
+            locked: false,
+            opacity: 1,
+            blendMode: "NORMAL",
+            size: { x: rootSize.x, y: childSize.y + extra },
+            transform: translation(0, transform.m12 - extra),
+            fillPaints: [],
+            strokePaints: [],
+            frameMaskDisabled: true,
+            stackMode: "VERTICAL",
+            stackWrap: "NO_WRAP",
+            stackSpacing: 0,
+            stackHorizontalPadding: transform.m02,
+            stackVerticalPadding: extra,
+            stackPaddingRight: 0,
+            stackPaddingBottom: 0,
+            stackPrimarySizing: "RESIZE_TO_FIT",
+            stackCounterSizing: "FIXED",
+            stackPrimaryAlignItems: "MIN",
+            stackCounterAlignItems: "MIN",
+            stackCounterAlignContent: "AUTO",
+            stackLayoutVersion: 1,
+          };
+          nodes.push(wrapper);
+          child.parentIndex = {
+            guid: wrapper.guid as Guid,
+            position: position(0),
+          };
+          child.transform = translation(transform.m02, extra);
+        });
+        Object.assign(variantSymbol, {
+          stackMode: "VERTICAL",
+          stackWrap: "NO_WRAP",
+          stackSpacing: spacing,
+          stackHorizontalPadding: 0,
+          stackVerticalPadding: firstY,
+          stackPaddingRight: 0,
+          stackPaddingBottom: Math.max(0, rootSize.y - lastBottom),
+          stackPrimarySizing: "FIXED",
+          stackCounterSizing: "FIXED",
+          stackPrimaryAlignItems: "MIN",
+          stackCounterAlignItems: "MIN",
+          stackCounterAlignContent: "AUTO",
+          stackLayoutVersion: 1,
+        });
+      }
+
+      // Variante com auto layout na subarvore (Bruno,
+      // 2026-12-29): tirar stack* da variante deixava o
+      // componente sem auto layout. O clique tinha morrido pelo
+      // derived incompleto (so fillGeometry), nao pelo stack:
+      // derived agora carrega transform/size/geometria de cada
+      // descendente, como o nativo. Override da instancia nasceu
+      // contra o simbolo pre-variante (visible:false de painel
+      // inativo): a variante ja codifica painel/destaque e a
+      // instancia nativa nasce com symbolOverrides vazio.
       {
         const variantGuidKeys = new Set(
           variantSymbols.map((entry) => guidKeyOf(entry.guid as Guid)),
@@ -2363,7 +2455,7 @@ function mergePlanMechanics(
         }
       }
       limitations.push(
-        "Playground: subarvore das variantes sem auto layout (derived emitido nao carrega layout derivado; posicao exata no transform) ate codificar derived de layout provado no Figma real",
+        "Playground: auto layout dentro das variantes com derived de geometria resolvida (transform/size); clique provado so no Figma real desta emissao",
       );
 
       // Instancia do Playground nasce com a altura do editor;

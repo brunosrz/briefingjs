@@ -1011,13 +1011,21 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         current = byGuid.get(key(current.parentIndex.guid));
         inVariant = current ? variantGuids.has(key(current.guid)) : false;
       }
-      if (inVariant) expect(node.stackMode).toBeUndefined();
+      if (inVariant && node.name === "div.tabs")
+        expect(node.stackMode).toBe("HORIZONTAL");
+      if (variantGuids.has(key(node.guid)))
+        expect(node.stackMode).toBe("VERTICAL");
     }
     for (const instance of nodes.filter(
       (n) =>
         n.type === "INSTANCE" && variantGuids.has(key(n.symbolData.symbolID)),
     ))
       expect(instance.symbolData.symbolOverrides).toEqual([]);
+    for (const instance of nodes.filter((n) => n.type === "INSTANCE"))
+      for (const entry of instance.derivedSymbolData ?? []) {
+        expect(entry.transform).toBeDefined();
+        expect(entry.size).toBeDefined();
+      }
     for (const instance of nodes.filter((n) => n.type === "INSTANCE")) {
       const derived = new Set(
         (instance.derivedSymbolData ?? []).map((entry) =>
