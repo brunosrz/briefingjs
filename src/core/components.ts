@@ -1044,9 +1044,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     const className = semanticClassName(node.classes);
     return className ? `${node.tag}.${className}` : null;
   };
-  const candidates = [...groups.values()].filter(
-    (group) => group.length >= 2,
-  );
+  const candidates = [...groups.values()].filter((group) => group.length >= 2);
   const mergedCandidates: Occurrence[][] = [];
   const byIdentity = new Map<string, Occurrence[]>();
   for (const group of candidates) {
@@ -1082,8 +1080,8 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
     node.library !== undefined ||
     semanticComponentName(node) !== null ||
     declaredRole(node) !== null ||
-    IDENTITY_ATTRIBUTES.some(
-      (attribute) => node.attributes?.[attribute]?.trim(),
+    IDENTITY_ATTRIBUTES.some((attribute) =>
+      node.attributes?.[attribute]?.trim(),
     );
 
   for (const group of mergedCandidates) {
@@ -1154,8 +1152,7 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
       )
       .sort((a, b) => (b.node.rect?.width ?? 0) - (a.node.rect?.width ?? 0))[0];
     const master =
-      baseDarkWide ??
-      (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
+      baseDarkWide ?? (byWidth[Math.floor(byWidth.length / 2)] as Occurrence);
     const named = nameComponent(
       master.node,
       group.map(({ node }) => node),

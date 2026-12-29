@@ -20,7 +20,13 @@ function siteScreen(sizeName, width, themeName, language, state) {
   const tabs = ["editor", "terminal", "grafo", "markdown", "pdf", "jogo"].map(
     (tab, index) =>
       node("button", {
-        attributes: { role: "tab", "data-value": tab, "aria-selected": String(tab === (state?.includes("terminal") ? "terminal" : "editor")) },
+        attributes: {
+          role: "tab",
+          "data-value": tab,
+          "aria-selected": String(
+            tab === (state?.includes("terminal") ? "terminal" : "editor"),
+          ),
+        },
         text: tab,
         rect: rect(137 + index * 80, 3619, 76, 36),
         styles: {
@@ -167,43 +173,57 @@ function siteScreen(sizeName, width, themeName, language, state) {
                   styles: { display: "flex", color: text },
                   children: tabs,
                 }),
-                ...["editor", "terminal", "grafo", "markdown", "pdf", "jogo"].map((tab) => node("div", {
-                  classes: ["tab-painel", "pg-janela"],
-                  attributes: { "data-value": tab },
-                  ...(tab !== (state?.includes("terminal") ? "terminal" : "editor") ? { hidden: true } : {}),
-                  rect: rect(137, 3677, Math.min(1092, width - 60), 448),
-                  styles: {
-                    display: "block",
-                    "background-color": "rgb(21, 21, 24)",
-                    color: "rgb(250, 250, 250)",
-                  },
-                  children: [
-                    node("div", {
-                      classes: ["monaco-editor", dark ? "vs-dark" : "vs"],
-                      rect: rect(150, 3700, 800, 380),
-                      styles: {
-                        display: "block",
-                        // Tema da biblioteca Monaco, nao token do
-                        // projeto: nao pode bloquear a emissao fiel.
-                        color: dark ? "rgb(212, 212, 216)" : "rgb(0, 0, 0)",
-                        "background-color": dark
-                          ? "rgb(16, 16, 19)"
-                          : "rgb(255, 255, 254)",
-                      },
-                      children: [
-                        node("p", {
-                          text: "const briefingjs = true;",
-                          rect: rect(170, 3720, 400, 20),
-                          styles: {
-                            color: dark ? "rgb(212, 212, 216)" : "rgb(0, 0, 0)",
-                            "font-family": '"JetBrains Mono", monospace',
-                            "font-size": "13px",
-                          },
-                        }),
-                      ],
-                    }),
-                  ],
-                })),
+                ...[
+                  "editor",
+                  "terminal",
+                  "grafo",
+                  "markdown",
+                  "pdf",
+                  "jogo",
+                ].map((tab) =>
+                  node("div", {
+                    classes: ["tab-painel", "pg-janela"],
+                    attributes: { "data-value": tab },
+                    ...(tab !==
+                    (state?.includes("terminal") ? "terminal" : "editor")
+                      ? { hidden: true }
+                      : {}),
+                    rect: rect(137, 3677, Math.min(1092, width - 60), 448),
+                    styles: {
+                      display: "block",
+                      "background-color": "rgb(21, 21, 24)",
+                      color: "rgb(250, 250, 250)",
+                    },
+                    children: [
+                      node("div", {
+                        classes: ["monaco-editor", dark ? "vs-dark" : "vs"],
+                        rect: rect(150, 3700, 800, 380),
+                        styles: {
+                          display: "block",
+                          // Tema da biblioteca Monaco, nao token do
+                          // projeto: nao pode bloquear a emissao fiel.
+                          color: dark ? "rgb(212, 212, 216)" : "rgb(0, 0, 0)",
+                          "background-color": dark
+                            ? "rgb(16, 16, 19)"
+                            : "rgb(255, 255, 254)",
+                        },
+                        children: [
+                          node("p", {
+                            text: "const briefingjs = true;",
+                            rect: rect(170, 3720, 400, 20),
+                            styles: {
+                              color: dark
+                                ? "rgb(212, 212, 216)"
+                                : "rgb(0, 0, 0)",
+                              "font-family": '"JetBrains Mono", monospace',
+                              "font-size": "13px",
+                            },
+                          }),
+                        ],
+                      }),
+                    ],
+                  }),
+                ),
               ],
             }),
           ],
@@ -388,8 +408,12 @@ describe("export real fiel do bundle", () => {
     expect(symbols).toContain("Header");
     expect(symbols).toContain("Footer");
     expect(symbols).toContain("tab=editor");
-    expect(nodes.some((e) => e.isStateGroup && e.name === "PlaygroundTabs")).toBe(true);
-    expect(nodes.some((e) => e.isStateGroup && e.name === "PlaygroundPanels")).toBe(true);
+    expect(
+      nodes.some((e) => e.isStateGroup && e.name === "PlaygroundTabs"),
+    ).toBe(true);
+    expect(
+      nodes.some((e) => e.isStateGroup && e.name === "PlaygroundPanels"),
+    ).toBe(true);
     expect(symbols.join(" ")).not.toContain("Inicio");
     expect(symbols.join(" ")).not.toContain("RodapeComBloco");
     expect(symbols.join(" ")).not.toContain("MonacoAriaContainer");

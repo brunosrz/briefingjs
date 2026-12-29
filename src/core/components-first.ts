@@ -26,8 +26,8 @@ import type {
 import { isJsonObject, type JsonValue } from "../vtypes/json.js";
 import { parseColor } from "./colors.js";
 import { semanticComponentName } from "./components.js";
-import { detectStateComponents } from "./state-diff.js";
 import type { CaptureBundle, CaptureNode, Screen } from "./model.js";
+import { detectStateComponents } from "./state-diff.js";
 
 const PAGE_BREAKPOINTS: PageBreakpoint[] = ["mobile", "tablet", "pc"];
 // Teto declarado de tolerancia geometrica do comparador (2px, o
@@ -316,7 +316,11 @@ export function validateGenerationPlan(plan: GenerationPlan): PlanVerdict {
         `${interaction.name} promete Smart Animate sem duracao/easing capturados do codigo`,
       );
     }
-    if (interaction.animation === "smart-animate" && interaction.component !== undefined && layerIdentityBroken.has(interaction.component)) {
+    if (
+      interaction.animation === "smart-animate" &&
+      interaction.component !== undefined &&
+      layerIdentityBroken.has(interaction.component)
+    ) {
       fail(
         "animation.smart-animate",
         `${interaction.name} promete Smart Animate sem identidade de camada entre variantes`,
@@ -641,18 +645,6 @@ function bundleTokens(bundle: CaptureBundle): SiteToken[] {
   }));
 }
 
-function findNode(
-  root: CaptureNode,
-  predicate: (node: CaptureNode) => boolean,
-): CaptureNode | null {
-  if (predicate(root)) return root;
-  for (const child of root.children) {
-    const found = findNode(child, predicate);
-    if (found) return found;
-  }
-  return null;
-}
-
 function bundleComponents(
   bundle: CaptureBundle,
   screens: Screen[],
@@ -662,7 +654,12 @@ function bundleComponents(
     const semantic = semanticComponentName(component.model);
     // Secao/main do bundle antigo nao e componente (issue #55):
     // componente nasce do menor pro maior, secao e frame.
-    if (!semantic && !component.componentKind && ["section", "main"].includes(component.model.tag)) continue;
+    if (
+      !semantic &&
+      !component.componentKind &&
+      ["section", "main"].includes(component.model.tag)
+    )
+      continue;
     const name = semantic ?? component.name;
     if (/aria-container/.test(component.model.classes.join(" "))) continue;
     const layers = modelLayers(component.model);
@@ -677,9 +674,7 @@ function bundleComponents(
         width,
         component: {
           name,
-          ...(component.componentKind
-            ? { kind: component.componentKind }
-            : {}),
+          ...(component.componentKind ? { kind: component.componentKind } : {}),
           ...(component.stateAxis ? { axis: component.stateAxis } : {}),
           variants: variantNames.map((variant) => ({
             name: variant,
@@ -701,9 +696,7 @@ function bundleComponents(
         variants: draft.variantModels.map((variant) => ({
           name: variant.name,
           layers: modelLayers(variant.model),
-          ...(variant.model.rect
-            ? { height: variant.model.rect.height }
-            : {}),
+          ...(variant.model.rect ? { height: variant.model.rect.height } : {}),
         })),
       },
     });

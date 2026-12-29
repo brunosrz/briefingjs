@@ -24,11 +24,34 @@ function screen(sizeName, width, themeName, language, title, state) {
           children: [node("h1", { classes: ["titulo"], text: title })],
         }),
         node("p", { classes: ["fixo"], text: "briefingjs" }),
-        node("section", { classes: ["playground"], children: [
-          node("h2", { text: "Playground" }),
-          node("div", { classes: ["tabs"], attributes: { role: "tablist", "aria-label": "Playground" }, children: ["editor", "terminal"].map((tab) => node("button", { attributes: { role: "tab", "data-value": tab, "aria-selected": String(tab === active) }, text: tab })) }),
-          ...["editor", "terminal"].map((tab) => node("div", { classes: ["tab-painel"], attributes: { "data-value": tab }, ...(tab !== active ? { hidden: true } : {}), children: [node("p", { text: `painel ${tab}` })] })),
-        ] }),
+        node("section", {
+          classes: ["playground"],
+          children: [
+            node("h2", { text: "Playground" }),
+            node("div", {
+              classes: ["tabs"],
+              attributes: { role: "tablist", "aria-label": "Playground" },
+              children: ["editor", "terminal"].map((tab) =>
+                node("button", {
+                  attributes: {
+                    role: "tab",
+                    "data-value": tab,
+                    "aria-selected": String(tab === active),
+                  },
+                  text: tab,
+                }),
+              ),
+            }),
+            ...["editor", "terminal"].map((tab) =>
+              node("div", {
+                classes: ["tab-painel"],
+                attributes: { "data-value": tab },
+                ...(tab !== active ? { hidden: true } : {}),
+                children: [node("p", { text: `painel ${tab}` })],
+              }),
+            ),
+          ],
+        }),
       ],
     }),
   };
@@ -192,7 +215,9 @@ describe("ponte bundle real -> plano componentes-primeiro", () => {
     const playground = site.components.find(
       (component) => component.name === "PlaygroundTabs",
     );
-    expect(site.components.some((c) => c.name === "PlaygroundPanels")).toBe(true);
+    expect(site.components.some((c) => c.name === "PlaygroundPanels")).toBe(
+      true,
+    );
     expect(site.components.some((c) => c.name === "Playground")).toBe(false);
     expect(playground.variants.map((variant) => variant.name)).toEqual([
       "editor",

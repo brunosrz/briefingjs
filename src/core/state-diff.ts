@@ -245,10 +245,7 @@ export function detectStateComponents(
       // Barra correspondente em cada tela do grupo: mesmo
       // aria-label/id, ou mesma posicao entre tablists.
       const barIn = (screen: Screen): Found | null => {
-        const bars = findAll(
-          screen.root,
-          (node) => roleOf(node) === "tablist",
-        );
+        const bars = findAll(screen.root, (node) => roleOf(node) === "tablist");
         return (
           bars.find(
             (bar) =>
@@ -345,10 +342,7 @@ export function detectStateComponents(
       const barNodes: CaptureNode[] = [];
       const panelNodes: CaptureNode[] = [];
       for (const screen of screens) {
-        const bars = findAll(
-          screen.root,
-          (node) => roleOf(node) === "tablist",
-        );
+        const bars = findAll(screen.root, (node) => roleOf(node) === "tablist");
         const bar =
           bars.find(
             (candidate) =>

@@ -88,8 +88,21 @@ function screen(sizeName, width, themeName, language, activeTab = "editor") {
               rect: rect(32, 240, width - 64, 560),
               styles: { display: "block", color: text },
               children: [
-                node("p", { classes: ["eyebrow"], text: "laboratorio", rect: rect(32, 240, 200, 20), styles: { display: "block", color: text } }),
-                node("h2", { text: "Playground", rect: rect(32, 264, 300, 36), styles: { display: "block", color: text, "font-size": "28px" } }),
+                node("p", {
+                  classes: ["eyebrow"],
+                  text: "laboratorio",
+                  rect: rect(32, 240, 200, 20),
+                  styles: { display: "block", color: text },
+                }),
+                node("h2", {
+                  text: "Playground",
+                  rect: rect(32, 264, 300, 36),
+                  styles: {
+                    display: "block",
+                    color: text,
+                    "font-size": "28px",
+                  },
+                }),
                 node("div", {
                   classes: ["tabs"],
                   attributes: { role: "tablist", "aria-label": "Playground" },
@@ -97,7 +110,11 @@ function screen(sizeName, width, themeName, language, activeTab = "editor") {
                   styles: { display: "flex", color: text },
                   children: TABS.map((tab, index) =>
                     node("button", {
-                      attributes: { role: "tab", "data-value": tab, "aria-selected": String(tab === activeTab) },
+                      attributes: {
+                        role: "tab",
+                        "data-value": tab,
+                        "aria-selected": String(tab === activeTab),
+                      },
                       text: tab,
                       rect: rect(32 + index * 104, 312, 96, 36),
                       styles: {
@@ -124,12 +141,7 @@ function screen(sizeName, width, themeName, language, activeTab = "editor") {
                     // Painel oculto capturado mais estreito que o
                     // modelo (terminal/pdf reais), descendente
                     // oculto junto (ancestorHidden da captura).
-                    rect: rect(
-                      32,
-                      364,
-                      width - 64,
-                      index === 2 ? 640 : 420,
-                    ),
+                    rect: rect(32, 364, width - 64, index === 2 ? 640 : 420),
                     styles: {
                       display: tab !== activeTab ? "none" : "block",
                       color: text,
@@ -288,10 +300,16 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(pages[0].backgroundColor.g).toBeCloseTo(channel, 5);
     expect(pages[0].backgroundColor.b).toBeCloseTo(channel, 5);
     expect(pages[0].backgroundEnabled).toBe(true);
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     expect(set).toBeDefined();
-    expect(nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs")).toBe(true);
-    expect(nodes.some((n) => n.isStateGroup && n.name === "Playground")).toBe(false);
+    expect(
+      nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs"),
+    ).toBe(true);
+    expect(nodes.some((n) => n.isStateGroup && n.name === "Playground")).toBe(
+      false,
+    );
     expect(set.componentPropDefs[0].name).toBe("tab");
     expect(set.stateGroupPropertyValueOrders[0].values).toEqual(TABS);
     const variants = nodes.filter(
@@ -354,8 +372,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       );
     const subtreeTexts = (root) => {
       const out = [];
-      const walk = (entry) => { out.push(entry.textData?.characters); for (const c of childrenOf(entry)) walk(c); };
-      walk(root); return out;
+      const walk = (entry) => {
+        out.push(entry.textData?.characters);
+        for (const c of childrenOf(entry)) walk(c);
+      };
+      walk(root);
+      return out;
     };
     for (const variant of variants) {
       const tab = variant.name.slice("tab=".length);
@@ -370,15 +392,20 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(
         childrenOf(variant).some((n) => String(n.name).startsWith("h2")),
       ).toBe(false);
-      const texts = subtreeTexts(visible[0]);
       expect(subtreeTexts(variant)).toContain(`painel ${tab}`);
       // Conteudo do painel mostrado visivel de verdade: no
       // Figma real (qwz0NqNATzgiN1icXvjMVQ, head 047ae45) sair
       // do editor esvaziava o painel — o painel ligava, mas os
       // descendentes capturados ocultos seguiam visible=false.
-      const shownText = (() => { const all=[]; const walk=(e)=>{all.push(e); for(const c of childrenOf(e)) walk(c);}; walk(visible[0]); return all; })().find(
-        (n) => n.textData?.characters === `painel ${tab}`,
-      );
+      const shownText = (() => {
+        const all = [];
+        const walk = (e) => {
+          all.push(e);
+          for (const c of childrenOf(e)) walk(c);
+        };
+        walk(visible[0]);
+        return all;
+      })().find((n) => n.textData?.characters === `painel ${tab}`);
       expect(shownText.visible === false).toBe(false);
       // Geometria do painel oculto estreito escala pra largura
       // do painel modelo, nao fica espremida a esquerda.
@@ -395,8 +422,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         walk(root);
         return out;
       };
-      const tabsSet = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundTabs");
-      const barVariant = nodes.find((n) => n.type === "SYMBOL" && n.name === variant.name && n.parentIndex?.guid.localID === tabsSet.guid.localID);
+      const tabsSet = nodes.find(
+        (n) => n.isStateGroup && n.name === "PlaygroundTabs",
+      );
+      const barVariant = nodes.find(
+        (n) =>
+          n.type === "SYMBOL" &&
+          n.name === variant.name &&
+          n.parentIndex?.guid.localID === tabsSet.guid.localID,
+      );
       const bar = barVariant;
       const buttons = childrenOf(bar);
       buttons.forEach((button, buttonIndex) => {
@@ -457,7 +491,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(section.type).toBe("FRAME");
     expect(section.name).toBeDefined();
     expect(section.stackMode).toBe("VERTICAL");
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     for (const variant of nodes.filter(
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
@@ -468,7 +504,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       const flow = children.filter(
         (n) => !String(n.name).startsWith("tab-hotspot-"),
       );
-      expect(flow.some((n) => String(n.name).includes("tab-painel"))).toBe(false);
+      expect(flow.some((n) => String(n.name).includes("tab-painel"))).toBe(
+        false,
+      );
       expect(flow.some((n) => String(n.name).includes(".tabs"))).toBe(false);
     }
   });
@@ -687,7 +725,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // quem diz e o symbolID da instancia — assignment de texto pra
     // definicao VARIANT nao existe no formato real.
     const nodes = await unifiedFig();
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundTabs");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundTabs",
+    );
     const def = set.componentPropDefs[0];
     expect(def.type).toBe("VARIANT");
     // Experimento ampliado nativo: set isPublishable sem
@@ -774,14 +814,17 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // estado playground-<aba> escuras. O component set tem que
     // nascer com o painel real de cada aba.
     const bundle = bundleFixture();
-    bundle.screens = bundle.screens.filter((entry) => entry.state === undefined);
+    bundle.screens = bundle.screens.filter(
+      (entry) => entry.state === undefined,
+    );
     const findSection = (root) =>
       root.classes?.includes("playground")
         ? root
         : root.children.map(findSection).find(Boolean);
     for (const entry of bundle.screens) {
       const section = findSection(entry.root);
-      const tabs = section.children[2]; const firstPanel = section.children[3];
+      const tabs = section.children[2];
+      const firstPanel = section.children[3];
       firstPanel.attributes = { "data-painel": "editor" };
       section.children = [
         node("div", {
@@ -825,10 +868,16 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     expect(result.ok).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     expect(set).toBeDefined();
-    expect(nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs")).toBe(true);
-    expect(nodes.some((n) => n.isStateGroup && n.name === "Playground")).toBe(false);
+    expect(
+      nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs"),
+    ).toBe(true);
+    expect(nodes.some((n) => n.isStateGroup && n.name === "Playground")).toBe(
+      false,
+    );
     const variants = nodes.filter(
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
@@ -853,7 +902,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // variante trocava pra um miolo vazio (Figma real
     // usZY8WiWcGaUPOA5fIBatf, head 1d6f496).
     const bundle = bundleFixture();
-    bundle.screens = bundle.screens.filter((entry) => entry.state === undefined);
+    bundle.screens = bundle.screens.filter(
+      (entry) => entry.state === undefined,
+    );
     const findSection = (root) =>
       root.classes?.includes("playground")
         ? root
@@ -935,7 +986,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       walk(root);
       return out;
     };
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     const variants = nodes.filter(
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
@@ -1130,7 +1183,10 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       for (const child of direct) {
         if (String(child.name).startsWith("tab-hotspot-"))
           expect(child.stackPositioning).toBe("ABSOLUTE");
-        if ((child.visible === false || child.name === "border-top") && variant.stackMode)
+        if (
+          (child.visible === false || child.name === "border-top") &&
+          variant.stackMode
+        )
           expect(child.stackPositioning).toBe("ABSOLUTE");
       }
     }
@@ -1241,7 +1297,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // pontuacao colada e o editor emite viewport truncado do
     // codigo. Os tres seguiam em pt no EN.
     const bundle = bundleFixture();
-    bundle.screens = bundle.screens.filter((entry) => entry.state === undefined);
+    bundle.screens = bundle.screens.filter(
+      (entry) => entry.state === undefined,
+    );
     const findSection = (root) =>
       root.classes?.includes("playground")
         ? root
@@ -1447,7 +1505,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(branches[1].condition).toBeUndefined();
     }
 
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     const variants = nodes.filter(
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
@@ -1504,7 +1564,9 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     );
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
-    const set = nodes.find((n) => n.isStateGroup && n.name === "PlaygroundPanels");
+    const set = nodes.find(
+      (n) => n.isStateGroup && n.name === "PlaygroundPanels",
+    );
     const variants = nodes.filter(
       (n) =>
         n.type === "SYMBOL" && n.parentIndex?.guid.localID === set.guid.localID,
@@ -1555,7 +1617,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     });
     expect(result.ok).toBe(true);
     expect(result.intentionalDeltas).toEqual([]);
-    expect(result.limitations.some((entry) => entry.includes("sem delta de altura uniforme"))).toBe(true);
+    expect(
+      result.limitations.some((entry) =>
+        entry.includes("sem delta de altura uniforme"),
+      ),
+    ).toBe(true);
   });
 
   test("quebra de wrap de prosa nao viaja no valor locale; quebra de codigo fica", async () => {
@@ -1825,7 +1891,11 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         / (mobile|tablet|pc)$/.test(String(n.name)),
     );
     expect(frames).toHaveLength(3);
-    expect(nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs")).toBe(true);
-    expect(nodes.some((n) => n.isStateGroup && n.name === "PlaygroundPanels")).toBe(true);
+    expect(
+      nodes.some((n) => n.isStateGroup && n.name === "PlaygroundTabs"),
+    ).toBe(true);
+    expect(
+      nodes.some((n) => n.isStateGroup && n.name === "PlaygroundPanels"),
+    ).toBe(true);
   });
 });

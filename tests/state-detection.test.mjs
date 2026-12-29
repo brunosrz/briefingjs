@@ -11,7 +11,12 @@ const rect = (x, y, width, height) => ({ x, y, width, height });
 // Widget generico qualquer: secao com heading, barra role=tablist e
 // paineis irmaos cuja visibilidade gira entre estados. Nenhum nome
 // de site: a deteccao tem que nascer da semantica + diff de estado.
-function widgetScreen({ themeName = "dark", language = "en", state, active = "one" } = {}) {
+function widgetScreen({
+  themeName = "dark",
+  language = "en",
+  state,
+  active = "one",
+} = {}) {
   const tab = (value, label) =>
     node("button", {
       attributes: {
@@ -80,14 +85,19 @@ describe("issue 55 bloco 1: sinal de estado generico", () => {
     expect(kinds).toEqual(["tab-bar", "tab-panels"]);
     expect(new Set(stateful.map((c) => c.stateAxis)).size).toBe(1);
     for (const component of stateful) {
-      expect(component.variantModels.map((v) => v.name)).toEqual(["one", "two"]);
+      expect(component.variantModels.map((v) => v.name)).toEqual([
+        "one",
+        "two",
+      ]);
       const text = JSON.stringify(component.variantModels.map((v) => v.model));
       expect(text).not.toContain("Widget heading");
       expect(text).not.toContain("EYEBROW");
     }
     const panels = stateful.find((c) => c.componentKind === "tab-panels");
     expect(JSON.stringify(panels.variantModels[1].model)).toContain("Second");
-    expect(JSON.stringify(panels.variantModels[1].model)).not.toContain("First");
+    expect(JSON.stringify(panels.variantModels[1].model)).not.toContain(
+      "First",
+    );
     // Secao nunca vira variante/componente de estado.
     expect(components.some((c) => c.name === "WidgetSection")).toBe(false);
   });
@@ -140,7 +150,9 @@ describe("issue 55 bloco 2: menor-primeiro com teto", () => {
       themeName: "dark",
       language: "en",
       root: node("body", {
-        children: [node("main", { children: [card("A"), card("B"), card("C")] })],
+        children: [
+          node("main", { children: [card("A"), card("B"), card("C")] }),
+        ],
       }),
     };
     const components = detectComponents([screen]);
@@ -156,12 +168,24 @@ describe("issue 55 bloco 2: contagem por tela", () => {
   test("ocorrencia e por tela, nao pooled entre telas", () => {
     const header = () =>
       node("header", {
-        children: [node("nav", { children: [node("a", { text: "x" }), node("a", { text: "y" })] })],
+        children: [
+          node("nav", {
+            children: [node("a", { text: "x" }), node("a", { text: "y" })],
+          }),
+        ],
       });
     const mk = (themeName) => ({
-      route: "/", title: "g", size: { name: "wide", width: 800, height: 600 },
-      themeName, language: "en",
-      root: node("body", { children: [header(), node("main", { children: [node("p", { text: "hi" })] })] }),
+      route: "/",
+      title: "g",
+      size: { name: "wide", width: 800, height: 600 },
+      themeName,
+      language: "en",
+      root: node("body", {
+        children: [
+          header(),
+          node("main", { children: [node("p", { text: "hi" })] }),
+        ],
+      }),
     });
     const components = detectComponents([mk("dark"), mk("light"), mk("dark")]);
     const found = components.find((c) => c.name === "Header");

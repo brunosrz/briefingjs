@@ -627,7 +627,11 @@ describe("emissao .fig do plano componentes-primeiro", () => {
         );
       }
       // Painel e set separado (issue #55), nao camada da barra.
-      expect(nodes.some((node) => node.isStateGroup && node.name === "PlaygroundPanels")).toBe(true);
+      expect(
+        nodes.some(
+          (node) => node.isStateGroup && node.name === "PlaygroundPanels",
+        ),
+      ).toBe(true);
     }
   });
 

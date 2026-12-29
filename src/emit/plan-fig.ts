@@ -24,7 +24,6 @@ import type {
   GenerationPlan,
   IntentionalGeometryDelta,
   Interaction,
-  PageBreakpoint,
   PlanComponent,
   VariableCollection,
 } from "../vtypes/components-first.js";
@@ -1975,7 +1974,7 @@ function mergePlanMechanics(
     });
     const propDefId = alloc();
     if (component.kind === "tab-panels" && present.length > 1) {
-      const modelHeight = (present[0]?.size as { y: number }).y;
+      const modelHeight = ((present[0] as NodeRecord).size as { y: number }).y;
       const ceiling = modelHeight * 2;
       present.forEach((symbol, index) => {
         const size = symbol.size as { x: number; y: number };
@@ -2086,8 +2085,7 @@ function mergePlanMechanics(
         ?.guid as Guid | undefined;
       current = parentGuid
         ? nodes.find(
-            (entry) =>
-              guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
+            (entry) => guidKeyOf(entry.guid as Guid) === guidKeyOf(parentGuid),
           )
         : undefined;
     }
@@ -2111,9 +2109,7 @@ function mergePlanMechanics(
         const to = bar.variants[buttonIndex];
         if (!to || to.name === from.name) return;
         const interaction = plan.interactions.find(
-          (
-            entry,
-          ): entry is Extract<Interaction, { type: "change-variant" }> =>
+          (entry): entry is Extract<Interaction, { type: "change-variant" }> =>
             entry.type === "change-variant" &&
             entry.component === bar.name &&
             entry.from === from.name &&
@@ -2131,8 +2127,7 @@ function mergePlanMechanics(
             node.visible !== false &&
             typeof (node.textData as NodeRecord | undefined)?.characters ===
               "string" &&
-            String((node.textData as NodeRecord).characters).trim().length >
-              0,
+            String((node.textData as NodeRecord).characters).trim().length > 0,
         );
         if (!label) return;
         const at = absoluteWithin(label, barSymbol);

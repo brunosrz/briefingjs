@@ -21,9 +21,9 @@
 import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
 import { semanticComponentName } from "../core/components.js";
-import { detectStateComponents } from "../core/state-diff.js";
 import { deriveAxisSizing } from "../core/layout-sizing.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
+import { detectStateComponents } from "../core/state-diff.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
   FigEffect,
@@ -5093,7 +5093,8 @@ function autoLayoutPlan(
                         break;
                       }
                     }
-                    if (childAlign !== align || childAlign === "STRETCH") alignSelf.set(child, childAlign);
+                    if (childAlign !== align || childAlign === "STRETCH")
+                      alignSelf.set(child, childAlign);
                     cursor += primaryOf(child) + spacing + extra;
                   }
                   counterCursor += lineSize + counterSpacing + counterExtra;

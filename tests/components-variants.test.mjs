@@ -43,7 +43,10 @@ describe("componentes e variantes primeiro", () => {
 
   test("negativo: camada renomeada numa variante reprova identidade", () => {
     const fixture = siteFixture();
-    fixture.components[0].variants[1].layers = ["playground/tabs", "playground/renomeado"];
+    fixture.components[0].variants[1].layers = [
+      "playground/tabs",
+      "playground/renomeado",
+    ];
     const verdict = validateGenerationPlan()(planGeneration()(fixture));
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.map((f) => f.gate)).toContain(
