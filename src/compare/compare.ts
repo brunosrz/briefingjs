@@ -4057,7 +4057,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     ),
     make(
       "theme-background-dark-canvas-light-frame",
-      "canvas dark atrás do frame light: vaza e apaga o título",
+      "fundo da pagina fora de #1d1d1d (Bruno, 2026-12-29)",
       "fig.themeBackground",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · wide·light·pt-BR";

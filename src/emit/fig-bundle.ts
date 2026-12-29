@@ -38,6 +38,16 @@ import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 type Rgba = { r: number; g: number; b: number; a: number };
 type ThemeName = "light" | "dark";
 
+// Fundo da pagina (CANVAS) sempre #1d1d1d (Bruno, 2026-12-29),
+// nunca o branco E5E5E5 padrao do Figma. Fonte unica pros dois
+// emissores: fiel (este arquivo) e plano (plan-fig.ts).
+export const PAGE_BACKGROUND_COLOR: Rgba = {
+  r: 0x1d / 255,
+  g: 0x1d / 255,
+  b: 0x1d / 255,
+  a: 1,
+};
+
 // ---------------------------------------------------------------------
 // Schema kiwi do .fig, declared em tabelas compactas:
 // enum "NOME=valor ...", struct "campo:tipo ..." (valor = ordem),
@@ -6407,10 +6417,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     ...rootFields("Página 1", "CANVAS"),
     guid: pageGuid,
     parentIndex: { guid: guidOf(0, 0), position: "!" },
-    // Canvas neutro claro, como o do próprio Figma — nunca a cor da
-    // página do site: com canvas escuro, frame claro cujo fill
-    // falha na importação mostra preto sobre preto.
-    backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
+    // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29).
+    backgroundColor: PAGE_BACKGROUND_COLOR,
     backgroundOpacity: 1,
     backgroundEnabled: true,
   });

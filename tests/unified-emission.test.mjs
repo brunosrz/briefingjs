@@ -272,6 +272,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const nodes = await unifiedFig();
     const pages = nodes.filter((n) => n.type === "CANVAS" && !n.internalOnly);
     expect(pages).toHaveLength(1);
+    // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29), nunca
+    // o branco E5E5E5 padrao do Figma.
+    const channel = 0x1d / 255;
+    expect(pages[0].backgroundColor.r).toBeCloseTo(channel, 5);
+    expect(pages[0].backgroundColor.g).toBeCloseTo(channel, 5);
+    expect(pages[0].backgroundColor.b).toBeCloseTo(channel, 5);
+    expect(pages[0].backgroundEnabled).toBe(true);
     const set = nodes.find((n) => n.isStateGroup && n.name === "Playground");
     expect(set).toBeDefined();
     expect(set.componentPropDefs[0].name).toBe("tab");

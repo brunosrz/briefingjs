@@ -33,7 +33,11 @@ import type {
   FigNodeChange,
   FigTransform,
 } from "../vtypes/fig.js";
-import { FIG_SCHEMA, singlePageMessage } from "./fig-bundle.js";
+import {
+  FIG_SCHEMA,
+  PAGE_BACKGROUND_COLOR,
+  singlePageMessage,
+} from "./fig-bundle.js";
 import { writeFig } from "./fig-file.js";
 
 type Guid = FigGuidParts;
@@ -431,7 +435,8 @@ class PlanEmitter {
       strokeJoin: "BEVEL",
       backgroundEnabled: true,
       backgroundOpacity: 1,
-      backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
+      // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29).
+      backgroundColor: PAGE_BACKGROUND_COLOR,
     };
   }
 

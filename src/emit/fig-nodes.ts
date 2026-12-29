@@ -4324,26 +4324,27 @@ export function buildFigNodeMap(
           backgroundStack.push(inner);
       }
     }
-    // The canvas behind the screens is part of the stack: a
-    // dark canvas shows through any frame whose fill import
-    // fails to paint, turning a light screen black-on-black.
-    // The canvas ships neutral light, like Figma's own.
+    // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29), nunca
+    // o branco E5E5E5 padrao do Figma: canvas fora disso reprova.
     const canvas = parent?.type === "CANVAS" ? parent : null;
     const canvasColor = canvas ? rgbOf(canvas.raw.backgroundColor) : null;
+    const pageChannel = 0x1d / 255;
     if (
       canvas &&
       canvas.raw.backgroundEnabled !== false &&
       canvasColor &&
-      luminance(canvasColor) < 0.5
+      (Math.abs(canvasColor.r - pageChannel) > 0.01 ||
+        Math.abs(canvasColor.g - pageChannel) > 0.01 ||
+        Math.abs(canvasColor.b - pageChannel) > 0.01)
     )
       addAggregated(
         `themeBackground|canvas|${canvas.name}`,
         layoutFinding(
           canvas,
           "fig.themeBackground",
-          "canvas neutro light atrás das screens",
+          "fundo da pagina #1d1d1d",
           `canvas ${canvas.name} com background rgb(${Math.round(canvasColor.r * 255)},${Math.round(canvasColor.g * 255)},${Math.round(canvasColor.b * 255)})`,
-          `canvas dark no .fig: ${canvas.name} vaza por trás de frame light e apaga o título`,
+          `fundo da pagina fora de #1d1d1d no .fig: ${canvas.name}`,
         ),
         node.name,
       );
