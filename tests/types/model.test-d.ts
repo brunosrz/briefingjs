@@ -62,3 +62,24 @@ export {
   wrongId,
   wrongVariant,
 };
+
+// Fronteira do streaming JSON: JsonStreamValue, nunca unknown.
+import {
+  asJsonStreamValue,
+  type JsonStreamValue,
+} from "../../src/vtypes/json.js";
+
+declare const unknownValue: unknown;
+// @ts-expect-error unknown nao cruza a fronteira de streaming
+const streamUnknown: JsonStreamValue = unknownValue;
+export { streamUnknown };
+// @ts-expect-error campo bigint nao e valor de streaming
+asJsonStreamValue({ total: 10n });
+// @ts-expect-error campo funcao (fora toJSON) nao e valor de streaming
+asJsonStreamValue({ run: () => 1 });
+const streamOk: JsonStreamValue = asJsonStreamValue({
+  nome: "bundle",
+  telas: [{ route: "/", tags: ["a", undefined] }],
+  quando: { toJSON: (key: string) => key },
+});
+export { streamOk };

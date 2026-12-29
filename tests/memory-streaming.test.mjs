@@ -26,6 +26,62 @@ describe("memoria: json grande sem string gigante retida", () => {
     );
   });
 
+  test("toJSON undefined omite em objeto, null em array e recebe a chave", () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-json-"));
+    const path = join(dir, "tojson.json");
+    const value = {
+      omitido: { toJSON: () => undefined },
+      lista: [{ toJSON: () => undefined }],
+      chave: { toJSON: (key) => key },
+      indice: [{ toJSON: (key) => key }],
+      raiz: { toJSON: "nao-e-funcao" },
+      nulo: { toJSON: () => null },
+    };
+    writeJsonFileSync(path, value);
+    expect(readFileSync(path, "utf8")).toBe(
+      `${JSON.stringify(value, null, 2)}\n`,
+    );
+    const rootPath = join(dir, "root.json");
+    writeJsonFileSync(rootPath, { toJSON: (key) => key });
+    expect(readFileSync(rootPath, "utf8")).toBe('""\n');
+  });
+
+  test("array esparso vira null nos buracos, sem perder posicao", () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-json-"));
+    const path = join(dir, "sparse.json");
+    const sparse = [];
+    sparse[2] = "fim";
+    const value = { sparse, nested: [[], sparse] };
+    writeJsonFileSync(path, value);
+    expect(readFileSync(path, "utf8")).toBe(
+      `${JSON.stringify(value, null, 2)}\n`,
+    );
+  });
+
+  test("circular direto e via toJSON e TypeError, nao RangeError", () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-json-"));
+    const direct = { nome: "direto" };
+    direct.self = direct;
+    expect(() => writeJsonFileSync(join(dir, "direct.json"), direct)).toThrow(
+      TypeError,
+    );
+    const viaToJson = { toJSON: () => viaToJson };
+    expect(() =>
+      writeJsonFileSync(join(dir, "tojson.json"), viaToJson),
+    ).toThrow(TypeError);
+    const nested = { toJSON: () => ({ filho: nested }) };
+    expect(() => writeJsonFileSync(join(dir, "nested.json"), nested)).toThrow(
+      TypeError,
+    );
+    const shared = { ok: true };
+    const repeated = { a: shared, b: shared };
+    const repeatedPath = join(dir, "repeated.json");
+    writeJsonFileSync(repeatedPath, repeated);
+    expect(readFileSync(repeatedPath, "utf8")).toBe(
+      `${JSON.stringify(repeated, null, 2)}\n`,
+    );
+  });
+
   test("varredura le artefato do disco sem content retido e acha segredo", () => {
     const dir = mkdtempSync(join(tmpdir(), "briefingjs-scan-"));
     const path = join(dir, "reference.json");

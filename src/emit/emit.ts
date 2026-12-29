@@ -33,7 +33,11 @@ import {
   FIGMA_REAL_EVIDENCE,
   type ScreenshotPair,
 } from "../core/contracts.js";
-import { writeJsonFileSync } from "../core/json-stream.js";
+import {
+  asJsonStreamValue,
+  type JsonStreamValue,
+  writeJsonFileSync,
+} from "../core/json-stream.js";
 import type { CaptureBundle } from "../core/model.js";
 import {
   type ArtifactInput,
@@ -122,7 +126,7 @@ export interface EmitOptions {
    * emitidos e varridos junto, na mesma quarantine. */
   extraArtifacts?: (
     | { path: string; content: string | Uint8Array }
-    | { path: string; json: unknown }
+    | { path: string; json: JsonStreamValue }
   )[];
   /** Avisos/limitações da rodada, propagados pro manifesto (redigidos). */
   limitations?: string[];
@@ -832,9 +836,9 @@ const KNOWN_ARTIFACTS = [
  * novo no destino. Nunca escreve dentro da saída do motor.
  */
 export async function emitAll(
-  bundle: unknown,
-  graph: unknown,
-  reference: unknown,
+  bundle: JsonStreamValue,
+  graph: JsonStreamValue,
+  reference: JsonStreamValue,
   outDir: string,
   opts: EmitOptions = {},
 ): Promise<EmitResult> {
@@ -900,7 +904,7 @@ export async function emitAll(
         extra,
       );
     };
-    const writeJson = (name: string, value: unknown) => {
+    const writeJson = (name: string, value: JsonStreamValue) => {
       const full = join(quarantine, name);
       mkdirSync(dirname(full), { recursive: true });
       const result = writeJsonFileSync(full, value);
@@ -913,7 +917,7 @@ export async function emitAll(
     }
     writeJson("bundle-graph.json", graph ?? bundle);
     if (reference != null) writeJson("reference.json", reference);
-    writeJson("theme.json", theme);
+    writeJson("theme.json", asJsonStreamValue(theme));
     const prova = generateProof(captureBundle);
     write("proof.txt", prova);
     // Emissor unificado ponta a ponta: producao emite o mesmo
@@ -951,7 +955,7 @@ export async function emitAll(
         intentionalDeltas: unified.intentionalDeltas,
       },
     );
-    writeJson("fig-node-map.json", figNodeMap);
+    writeJson("fig-node-map.json", asJsonStreamValue(figNodeMap));
 
     const paletteResult = await exportPalette(
       captureBundle,
@@ -1004,7 +1008,7 @@ export async function emitAll(
           })
         : null;
     if (report) {
-      writeJson("compare-report.json", report);
+      writeJson("compare-report.json", asJsonStreamValue(report));
       write("compare-report.md", renderCompareMarkdown(report));
     }
 
@@ -1135,7 +1139,10 @@ export async function emitAll(
     const manifestoProvisorio = montarManifest(
       scanArtifacts([], assets, securityOpts),
     );
-    writeJson("briefingjs-manifest.json", manifestoProvisorio);
+    writeJson(
+      "briefingjs-manifest.json",
+      asJsonStreamValue(manifestoProvisorio),
+    );
     let security = scanArtifacts(written, assets, securityOpts);
     assertScannedPaths(
       security,

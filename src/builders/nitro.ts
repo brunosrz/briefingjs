@@ -66,6 +66,7 @@ import {
 } from "../core/contracts.js";
 import { CSS_PROPERTIES } from "../core/css.js";
 import { bundleToGraph, referenceFromBundle } from "../core/graph.js";
+import { asJsonStreamValue } from "../core/json-stream.js";
 import { annotateLibrary, recognizeLibrary } from "../core/library.js";
 import type {
   CaptureBundle,
@@ -4655,43 +4656,51 @@ export async function buildFigmaArtifacts(
     // procedência não deixa artefato no destino. Vanilla: o
     // artefato é a própria pasta e a saída Figma mora dentro
     // dela — declarar outputDir faria o emit recusar.
-    emitido = await emitAll(bundle, graph, reference, outDir, {
-      engine: {
-        builder: site.builder,
-        ...(saidaDentroDoArtefato
-          ? {}
-          : { outputDir: engineOutputDir(servidor.artifact) }),
-        ...(servidor.buildCommand ? { command: servidor.buildCommand } : {}),
+    emitido = await emitAll(
+      asJsonStreamValue(bundle),
+      asJsonStreamValue(graph),
+      asJsonStreamValue(reference),
+      outDir,
+      {
+        engine: {
+          builder: site.builder,
+          ...(saidaDentroDoArtefato
+            ? {}
+            : { outputDir: engineOutputDir(servidor.artifact) }),
+          ...(servidor.buildCommand ? { command: servidor.buildCommand } : {}),
+        },
+        fonte: servidor.url,
+        cssSources,
+        assetDeclarations: site.assets ?? [],
+        siteRoot: site.root,
+        baseUrl: servidor.url,
+        paletteJpg: site.paletteJpg ?? false,
+        failOnSecret: true,
+        screenshots: [...screenshots, ...externos],
+        screenshotArtifacts,
+        // bundle.json em streaming pelo emitAll (json, sem string
+        // gigante retida); bundle-graph.json o próprio emitAll
+        // escreve — duplicar aqui segurava outra cópia de 100+ MB.
+        extraArtifacts: [
+          { path: "bundle.json", json: asJsonStreamValue(bundle) },
+        ],
+        limitations,
+        manifestExtra: {
+          site: site.name,
+          builder: site.builder,
+          generatedAt: new Date().toISOString(),
+          canonicalUrl: canonicalizeUrl(servidor.url),
+          captureHash: captureMode.captureHash,
+          reference: captureMode.reference,
+          buildCommand: servidor.buildCommand ?? null,
+          artifact: servidor.artifact,
+          url: servidor.url,
+          routes: graph.manifest.routes,
+          counts: graph.manifest.counts,
+          capture: toJsonValue(captureMode),
+        },
       },
-      fonte: servidor.url,
-      cssSources,
-      assetDeclarations: site.assets ?? [],
-      siteRoot: site.root,
-      baseUrl: servidor.url,
-      paletteJpg: site.paletteJpg ?? false,
-      failOnSecret: true,
-      screenshots: [...screenshots, ...externos],
-      screenshotArtifacts,
-      // bundle.json em streaming pelo emitAll (json, sem string
-      // gigante retida); bundle-graph.json o próprio emitAll
-      // escreve — duplicar aqui segurava outra cópia de 100+ MB.
-      extraArtifacts: [{ path: "bundle.json", json: bundle }],
-      limitations,
-      manifestExtra: {
-        site: site.name,
-        builder: site.builder,
-        generatedAt: new Date().toISOString(),
-        canonicalUrl: canonicalizeUrl(servidor.url),
-        captureHash: captureMode.captureHash,
-        reference: captureMode.reference,
-        buildCommand: servidor.buildCommand ?? null,
-        artifact: servidor.artifact,
-        url: servidor.url,
-        routes: graph.manifest.routes,
-        counts: graph.manifest.counts,
-        capture: toJsonValue(captureMode),
-      },
-    });
+    );
   } catch (erro) {
     throw new BriefingError(
       "EMIT_FAILED",
