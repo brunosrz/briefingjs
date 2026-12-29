@@ -2562,6 +2562,30 @@ function scriptExtrator(): string {
           const transform = canvasPdf?.style?.transform || "";
           const escala = /scale\\(([\\d.]+)\\)/.exec(transform);
           if (escala) attributes["data-briefingjs-lib-zoom"] = escala[1];
+          // Geometria interna relativa ao corpo: o colapso apaga
+          // canvas/controles, sem o rect medido a pagina nascia
+          // encostada a esquerda e a toolbar em 0,0 coberta
+          // (Bruno, 2026-12-29). Handler posiciona pelo medido.
+          const corpo = el.getBoundingClientRect();
+          const relativo = (alvo) => {
+            if (!alvo) return null;
+            const r = alvo.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return null;
+            return [r.x - corpo.x, r.y - corpo.y, r.width, r.height]
+              .map((v) => Math.round(v * 100) / 100).join(",");
+          };
+          const paginaRect = relativo(canvasPdf);
+          if (paginaRect)
+            attributes["data-briefingjs-lib-page-rect"] = paginaRect;
+          const controles = el.querySelector(".pdf-controles");
+          const controlesRect = relativo(controles);
+          if (controlesRect) {
+            attributes["data-briefingjs-lib-controls-rect"] = controlesRect;
+            const opacidade = parseFloat(
+              getComputedStyle(controles).opacity || "0");
+            attributes["data-briefingjs-lib-controls-visible"] =
+              String(opacidade > 0.05);
+          }
         } catch {}
       }
       // Markdown/carousel/canvas keep their DOM (no collapse);

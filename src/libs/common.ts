@@ -22,6 +22,21 @@ export function floatAttr(node: CaptureNode, name: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/** Retangulo "x,y,width,height" gravado pela captura; invalido = null. */
+export function rectAttr(
+  node: CaptureNode,
+  name: string,
+): { x: number; y: number; width: number; height: number } | null {
+  const raw = attr(node, name);
+  if (raw === null) return null;
+  const parts = raw.split(",").map((part) => Number.parseFloat(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isFinite(part)))
+    return null;
+  const [x, y, width, height] = parts as [number, number, number, number];
+  if (width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
 export function titleOf(node: CaptureNode): string | null {
   return attr(node, "aria-label") ?? attr(node, "data-briefingjs-lib-title");
 }

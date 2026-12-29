@@ -51,6 +51,14 @@ export interface GraphState {
   zoom: number | null;
 }
 
+/** Retangulo medido na captura, relativo ao corpo do PDF. */
+export interface LibRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PdfState {
   kind: "pdf";
   title: string | null;
@@ -58,6 +66,13 @@ export interface PdfState {
   totalPages: number | null;
   zoom: number | null;
   text: string;
+  // Geometria interna medida na captura (canvas da pagina e
+  // barra de controles dentro do corpo): o colapso do
+  // reconhecido apaga os filhos, sem isto a pagina nascia
+  // encostada a esquerda e a toolbar em 0,0 coberta.
+  pageRect: LibRect | null;
+  controlsRect: LibRect | null;
+  controlsVisible: boolean | null;
 }
 
 export type MarkdownBlockKind =

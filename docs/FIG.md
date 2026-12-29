@@ -808,6 +808,22 @@ conteúdo abaixo — instância redimensionada pra altura da
 variante mais alta, empurrando irmãos e ancestrais. Clique
 nos dois sentidos segue prova no Figma real.
 
+PDF centralizado com controle e Jogo sem corte (Bruno,
+2026-12-29): a página do PDF nascia encostada à esquerda em
+cima e a toolbar era um `<pre>` em 0,0 coberto pela imagem; a
+meta do canvas da Cobrinha nascia no topo sobre o tabuleiro.
+Causa: o colapso do reconhecido apaga a geometria interna e os
+filhos sintéticos do handler nasciam sem rect, caindo no
+padding do pai. Agora a captura grava a geometria medida
+relativa ao corpo (`data-briefingjs-lib-page-rect`,
+`-controls-rect`, `-controls-visible`) e o handler posiciona
+página e pill flutuante (Anterior/Página/Próxima/Zoom, botões
+em linha, cores constantes entre temas) pelo medido; sem
+medição (bundle antigo), página centrada no corpo e pill
+centrada embaixo com respiro de 18px, como no site. A meta do
+canvas ganha rect no rodapé interno, largura contida na caixa
+do tabuleiro. Regressão em `tests/pdf-canvas-layout.test.mjs`.
+
 Wrap, não grid (Bruno, 2026-12-29): o set em grade de
 auto-layout forçava a altura da linha (a do grafo) nas demais
 variantes e sobrava vazio no editor. Agora o component set
