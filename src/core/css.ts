@@ -1081,28 +1081,62 @@ function expandShorthand(property: string, value: string): [string, string][] {
   if (property === "border" || borderSide) {
     // Shorthand de um lado expande só pros longhands daquele lado:
     // virar border-width/style/color genérico pintava os 4 lados.
-    const prefix = borderSide ? `border-${borderSide}` : "border";
+    // O shorthand geral expande pros 4 lados também: o emissor e o
+    // auditor preferem o longhand do lado, então border-bottom de
+    // regra anterior sobrevivia a um border posterior (fundo
+    // 2px vermelho com border: 1px solid blue depois) e um
+    // border: 0 posterior não apagava o lado já declarado. O
+    // computed do navegador guarda genérico e lados coerentes.
+    const prefixes = borderSide
+      ? [`border-${borderSide}`]
+      : [
+          "border",
+          "border-top",
+          "border-right",
+          "border-bottom",
+          "border-left",
+        ];
     if (value === "0" || value === "none" || value === "0px") {
-      return [
+      return prefixes.flatMap((prefix): [string, string][] => [
         [`${prefix}-width`, "0px"],
         [`${prefix}-style`, "none"],
-      ];
+        [`${prefix}-color`, "currentcolor"],
+      ]);
     }
-    const expanded: [string, string][] = [];
     const width = value.match(/([\d.]+(?:px|rem|em)|thin|medium|thick)/)?.[1];
     const style = value.match(
       /\b(solid|dashed|dotted|double|groove|ridge|inset|outset)\b/,
     )?.[1];
-    if (width) expanded.push([`${prefix}-width`, width]);
-    if (style) expanded.push([`${prefix}-style`, style]);
     const color = value
       .replace(width ?? "", "")
       .replace(style ?? "", "")
       .trim();
     // Sem cor declarada a borda é currentColor (regra do CSS);
     // sem registrar, a emissão descartava a borda por falta de cor.
-    expanded.push([`${prefix}-color`, color || "currentcolor"]);
-    return expanded;
+    // Largura/estilo omitidos voltam ao padrão do shorthand
+    // (medium/none): sem registrar, o lado anterior sobrevivia.
+    return prefixes.flatMap((prefix): [string, string][] => [
+      [`${prefix}-width`, width ?? "medium"],
+      [`${prefix}-style`, style ?? "none"],
+      [`${prefix}-color`, color || "currentcolor"],
+    ]);
+  }
+  const borderBox = property.match(/^border-(width|style|color)$/)?.[1];
+  if (borderBox) {
+    // border-width/style/color são shorthands de caixa
+    // (topo/direita/baixo/esquerda): sem expandir, longhand de
+    // lado anterior vencia a lista posterior no emissor.
+    const values = splitTopLevel(value, " ").filter(Boolean);
+    const [first = "", second = first, third = first, fourth = second] = values;
+    const sides = [first, second, third, fourth];
+    const names = ["top", "right", "bottom", "left"];
+    return [
+      [property, value],
+      ...names.map((side, index): [string, string] => [
+        `border-${side}-${borderBox}`,
+        sides[index] ?? first,
+      ]),
+    ];
   }
   const logical = property.match(
     /^(margin|padding)-(inline|block)(-start|-end)?$/,
