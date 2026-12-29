@@ -142,7 +142,8 @@ export interface EstadoLab {
   codigos: CodigosSalvos;
   saida: EstadoSaida | null;
   terminal: EstadoTerminal;
-  markdown: string;
+  // Só quando editado, por idioma — igual ao lab html.
+  markdown: Partial<Record<Idioma, string>>;
   trajetoria: string;
   formulario: {
     nome: string;
@@ -317,7 +318,7 @@ const terminalPadrao = (): EstadoTerminal => ({
   aguardandoInput: null,
 });
 
-const ARQUIVOS = ["briefing", "vectora", "imagens", "healthcheck", "ability"];
+const ARQUIVOS = ["briefingjs", "vectora", "imagens", "healthcheck", "ability"];
 const textoSalvo = (v: JsonValue | undefined, max: number): string | null =>
   typeof v === "string" ? v.slice(0, max) : null;
 
@@ -328,7 +329,9 @@ function sanitizarCodigos(bruto: unknown): CodigosSalvos {
   if (!isJsonObject(bruto)) return codigos;
   const salvo = bruto;
   for (const arquivo of ARQUIVOS) {
-    const porIdioma = salvo[arquivo];
+    const porIdioma =
+      salvo[arquivo] ??
+      (arquivo === "briefingjs" ? salvo.briefingjs : undefined);
     if (typeof porIdioma === "string") {
       const codigo = textoSalvo(porIdioma, 60000);
       if (codigo !== null) codigos[arquivo] = { pt: codigo };
@@ -431,11 +434,11 @@ export const useLab = create<EstadoLab>()(
       idioma: "pt",
       tema: "escuro",
       aba: "editor",
-      arquivo: "briefing",
+      arquivo: "briefingjs",
       codigos: {},
       saida: null,
       terminal: terminalPadrao(),
-      markdown: "",
+      markdown: {},
       trajetoria: "vectora",
       formulario: { nome: "", email: "", whatsapp: "", mensagem: "" },
       ordenacao: null,
@@ -478,9 +481,27 @@ export const useLab = create<EstadoLab>()(
               ? salvo.tema
               : atual.tema,
           aba: isAba(salvo.aba) ? salvo.aba : atual.aba,
-          arquivo: savedText("arquivo", atual.arquivo),
-          markdown: savedText("markdown", atual.markdown),
-          trajetoria: savedText("trajetoria", atual.trajetoria),
+          arquivo:
+            savedText("arquivo", atual.arquivo) === "briefingjs"
+              ? "briefingjs"
+              : savedText("arquivo", atual.arquivo),
+          // Salvo antigo era string única: migra pra pt sem perder.
+          markdown: isJsonObject(salvo.markdown)
+            ? {
+                ...(typeof salvo.markdown.pt === "string"
+                  ? { pt: salvo.markdown.pt }
+                  : {}),
+                ...(typeof salvo.markdown.en === "string"
+                  ? { en: salvo.markdown.en }
+                  : {}),
+              }
+            : typeof salvo.markdown === "string" && salvo.markdown
+              ? { pt: salvo.markdown }
+              : atual.markdown,
+          trajetoria:
+            savedText("trajetoria", atual.trajetoria) === "briefingjs"
+              ? "briefingjs"
+              : savedText("trajetoria", atual.trajetoria),
           ordenacao:
             salvo.ordenacao === "nome" ||
             salvo.ordenacao === "stack" ||

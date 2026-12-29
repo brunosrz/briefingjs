@@ -9,6 +9,7 @@
 import { splitTopLevel } from "../capture/preprocess.js";
 import type { CaptureNode, ImageKind } from "../core/model.js";
 import { applyLibHandlers } from "../libs/index.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   asFigNodeChange,
   type FigGuid,
@@ -343,13 +344,14 @@ export function estimateTextWidthPx(
   // Bold glyphs are wider than the regular advance table: the
   // mobile h2 ("Frentes em paralelo, desde 2020.", Inter Bold)
   // estimated inside the 420 frame and rendered cut in Figma.
-  if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
-  else if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
-  // Real Figma import (2026-12-27) wrapped badge/logo/title in
-  // boxes that fit Chromium fallback metrics: sans glyphs render
-  // wider than this table. Safety factor so the gate fails before
-  // the eye does; emitter shrinks font to the captured box.
-  if (!mono) width *= 1.14;
+  // Semi antes de bold: "Semi Bold" casa /bold/ e o ramo semi
+  // era codigo morto, inflando a estimativa do h1 real.
+  if (/semi/i.test(fontStyle ?? "")) width *= 1.03;
+  else if (/bold/i.test(fontStyle ?? "")) width *= 1.06;
+  // Sem fator de seguranca sobre a tabela: medido manda (metodo
+  // figma-html). O fator 1.14 encolhia o h1 real (87.84 -> 79.09,
+  // escala 0.90) numa caixa de 556.5px onde o Chromium mediu
+  // "complexas em" cabendo; estimativa nao sobrescreve rect.
   return width;
 }
 
@@ -405,6 +407,8 @@ interface ExpectedNode {
   id: string;
   /** Nome expected no .fig (seletor, componente ou frame). */
   figName: string;
+  /** Seletor DOM do no: identidade da expansao inline de componente. */
+  selector: string;
   tag: string | null;
   text: string | null;
   width: number | null;
@@ -420,6 +424,9 @@ interface ExpectedNode {
   collapses: boolean;
   /** Inside an <svg> ancestor: shapes must ship as VECTOR glyphs. */
   insideSvg: boolean;
+  /** Aba do painel ancestral (data-painel ou id content-<aba>):
+   * identidade nomeada do painel, nao a classe generica. */
+  panelTab: string | null;
   /** Numeric z-index of a positioned element, else null. */
   explicitZ: number | null;
   /** Paint-order key: explicitZ, with auto/non-positioned as 0. */
@@ -1266,6 +1273,7 @@ function expectedFromTree(
   insideSvg = false,
   transform: ExpectedTransform | null = null,
   frameWidth: number | null = null,
+  inheritedPanelTab: string | null = null,
 ): ExpectedNode {
   const children = childrenOfObj(no);
   const componenteId = str(no.component) ?? str(no.componentId);
@@ -1293,7 +1301,7 @@ function expectedFromTree(
   const hidden =
     inheritedHidden ||
     (isObj(no.attributes) &&
-      no.attributes["data-briefing-clone"] !== undefined) ||
+      no.attributes["data-briefingjs-clone"] !== undefined) ||
     no.hidden === true ||
     styles?.display === "none" ||
     styles?.visibility === "hidden" ||
@@ -1304,10 +1312,10 @@ function expectedFromTree(
     ["range", "checkbox", "radio", "file", "color"].includes(inputType ?? "");
   const recognized =
     (isObj(no.attributes)
-      ? str(no.attributes["data-briefing-reconhecido"])
+      ? str(no.attributes["data-briefingjs-reconhecido"])
       : null) ??
     (isObj(no.payload) && isObj(no.payload.attributes)
-      ? str(no.payload.attributes["data-briefing-reconhecido"])
+      ? str(no.payload.attributes["data-briefingjs-reconhecido"])
       : null) ??
     // Modelo de componente no grafo pode perder attributes:
     // a classe do editor/terminal é a identidade que sobra.
@@ -1319,11 +1327,19 @@ function expectedFromTree(
   // Gráfico/grafo reconhecido com bitmap: o emissor descarta os
   // filhos (effectiveChildren) porque o raster já traz barras e
   // rótulos — filho expected aqui seria ausência inventada.
+  const panelTab =
+    (isObj(no.attributes) ? str(no.attributes["data-painel"]) : null) ??
+    str(no.id)?.match(/content-([\w-]+)$/)?.[1] ??
+    (isObj(no.attributes)
+      ? str(no.attributes["data-dom-id"])?.match(/content-([\w-]+)$/)?.[1]
+      : undefined) ??
+    inheritedPanelTab;
   const rasterChart =
     (recognized === "grafico" || recognized === "grafo") && isObj(no.image);
   return {
     id: str(no.id) ?? idPrefix,
     figName: componentName ?? selectorOf(no),
+    selector: selectorOf(no),
     tag: str(no.tag),
     // Valor de controle nativo não é text: o slider desenha
     // trilho/thumb, não o número como span fantasma.
@@ -1341,7 +1357,7 @@ function expectedFromTree(
     hidden,
     clone:
       isObj(no.attributes) &&
-      no.attributes["data-briefing-clone"] !== undefined,
+      no.attributes["data-briefingjs-clone"] !== undefined,
     componentName,
     children: rasterChart
       ? []
@@ -1354,10 +1370,12 @@ function expectedFromTree(
             insideSvg || str(no.tag) === "svg",
             childTransform(no, filho, children, transform, frameWidth),
             frameWidth,
+            panelTab,
           ),
         ),
     collapses: componentName !== null,
     insideSvg,
+    panelTab,
     explicitZ,
     paintZ: explicitZ ?? 0,
     position: styles ? str(styles.position) : null,
@@ -1532,6 +1550,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       screens.push({
         id: `frame:${route}@${nomeTamanho}`,
         figName: `${route} · ${nomeTamanho}`,
+        selector: `${route} · ${nomeTamanho}`,
         tag: null,
         text: null,
         width: num(size.width),
@@ -1558,6 +1577,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1585,6 +1605,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       insideSvg = false,
       transform: ExpectedTransform | null = null,
       frameWidth: number | null = null,
+      inheritedPanelTab: string | null = null,
     ): ExpectedNode => {
       const children = (byParent.get(e.id as string) ?? []).filter(
         (f) => f.kind === "no",
@@ -1597,6 +1618,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
         insideSvg,
         transform,
         frameWidth,
+        inheritedPanelTab,
       );
       return {
         ...base,
@@ -1607,6 +1629,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
             insideSvg || base.tag === "svg",
             childTransform(e, filho, children, transform, frameWidth),
             frameWidth,
+            base.panelTab,
           ),
         ),
       };
@@ -1617,6 +1640,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       screens.push({
         id: e.id as string,
         figName: `${route} · ${bp}`,
+        selector: `${route} · ${bp}`,
         tag: null,
         text: null,
         width: rectOf(e).width,
@@ -1631,6 +1655,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           .map((child) => montar(child, false, false, null, rectOf(e).width)),
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1657,6 +1682,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       components.push({
         id,
         figName: name,
+        selector: name,
         tag: model ? str(model.tag) : null,
         text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null, // símbolo nasce na mediana das instâncias
@@ -1684,6 +1710,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1723,6 +1750,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
       components.push({
         id: e.id as string,
         figName: str(e.name) ?? (e.id as string),
+        selector: str(e.name) ?? (e.id as string),
         tag: model ? str(model.tag) : null,
         text: model ? (str(model.text) ?? str(model.text)) : null,
         width: null,
@@ -1749,6 +1777,7 @@ function expectedRoots(graph: unknown, reference: unknown): ExpectedRoots {
           : [],
         collapses: false,
         insideSvg: false,
+        panelTab: null,
         explicitZ: null,
         paintZ: 0,
         recognized: null,
@@ -1852,6 +1881,22 @@ function recognizedViewportText(exp: ExpectedNode, figText: string): boolean {
 }
 
 function score(fig: FigNode, exp: ExpectedNode): number {
+  // Id diferente e identidade diferente (painel radix
+  // content-editor x content-markdown): prefixo de tag nao casa
+  // um painel com o outro, cada um fica nao-casado nomeado.
+  const figId = fig.name.match(/#([\w-]+)/)?.[1];
+  const expId = exp.figName.match(/#([\w-]+)/)?.[1];
+  if (figId && expId && figId !== expId) return 0;
+  // Componente expandido inline casa pelo seletor (ou nome do
+  // componente); prefixo de tag + largura nao casa irmao errado.
+  if (
+    exp.componentName &&
+    fig.type !== "INSTANCE" &&
+    fig.type !== "SYMBOL" &&
+    fig.name !== exp.selector &&
+    fig.name !== exp.componentName
+  )
+    return 0;
   let pontos = 0;
   if (fig.name === exp.figName) pontos += 4;
   else if (exp.componentName && fig.name === exp.componentName) pontos += 4;
@@ -1887,6 +1932,20 @@ export function buildFigNodeMap(
   reference: unknown,
   /** .fig zip image entries: hash hex -> byte format (png/svg/...). */
   imageFormats?: Map<string, string>,
+  opts: {
+    /** Abas cujo painel o emissor substituiu pelo painel
+     * inicializado da tela de estado, dado tipado da emissao:
+     * texto/nome dentro do painel diverge da casca do DOM base
+     * por construção — limitação nomeada, não falha. Sem o nome,
+     * a mesma divergência reprova. */
+    substitutedPanels?: string[];
+    /** Deltas geometricos intencionais declarados pela emissao
+     * (altura uniforme de variante empurrando a pagina), dado
+     * tipado: a cascata estrutural confere contra
+     * reference+delta exato. Sem o delta, ou com delta errado,
+     * a mesma geometria reprova — tolerancia nao afrouxa. */
+    intentionalDeltas?: IntentionalGeometryDelta[];
+  } = {},
 ): { nodeMap: FigNodeMap; findings: FigStructuralFinding[] } {
   const roots = expectedRoots(graph, reference);
   const byGuid = new Map(nodes.map((n) => [n.guid, n]));
@@ -1914,31 +1973,172 @@ export function buildFigNodeMap(
   const casados = new Set<string>();
   const matchedPairs: { fig: FigNode; exp: ExpectedNode }[] = [];
 
+  const substitutedPanels = opts.substitutedPanels ?? [];
+  // Painel substituido casa pela aba nomeada (data-painel do
+  // expected), nunca pela classe generica tab-painel: qualquer
+  // painel divergente viraria passe livre. A variante que contem
+  // o clone conferido nao veta: so a variante inicial
+  // (tab=editor) confere contra o modelo, e ela contem TODOS os
+  // paineis (ocultos exceto o dela) — o miolo substituido do
+  // grafo/pdf mora dentro do clone tab=editor. Vetar por
+  // tab=<outra> reprovava os 9 texto/nome do lab html mesmo com
+  // a substituicao nomeada. Identidade e o painel nomeado +
+  // ancestral tab-painel no .fig; aba errada nomeada reprova.
+  const insideSubstitutedPanel = (fig: FigNode, exp: ExpectedNode): boolean => {
+    if (!exp.panelTab || !substitutedPanels.includes(exp.panelTab))
+      return false;
+    let current: FigNode | undefined = fig;
+    const seen = new Set<string>();
+    while (current && !seen.has(current.guid)) {
+      if (current.name.includes("tab-painel")) return true;
+      seen.add(current.guid);
+      current = current.parentGuid ? byGuid.get(current.parentGuid) : undefined;
+    }
+    return false;
+  };
+
+  // Cascata do delta intencional, derivada da arvore expected
+  // (reference), nunca da geometria emitida: instancia do
+  // componente nomeado no frame do breakpoint e seus ancestrais
+  // ganham altura; irmaos abaixo dela/de cada ancestral (y do
+  // reference maior, mesma regra do emissor) e descendentes
+  // ganham y. Fora da cascata, expected e o reference puro.
+  // Delta duplicado identico conta uma vez; conflitante, o
+  // primeiro manda e a geometria que seguir o outro reprova.
+  const heightDeltaOf = new Map<ExpectedNode, number>();
+  const yDeltaOf = new Map<ExpectedNode, number>();
+  const composedNameOf = new Map<ExpectedNode, string>();
+  {
+    const declared = new Map<string, IntentionalGeometryDelta>();
+    for (const delta of opts.intentionalDeltas ?? []) {
+      if (!(delta.deltaPx > 0)) continue;
+      const key = `${delta.kind}:${delta.componentName}:${delta.breakpoint}`;
+      if (!declared.has(key)) declared.set(key, delta);
+    }
+    for (const delta of declared.values()) {
+      if (delta.kind === "composed-state") {
+        // Composto: so o no do painel ganha nome/altura/y do
+        // estado; ancestrais e irmaos ficam no reference puro,
+        // porque a caixa barra+painel nao muda.
+        for (const screen of roots.screens) {
+          const sizeName = screen.figName.match(
+            /· (mobile|tablet|wide|pc)(?:·|$)/,
+          )?.[1];
+          const breakpoint = sizeName === "wide" ? "pc" : sizeName;
+          if (breakpoint !== delta.breakpoint) continue;
+          const walk = (node: ExpectedNode): void => {
+            if (node.componentName === delta.componentName) {
+              heightDeltaOf.set(
+                node,
+                (heightDeltaOf.get(node) ?? 0) + delta.deltaPx,
+              );
+              yDeltaOf.set(node, (yDeltaOf.get(node) ?? 0) + delta.yDeltaPx);
+              composedNameOf.set(node, delta.stateName);
+            }
+            for (const child of node.children) walk(child);
+          };
+          walk(screen);
+        }
+        continue;
+      }
+      for (const screen of roots.screens) {
+        const sizeName = screen.figName.match(
+          /· (mobile|tablet|wide|pc)(?:·|$)/,
+        )?.[1];
+        const breakpoint = sizeName === "wide" ? "pc" : sizeName;
+        if (breakpoint !== delta.breakpoint) continue;
+        const parentOf = new Map<ExpectedNode, ExpectedNode>();
+        const instances: ExpectedNode[] = [];
+        const walk = (node: ExpectedNode): void => {
+          if (node.componentName === delta.componentName) instances.push(node);
+          for (const child of node.children) {
+            parentOf.set(child, node);
+            walk(child);
+          }
+        };
+        walk(screen);
+        for (const instance of instances) {
+          const chain: ExpectedNode[] = [];
+          let current: ExpectedNode | undefined = instance;
+          while (current) {
+            chain.push(current);
+            heightDeltaOf.set(
+              current,
+              (heightDeltaOf.get(current) ?? 0) + delta.deltaPx,
+            );
+            current = parentOf.get(current);
+          }
+          for (const node of chain) {
+            const parent = parentOf.get(node);
+            if (!parent) continue;
+            for (const sibling of parent.children) {
+              if (sibling === node) continue;
+              const below =
+                sibling.y !== null && node.y !== null
+                  ? sibling.y > node.y
+                  : parent.children.indexOf(sibling) >
+                    parent.children.indexOf(node);
+              if (!below) continue;
+              const mark = (entry: ExpectedNode): void => {
+                yDeltaOf.set(entry, (yDeltaOf.get(entry) ?? 0) + delta.deltaPx);
+                for (const child of entry.children) mark(child);
+              };
+              mark(sibling);
+            }
+          }
+        }
+      }
+    }
+  }
   const divergencia = (
     exp: ExpectedNode,
-    _fig: FigNode,
+    fig: FigNode,
     field: string,
     expected: string,
     obtained: string,
     message: string,
-  ) =>
+  ) => {
+    // Painel substituido pelo inicializado da tela de estado
+    // (nomeado no manifesto): texto/nome do miolo diverge da
+    // casca oculta do DOM base que o expected carrega — e o
+    // conteudo real, nao divergencia de emissao. So texto/nome;
+    // geometria/paint/estrutura dentro do painel seguem falha.
+    const namedSubstitution =
+      (field === "fig.text" || field === "fig.name") &&
+      insideSubstitutedPanel(fig, exp);
     findings.push({
-      severity: "fail",
+      severity: namedSubstitution ? "limitation" : "fail",
       field,
       expected,
       obtained,
-      message,
+      message: namedSubstitution
+        ? `${message} — painel substituido pelo inicializado da tela de estado (${substitutedPanels.join(", ")}), expected e a casca do DOM base`
+        : message,
       nodeId: exp.id,
       nodeName: exp.figName,
     });
+  };
 
   const conferirPar = (fig: FigNode, exp: ExpectedNode): void => {
     matchedPairs.push({ fig, exp });
     // Instância expandida por fidelidade (tamanho capturado difere
     // do símbolo, ex. mobile × wide): FRAME com nome seletor é o
     // componente na geometria daquela tela, não divergência.
-    const expandedInstance = exp.componentName !== null && fig.type === "FRAME";
-    if (fig.name !== exp.figName && !expandedInstance)
+    const expandedInstance =
+      exp.componentName !== null &&
+      (fig.type === "FRAME" || fig.type === "TEXT" || fig.type === "VECTOR") &&
+      (fig.name === exp.selector || fig.name === exp.componentName);
+    // Frame da pagina unica ("/ mobile") casa com a tela
+    // dark/pt-BR do breakpoint: nome e o modelo novo, nao
+    // divergencia. Classe de tema de lib (vs x vs-dark) e mode,
+    // nao identidade do no.
+    const breakpointFrame = / (mobile|tablet|pc)$/.test(fig.name);
+    const sameName =
+      fig.name === exp.figName ||
+      fig.name === composedNameOf.get(exp) ||
+      fig.name.replace(/\.vs-dark$/, ".vs") ===
+        exp.figName.replace(/\.vs-dark$/, ".vs");
+    if (!sameName && !expandedInstance && !breakpointFrame)
       divergencia(
         exp,
         fig,
@@ -1961,6 +2161,7 @@ export function buildFigNodeMap(
       fig.type !== "INSTANCE" &&
       fig.type !== "SYMBOL" &&
       fig.type !== "FRAME" &&
+      !expandedInstance &&
       !exp.id.includes("#model")
     )
       divergencia(
@@ -2312,14 +2513,19 @@ export function buildFigNodeMap(
         figValor >= expValor
       )
         continue;
-      if (Math.abs(figValor - expValor) > tolerancia)
+      // Altura na cascata do delta intencional confere contra
+      // reference+delta exato (instancia/ancestrais); largura e
+      // altura fora da cascata, reference puro.
+      const deltaPx = field === "height" ? (heightDeltaOf.get(exp) ?? 0) : 0;
+      const expectedValor = expValor + deltaPx;
+      if (Math.abs(figValor - expectedValor) > tolerancia)
         divergencia(
           exp,
           fig,
           `fig.size.${field}`,
-          `${Math.round(expValor)}px`,
+          `${Math.round(expectedValor)}px`,
           `${Math.round(figValor)}px`,
-          `size do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
+          `size do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expectedValor)}px${deltaPx ? ` (reference ${Math.round(expValor)}px + delta intencional ${Math.round(deltaPx)}px)` : ""}, obtido ${Math.round(figValor)}px (tolerância ${tolerancia}px)`,
         );
     }
   };
@@ -2339,20 +2545,23 @@ export function buildFigNodeMap(
       }
       return;
     }
-    // Explicit screen-background rectangle: synthetic literal
-    // layer behind the root, part of the screen frame itself,
-    // not a graph node.
-    const restantes = figFilhos.filter((child) => {
+    // Fundo da tela mora no fill do frame (Bruno, 2026-12-29):
+    // retangulo screen-background separado nao casa e reprova.
+    const expandMargin = (children: FigNode[]): FigNode[] =>
+      children.flatMap((child) => {
+        if (child.type === "FRAME" && child.name === "margin") {
+          map[child.guid] = exp.id;
+          casados.add(child.guid);
+          return expandMargin(childrenOf.get(child.guid) ?? []);
+        }
+        return [child];
+      });
+    const restantes = expandMargin(figFilhos).filter((child) => {
       if (
         exp.tag === "input" &&
         exp.inputType === "range" &&
         ["range-track", "range-fill", "range-thumb"].includes(child.name)
       ) {
-        map[child.guid] = exp.id;
-        casados.add(child.guid);
-        return false;
-      }
-      if (child.type === "RECTANGLE" && child.name === "screen-background") {
         map[child.guid] = exp.id;
         casados.add(child.guid);
         return false;
@@ -2669,7 +2878,63 @@ export function buildFigNodeMap(
       continue;
     }
     if (node.type === "FRAME") {
-      const exp = telasPorNome.get(node.name);
+      // Component set da pagina unica: o grupo casa com o
+      // componente do grafo e a variante inicial confere os
+      // filhos contra o modelo; as outras variantes sao
+      // definicoes do mesmo componente (painel por aba), nao
+      // conteudo de tela duplicado.
+      if (node.raw.isStateGroup === true) {
+        const exp = componentesPorNome.get(node.name);
+        if (exp && !componentesUsados.has(exp.id)) {
+          componentesUsados.add(exp.id);
+          map[node.guid] = exp.id;
+          casados.add(node.guid);
+          containers.push({
+            guid: node.guid,
+            type: node.type,
+            name: node.name,
+          });
+          const variantes = (childrenOf.get(node.guid) ?? []).filter(
+            (child) => child.type === "SYMBOL",
+          );
+          variantes.forEach((variante, index) => {
+            map[variante.guid] = exp.id;
+            casados.add(variante.guid);
+            if (index === 0) {
+              casarFilhos(variante, exp);
+            } else {
+              containers.push({
+                guid: variante.guid,
+                type: variante.type,
+                name: variante.name,
+              });
+              const marcar = (atual: FigNode): void => {
+                map[atual.guid] = exp.id;
+                casados.add(atual.guid);
+                for (const filho of childrenOf.get(atual.guid) ?? [])
+                  marcar(filho);
+              };
+              for (const filho of childrenOf.get(variante.guid) ?? [])
+                marcar(filho);
+            }
+          });
+        }
+        continue;
+      }
+      // Pagina unica: frame por breakpoint casa com a tela
+      // capturada dark/pt-BR daquele breakpoint (tema/idioma sao
+      // mode, nao frame). As outras combinacoes ficam como
+      // expected sem frame: limitacao nomeada do modelo novo.
+      const breakpoint = node.name.match(/ (mobile|tablet|pc)$/)?.[1];
+      const exp =
+        telasPorNome.get(node.name) ??
+        (breakpoint
+          ? roots.screens.find((tela) =>
+              tela.figName.includes(
+                `· ${breakpoint === "pc" ? "wide" : breakpoint}·dark·pt-BR`,
+              ),
+            )
+          : undefined);
       if (exp && !telasUsadas.has(exp.id)) {
         telasUsadas.add(exp.id);
         map[node.guid] = exp.id;
@@ -2767,15 +3032,31 @@ export function buildFigNodeMap(
     frame: string;
   }[] = [];
   for (const { fig, exp } of matchedPairs) {
-    if (fig.stackMode && fig.stackMode !== "NONE")
-      divergencia(
-        exp,
-        fig,
-        "fig.autoLayout",
-        "geometria absoluta capturada, sem Auto Layout",
-        `stackMode ${fig.stackMode}`,
-        `Auto Layout no .fig relayouta no import e descarta a geometria capturada em ${exp.figName}`,
-      );
+    // Auto Layout sempre onde puder (Bruno, 2026-12-29), mas
+    // configurado certinho: stackMode sem padding/spacing/
+    // alinhamento/sizing declarados relayouta errado no import.
+    if (fig.stackMode && fig.stackMode !== "NONE") {
+      const raw = fig.raw;
+      const configured =
+        typeof raw.stackSpacing === "number" &&
+        typeof raw.stackHorizontalPadding === "number" &&
+        typeof raw.stackVerticalPadding === "number" &&
+        typeof raw.stackPaddingRight === "number" &&
+        typeof raw.stackPaddingBottom === "number" &&
+        typeof raw.stackPrimaryAlignItems === "string" &&
+        typeof raw.stackCounterAlignItems === "string" &&
+        typeof raw.stackPrimarySizing === "string" &&
+        typeof raw.stackCounterSizing === "string";
+      if (!configured)
+        divergencia(
+          exp,
+          fig,
+          "fig.autoLayout",
+          "Auto Layout configurado (padding, spacing, alinhamento, sizing)",
+          `stackMode ${fig.stackMode} sem configuracao completa`,
+          `Auto Layout incompleto no .fig relayouta errado no import em ${exp.figName}`,
+        );
+    }
     const root = rootExpOf(exp);
     if (!root || exp === root) continue;
     // Rotacionado: posição absoluta do .fig é canto sem rotação,
@@ -2803,14 +3084,19 @@ export function buildFigNodeMap(
       ["x", abs.x, exp.x],
       ["y", abs.y, exp.y],
     ] as const) {
-      if (Math.abs(figValor - expValor) > 2)
+      // Y na cascata do delta intencional (conteudo empurrado
+      // pela altura uniforme) confere contra reference+delta
+      // exato; x e y fora da cascata, reference puro.
+      const deltaPx = field === "y" ? (yDeltaOf.get(exp) ?? 0) : 0;
+      const expectedValor = expValor + deltaPx;
+      if (Math.abs(figValor - expectedValor) > 2)
         divergencia(
           exp,
           fig,
           `fig.rect.${field}`,
-          `${Math.round(expValor)}px`,
+          `${Math.round(expectedValor)}px`,
           `${Math.round(figValor)}px`,
-          `posição do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expValor)}px, obtido ${Math.round(figValor)}px`,
+          `posição do .fig divergente em ${exp.figName}: ${field} expected ${Math.round(expectedValor)}px${deltaPx ? ` (reference ${Math.round(expValor)}px + delta intencional ${Math.round(deltaPx)}px)` : ""}, obtido ${Math.round(figValor)}px`,
         );
     }
     const frame = frameOf(fig);
@@ -3740,9 +4026,13 @@ export function buildFigNodeMap(
       node.name === "::after" ||
       // Overlay aberto (menu mobile, dropdown, tooltip) vaza do
       // pai por design; carrossel/tabela é que não podem vazar.
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist([#.[]|$)/.test(
+        node.name,
+      ) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist([#.[]|$)/.test(
+          ancestor.name,
+        ),
       ) ||
       ancestorsOf(node).some((ancestor) => clipReported.has(ancestor.guid))
     )
@@ -4101,26 +4391,27 @@ export function buildFigNodeMap(
           backgroundStack.push(inner);
       }
     }
-    // The canvas behind the screens is part of the stack: a
-    // dark canvas shows through any frame whose fill import
-    // fails to paint, turning a light screen black-on-black.
-    // The canvas ships neutral light, like Figma's own.
+    // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29), nunca
+    // o branco E5E5E5 padrao do Figma: canvas fora disso reprova.
     const canvas = parent?.type === "CANVAS" ? parent : null;
     const canvasColor = canvas ? rgbOf(canvas.raw.backgroundColor) : null;
+    const pageChannel = 0x1d / 255;
     if (
       canvas &&
       canvas.raw.backgroundEnabled !== false &&
       canvasColor &&
-      luminance(canvasColor) < 0.5
+      (Math.abs(canvasColor.r - pageChannel) > 0.01 ||
+        Math.abs(canvasColor.g - pageChannel) > 0.01 ||
+        Math.abs(canvasColor.b - pageChannel) > 0.01)
     )
       addAggregated(
         `themeBackground|canvas|${canvas.name}`,
         layoutFinding(
           canvas,
           "fig.themeBackground",
-          "canvas neutro light atrás das screens",
+          "fundo da pagina #1d1d1d",
           `canvas ${canvas.name} com background rgb(${Math.round(canvasColor.r * 255)},${Math.round(canvasColor.g * 255)},${Math.round(canvasColor.b * 255)})`,
-          `canvas dark no .fig: ${canvas.name} vaza por trás de frame light e apaga o título`,
+          `fundo da pagina fora de #1d1d1d no .fig: ${canvas.name}`,
         ),
         node.name,
       );
@@ -4474,9 +4765,13 @@ export function buildFigNodeMap(
       !node.width ||
       node.name === "::before" ||
       node.name === "::after" ||
-      /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(node.name) ||
+      /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist([#.[]|$)/.test(
+        node.name,
+      ) ||
       ancestorsOf(node).some((ancestor) =>
-        /aberta|aberto|dropdown|popover|tooltip|labs-menu/.test(ancestor.name),
+        /aberta|aberto|dropdown|popover|tooltip|labs-menu|^datalist([#.[]|$)/.test(
+          ancestor.name,
+        ),
       ) ||
       ancestorsOf(node).some((ancestor) => frameLeakReported.has(ancestor.guid))
     )

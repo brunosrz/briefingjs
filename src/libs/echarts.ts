@@ -1,7 +1,7 @@
 // ECharts handling (labs/vue-nuxt real dep, labs/angular planned):
 // canvas/SVG chart whose series vanish in the generic collapse;
 // capture enrichment writes label/value pairs into
-// data-briefing-lib-series, same contract as recharts.ts.
+// data-briefingjs-lib-series, same contract as recharts.ts.
 
 import type { CaptureNode } from "../core/model.js";
 import type { ChartDatum, EchartsState } from "../vtypes/libs.js";
@@ -17,7 +17,7 @@ function isDatum(value: unknown): value is ChartDatum {
 }
 
 function seriesOf(node: CaptureNode): ChartDatum[] {
-  const raw = attr(node, "data-briefing-lib-series");
+  const raw = attr(node, "data-briefingjs-lib-series");
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -31,7 +31,7 @@ export const echartsHandler: LibHandler<EchartsState> = {
   kind: "echarts",
   priority: 35,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "echarts" ||
+    attr(node, "data-briefingjs-reconhecido") === "echarts" ||
     node.classes.some((name) => name.includes("echarts")) ||
     attr(node, "_echarts_instance_") !== null,
   extract: (node) => {

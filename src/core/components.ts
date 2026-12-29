@@ -11,6 +11,7 @@
 // própria limitação na proveniência.
 
 import type { CaptureNode, ComponentModel, Screen } from "./model.js";
+import { detectStateComponents } from "./state-diff.js";
 
 // --- forma da subárvore ---------------------------------------------
 
@@ -409,6 +410,16 @@ function shortText(
 
 const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const LABEL_TAGS = new Set(["button", "a", "strong", "summary", "label", "th"]);
+const LANDMARK_TAGS = new Set([
+  "header",
+  "footer",
+  "nav",
+  "section",
+  "article",
+  "aside",
+  "form",
+]);
+
 const SECTION_TAGS = new Set([
   "section",
   "article",
@@ -525,6 +536,16 @@ export function nameComponent(
     }
   }
 
+  // Landmark semantico e identidade: header.topo e o Header do
+  // site, footer sem classe e o Footer — nao "Topo" nem fallback
+  // descritivo (Bruno, 2026-12-28: componente com nome lixo).
+  if (node.tag === "header") {
+    return { name: "Header", provenance: "landmark <header>" };
+  }
+  if (node.tag === "footer") {
+    return { name: "Footer", provenance: "landmark <footer>" };
+  }
+
   const className = semanticClassName(node.classes);
   if (className) {
     return {
@@ -570,6 +591,16 @@ export function nameComponent(
     };
   }
 
+  // Landmark repetido sem marcador é a região da página (rodapé,
+  // cabeçalho, navegação): o papel sozinho é a identidade, forma
+  // dos filhos + índice (RodapeComBloco6) não nomeia nada.
+  if (LANDMARK_TAGS.has(node.tag)) {
+    return {
+      name: suffix,
+      provenance: `landmark <${node.tag}> sem outro marcador`,
+    };
+  }
+
   // Sem evidência nenhuma: papel + forma dos filhos + índice do
   // grupo, com a limitação declared em vez de fingir identidade.
   const childRoles = [...new Set(node.children.map(roleSuffix))]
@@ -580,6 +611,28 @@ export function nameComponent(
     provenance:
       "fallback descritivo: captureMode sem data-component/aria-label/classe semântica/heading/seção rotulada",
   };
+}
+
+// Nome semantico do componente a partir do modelo capturado, nao
+// do rotulo que a deteccao antiga gravou: main inteiro ("Inicio2")
+// e container de acessibilidade fora da tela nao sao componente;
+// Landmark generico nomeia pelo papel (header/footer/dialog);
+// nenhum nome/classe de site entra aqui (issue #55: automatizador
+// generico, especializacao so por lib/framework/builder).
+export function semanticComponentName(model: CaptureNode): string | null {
+  if (model.tag === "main" || model.tag === "body" || model.tag === "html") {
+    return null;
+  }
+  if (model.classes.some((name) => name.includes("aria-container"))) {
+    return null;
+  }
+  if (model.rect && (model.rect.x < -1000 || model.rect.y < -1000)) {
+    return null;
+  }
+  if (model.tag === "header") return "Header";
+  if (model.tag === "footer") return "Footer";
+  if (model.tag === "dialog") return "Dialog";
+  return null;
 }
 
 // --- detecção ---------------------------------------------------------
@@ -607,7 +660,9 @@ export function applyComponents(
 interface Occurrence {
   node: CaptureNode;
   ancestors: CaptureNode[];
+  screenIndex: number;
   theme?: "light" | "dark";
+  state?: string;
 }
 
 const COLOR_PROPERTIES = [
@@ -620,21 +675,283 @@ const COLOR_PROPERTIES = [
 
 // Cor com o mesmo valor literal nos dois temas é cor constante,
 // não token: ligar num token inverteria no outro mode (fundo
-// branco de textarea/input é o caso clássico). Anota no mestre
-// comparando com a ocorrência do outro tema, filho a filho.
-function markConstantColors(master: CaptureNode, other: CaptureNode): void {
-  const constant = new Set(master.constantColors ?? []);
-  for (const property of COLOR_PROPERTIES) {
-    const mine = master.styles[property];
-    if (mine && mine === other.styles[property] && !mine.includes("var(")) {
-      constant.add(property);
+// branco de textarea/input é o caso clássico). Anota comparando
+// com a ocorrência do outro tema, filho a filho por assinatura
+// (tag/id/classes), nunca por índice: miolo inicializado só num
+// estado desloca os irmãos e índice anotaria o nó errado.
+// Descendente sem par herda a constância só pela cadeia de
+// herança: cor igual à do ancestral constante sem intermediário
+// de cor própria diferente (texto do miolo na janela escura).
+// Mesma cor com origem diferente não herda.
+//
+// Nó sem par nenhum na base do outro tema (React/Radix só monta
+// o painel ativo: a base light não tem casca do painel do estado
+// dark) ainda pode ter prova: uma testemunha na base, no mesmo
+// contexto estrutural (tag+classes dos ancestrais e do nó — o
+// contexto de seletor que decide o estilo, sem id nem nome), com
+// o mesmo valor literal já provado constante entre os temas.
+// Painel irmão de aba é a testemunha da janela; badge de mesma
+// classe em outro contexto não transfere, e testemunha com o
+// mesmo valor sem constância provada veta a transferência.
+interface ConstantWitness {
+  styles: CaptureNode["styles"];
+  constantColors: string[];
+}
+
+type WitnessIndex = Map<string, ConstantWitness[]>;
+
+function contextKeyOf(node: CaptureNode, ancestors: CaptureNode[]): string {
+  return [...ancestors, node]
+    .map((entry) => `${entry.tag}|${entry.classes.join(".")}`)
+    .join(">");
+}
+
+function witnessIndexOf(root: CaptureNode): WitnessIndex {
+  const index: WitnessIndex = new Map();
+  const visit = (node: CaptureNode, ancestors: CaptureNode[]): void => {
+    const key = contextKeyOf(node, ancestors);
+    const witnesses = index.get(key) ?? [];
+    // Snapshot: a anotação do estado também marca a base, e a
+    // prova transferida é a que existia antes deste pareamento,
+    // nunca a que ele mesmo acabou de criar.
+    witnesses.push({
+      styles: node.styles,
+      constantColors: [...(node.constantColors ?? [])],
+    });
+    index.set(key, witnesses);
+    for (const child of node.children) visit(child, [...ancestors, node]);
+  };
+  visit(root, []);
+  return index;
+}
+
+function markConstant(node: CaptureNode, property: string): void {
+  node.constantColors = [
+    ...new Set([...(node.constantColors ?? []), property]),
+  ];
+}
+
+// Subárvore sem par no outro tema: constância só por testemunha
+// de mesmo contexto ou pela cadeia de herança do ancestral
+// constante. Cor própria diferente quebra a cadeia pros filhos,
+// mas filho ainda pode ter testemunha própria no contexto dele.
+function annotateUnmatched(
+  node: CaptureNode,
+  shouldMark: boolean,
+  inheritedColor: string | null,
+  witnesses: WitnessIndex | undefined,
+  ancestors: CaptureNode[],
+): void {
+  if (shouldMark && witnesses) {
+    const candidates = witnesses.get(contextKeyOf(node, ancestors)) ?? [];
+    for (const property of COLOR_PROPERTIES) {
+      const value = node.styles[property];
+      if (!value || value.includes("var(")) continue;
+      const proven = candidates.some(
+        (candidate) =>
+          candidate.styles[property] === value &&
+          candidate.constantColors.includes(property),
+      );
+      const vetoed = candidates.some(
+        (candidate) =>
+          candidate.styles[property] === value &&
+          !candidate.constantColors.includes(property),
+      );
+      if (proven && !vetoed) markConstant(node, property);
     }
   }
-  if (constant.size > 0) master.constantColors = [...constant];
-  master.children.forEach((child, i) => {
-    const counterpart = other.children[i];
-    if (counterpart) markConstantColors(child, counterpart);
-  });
+  const color = node.styles.color;
+  let chain: string | null;
+  if (color && node.constantColors?.includes("color")) {
+    chain = color;
+  } else if (!color) {
+    chain = inheritedColor;
+  } else if (color === inheritedColor) {
+    if (shouldMark && !color.includes("var(")) markConstant(node, "color");
+    chain = inheritedColor;
+  } else {
+    chain = null;
+  }
+  for (const child of node.children)
+    annotateUnmatched(child, shouldMark, chain, witnesses, [
+      ...ancestors,
+      node,
+    ]);
+}
+
+function annotateConstantPair(
+  a: CaptureNode,
+  b: CaptureNode,
+  markA: boolean,
+  markB: boolean,
+  inherited: { a: string | null; b: string | null },
+  witness?: { index: WitnessIndex; ancestors: CaptureNode[] },
+): void {
+  const mark = markConstant;
+  for (const property of COLOR_PROPERTIES) {
+    const mine = a.styles[property];
+    if (mine && mine === b.styles[property] && !mine.includes("var(")) {
+      if (markA) mark(a, property);
+      if (markB) mark(b, property);
+    }
+  }
+  // Heranca e cadeia, nao igualdade solta: so herda a constancia
+  // quem recebe a cor do ancestral constante sem intermediario
+  // com cor propria diferente. Badge branco dentro de card de
+  // cor escura tem a mesma cor da janela, mas origem propria
+  // (token) — marcar por igualdade congelaria o token.
+  const chainColor = (
+    node: CaptureNode,
+    inheritedColor: string | null,
+  ): string | null => {
+    const color = node.styles.color;
+    if (node.constantColors?.includes("color") && color) return color;
+    if (!color) return inheritedColor;
+    return color === inheritedColor ? inheritedColor : null;
+  };
+  const chain = {
+    a: chainColor(a, inherited.a),
+    b: chainColor(b, inherited.b),
+  };
+  const keyOf = (node: CaptureNode): string =>
+    `${node.tag}|${node.id ?? ""}|${node.classes.join(".")}`;
+  const queues = new Map<string, CaptureNode[]>();
+  for (const child of b.children) {
+    const queue = queues.get(keyOf(child)) ?? [];
+    queue.push(child);
+    queues.set(keyOf(child), queue);
+  }
+  const pairedB = new Set<CaptureNode>();
+  for (const child of a.children) {
+    const counterpart = queues.get(keyOf(child))?.shift();
+    if (counterpart) {
+      pairedB.add(counterpart);
+      annotateConstantPair(
+        child,
+        counterpart,
+        markA,
+        markB,
+        chain,
+        witness
+          ? { index: witness.index, ancestors: [...witness.ancestors, a] }
+          : undefined,
+      );
+    } else {
+      annotateUnmatched(
+        child,
+        markA,
+        chain.a,
+        witness?.index,
+        witness ? [...witness.ancestors, a] : [],
+      );
+    }
+  }
+  // Lado da base nao recebe testemunha: ele e a fonte da prova,
+  // e o estado nao prova constancia da base.
+  for (const child of b.children)
+    if (!pairedB.has(child))
+      annotateUnmatched(child, markB, chain.b, undefined, []);
+}
+
+function markConstantColors(master: CaptureNode, other: CaptureNode): void {
+  annotateConstantPair(master, other, true, false, { a: null, b: null });
+}
+
+// Constância de cor em toda tela: par claro/escuro do mesmo
+// estado e, pro estado capturado num tema só (abas do Playground
+// só dark), pareando com a base do outro tema — sem capturar
+// tela nova e explodir o bundle. A casca do painel na base
+// light prova que a janela é escura constante; o miolo que só
+// existe inicializado no estado dark herda essa constância em
+// vez de ligar no token de texto e inverter no Claro. Sem casca
+// na base (só o painel ativo no DOM), a prova vem da testemunha
+// de mesmo contexto estrutural já constante na base — o painel
+// irmão ativo nos dois temas.
+//
+// Controle com cor própria dentro de pai de outra cor (botão de
+// zoom branco dentro do span muted, output branco dentro do
+// label muted) não tem cadeia nem testemunha: computado sozinho
+// não distingue literal de var(--text) no escuro. Pra ele a
+// prova é direta — tela de prova do mesmo estado com o tema
+// virado na mesma página (fora do bundle, só cores): literal
+// fica, token inverte. Prova direta veta testemunha e base:
+// cor que inverteu na prova não vira constante por transferência.
+export function annotateConstantColors(
+  screens: Screen[],
+  proofScreens: Screen[] = [],
+): void {
+  const breakpointOf = (screen: Screen): string =>
+    screen.size.name.split("·")[0] ?? screen.size.name;
+  const themeOf = (screen: Screen): "light" | "dark" | null =>
+    screen.themeName === "light" || screen.themeName === "claro"
+      ? "light"
+      : screen.themeName === "dark" || screen.themeName === "escuro"
+        ? "dark"
+        : null;
+  const pairKey = (screen: Screen): string =>
+    `${screen.route}|${breakpointOf(screen)}|${screen.language ?? ""}|${screen.state ?? ""}`;
+  const groups = new Map<string, Screen[]>();
+  for (const screen of screens) {
+    const group = groups.get(pairKey(screen)) ?? [];
+    group.push(screen);
+    groups.set(pairKey(screen), group);
+  }
+  const paired = new Set<Screen>();
+  for (const group of groups.values()) {
+    const light = group.find((screen) => themeOf(screen) === "light");
+    const dark = group.find((screen) => themeOf(screen) === "dark");
+    if (light && dark) {
+      annotateConstantPair(dark.root, light.root, true, true, {
+        a: null,
+        b: null,
+      });
+      paired.add(light);
+      paired.add(dark);
+    }
+  }
+  for (const proof of proofScreens) {
+    if (!proof.state) continue;
+    const theme = themeOf(proof);
+    if (!theme) continue;
+    const screen = screens.find(
+      (candidate) =>
+        !paired.has(candidate) &&
+        candidate.state === proof.state &&
+        pairKey(candidate) === pairKey(proof) &&
+        themeOf(candidate) !== null &&
+        themeOf(candidate) !== theme,
+    );
+    if (!screen) continue;
+    // Só a tela real recebe marca; a de prova é descartada.
+    annotateConstantPair(screen.root, proof.root, true, false, {
+      a: null,
+      b: null,
+    });
+    paired.add(screen);
+  }
+  for (const screen of screens) {
+    if (paired.has(screen) || !screen.state) continue;
+    const theme = themeOf(screen);
+    if (!theme) continue;
+    const base = screens.find(
+      (candidate) =>
+        !candidate.state &&
+        candidate.route === screen.route &&
+        breakpointOf(candidate) === breakpointOf(screen) &&
+        (candidate.language ?? "") === (screen.language ?? "") &&
+        themeOf(candidate) !== null &&
+        themeOf(candidate) !== theme,
+    );
+    if (base)
+      annotateConstantPair(
+        screen.root,
+        base.root,
+        true,
+        true,
+        { a: null, b: null },
+        { index: witnessIndexOf(base.root), ancestors: [] },
+      );
+  }
 }
 
 export function detectComponents(screens: Screen[]): ComponentModel[] {
@@ -645,86 +962,234 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
   const visit = (
     node: CaptureNode,
     ancestors: CaptureNode[],
+    screenIndex: number,
     theme: Occurrence["theme"],
+    state: string | undefined,
   ): void => {
-    // Subárvore de um ou dois nós é folha, não componente; body e
-    // html são a tela, não um pedaço dela.
     if (
       subtreeSize(node, sizes) >= 3 &&
       node.tag !== "body" &&
-      node.tag !== "html"
+      node.tag !== "html" &&
+      node.tag !== "main" &&
+      // Svg e glifo/asset folha, nao componente de UI: icone de
+      // biblioteca repetido inflava instancias entre stacks.
+      node.tag !== "svg"
     ) {
       const key = signature(node, signatures);
       const group = groups.get(key) ?? [];
-      group.push({ node, ancestors, ...(theme ? { theme } : {}) });
+      group.push({
+        node,
+        ancestors,
+        screenIndex,
+        ...(theme ? { theme } : {}),
+        ...(state ? { state } : {}),
+      });
       groups.set(key, group);
     }
     for (const child of node.children) {
-      visit(child, [...ancestors, node], theme);
+      visit(child, [...ancestors, node], screenIndex, theme, state);
     }
   };
-  for (const screen of screens) {
+  screens.forEach((screen, screenIndex) => {
     visit(
       screen.root,
       [],
+      screenIndex,
       screen.themeName === "light" || screen.themeName === "claro"
         ? "light"
         : screen.themeName === "dark" || screen.themeName === "escuro"
           ? "dark"
           : undefined,
+      screen.state,
     );
-  }
-
-  // Maior primeiro: o pedaço grande vira componente e o que já está
-  // dentro dele não vira outro por cima.
-  const candidates = [...groups.values()]
-    .filter((group) => group.length >= 2)
-    .sort(
-      (a, b) =>
-        subtreeSize(b[0]?.node as CaptureNode, sizes) -
-        subtreeSize(a[0]?.node as CaptureNode, sizes),
-    );
-
-  const insideAccepted = new Set<CaptureNode>();
-  const markInside = (node: CaptureNode): void => {
-    insideAccepted.add(node);
-    for (const child of node.children) markInside(child);
-  };
+  });
 
   const components: ComponentModel[] = [];
-  for (const group of candidates) {
-    if (group.some(({ node }) => insideAccepted.has(node))) continue;
+  const componentByNode = new Map<CaptureNode, string>();
+  const usedNames = new Set<string>();
+  const uniqueName = (name: string): string => {
+    if (!usedNames.has(name)) {
+      usedNames.add(name);
+      return name;
+    }
+    let index = 2;
+    while (usedNames.has(`${name}${index}`)) index++;
+    const unique = `${name}${index}`;
+    usedNames.add(unique);
+    return unique;
+  };
 
+  // Bloco 1 (issue #55): sinal de estado primeiro — barra e painel
+  // nascem do diff, menores que a secao que os contem.
+  for (const draft of detectStateComponents(screens)) {
     const id = `component-${components.length + 1}`;
-    for (const { node } of group) {
+    for (const node of draft.nodes) {
       node.component = id;
-      for (const child of node.children) markInside(child);
+      componentByNode.set(node, id);
+    }
+    components.push({
+      id,
+      name: uniqueName(draft.name),
+      nameProvenance: draft.nameProvenance,
+      occurrences: draft.occurrences,
+      componentKind: draft.componentKind,
+      stateAxis: draft.stateAxis,
+      variantModels: draft.variantModels,
+      variants: draft.variantModels.map((variant) => variant.name),
+      evidence: ["state-diff"],
+      modelTheme: draft.modelTheme ?? "dark",
+      model: draft.model,
+    });
+  }
+
+  const identityOf = (node: CaptureNode): string | null => {
+    if (node.id && !/^\d+$/.test(node.id)) return `${node.tag}#${node.id}`;
+    const className = semanticClassName(node.classes);
+    return className ? `${node.tag}.${className}` : null;
+  };
+  const candidates = [...groups.values()].filter((group) => group.length >= 2);
+  const mergedCandidates: Occurrence[][] = [];
+  const byIdentity = new Map<string, Occurrence[]>();
+  for (const group of candidates) {
+    const first = group[0]?.node;
+    const identity = first ? identityOf(first) : null;
+    const existing = identity ? byIdentity.get(identity) : undefined;
+    if (identity && existing) existing.push(...group);
+    else {
+      if (identity) byIdentity.set(identity, group);
+      mergedCandidates.push(group);
+    }
+  }
+  // Bloco 2: menor-primeiro. O pequeno aceito nao e apagado pelo
+  // pai; o pai compoe instancias dele (nested).
+  mergedCandidates.sort(
+    (a, b) =>
+      subtreeSize(a[0]?.node as CaptureNode, sizes) -
+      subtreeSize(b[0]?.node as CaptureNode, sizes),
+  );
+
+  const perScreenMax = (group: Occurrence[]): number => {
+    const counts = new Map<number, number>();
+    for (const occurrence of group) {
+      counts.set(
+        occurrence.screenIndex,
+        (counts.get(occurrence.screenIndex) ?? 0) + 1,
+      );
+    }
+    return Math.max(0, ...counts.values());
+  };
+  const independentEvidence = (node: CaptureNode): boolean =>
+    (node.id !== undefined && !/^\d+$/.test(node.id)) ||
+    node.library !== undefined ||
+    semanticComponentName(node) !== null ||
+    declaredRole(node) !== null ||
+    IDENTITY_ATTRIBUTES.some((attribute) =>
+      node.attributes?.[attribute]?.trim(),
+    );
+
+  for (const group of mergedCandidates) {
+    const first = group[0]?.node as CaptureNode;
+    if (group.every(({ node }) => componentByNode.has(node))) continue;
+    // Teto anti-fragmentacao: fragmento que so existe dentro de um
+    // mesmo pai repetido, sem evidencia independente, e parte do
+    // pai — nao vira componente por div.
+    // Pai pela identidade (tag+classe/id), nao assinatura
+    // inteira: estado/tema muda a assinatura do pai entre telas
+    // e o fragmento escapava do teto numa stack so.
+    const parentSignatures = new Set(
+      group.map(({ ancestors }) => {
+        const parent = ancestors[ancestors.length - 1];
+        return parent
+          ? (identityOf(parent) ?? signature(parent, signatures))
+          : "";
+      }),
+    );
+    const nestedOnly =
+      parentSignatures.size === 1 &&
+      group.every(({ ancestors }) => ancestors.length > 0);
+    if (
+      nestedOnly &&
+      !independentEvidence(first) &&
+      perScreenMax(group) <=
+        Math.max(
+          1,
+          ...mergedCandidates
+            .filter(
+              (other) =>
+                other !== group &&
+                (identityOf(other[0]?.node as CaptureNode) ??
+                  signature(other[0]?.node as CaptureNode, signatures)) ===
+                  [...parentSignatures][0],
+            )
+            .map(perScreenMax),
+        )
+    ) {
+      continue;
+    }
+    // Singleton por tela so com identidade/landmark; repeticao de
+    // verdade e >=2 na mesma tela ou identidade forte entre telas.
+    if (
+      perScreenMax(group) < 2 &&
+      !independentEvidence(first) &&
+      !identityOf(first)
+    ) {
+      continue;
     }
 
-    // Mestre na mediana das larguras reais: a primeira ocorrência
-    // pode ser o breakpoint maior e fingir um sistema fixo que as
-    // outras instâncias não têm.
-    const byWidth = [...group].sort(
-      (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
-    );
-    const master = byWidth[Math.floor(byWidth.length / 2)] as Occurrence;
+    const id = `component-${components.length + 1}`;
+    const nested = new Set<string>();
+    for (const { node } of group) {
+      if (!componentByNode.has(node)) {
+        node.component = id;
+        componentByNode.set(node, id);
+      }
+      const walk = (entry: CaptureNode): void => {
+        const childId = componentByNode.get(entry);
+        if (childId && childId !== id) nested.add(childId);
+        for (const child of entry.children) walk(child);
+      };
+      walk(node);
+    }
 
+    // Mestre na mediana das larguras visiveis (issue #55): o
+    // extremo largo estica a instancia e o oculto 0x0 da base
+    // nasce casca. Alvo global, pool em camadas (dark/base
+    // primeiro pra ancorar o mode), ocorrencia real mais
+    // proxima do alvo — rect/filhos/texto da mesma ocorrencia.
+    const visible = group.filter(
+      (occurrence) =>
+        occurrence.node.hidden !== true &&
+        (occurrence.node.rect?.width ?? 0) > 0,
+    );
+    const visibleWidths = visible
+      .map((occurrence) => occurrence.node.rect?.width ?? 0)
+      .sort((a, b) => a - b);
+    const targetWidth =
+      visibleWidths[Math.floor(visibleWidths.length / 2)] ?? 0;
+    const pools: Occurrence[][] = [
+      visible.filter((o) => o.state === undefined && o.theme === "dark"),
+      visible.filter((o) => o.theme === "dark"),
+      visible.filter((o) => o.state === undefined),
+      visible,
+    ];
+    const pool = pools.find((entries) => entries.length > 0);
+    const master = pool
+      ? ([...pool].sort(
+          (a, b) =>
+            Math.abs((a.node.rect?.width ?? 0) - targetWidth) -
+              Math.abs((b.node.rect?.width ?? 0) - targetWidth) ||
+            subtreeSize(b.node, sizes) - subtreeSize(a.node, sizes) ||
+            a.screenIndex - b.screenIndex,
+        )[0] as Occurrence)
+      : ([...group].sort(
+          (a, b) => (a.node.rect?.width ?? 0) - (b.node.rect?.width ?? 0),
+        )[Math.floor(group.length / 2)] as Occurrence);
     const named = nameComponent(
       master.node,
       group.map(({ node }) => node),
       master.ancestors,
       components.length,
     );
-    let name = named.name;
-    if (components.some((component) => component.name === name)) {
-      const alreadyUsed = components.filter((component) =>
-        component.name.startsWith(named.name),
-      ).length;
-      name = `${named.name}${alreadyUsed + 1}`;
-    }
-
-    // Classe que aparece numa ocorrência e não no mestre é variante
-    // declared do componente, não ruído.
     const masterClasses = collectClasses(master.node);
     const variants = new Set<string>();
     for (const { node } of group) {
@@ -732,7 +1197,6 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
         if (!masterClasses.has(className)) variants.add(className);
       }
     }
-
     const otherTheme = group.find(
       (occurrence) =>
         occurrence.theme && master.theme && occurrence.theme !== master.theme,
@@ -741,9 +1205,20 @@ export function detectComponents(screens: Screen[]): ComponentModel[] {
 
     components.push({
       id,
-      name: name,
+      name: uniqueName(named.name),
       nameProvenance: named.provenance,
       occurrences: group.length,
+      occurrencesPerScreen: perScreenMax(group),
+      componentKind:
+        semanticComponentName(master.node) !== null
+          ? "landmark"
+          : master.node.library
+            ? "library"
+            : "repeated",
+      ...(nested.size > 0 ? { nested: [...nested] } : {}),
+      evidence: [
+        perScreenMax(group) >= 2 ? "repetition-per-screen" : "identity",
+      ],
       ...(master.theme ? { modelTheme: master.theme } : {}),
       ...(variants.size > 0 ? { variants: [...variants].sort() } : {}),
       model: master.node,

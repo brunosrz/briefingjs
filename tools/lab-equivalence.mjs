@@ -148,6 +148,13 @@ async function main() {
     console.error(
       `equivalência FALHOU: ${falhas.length} falha(s) — por field ${JSON.stringify(resumo.falhasPorCampo)}`,
     );
+    console.error(
+      `falhas por state: ${JSON.stringify(resumo.falhasPorEstado)}`,
+    );
+    for (const f of falhas.slice(0, 25))
+      console.error(
+        `  [fail] ${f.breakpoint ?? "-"} ${f.state ?? "(base)"} ${f.section ?? "-"} ${f.nodeName ?? "-"} ${f.field}: html=${f.expected} tanstack=${f.obtained}`,
+      );
     process.exitCode = 1;
   }
   if (buildsReprovados) {

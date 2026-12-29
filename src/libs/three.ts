@@ -15,7 +15,8 @@ export const threeHandler: LibHandler<ThreeState> = {
   kind: "three",
   priority: 174,
   detect: (node) =>
-    detectedAs(node, "three") || hasClassPrefix(node, ["three"]),
+    detectedAs(node, "three") ||
+    hasClassPrefix(node, ["threejs", "three-canvas", "three-scene"]),
   extract: (node) => ({ kind: "three", ...canvas3dLibState(node) }),
   emit: (node, state) =>
     categoryFrame(node, "three", [state.label, ...state.objects], state.text),

@@ -10,7 +10,7 @@ export const motionHandler: LibHandler<MotionState> = {
   kind: "motion",
   priority: 90,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "motion" ||
+    attr(node, "data-briefingjs-reconhecido") === "motion" ||
     node.classes.includes("motion-target"),
   extract: (node) => ({
     kind: "motion",

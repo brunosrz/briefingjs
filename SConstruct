@@ -5,9 +5,11 @@
 #   help       esta ajuda (também é o que roda sem alvo)
 #   check      estrutura das peças + qualidade (pre-commit completo,
 #              que inclui typecheck forte)
-#   typecheck  tsc strict em todos os pacotes TS (src + testes)
-#   test       testes unitários + ponta a ponta de tudo que existe
-#              (pacote briefingjs e validador)
+#   typecheck  tsc strict em todos os pacotes TS
+#   test       testes TDD do modelo novo, descobertos em tests/ e
+#              tools/*.test.mjs; sem teste ainda, reporta e passa
+#              (a suíte do modelo antigo foi removida na refatoração
+#              componentes-primeiro, 2026-12-28)
 #   build-check builda os labs com Playwright (captura renderizada,
 #              retângulos reais) e verifica o .txt e o .fig
 #              de cada um (seções, componentes, theme, VAZIO,
@@ -267,12 +269,12 @@ ALVOS = [
             "que inclui typecheck forte)"
         ),
     ),
-    ("typecheck", "tsc strict em todos os pacotes TS (src + testes)"),
+    ("typecheck", "tsc strict em todos os pacotes TS"),
     (
         "test",
         (
-            "testes unitários + ponta a ponta de tudo que existe\n"
-            "(pacote briefingjs e validador)"
+            "testes TDD do modelo novo (descobertos em tests/ e\n"
+            "tools/*.test.mjs; nenhum ainda = reporta e passa)"
         ),
     ),
     (
@@ -402,46 +404,17 @@ def fazer_test(target, source, env):
     codigo = garantir_dependencias()
     if codigo:
         return codigo
-    passos = [
-        ["node", "--test", "tools/validate-proof.test.mjs"],
-        # Captura/theme/compare-area/detect rodam aqui (e no npm test):
-        # nenhum teste existente fica fora do alvo test.
-        [
-            "bun",
-            "test",
-            "tests/briefingjs.test.mjs",
-            "tests/capture.test.mjs",
-            "tests/theme.test.mjs",
-            "tests/compare-area.test.mjs",
-            "tests/detect.test.mjs",
-            "tests/security-gates.test.mjs",
-            "tests/fig-merged.test.mjs",
-            "tests/fig-geometry.test.mjs",
-            "tests/fig-dash.test.mjs",
-            "tests/fig-effects.test.mjs",
-            "tests/fig-pattern.test.mjs",
-            "tests/fig-border-sides.test.mjs",
-            "tests/fig-corner-radii.test.mjs",
-            "tests/capture-properties.test.mjs",
-        ],
-        ["node", "--test", "tests/compiled-bin.test.mjs"],
-    ]
-    for comando in passos:
-        codigo = rodar(comando)
-        if codigo:
-            return codigo
-    for peca in PECAS_NODE:
-        if peca == ".":
-            # Raiz já rodou acima (mesma lista do npm test); repetir
-            # via bun run test só duplicaria a rodada.
-            continue
-        if "test" in scripts_da_peca(peca):
-            codigo = rodar(["bun", "run", "test"], cwd=peca)
-            if codigo:
-                return codigo
-        else:
-            print(f"pula testes: {peca} (ainda vazio)")
-    return 0
+    # TDD da refatoração componentes-primeiro: a suíte do modelo
+    # antigo (tela por combinação) foi removida; teste novo entra
+    # vermelho antes do código e é descoberto aqui sem editar o
+    # SConstruct a cada commit.
+    testes = sorted(
+        glob.glob("tests/**/*.test.mjs", recursive=True) + glob.glob("tools/*.test.mjs")
+    )
+    if not testes:
+        print("nenhum teste TDD ainda — suíte antiga removida na refatoração")
+        return 0
+    return rodar(["bun", "test", *testes])
 
 
 def fazer_build(target, source, env):

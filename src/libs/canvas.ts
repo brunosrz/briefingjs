@@ -14,14 +14,14 @@ export const canvasHandler: LibHandler<CanvasState> = {
   priority: 80,
   detect: (node) =>
     node.tag === "canvas" ||
-    attr(node, "data-briefing-reconhecido") === "canvas",
+    attr(node, "data-briefingjs-reconhecido") === "canvas",
   extract: (node) => ({
     kind: "canvas",
     label: titleOf(node),
     width: Math.round(node.rect?.width ?? node.image?.width ?? 0),
     height: Math.round(node.rect?.height ?? node.image?.height ?? 0),
-    score: intAttr(node, "data-briefing-lib-score"),
-    phase: attr(node, "data-briefing-lib-phase"),
+    score: intAttr(node, "data-briefingjs-lib-score"),
+    phase: attr(node, "data-briefingjs-lib-phase"),
     hasBitmap: Boolean(node.image?.data),
   }),
   emit: (node, state) => {
@@ -57,15 +57,37 @@ export const canvasHandler: LibHandler<CanvasState> = {
     }
     // Meta é overlay no rodapé, não fluxo abaixo do bitmap
     // (empurrava a grade do painel / era cortada pelo overflow).
-    const metaNode = textNode("p", "lib-canvas-meta", meta, {
-      position: "absolute",
-      left: "8px",
-      top: `${Math.max(0, state.height - 24)}px`,
-      "font-size": "12px",
-      color: "#ffffff",
-      "background-color": "rgba(0, 0, 0, 0.55)",
-      padding: "2px 6px",
-    });
+    // Rect explicito dentro do canvas: sem ele o filho sintetico
+    // caia no padding do pai e a meta nascia no topo sobre o
+    // tabuleiro (Bruno, 2026-12-29). Largura contida na caixa:
+    // meta longa quebra dentro, nunca vaza a direita.
+    const metaWidth = Math.max(
+      0,
+      Math.min(state.width - 16, Math.ceil(meta.length * 7.2) + 12),
+    );
+    const metaNode: CaptureNode = {
+      constantColors: ["background-color", "color"],
+      ...textNode("p", "lib-canvas-meta", meta, {
+        position: "absolute",
+        left: "8px",
+        top: `${Math.max(0, state.height - 24)}px`,
+        "font-size": "12px",
+        "line-height": "16px",
+        color: "#ffffff",
+        "background-color": "rgba(0, 0, 0, 0.55)",
+        padding: "2px 6px",
+      }),
+      ...(node.rect
+        ? {
+            rect: {
+              x: node.rect.x + 8,
+              y: node.rect.y + Math.max(0, state.height - 24),
+              width: metaWidth,
+              height: 20,
+            },
+          }
+        : {}),
+    };
     children.push(metaNode);
     return libFrame(node, "canvas", [], children);
   },

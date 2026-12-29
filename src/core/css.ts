@@ -939,6 +939,13 @@ export const CSS_PROPERTIES = [
   // sem capturar, os pontos saem com forca constante ate embaixo.
   "mask-image",
   "-webkit-mask-image",
+  // Texto com gradiente (background-clip:text + fill transparente)
+  // e glow (text-shadow): sem capturar, titulo vira branco solido.
+  "background-clip",
+  "-webkit-background-clip",
+  "-webkit-text-fill-color",
+  "text-shadow",
+  "transform-origin",
   "opacity",
   "visibility",
   "transform",

@@ -11,8 +11,8 @@
 // como reage a cada tamanho de tela.
 //
 // Etapa 2 — Chromium como gabarito + preview + polimento: abre o
-// site buildado no Chromium (janela mobile 420×840, tablet, wide
-// 1366×768), compara com a primeira versão, detecta divergência
+// site buildado no Chromium (janela mobile 390×844, tablet 834×1112, wide
+// 1440×900), compara com a primeira versão, detecta divergência
 // e a geometria final é corrigida pelo gabarito. Build em duas
 // etapas, automatizado — Chromium nunca é a fonte primária.
 

@@ -19,7 +19,7 @@ export const vuetifyHandler: LibHandler<VuetifyState> = {
       /^v-(btn|card|dialog|menu|list|tabs|text-field|select|checkbox|switch|app|main|container|row|col|icon|chip|alert|toolbar|navigation-drawer)(-|$)/.test(
         name,
       ),
-    ) || attr(node, "data-briefing-reconhecido") === "vuetify",
+    ) || attr(node, "data-briefingjs-reconhecido") === "vuetify",
   extract: (node) => ({
     kind: "vuetify",
     component: componentOf(node.classes),

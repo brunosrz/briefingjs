@@ -61,7 +61,11 @@ import { detectRegistries } from "../detect/registries.js";
 import { collectAssets } from "../emit/assets.js";
 import { decodeFigStrings } from "../emit/emit.js";
 import { emitMergedFig } from "../emit/merged.js";
-import { parseJsonValue } from "../vtypes/index.js";
+import type {
+  IntentionalGeometryDelta,
+  PageBreakpoint,
+} from "../vtypes/components-first.js";
+import { isJsonObject, parseJsonValue } from "../vtypes/index.js";
 
 const AJUDA = `briefingjs — extensão dos sistemas de build: builda o site e, junto, o Figma
 
@@ -481,6 +485,77 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     const provaTxt = existsSync(proofPath)
       ? readFileSync(proofPath, "utf8")
       : null;
+    // Abas substituidas: campo tipado do manifesto, validado na
+    // leitura. Manifesto antigo sem o campo = nenhuma nomeada,
+    // nunca regex sobre o texto das limitacoes.
+    const manifestPath = join(site.outputDir, "briefingjs-manifest.json");
+    const manifestRaw: unknown = existsSync(manifestPath)
+      ? JSON.parse(readFileSync(manifestPath, "utf8"))
+      : null;
+    const substitutedPanels =
+      manifestRaw !== null &&
+      typeof manifestRaw === "object" &&
+      "substitutedPanels" in manifestRaw &&
+      Array.isArray(manifestRaw.substitutedPanels)
+        ? manifestRaw.substitutedPanels.filter(
+            (tab): tab is string => typeof tab === "string",
+          )
+        : [];
+    // Deltas intencionais: campo tipado do manifesto, validado
+    // campo a campo na leitura. Entrada invalida cai fora e o
+    // comparador cobra o reference puro (reprova), nunca passe
+    // livre por manifesto adulterado/velho.
+    const intentionalDeltas: IntentionalGeometryDelta[] =
+      manifestRaw !== null &&
+      typeof manifestRaw === "object" &&
+      "intentionalDeltas" in manifestRaw &&
+      Array.isArray(manifestRaw.intentionalDeltas)
+        ? manifestRaw.intentionalDeltas.flatMap(
+            (entry): IntentionalGeometryDelta[] => {
+              if (!isJsonObject(entry)) return [];
+              const record = entry;
+              const breakpoint = record.breakpoint;
+              if (
+                typeof record.componentName !== "string" ||
+                record.componentName === "" ||
+                (breakpoint !== "mobile" &&
+                  breakpoint !== "tablet" &&
+                  breakpoint !== "pc") ||
+                typeof record.deltaPx !== "number" ||
+                !Number.isFinite(record.deltaPx) ||
+                record.deltaPx <= 0
+              )
+                return [];
+              if (record.kind === "uniform-variant-height")
+                return [
+                  {
+                    kind: "uniform-variant-height",
+                    componentName: record.componentName,
+                    breakpoint: breakpoint as PageBreakpoint,
+                    deltaPx: record.deltaPx,
+                  },
+                ];
+              if (
+                record.kind === "composed-state" &&
+                typeof record.stateName === "string" &&
+                record.stateName !== "" &&
+                typeof record.yDeltaPx === "number" &&
+                Number.isFinite(record.yDeltaPx)
+              )
+                return [
+                  {
+                    kind: "composed-state",
+                    componentName: record.componentName,
+                    stateName: record.stateName,
+                    breakpoint: breakpoint as PageBreakpoint,
+                    deltaPx: record.deltaPx,
+                    yDeltaPx: record.yDeltaPx,
+                  },
+                ];
+              return [];
+            },
+          )
+        : [];
     const mapaPath = join(site.outputDir, "fig-node-map.json");
     const figNodeMap = existsSync(mapaPath)
       ? (JSON.parse(readFileSync(mapaPath, "utf8")) as FigNodeMap)
@@ -537,6 +612,8 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     const report = await compareAll(reference, graph, figBytes, {
       provaTxt,
       figNodeMap,
+      substitutedPanels,
+      intentionalDeltas,
       ...(externos.length ? { screenshots: externos } : {}),
     });
     console.log(

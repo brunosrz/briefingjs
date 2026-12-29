@@ -8,17 +8,22 @@
 // kinds, ids de campo e valores de enum do schema são os do
 // formato; só entra o subconjunto que esta emissão escreve.
 //
-// Fidelidade manda sobre relayout: a geometria capturada (ou a
-// estimada pelo layout próprio, sem navegador) vai como posição
-// absoluta em cada nó, sem Auto Layout que o Figma reinterpretaria
-// na importação. Tema claro/escuro vira coleção de variáveis com
+// Auto Layout sempre onde puder (Bruno, 2026-12-29): container
+// flex/grid/block cujo layout o Figma reproduz a partir de
+// padding/gap/justify/align/wrap nasce com stackMode configurado,
+// provado simulando a geometria capturada; onde o relayout
+// deslocaria, posição absoluta capturada manda. Tema claro/escuro
+// vira coleção de variáveis com
 // dois modes, mode explícito ancorado em cada nó da tela e fundo
 // da tela literal — resolução de variável na importação já se
 // mostrou capaz de inverter frame claro/escuro no Figma real.
 
 import { createHash } from "node:crypto";
 import { splitTopLevel } from "../capture/preprocess.js";
+import { semanticComponentName } from "../core/components.js";
+import { deriveAxisSizing } from "../core/layout-sizing.js";
 import type { CaptureBundle, CaptureNode } from "../core/model.js";
+import { detectStateComponents } from "../core/state-diff.js";
 import { applyLibHandlers } from "../libs/index.js";
 import type {
   FigEffect,
@@ -36,6 +41,16 @@ import type { KiwiSchema, KiwiValue } from "./kiwi.js";
 
 type Rgba = { r: number; g: number; b: number; a: number };
 type ThemeName = "light" | "dark";
+
+// Fundo da pagina (CANVAS) sempre #1d1d1d (Bruno, 2026-12-29),
+// nunca o branco E5E5E5 padrao do Figma. Fonte unica pros dois
+// emissores: fiel (este arquivo) e plano (plan-fig.ts).
+export const PAGE_BACKGROUND_COLOR: Rgba = {
+  r: 0x1d / 255,
+  g: 0x1d / 255,
+  b: 0x1d / 255,
+  a: 1,
+};
 
 // ---------------------------------------------------------------------
 // Schema kiwi do .fig, declared em tabelas compactas:
@@ -130,6 +145,14 @@ export const FIG_SCHEMA: KiwiSchema = {
     enumDefinition("StackWrap", "NO_WRAP=0 WRAP=1"),
     enumDefinition("StackCounterAlignContent", "AUTO=0 SPACE_BETWEEN=1"),
     enumDefinition("StackPositioning", "AUTO=0 ABSOLUTE=1"),
+    // ScrollBehavior/scrollBehavior=186 (mesma fonte kiwi):
+    // position sticky/fixed do CSS vira comportamento de
+    // rolagem do prototipo, senao o cabecalho sticky some da
+    // apresentacao ao rolar e tema/idioma ficam inclicaveis.
+    enumDefinition(
+      "ScrollBehavior",
+      "SCROLLS=0 FIXED_WHEN_CHILD_OF_SCROLLING_FRAME=1 STICKY_SCROLLS=2",
+    ),
     enumDefinition(
       "TextAlignHorizontal",
       "LEFT=0 CENTER=1 RIGHT=2 JUSTIFIED=3",
@@ -148,15 +171,63 @@ export const FIG_SCHEMA: KiwiSchema = {
     enumDefinition("EmojiImageSet", "APPLE=0 NOTO=1"),
     enumDefinition(
       "VariableResolvedDataType",
-      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4 MAP=5",
     ),
     enumDefinition(
       "VariableDataType",
-      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4",
+      "BOOLEAN=0 FLOAT=1 STRING=2 ALIAS=3 COLOR=4 EXPRESSION=5 MAP=6",
+    ),
+    // Expressao de variavel (mesma fonte kiwi): RESOLVE_VARIANT
+    // liga a propriedade de variante da instancia numa variavel
+    // string — e o estado unico que sincroniza barra e painel
+    // separados, porque Change to so vale dentro do mesmo set.
+    enumDefinition(
+      "ExpressionFunction",
+      "ADDITION=0 SUBTRACTION=1 RESOLVE_VARIANT=2 MULTIPLY=3 DIVIDE=4 EQUALS=5 NOT_EQUAL=6 LESS_THAN=7 LESS_THAN_OR_EQUAL=8 GREATER_THAN=9 GREATER_THAN_OR_EQUAL=10 AND=11 OR=12 NOT=13 VAR_MODE_LOOKUP=16 NEGATE=17",
     ),
     enumDefinition(
       "VariableScope",
       "ALL_SCOPES=0 TEXT_CONTENT=1 CORNER_RADIUS=2 WIDTH_HEIGHT=3 GAP=4 ALL_FILLS=5 FRAME_FILL=6 SHAPE_FILL=7 TEXT_FILL=8 STROKE=9",
+    ),
+    // Variant set, reaction e binding de texto: ids conferidos no
+    // schema kiwi real extraido de .fig e publicado pelo grida
+    // (gridaco/grida, .ref/figma/fig.kiwi, Apache-2.0; snapshot
+    // 2025-12, lido em 2026-12-28). A fonte foi validada contra ids
+    // ja provados neste repo (effects=43, dashPattern=13,
+    // symbolData=113, variableSetModes=312, colorVar=21): todos
+    // batem. Sem login Figma: o schema vai embutido no arquivo e a
+    // descoberta e ler o schema, nao esperar sessao.
+    enumDefinition(
+      "ComponentPropType",
+      "BOOL=0 TEXT=1 COLOR=2 INSTANCE_SWAP=3 VARIANT=4 NUMBER=5 IMAGE=6 SLOT=7",
+    ),
+    enumDefinition(
+      "ComponentPropNodeField",
+      "VISIBLE=0 TEXT_DATA=1 OVERRIDDEN_SYMBOL_ID=2 INHERIT_FILL_STYLE_ID=3 SLOT_CONTENT_ID=4",
+    ),
+    enumDefinition(
+      "InteractionType",
+      "ON_CLICK=0 AFTER_TIMEOUT=1 MOUSE_IN=2 MOUSE_OUT=3 ON_HOVER=4 MOUSE_DOWN=5 MOUSE_UP=6 ON_PRESS=7 NONE=8 DRAG=9 ON_KEY_DOWN=10 ON_VOICE=11 ON_MEDIA_HIT=12 ON_MEDIA_END=13 MOUSE_ENTER=14 MOUSE_LEAVE=15",
+    ),
+    enumDefinition(
+      "ConnectionType",
+      "NONE=0 INTERNAL_NODE=1 URL=2 BACK=3 CLOSE=4 SET_VARIABLE=5 UPDATE_MEDIA_RUNTIME=6 CONDITIONAL=7 SET_VARIABLE_MODE=8 OBJECT_ANIMATION=9",
+    ),
+    enumDefinition(
+      "NavigationType",
+      "NAVIGATE=0 OVERLAY=1 SWAP=2 SWAP_STATE=3 SCROLL_TO=4",
+    ),
+    enumDefinition(
+      "TransitionType",
+      "INSTANT_TRANSITION=0 DISSOLVE=1 FADE=2 SLIDE_FROM_LEFT=3 SLIDE_FROM_RIGHT=4 SLIDE_FROM_TOP=5 SLIDE_FROM_BOTTOM=6 PUSH_FROM_LEFT=7 PUSH_FROM_RIGHT=8 PUSH_FROM_TOP=9 PUSH_FROM_BOTTOM=10 MOVE_FROM_LEFT=11 MOVE_FROM_RIGHT=12 MOVE_FROM_TOP=13 MOVE_FROM_BOTTOM=14 SLIDE_OUT_TO_LEFT=15 SLIDE_OUT_TO_RIGHT=16 SLIDE_OUT_TO_TOP=17 SLIDE_OUT_TO_BOTTOM=18 MOVE_OUT_TO_LEFT=19 MOVE_OUT_TO_RIGHT=20 MOVE_OUT_TO_TOP=21 MOVE_OUT_TO_BOTTOM=22 MAGIC_MOVE=23 SMART_ANIMATE=24 SCROLL_ANIMATE=25",
+    ),
+    enumDefinition(
+      "EasingType",
+      "IN_CUBIC=0 OUT_CUBIC=1 INOUT_CUBIC=2 LINEAR=3 IN_BACK_CUBIC=4 OUT_BACK_CUBIC=5 INOUT_BACK_CUBIC=6 CUSTOM_CUBIC=7 SPRING=8 GENTLE_SPRING=9 CUSTOM_SPRING=10 SPRING_PRESET_ONE=11 SPRING_PRESET_TWO=12 SPRING_PRESET_THREE=13",
+    ),
+    enumDefinition(
+      "VariableField",
+      "MISSING=0 CORNER_RADIUS=1 PARAGRAPH_SPACING=2 PARAGRAPH_INDENT=3 STROKE_WEIGHT=4 STACK_SPACING=5 STACK_PADDING_LEFT=6 STACK_PADDING_TOP=7 STACK_PADDING_RIGHT=8 STACK_PADDING_BOTTOM=9 VISIBLE=10 TEXT_DATA=11 WIDTH=12 HEIGHT=13 RECTANGLE_TOP_LEFT_CORNER_RADIUS=14 RECTANGLE_TOP_RIGHT_CORNER_RADIUS=15 RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS=16 RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS=17 BORDER_TOP_WEIGHT=18 BORDER_BOTTOM_WEIGHT=19 BORDER_LEFT_WEIGHT=20 BORDER_RIGHT_WEIGHT=21 VARIANT_PROPERTIES=22 STACK_COUNTER_SPACING=23 MIN_WIDTH=24 MAX_WIDTH=25 MIN_HEIGHT=26 MAX_HEIGHT=27 FONT_FAMILY=28 FONT_STYLE=29 FONT_VARIATIONS=30 OPACITY=31 FONT_SIZE=32 LETTER_SPACING=34 LINE_HEIGHT=36 OVERRIDDEN_SYMBOL_ID=37 HYPERLINK=38 CMS_SERIALIZED_RICH_TEXT_DATA=39 SLOT_CONTENT_ID=40 GRID_ROW_GAP=41 GRID_COLUMN_GAP=42 X_POSITION=43 Y_POSITION=44 ROTATION=45",
     ),
     structDefinition("GUID", "sessionID:uint localID:uint"),
     structDefinition("Color", "r:float g:float b:float a:float"),
@@ -192,6 +263,14 @@ export const FIG_SCHEMA: KiwiSchema = {
       "Path",
       "windingRule:WindingRule=1 commandsBlob:uint=2 styleID:uint=3",
     ),
+    // VectorData (vectorData=48 no NodeChange): a fonte da
+    // geometria do VECTOR, ids do schema kiwi real (grida
+    // fig.kiwi). fillGeometry e cache derivado; sem a fonte a
+    // instancia deriva conteudo vazio do simbolo.
+    messageDefinition(
+      "VectorData",
+      "vectorNetworkBlob:uint=1 normalizedSize:Vector=2 styleOverrideTable:NodeChange[]=3",
+    ),
     messageDefinition(
       "TextLineData",
       "lineType:LineType=1 styleId:int=10 indentationLevel:int=2 sourceDirectionality:SourceDirectionality=9 listStartOffset:int=7 isFirstLineOfList:bool=8",
@@ -214,8 +293,18 @@ export const FIG_SCHEMA: KiwiSchema = {
     messageDefinition("VariableSetID", "guid:GUID=1 assetRef:AssetRef=2"),
     messageDefinition(
       "VariableAnyValue",
-      "boolValue:bool=1 textValue:string=2 floatValue:float=3 alias:VariableID=4 colorValue:Color=5",
+      "boolValue:bool=1 textValue:string=2 floatValue:float=3 alias:VariableID=4 colorValue:Color=5 expressionValue:Expression=6 mapValue:VariableMap=7",
     ),
+    messageDefinition(
+      "Expression",
+      "expressionFunction:ExpressionFunction=1 expressionArguments:VariableData[]=2",
+    ),
+    messageDefinition(
+      "VariableMapValue",
+      "key:string=1 value:VariableData=2 guidKey:GUID=3",
+    ),
+    messageDefinition("VariableMap", "values:VariableMapValue[]=1"),
+    messageDefinition("PrototypeVariableTarget", "id:VariableID=1"),
     messageDefinition(
       "VariableData",
       "value:VariableAnyValue=1 dataType:VariableDataType=2 resolvedDataType:VariableResolvedDataType=3",
@@ -242,6 +331,75 @@ export const FIG_SCHEMA: KiwiSchema = {
       "VariableModeBySetMap",
       "entries:VariableModeBySetMapEntry[]=1",
     ),
+    // Mensagens de variant/reaction/binding (mesma fonte acima).
+    // Component set nao e NodeType: e FRAME com isStateGroup=225,
+    // componentPropDefs=266 e stateGroupPropertyValueOrders=238;
+    // cada variante e SYMBOL filho com variantPropSpecs=483.
+    messageDefinition(
+      "ComponentPropValue",
+      "boolValue:bool=1 textValue:TextData=2 guidValue:GUID=3 floatValue:float=4",
+    ),
+    messageDefinition(
+      "ComponentPropPreferredValues",
+      "stringValues:string[]=1",
+    ),
+    messageDefinition(
+      "ComponentPropDef",
+      "id:GUID=1 name:string=2 initialValue:ComponentPropValue=3 sortPosition:string=4 parentPropDefId:GUID=5 type:ComponentPropType=6 isDeleted:bool=7 preferredValues:ComponentPropPreferredValues=8 varValue:VariableData=9 description:string=11",
+    ),
+    messageDefinition(
+      "ComponentPropRef",
+      "nodeField:uint=1 defID:GUID=2 zombieFallbackName:string=3 componentPropNodeField:ComponentPropNodeField=4 isDeleted:bool=5",
+    ),
+    messageDefinition(
+      "ComponentPropAssignment",
+      "defID:GUID=1 value:ComponentPropValue=2 varValue:VariableData=3",
+    ),
+    messageDefinition("VariantPropSpec", "propDefId:GUID=1 value:string=2"),
+    messageDefinition(
+      "StateGroupPropertyValueOrder",
+      "property:string=1 values:string[]=2",
+    ),
+    messageDefinition(
+      "PrototypeEvent",
+      "interactionType:InteractionType=1 interactionMaintained:bool=2 interactionDuration:float=3 transitionTimeout:float=6",
+    ),
+    // Condicional nativo (mesma fonte; formato conferido no
+    // exportador open source FigCraft, prototype.rs): action
+    // CONDITIONAL carrega conditionalActions=24, cada bloco com
+    // condition=2 (VariableData; alias bool resolve BOOLEAN) e
+    // actions=1; bloco sem condition e o else. E o toggle de
+    // tema: se is-light, Escuro; senao, Claro.
+    messageDefinition(
+      "ConditionalActions",
+      "actions:PrototypeAction[]=1 condition:VariableData=2",
+    ),
+    messageDefinition(
+      "PrototypeAction",
+      "transitionNodeID:GUID=1 transitionType:TransitionType=2 transitionDuration:float=3 easingType:EasingType=4 transitionTimeout:float=5 transitionShouldSmartAnimate:bool=6 connectionType:ConnectionType=7 connectionURL:string=8 overlayRelativePosition:Vector=9 navigationType:NavigationType=10 transitionPreserveScroll:bool=11 easingFunction:float[]=12 targetVariableID:GUID=14 targetVariableValue:VariableAnyValue=15 targetVariable:PrototypeVariableTarget=19 targetVariableData:VariableData=20 conditions:VariableData[]=23 conditionalActions:ConditionalActions[]=24 targetVariableSetID:VariableSetID=27 targetVariableModeID:GUID=28 targetVariableSetKey:string=29",
+    ),
+    messageDefinition(
+      "PrototypeInteraction",
+      "id:GUID=1 event:PrototypeEvent=2 actions:PrototypeAction[]=3 isDeleted:bool=4 stateManagementVersion:int=5",
+    ),
+    // Flow starting point (mesma fonte): mensagem no frame inicial
+    // (prototypeStartingPoint=249) e guid dele na pagina
+    // (prototypeStartNodeID=140).
+    messageDefinition(
+      "PrototypeStartingPoint",
+      "name:string=1 description:string=2 position:string=3",
+    ),
+    // Binding de texto: parameterConsumptionMap=445 no no (experimento
+    // nativo baixado 2026-12-28: chip titulo aparece), entrada SEM
+    // nodeField, variableField=TEXT_DATA (11), alias pra variavel
+    // STRING. variableConsumptionMap=307 era o mapa errado e o chip
+    // nao aparecia. Reaction no formato do Figma:
+    // isDeleted=false e stateManagementVersion=1 presentes.
+    messageDefinition(
+      "VariableDataMapEntry",
+      "nodeField:uint=1 variableData:VariableData=2 variableField:VariableField=3",
+    ),
+    messageDefinition("VariableDataMap", "entries:VariableDataMapEntry[]=1"),
     messageDefinition(
       "NodeChange",
       [
@@ -263,9 +421,18 @@ export const FIG_SCHEMA: KiwiSchema = {
         "strokePaints:Paint[]=39 lineHeight:Number=40",
         "fontName:FontName=41 textData:TextData=42 effects:Effect[]=43",
         "textAutoResize:TextAutoResize=46 backgroundColor:Color=50",
-        "fillGeometry:Path[]=51 strokeGeometry:Path[]=52",
+        "fillGeometry:Path[]=51 strokeGeometry:Path[]=52 vectorData:VectorData=48",
         "stackMode:StackMode=105 stackSpacing:float=107",
         "symbolData:SymbolData=113 frameMaskDisabled:bool=115",
+        // Instancia nativa carrega o derivado do simbolo:
+        // derivedSymbolData=125 (NodeChange[] com guidPath=111 +
+        // fillGeometry de cada descendente) e
+        // derivedSymbolDataLayoutVersion=196 (experimento de 6
+        // variantes baixado 2026-12-28, ciclo completo trocando;
+        // nosso schema nem tinha os campos e a instancia nascia
+        // sem derivado).
+        "guidPath:GUIDPath=111 derivedSymbolData:NodeChange[]=125",
+        "derivedSymbolDataLayoutVersion:int=196",
         "fontVariantCommonLigatures:bool=127",
         "fontVariantContextualLigatures:bool=128 internalOnly:bool=142",
         "rectangleTopLeftCornerRadius:float=145",
@@ -294,9 +461,20 @@ export const FIG_SCHEMA: KiwiSchema = {
         "stackCounterSpacing:float=324",
         "documentColorProfile:DocumentColorProfile=349",
         "variableScopes:VariableScope[]=353 emojiImageSet:EmojiImageSet=391",
+        "isStateGroup:bool=225 prototypeInteractions:PrototypeInteraction[]=226",
+        "prototypeStartingPoint:PrototypeStartingPoint=249",
+        "prototypeStartNodeID:GUID=140",
+        "stateGroupPropertyValueOrders:StateGroupPropertyValueOrder[]=238",
+        "componentPropDefs:ComponentPropDef[]=266",
+        "componentPropRefs:ComponentPropRef[]=267",
+        "componentPropAssignments:ComponentPropAssignment[]=268",
+        "variableConsumptionMap:VariableDataMap=307 parameterConsumptionMap:VariableDataMap=445",
+        "version:string=171 userFacingVersion:string=399 sharedSymbolVersion:string=126 isCollectionExtendable:bool=385",
+        "variantPropSpecs:VariantPropSpec[]=483",
         "textExplicitLayoutVersion:uint=396 autoRename:bool=14",
         "stackCounterAlignContent:StackCounterAlignContent=343",
         "stackLayoutVersion:uint=525 styleID:uint=526",
+        "scrollBehavior:ScrollBehavior=186",
       ].join(" "),
     ),
     messageDefinition(
@@ -634,8 +812,27 @@ interface GradientStop {
   position: number | null;
 }
 
-function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
-  // Primeira camada de gradiente (background pode ter várias).
+function gradientPaints(
+  ctx: EmitContext,
+  image: string,
+  size: Size,
+): FigPaint[] {
+  // Todas as camadas: hero::before tem dois radiais de glow;
+  // emitir so a primeira apagava metade da atmosfera.
+  // CSS: primeira camada por cima. fillPaints do Figma e
+  // bottom->top (ultimo por cima): inverte, senao a ultima
+  // camada CSS cobre as outras (pontinho verde sobre os demais).
+  return splitTopLevel(image)
+    .map((layer) => gradientPaint(ctx, layer.trim(), size))
+    .filter((paint): paint is FigPaint => paint !== null)
+    .reverse();
+}
+
+function gradientPaint(
+  ctx: EmitContext,
+  image: string,
+  size: Size,
+): FigPaint | null {
   const start = image.search(/(linear|radial)-gradient\(/i);
   if (start === -1) return null;
   const kind = image.slice(start).toLowerCase().startsWith("linear")
@@ -674,6 +871,24 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   ) {
     stopIndex = 1;
   }
+  // Centro radial medido: "at 76% 7%" (computed style do hero).
+  // Centro medido em % (glow at 76% 7%) ou px (pontinhos do
+  // terminal at 3.5px 50%): px normaliza pela caixa. So % fazia
+  // os tres pontinhos nascerem no centro e virarem barrinha.
+  const centerMatch =
+    kind === "radial"
+      ? head.match(/at\s+(-?[\d.]+)(%|px)\s+(-?[\d.]+)(%|px)/)
+      : null;
+  const centerX = centerMatch
+    ? centerMatch[2] === "%"
+      ? Number(centerMatch[1]) / 100
+      : Number(centerMatch[1]) / Math.max(1, size.width)
+    : 0.5;
+  const centerY = centerMatch
+    ? centerMatch[4] === "%"
+      ? Number(centerMatch[3]) / 100
+      : Number(centerMatch[3]) / Math.max(1, size.height)
+    : 0.5;
   const rawStops = parts.slice(stopIndex);
   if (rawStops.length < 2) return null;
   const stops: GradientStop[] = [];
@@ -686,17 +901,14 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
     if (!match?.[1]) return null;
     const color = styleColor(ctx, match[1].trim());
     if (!color) return null;
-    // Posição absoluta (px/rem) sem o tamanho da caixa vira fração
-    // de 100px — aproximação do padrão de pontinhos e afins.
+    // Posicao absoluta guarda px; radial converte pelo raio
+    // medido abaixo, linear pela caixa.
     const position =
       match[2] === undefined
         ? null
         : match[3] === "%"
           ? Number(match[2]) / 100
-          : Math.min(
-              1,
-              (Number(match[2]) * (match[3] === "px" ? 1 : 16)) / 100,
-            );
+          : Number(match[2]) * (match[3] === "px" ? 1 : 16);
     stops.push({ color, raw: match[1].trim(), position });
   }
   // Posições ausentes distribuem entre as vizinhas (regra CSS).
@@ -719,9 +931,51 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
   }
   let transform: FigTransform;
   if (kind === "linear") {
+    // Stop em px vira fracao da diagonal da caixa.
+    const diagonal = Math.max(1, Math.hypot(size.width, size.height));
+    for (const stop of stops)
+      if (stop.position !== null && stop.position > 1)
+        stop.position = Math.min(1, stop.position / diagonal);
     transform = linearGradientTransform(angle);
   } else {
-    transform = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 };
+    // Raio medido = maior stop em px (glow: transparente em
+    // 480px); sem stop absoluto, elipse da caixa. Transform
+    // posiciona centro/raios normalizados: identidade esticava
+    // o glow na caixa inteira e virava circulo solido.
+    const radiusPx = Math.max(
+      0,
+      ...stops.map((stop) =>
+        stop.position !== null && stop.position > 1 ? stop.position : 0,
+      ),
+    );
+    if (radiusPx > 0) {
+      for (const stop of stops)
+        if (stop.position !== null && stop.position > 1)
+          stop.position = Math.min(1, stop.position / radiusPx);
+      const rx = radiusPx / Math.max(1, size.width);
+      const ry = radiusPx / Math.max(1, size.height);
+      // Paint.transform mapeia caixa do no -> espaco do gradiente
+      // (centro 0.5,0.5, borda 0.5), igual ao linear: inversa do
+      // bounding box. Direta trocava os glows de lado e virava
+      // elipse gigante solida sob o terminal.
+      transform = {
+        m00: 1 / (2 * rx),
+        m01: 0,
+        m02: 0.5 - centerX / (2 * rx),
+        m10: 0,
+        m11: 1 / (2 * ry),
+        m12: 0.5 - centerY / (2 * ry),
+      };
+    } else {
+      transform = {
+        m00: 1,
+        m01: 0,
+        m02: 0.5 - centerX,
+        m10: 0,
+        m11: 1,
+        m12: 0.5 - centerY,
+      };
+    }
   }
   return {
     type: kind === "linear" ? "GRADIENT_LINEAR" : "GRADIENT_RADIAL",
@@ -734,7 +988,13 @@ function gradientPaint(ctx: EmitContext, image: string): FigPaint | null {
     })),
     // stopsVar espelha stops com o vínculo de variável de cada parada.
     stopsVar: stops.map((stop) => {
-      const ref = variableForPaint(ctx, stop.raw, stop.color, "background");
+      // Stop translucido nunca liga token opaco pelo RGB: o
+      // colorVar resolvia o alfa do glow como cor solida no
+      // Figma real (circulo azul marcado). Alfa mora no stop.
+      const ref =
+        stop.color.a < 1 && !/^var\(/.test(stop.raw.trim())
+          ? null
+          : variableForPaint(ctx, stop.raw, stop.color, "background");
       return {
         color: stop.color,
         ...(ref ? { colorVar: variableBinding(ref) } : {}),
@@ -1457,6 +1717,143 @@ function commandsBlob(commands: PathCommand[], scale: number): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
+// Rede vetorial (vectorNetworkBlob): cabecalho u32
+// vertices/segmentos/regioes; vertice styleID u32 + x/y f32;
+// segmento styleID u32 + vertice inicial u32 + handle f32x2 +
+// vertice final u32 + handle f32x2 (handle relativo ao vertice);
+// regiao palavra (styleID<<1 | nonzero) u32 + loops, cada loop
+// contagem u32 + indices de segmento i32. Formato conferido
+// contra .fig real: todo VECTOR carrega vectorData, e e dele
+// que a instancia deriva o conteudo do simbolo — so com o
+// cache fillGeometry o inline renderiza (sol no tablet) e a
+// instancia nasce vazia (sol no pc). A rede sai dos mesmos
+// comandos finais do fillGeometry, uma regiao com um loop por
+// subcaminho.
+function vectorNetworkBlob(
+  commands: PathCommand[],
+  windingRule: "NONZERO" | "ODD",
+): Uint8Array {
+  const vertices: Point[] = [];
+  const segments: {
+    start: number;
+    startHandle: Point;
+    end: number;
+    endHandle: Point;
+  }[] = [];
+  const loops: number[][] = [];
+  let loop: number[] = [];
+  let loopStart = -1;
+  let current = -1;
+  const samePoint = (a: Point, b: Point): boolean =>
+    Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+  const addVertex = (point: Point): number => {
+    vertices.push([clampFinite(point[0]), clampFinite(point[1])]);
+    return vertices.length - 1;
+  };
+  const addSegment = (
+    start: number,
+    startHandle: Point,
+    end: number,
+    endHandle: Point,
+  ): void => {
+    loop.push(segments.length);
+    segments.push({ start, startHandle, end, endHandle });
+  };
+  const finishLoop = (): void => {
+    if (loop.length) loops.push(loop);
+    loop = [];
+    loopStart = -1;
+    current = -1;
+  };
+  for (const [command, points] of commands) {
+    if (command === 1) {
+      finishLoop();
+      const point = points[0];
+      if (!point) continue;
+      current = addVertex(point);
+      loopStart = current;
+    } else if (command === 2 || command === 3 || command === 4) {
+      const end = points.at(-1);
+      if (!end || current < 0) continue;
+      const from = vertices[current] ?? [0, 0];
+      if (samePoint(from, end) && command === 2) continue;
+      const endIndex = addVertex(end);
+      let startHandle: Point = [0, 0];
+      let endHandle: Point = [0, 0];
+      if (command === 3 && points[0]) {
+        const control = points[0];
+        startHandle = [
+          ((control[0] - from[0]) * 2) / 3,
+          ((control[1] - from[1]) * 2) / 3,
+        ];
+        endHandle = [
+          ((control[0] - end[0]) * 2) / 3,
+          ((control[1] - end[1]) * 2) / 3,
+        ];
+      } else if (command === 4 && points[0] && points[1]) {
+        startHandle = [points[0][0] - from[0], points[0][1] - from[1]];
+        endHandle = [points[1][0] - end[0], points[1][1] - end[1]];
+      }
+      addSegment(current, startHandle, endIndex, endHandle);
+      current = endIndex;
+    } else if (command === 0) {
+      if (current >= 0 && loopStart >= 0 && current !== loopStart) {
+        const from = vertices[current] ?? [0, 0];
+        const to = vertices[loopStart] ?? [0, 0];
+        if (!samePoint(from, to))
+          addSegment(current, [0, 0], loopStart, [0, 0]);
+      }
+      finishLoop();
+    }
+  }
+  finishLoop();
+  const regionCount = loops.length ? 1 : 0;
+  const size =
+    12 +
+    vertices.length * 12 +
+    segments.length * 28 +
+    (regionCount
+      ? 8 + loops.reduce((sum, entry) => sum + 4 + entry.length * 4, 0)
+      : 0);
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  let offset = 0;
+  const putU32 = (value: number): void => {
+    view.setUint32(offset, value, true);
+    offset += 4;
+  };
+  const putF32 = (value: number): void => {
+    view.setFloat32(offset, clampFinite(value), true);
+    offset += 4;
+  };
+  putU32(vertices.length);
+  putU32(segments.length);
+  putU32(regionCount);
+  for (const [x, y] of vertices) {
+    putU32(0);
+    putF32(x);
+    putF32(y);
+  }
+  for (const segment of segments) {
+    putU32(0);
+    putU32(segment.start);
+    putF32(segment.startHandle[0]);
+    putF32(segment.startHandle[1]);
+    putU32(segment.end);
+    putF32(segment.endHandle[0]);
+    putF32(segment.endHandle[1]);
+  }
+  if (regionCount) {
+    putU32(windingRule === "NONZERO" ? 1 : 0);
+    putU32(loops.length);
+    for (const entry of loops) {
+      putU32(entry.length);
+      for (const index of entry) putU32(index);
+    }
+  }
+  return bytes;
+}
+
 function svgShapeCommands(node: CaptureNode): PathCommand[] | null {
   const attrs = node.attributes ?? {};
   const num = (value: string | undefined, fallback = 0): number =>
@@ -1775,11 +2172,19 @@ function strokeOutlineCommands(
     fromNormal: Point,
     toNormal: Point,
     into: Point[],
+    via?: Point,
   ): void => {
     const startAngle = Math.atan2(fromNormal[1], fromNormal[0]);
     let delta = Math.atan2(toNormal[1], toNormal[0]) - startAngle;
     while (delta > Math.PI) delta -= 2 * Math.PI;
     while (delta < -Math.PI) delta += 2 * Math.PI;
+    // Cap redondo: de normal a -normal o sinal e ambiguo; sem
+    // via o arco ia pra dentro do segmento e auto-intersectava
+    // (raios curtos do sol lucide sumiam). Via = tangente pra fora.
+    if (via && Math.abs(Math.abs(delta) - Math.PI) < 1e-9) {
+      const cross = fromNormal[0] * via[1] - fromNormal[1] * via[0];
+      delta = cross >= 0 ? Math.PI : -Math.PI;
+    }
     const steps = Math.max(2, Math.ceil(Math.abs(delta) / (Math.PI / 6)));
     for (let i = 1; i <= steps; i++) {
       const angle = startAngle + (delta * i) / steps;
@@ -1902,7 +2307,10 @@ function strokeOutlineCommands(
         points[points.length - 2] as Point,
         endPoint,
       );
-      appendArc(endPoint, endNormal, [-endNormal[0], -endNormal[1]], polygon);
+      appendArc(endPoint, endNormal, [-endNormal[0], -endNormal[1]], polygon, [
+        endNormal[1],
+        -endNormal[0],
+      ]);
     } else if (lineCap === "square") {
       const normal = segmentNormal(
         points[points.length - 2] as Point,
@@ -1921,6 +2329,7 @@ function strokeOutlineCommands(
         [-startNormal[0], -startNormal[1]],
         startNormal,
         polygon,
+        [-startNormal[1], startNormal[0]],
       );
     } else if (lineCap === "square") {
       const normal = segmentNormal(startPoint, points[1] as Point);
@@ -2191,6 +2600,14 @@ function collectTextRuns(node: CaptureNode): TextRun[] | null {
   if (node.text?.trim()) runs.push({ text: node.text, node });
   const walk = (child: CaptureNode): boolean => {
     if (child.hidden) return true;
+    // <br> e quebra intencional (hard break de markdown na
+    // previa idem): run de quebra explicita. Sem ele o paragrafo
+    // nao fundia ou fundia com espaco e a quebra sumia na troca
+    // de idioma (revisao Akane, 2026-12-28).
+    if (child.tag === "br") {
+      runs.push({ text: "\n", node: child });
+      return true;
+    }
     if (!INLINE_RUN_TAGS.has(child.tag) || hasOwnBoxPaint(child)) return false;
     const display = child.styles.display;
     if (display && !/^(inline|inline-block|contents)$/.test(display))
@@ -2435,8 +2852,8 @@ function effectiveChildren(node: CaptureNode): CaptureNode[] {
   // é conteúdo do papel, não desenho — como span ele comprimia os
   // rótulos sobre a caixa vazia. O bitmap já traz barras e rótulos.
   const recognizedChart =
-    (node.attributes?.["data-briefing-reconhecido"] === "grafico" ||
-      node.attributes?.["data-briefing-reconhecido"] === "grafo") &&
+    (node.attributes?.["data-briefingjs-reconhecido"] === "grafico" ||
+      node.attributes?.["data-briefingjs-reconhecido"] === "grafo") &&
     Boolean(node.image);
   // Com raster, os filhos capturados (barras, rótulos, caption) são
   // o mesmo desenho: emitir os dois pintava barras fantasma
@@ -2568,6 +2985,19 @@ function isAbsolute(node: CaptureNode): boolean {
   return (
     node.styles.position === "absolute" || node.styles.position === "fixed"
   );
+}
+
+// position sticky/fixed do CSS e comportamento na rolagem, nao
+// so geometria inicial: sem scrollBehavior o prototipo rola o
+// cabecalho sticky pra fora da apresentacao e os controles
+// dele (tema, idioma) ficam inclicaveis depois de rolar ate
+// uma secao (Figma real 2026-12-29). Generico: vale pra
+// qualquer elemento sticky/fixed de qualquer site.
+function scrollBehaviorOf(node: CaptureNode): FigNodeChange["scrollBehavior"] {
+  const position = (node.styles.position ?? "").trim().toLowerCase();
+  if (position === "sticky") return "STICKY_SCROLLS";
+  if (position === "fixed") return "FIXED_WHEN_CHILD_OF_SCROLLING_FRAME";
+  return undefined;
 }
 
 // Ordem de pintura entre irmãos, simplificada: z-index explícito em
@@ -2923,6 +3353,14 @@ function unrotatedSize(width: number, height: number, angle: number): Size {
   };
 }
 
+// Chromium serializa align-items:flex-end como "flow-end" no
+// computed style capturado; self-end e o align-self equivalente.
+function isEndAlign(value: string | undefined): boolean {
+  return ["flex-end", "end", "flow-end", "self-end"].includes(
+    (value ?? "").trim(),
+  );
+}
+
 // Distribuição do espaço livre no eixo principal (justify-content).
 function justifyDistribution(
   justify: string | undefined,
@@ -2930,8 +3368,7 @@ function justifyDistribution(
   itemCount: number,
 ): { start: number; extraGap: number } {
   if (justify === "center") return { start: free / 2, extraGap: 0 };
-  if (justify === "flex-end" || justify === "end")
-    return { start: free, extraGap: 0 };
+  if (isEndAlign(justify)) return { start: free, extraGap: 0 };
   if (justify === "space-between" && itemCount > 1)
     return { start: 0, extraGap: free / (itemCount - 1) };
   if (justify === "space-around" && itemCount) {
@@ -2966,9 +3403,13 @@ function measureNode(
   if (node.rect) {
     const parentRect = node.rect;
     const angle = rotationOf(node) || (options.ancestorRotation ?? 0);
-    const realSize = angle
-      ? unrotatedSize(parentRect.width, parentRect.height, angle)
-      : { width: parentRect.width, height: parentRect.height };
+    // Pseudo capturado ja guarda width/height reais (computed
+    // style), nao AABB: unrotatedSize de novo achatava os
+    // pontinhos do terminal inclinado.
+    const realSize =
+      angle && !node.attributes?.["data-pseudo"]
+        ? unrotatedSize(parentRect.width, parentRect.height, angle)
+        : { width: parentRect.width, height: parentRect.height };
     const rawChildren = effectiveChildren(node);
     const overflowX = `${node.styles.overflow ?? ""} ${node.styles["overflow-x"] ?? ""}`;
     const parentClips = /hidden|clip|auto|scroll/.test(
@@ -3287,16 +3728,14 @@ function measureNode(
             fill: !(
               justifySelf === "center" ||
               justifySelf === "start" ||
-              justifySelf === "end" ||
               justifySelf === "flex-start" ||
-              justifySelf === "flex-end"
+              isEndAlign(justifySelf)
             ),
           });
           let x = (columnX[column] ?? originX) + childMargin.left;
           if (box.width < itemWidth) {
             if (justifySelf === "center") x += (itemWidth - box.width) / 2;
-            else if (justifySelf === "end" || justifySelf === "flex-end")
-              x += itemWidth - box.width;
+            else if (isEndAlign(justifySelf)) x += itemWidth - box.width;
           }
           rowItems.push({ node: child, x, box, margin: childMargin });
           column += span;
@@ -3318,8 +3757,7 @@ function measureNode(
             item.box.height = rowHeight - item.margin.top - item.margin.bottom;
           let itemY = y + item.margin.top;
           if (align === "center") itemY += (rowHeight - item.box.height) / 2;
-          else if (align === "end" || align === "flex-end")
-            itemY += rowHeight - item.box.height;
+          else if (isEndAlign(align)) itemY += rowHeight - item.box.height;
           placed.push({ node: item.node, x: item.x, y: itemY, box: item.box });
         }
         y += rowHeight + rowGap;
@@ -3439,8 +3877,11 @@ function measureNode(
           ),
         );
         for (const item of line) {
+          const alignSelf = item.node.styles["align-self"];
           const align =
-            item.node.styles["align-self"] ?? node.styles["align-items"];
+            alignSelf && alignSelf !== "auto"
+              ? alignSelf
+              : node.styles["align-items"];
           if (
             (!align || align === "stretch" || align === "normal") &&
             !item.node.styles.height &&
@@ -3449,8 +3890,7 @@ function measureNode(
             item.box.height = lineHeight - item.margin.top - item.margin.bottom;
           let itemY = y + item.margin.top;
           if (align === "center") itemY += (lineHeight - item.box.height) / 2;
-          else if (align === "flex-end" || align === "end")
-            itemY += lineHeight - item.box.height;
+          else if (isEndAlign(align)) itemY += lineHeight - item.box.height;
           if (item.margin.autoTop && cssHeight !== null)
             itemY = Math.max(itemY, cssHeight - padBottom - item.box.height);
           placed.push({
@@ -3509,7 +3949,7 @@ function measureNode(
             (item.margin.autoLeft && item.margin.autoRight)
           )
             x = originX + (innerWidth - item.box.width) / 2;
-          else if (align === "flex-end" || align === "end")
+          else if (isEndAlign(align))
             x = originX + innerWidth - item.box.width - item.margin.right;
         }
         placed.push({
@@ -3723,6 +4163,26 @@ function registerBlob(ctx: EmitContext, bytes: Uint8Array): number {
   return index;
 }
 
+// Todo VECTOR nasce com vectorData da geometria final que o
+// fillGeometry cacheia: e a fonte da qual a instancia deriva o
+// conteudo do simbolo (sem ela, sol vazio no pc e visivel no
+// tablet inline, com nos identicos).
+function attachVectorData(
+  ctx: EmitContext,
+  fields: FigNodeChange,
+  commands: PathCommand[],
+  windingRule: "NONZERO" | "ODD",
+): void {
+  const size = fields.size as { x: number; y: number };
+  fields.vectorData = {
+    vectorNetworkBlob: registerBlob(
+      ctx,
+      vectorNetworkBlob(commands, windingRule),
+    ),
+    normalizedSize: { x: size.x, y: size.y },
+  };
+}
+
 function rectangleBlob(
   width: number,
   height: number,
@@ -3806,34 +4266,45 @@ function solidPaint(color: Rgba, ref?: VariableRef | null): FigPaint {
 // html real, zero effects no .fig). Raio vai 1:1 do px capturado.
 export function figEffectsOf(styles: Record<string, string>): FigEffect[] {
   const effects: FigEffect[] = [];
-  const shadow = styles["box-shadow"]?.trim();
-  if (shadow && shadow !== "none") {
-    for (const part of splitTopLevel(shadow)) {
-      const tokens = splitSpaces(part.trim());
-      const inset = tokens.includes("inset");
-      const lengths: number[] = [];
-      let color: Rgba | null = null;
-      for (const token of tokens) {
-        if (token === "inset") continue;
-        if (/^-?[\d.]+(px|rem|em)?$/.test(token)) {
-          const value = px(token);
-          if (value !== null) lengths.push(value);
-          continue;
+  // text-shadow (glow do titulo) e filter drop-shadow viram
+  // DROP_SHADOW igual box-shadow, sem spread.
+  const dropShadowFilter = styles.filter?.match(
+    /drop-shadow\(\s*([^)]+)\)/,
+  )?.[1];
+  const shadowSources = [
+    styles["box-shadow"]?.trim(),
+    styles["text-shadow"]?.trim(),
+    dropShadowFilter?.trim(),
+  ];
+  for (const shadow of shadowSources) {
+    if (shadow && shadow !== "none") {
+      for (const part of splitTopLevel(shadow)) {
+        const tokens = splitSpaces(part.trim());
+        const inset = tokens.includes("inset");
+        const lengths: number[] = [];
+        let color: Rgba | null = null;
+        for (const token of tokens) {
+          if (token === "inset") continue;
+          if (/^-?[\d.]+(px|rem|em)?$/.test(token)) {
+            const value = px(token);
+            if (value !== null) lengths.push(value);
+            continue;
+          }
+          color ??= parseCssColor(token);
         }
-        color ??= parseCssColor(token);
+        // Sem cor resolvível (var() sem tema) não inventa sombra.
+        if (lengths.length < 2 || !color) continue;
+        effects.push({
+          type: inset ? "INNER_SHADOW" : "DROP_SHADOW",
+          color,
+          offset: { x: lengths[0] ?? 0, y: lengths[1] ?? 0 },
+          radius: Math.max(0, lengths[2] ?? 0),
+          spread: lengths[3] ?? 0,
+          visible: true,
+          blendMode: "NORMAL",
+          ...(inset ? {} : { showShadowBehindNode: true }),
+        });
       }
-      // Sem cor resolvível (var() sem tema) não inventa sombra.
-      if (lengths.length < 2 || !color) continue;
-      effects.push({
-        type: inset ? "INNER_SHADOW" : "DROP_SHADOW",
-        color,
-        offset: { x: lengths[0] ?? 0, y: lengths[1] ?? 0 },
-        radius: Math.max(0, lengths[2] ?? 0),
-        spread: lengths[3] ?? 0,
-        visible: true,
-        blendMode: "NORMAL",
-        ...(inset ? {} : { showShadowBehindNode: true }),
-      });
     }
   }
   const blurOf = (value: string | undefined): number | null => {
@@ -4120,22 +4591,672 @@ function structuralPaths(
   });
 }
 
-// Filho de Auto Layout: absoluto sai do fluxo e grow vira
-// stackChildPrimaryGrow. (A emissão atual não liga stackMode em
-// nenhum nó — posição capturada manda — então paiFlex só chega
-// aqui se um dia o layout automático voltar.)
+// Filho de Auto Layout: absoluto sai do fluxo, align-self proprio
+// quando difere do pai e grow vira stackChildPrimaryGrow.
+interface ChildLayout {
+  alignSelf?: string;
+  absolute?: boolean;
+  grow?: boolean;
+  /** Margem primaria alem do spacing: wrapper margin em fluxo. */
+  extraPrimary?: number;
+  /** Offset contrario pequeno (respiro de rotulo): wrapper margin. */
+  extraCounter?: number;
+  /** Linha do wrap: inicio/tamanho no eixo contrario. */
+  lineCounterStart?: number;
+  lineCounterSize?: number;
+}
+
 function applyFlexChild(
   fields: FigNodeChange,
   node: CaptureNode,
   parentFlex: "row" | "column" | undefined,
+  childLayout?: ChildLayout,
 ): void {
   if (!parentFlex) return;
-  if (isAbsolute(node)) {
+  if (childLayout?.absolute || isAbsolute(node)) {
     fields.stackPositioning = "ABSOLUTE";
     return;
   }
+  if (childLayout?.alignSelf)
+    fields.stackChildAlignSelf = childLayout.alignSelf;
+  if (childLayout?.grow) fields.stackChildPrimaryGrow = 1;
   const grow = Number(node.styles["flex-grow"]) || 0;
   if (grow > 0) fields.stackChildPrimaryGrow = grow;
+}
+
+// Auto Layout sempre onde puder (Bruno, 2026-12-29): o plano so
+// liga stackMode quando a simulacao do Figma (padding, gap,
+// justify, align, wrap) reproduz a geometria capturada dos
+// filhos em fluxo dentro da tolerancia. Container cuja geometria
+// o Auto Layout deslocaria (overlap, ordem de pintura, reverse,
+// transform) fica absoluto — fidelidade manda. Absoluto e
+// sintetico saem do fluxo com stackPositioning=ABSOLUTE.
+interface AutoLayoutPlan {
+  fields: FigNodeChange;
+  direction: "row" | "column";
+  childLayout: Map<PlacedChild, ChildLayout>;
+  counterStart: number;
+  counterSize: number;
+}
+
+const AUTO_LAYOUT_TOLERANCE = 1.6;
+
+function autoLayoutPlan(
+  node: CaptureNode,
+  size: Size,
+  box: Box,
+): AutoLayoutPlan | null {
+  const display = (node.styles.display ?? "block").trim().toLowerCase();
+  if (["none", "contents", "table-cell"].includes(display)) return null;
+  // Tabela e fluxo: table/tbody empilham linhas, tr enfileira
+  // celulas (gabarito do site: table+table-row-group+table-row).
+  const tableColumn = display === "table" || display === "table-row-group";
+  const tableRow = display === "table-row";
+  const flex = display === "flex" || display === "inline-flex";
+  const grid = display === "grid" || display === "inline-grid";
+  const directionCss = (node.styles["flex-direction"] ?? "row").trim();
+  if (flex && directionCss.endsWith("reverse")) return null;
+  if ((node.styles["flex-wrap"] ?? "").includes("reverse")) return null;
+  if ((node.styles.direction ?? "").trim() === "rtl" && flex) return null;
+
+  const childLayout = new Map<PlacedChild, ChildLayout>();
+  const flow: PlacedChild[] = [];
+  for (const child of box.children) {
+    const styles = child.node.styles;
+    const transform = (styles.transform ?? "none").trim();
+    const outOfFlow =
+      isAbsolute(child.node) ||
+      (styles.float !== undefined && styles.float !== "none") ||
+      (transform !== "" && transform !== "none");
+    if (outOfFlow) {
+      childLayout.set(child, { absolute: true });
+      continue;
+    }
+    if (Number(styles.order) !== 0 && styles.order !== undefined) return null;
+    const position = (styles.position ?? "static").trim();
+    if (
+      position === "relative" &&
+      [styles.top, styles.left, styles.right, styles.bottom].some(
+        (value) =>
+          value !== undefined && value.trim() !== "auto" && px(value) !== 0,
+      )
+    )
+      return null;
+    flow.push(child);
+  }
+  const visible = flow.filter((child) => !child.node.hidden);
+  if (!visible.length) return null;
+  // Ordem de pintura CSS diferente da ordem de fluxo: no Figma
+  // a camada do auto layout e a ordem dos filhos, entao o plano
+  // inverteria a pintura (z-index divergente -> frame livre).
+  for (let i = 1; i < visible.length; i++) {
+    const prev = visible[i - 1] as PlacedChild;
+    const curr = visible[i] as PlacedChild;
+    if (paintOrderKey(curr.node) < paintOrderKey(prev.node)) return null;
+  }
+
+  const borderWidth = (side: Side): number =>
+    borderSidesOf(node.styles).find((entry) => entry.side === side)?.width ?? 0;
+  const pad = {
+    top: borderWidth("top") + paddingSide(node, "top", size.width),
+    right: borderWidth("right") + paddingSide(node, "right", size.width),
+    bottom: borderWidth("bottom") + paddingSide(node, "bottom", size.width),
+    left: borderWidth("left") + paddingSide(node, "left", size.width),
+  };
+  const gapParts = splitSpaces(node.styles.gap ?? "");
+  const gapValue = (raw: string | undefined): number =>
+    Math.max(0, px(raw, { base: size.width }) ?? 0);
+  const rowGap = gapValue(node.styles["row-gap"] ?? gapParts[0]);
+  const columnGap = gapValue(
+    node.styles["column-gap"] ?? gapParts[1] ?? gapParts[0],
+  );
+
+  const justifyOf = (raw: string | undefined): string | null => {
+    const value = (raw ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^safe /, "");
+    if (
+      [
+        "",
+        "normal",
+        "start",
+        "flex-start",
+        "self-start",
+        "left",
+        "stretch",
+      ].includes(value)
+    )
+      return "MIN";
+    if (value === "center") return "CENTER";
+    if (["end", "flex-end", "self-end", "right"].includes(value)) return "MAX";
+    if (value === "space-between") return "SPACE_BETWEEN";
+    if (value === "space-around") return "SPACE_AROUND";
+    if (value === "space-evenly") return "SPACE_EVENLY";
+    return null;
+  };
+  const alignOf = (raw: string | undefined): string | null => {
+    const value = (raw ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^safe /, "");
+    if (["", "normal", "stretch"].includes(value)) return "STRETCH";
+    if (["start", "flex-start", "self-start"].includes(value)) return "MIN";
+    if (value === "center") return "CENTER";
+    if (["end", "flex-end", "self-end"].includes(value)) return "MAX";
+    if (value === "baseline") return "BASELINE";
+    return null;
+  };
+  const unique = (values: (string | null)[]): string[] => [
+    ...new Set(values.filter((value): value is string => value !== null)),
+  ];
+
+  type Candidate = { direction: "row" | "column"; wrap: boolean };
+  const candidates: Candidate[] = tableColumn
+    ? [{ direction: "column", wrap: false }]
+    : tableRow
+      ? [{ direction: "row", wrap: false }]
+      : flex
+        ? [
+            {
+              direction: directionCss.startsWith("column") ? "column" : "row",
+              wrap: (node.styles["flex-wrap"] ?? "").trim() === "wrap",
+            },
+          ]
+        : grid
+          ? [
+              // Coluna de grid nao e wrap: item alem das colunas
+              // vai pra proxima linha, mas linha unica nao refluia
+              // pra baixo se o container encolher 1-2px (grade
+              // 545+545 em 1088 quebrava a segunda coluna pra
+              // baixo do preview, print do Bruno 2026-12-29).
+              // Multiplas linhas nao casam no nowrap e caem no wrap.
+              { direction: "row", wrap: false },
+              { direction: "row", wrap: true },
+              { direction: "column", wrap: false },
+            ]
+          : [
+              { direction: "column", wrap: false },
+              { direction: "row", wrap: true },
+              { direction: "row", wrap: false },
+            ];
+
+  for (const candidate of candidates) {
+    const row = candidate.direction === "row";
+    const primarySize = row ? size.width : size.height;
+    const counterSize = row ? size.height : size.width;
+    const startOf = (child: PlacedChild): number => (row ? child.x : child.y);
+    const counterStartOf = (child: PlacedChild): number =>
+      row ? child.y : child.x;
+    const primaryOf = (child: PlacedChild): number =>
+      row ? child.box.width : child.box.height;
+    const counterOf = (child: PlacedChild): number =>
+      row ? child.box.height : child.box.width;
+    // Block/tabela: margem do primeiro/ultimo filho vira padding
+    // do container no Figma (nao existe margem por filho). So
+    // absorve offset alem do padding declarado; flex/grid mantem
+    // o padding do CSS, onde offset e justify/align.
+    const absorbMargin = !flex && !grid && !candidate.wrap;
+    const firstStart = Math.min(...visible.map(startOf));
+    const lastEnd = Math.max(
+      ...visible.map((child) => startOf(child) + primaryOf(child)),
+    );
+    const padPrimaryStart = absorbMargin
+      ? Math.max(row ? pad.left : pad.top, firstStart)
+      : row
+        ? pad.left
+        : pad.top;
+    const padPrimaryEnd = absorbMargin
+      ? Math.max(row ? pad.right : pad.bottom, primarySize - lastEnd)
+      : row
+        ? pad.right
+        : pad.bottom;
+    const padCounterStart = row ? pad.top : pad.left;
+    const padCounterEnd = row ? pad.bottom : pad.right;
+    const innerPrimary = primarySize - padPrimaryStart - padPrimaryEnd;
+    const innerCounter = counterSize - padCounterStart - padCounterEnd;
+    if (innerPrimary <= 0 || innerCounter <= 0) continue;
+
+    // Linhas do wrap agrupadas pela geometria capturada; o Figma
+    // quebra pela largura, entao o agrupamento precisa ser o que
+    // a quebra gulosa produziria. Linha e sobreposicao no eixo
+    // contrario, nao topo igual: align-items:center poe filhos de
+    // alturas diferentes com topos diferentes na mesma linha
+    // (pg-topo/editor-abas ficavam sem auto layout). Wrap de uma
+    // linha so tambem e wrap: o CSS declara a quebra, ela so nao
+    // aconteceu nesta largura (Bruno, 2026-12-29).
+    const lines: PlacedChild[][] = [];
+    if (candidate.wrap) {
+      for (const child of visible) {
+        const line = lines[lines.length - 1];
+        const lineStart = line
+          ? Math.min(...line.map(counterStartOf))
+          : Number.POSITIVE_INFINITY;
+        const lineEnd = line
+          ? Math.max(
+              ...line.map((entry) => counterStartOf(entry) + counterOf(entry)),
+            )
+          : Number.NEGATIVE_INFINITY;
+        const childStart = counterStartOf(child);
+        const childEnd = childStart + counterOf(child);
+        if (
+          line &&
+          Math.min(lineEnd, childEnd) - Math.max(lineStart, childStart) >
+            AUTO_LAYOUT_TOLERANCE
+        )
+          line.push(child);
+        else lines.push([child]);
+      }
+    } else lines.push(visible);
+
+    const derivedSpacing = (): number | null => {
+      const gaps: number[] = [];
+      for (const line of lines)
+        for (let i = 1; i < line.length; i++)
+          gaps.push(
+            startOf(line[i] as PlacedChild) -
+              (startOf(line[i - 1] as PlacedChild) +
+                primaryOf(line[i - 1] as PlacedChild)),
+          );
+      if (!gaps.length) return null;
+      gaps.sort((a, b) => a - b);
+      return gaps[Math.floor(gaps.length / 2)] ?? null;
+    };
+    const derivedCounterSpacing = (): number | null => {
+      if (lines.length < 2) return null;
+      const gaps: number[] = [];
+      for (let i = 1; i < lines.length; i++) {
+        const previous = lines[i - 1] as PlacedChild[];
+        const line = lines[i] as PlacedChild[];
+        const previousEnd =
+          Math.min(...previous.map(counterStartOf)) +
+          Math.max(...previous.map(counterOf));
+        gaps.push(Math.min(...line.map(counterStartOf)) - previousEnd);
+      }
+      gaps.sort((a, b) => a - b);
+      return gaps[Math.floor(gaps.length / 2)] ?? null;
+    };
+    const minSpacing = (): number | null => {
+      const gaps: number[] = [];
+      for (const line of lines)
+        for (let i = 1; i < line.length; i++)
+          gaps.push(
+            startOf(line[i] as PlacedChild) -
+              (startOf(line[i - 1] as PlacedChild) +
+                primaryOf(line[i - 1] as PlacedChild)),
+          );
+      return gaps.length ? Math.min(...gaps) : null;
+    };
+    const spacingCandidates = [
+      ...new Set(
+        [row ? columnGap : rowGap, derivedSpacing(), minSpacing()]
+          .filter((value): value is number => value !== null && value >= -0.01)
+          .map((value) => Math.max(0, value)),
+      ),
+    ];
+    const counterSpacingCandidates = [
+      ...new Set(
+        [row ? rowGap : columnGap, derivedCounterSpacing()]
+          .filter((value): value is number => value !== null && value >= -0.01)
+          .map((value) => Math.max(0, value)),
+      ),
+    ];
+    const justifyCandidates = unique([
+      justifyOf(
+        row
+          ? node.styles["justify-content"]
+          : (node.styles["justify-content"] ?? node.styles["align-content"]),
+      ),
+      "MIN",
+      "CENTER",
+      "MAX",
+      "SPACE_BETWEEN",
+      "SPACE_AROUND",
+      "SPACE_EVENLY",
+    ]);
+    const alignCandidates = unique([
+      alignOf(
+        row
+          ? (node.styles["align-items"] ?? node.styles["place-items"])
+          : (node.styles["align-items"] ??
+              node.styles["justify-items"] ??
+              node.styles["place-items"]),
+      ),
+      "MIN",
+      "CENTER",
+      "MAX",
+      "STRETCH",
+    ]);
+    const contentCandidates = unique([
+      justifyOf(node.styles["align-content"]),
+      "MIN",
+      "CENTER",
+      "MAX",
+      "SPACE_BETWEEN",
+      "SPACE_AROUND",
+      "SPACE_EVENLY",
+    ]);
+
+    // Justify/align declarados no CSS primeiro: spacing 0 com
+    // space-between inventado reproduzia a geometria de um block
+    // com gap derivado e matava o hug (folga falsa). Margin auto
+    // no flex (computed vira px) empurra o filho pra borda: no
+    // Figma quem absorve a folga e o irmao anterior transparente
+    // com grow, conteudo ancorado no inicio (pg-topo: titulo +
+    // acoes a direita). So linha unica e justify MIN, e so
+    // depois de esgotar spacing sem grow.
+    for (const justify of justifyCandidates)
+      for (const align of alignCandidates)
+        for (const alignContent of candidate.wrap && lines.length > 1
+          ? contentCandidates
+          : ["MIN"])
+          for (const growAt of justify === "MIN" && lines.length === 1
+            ? [
+                null,
+                ...visible
+                  .slice(1)
+                  .map((_, index) => index + 1)
+                  .filter((index) => {
+                    const previous = visible[index - 1] as PlacedChild;
+                    const background =
+                      previous.node.styles["background-color"]?.trim();
+                    return (
+                      (background === undefined ||
+                        background === "transparent" ||
+                        background === "rgba(0, 0, 0, 0)") &&
+                      !previous.node.styles["background-image"]
+                    );
+                  }),
+              ]
+            : [null])
+            for (const spacing of justify === "MIN"
+              ? [...spacingCandidates].sort((a, b) => b - a)
+              : spacingCandidates)
+              for (const counterSpacing of candidate.wrap
+                ? counterSpacingCandidates
+                : [row ? rowGap : columnGap]) {
+                // Quebra gulosa do wrap precisa reproduzir as linhas.
+                if (candidate.wrap) {
+                  let greedyOk = true;
+                  for (let i = 0; i < lines.length && greedyOk; i++) {
+                    const line = lines[i] as PlacedChild[];
+                    const total =
+                      line.reduce((sum, child) => sum + primaryOf(child), 0) +
+                      spacing * Math.max(0, line.length - 1);
+                    if (
+                      total > innerPrimary + AUTO_LAYOUT_TOLERANCE &&
+                      line.length > 1
+                    )
+                      greedyOk = false;
+                    const next = lines[i + 1]?.[0];
+                    if (
+                      next &&
+                      total + spacing + primaryOf(next) <=
+                        innerPrimary + AUTO_LAYOUT_TOLERANCE
+                    )
+                      greedyOk = false;
+                  }
+                  if (!greedyOk) continue;
+                }
+                const lineSizes = lines.map((line) =>
+                  Math.max(...line.map(counterOf)),
+                );
+                const totalCounter =
+                  lineSizes.reduce((sum, value) => sum + value, 0) +
+                  counterSpacing * Math.max(0, lines.length - 1);
+                const freeCounter = innerCounter - totalCounter;
+                let counterCursor = padCounterStart;
+                let counterExtra = 0;
+                if (candidate.wrap) {
+                  if (alignContent === "CENTER")
+                    counterCursor += Math.max(0, freeCounter) / 2;
+                  else if (alignContent === "MAX")
+                    counterCursor += Math.max(0, freeCounter);
+                  else if (alignContent === "SPACE_BETWEEN" && lines.length > 1)
+                    counterExtra =
+                      Math.max(0, freeCounter) / (lines.length - 1);
+                  else if (alignContent === "SPACE_AROUND" && lines.length)
+                    counterExtra = Math.max(0, freeCounter) / lines.length;
+                  else if (alignContent === "SPACE_EVENLY")
+                    counterExtra =
+                      Math.max(0, freeCounter) / (lines.length + 1);
+                  if (alignContent === "SPACE_AROUND")
+                    counterCursor += counterExtra / 2;
+                  if (alignContent === "SPACE_EVENLY")
+                    counterCursor += counterExtra;
+                }
+                const alignSelf = new Map<PlacedChild, string>();
+                const extraPrimary = new Map<PlacedChild, number>();
+                const extraCounter = new Map<PlacedChild, number>();
+                const lineOf = new Map<
+                  PlacedChild,
+                  { start: number; size: number }
+                >();
+                const freePrimaries: number[] = [];
+                let matches = true;
+                for (
+                  let lineIndex = 0;
+                  lineIndex < lines.length && matches;
+                  lineIndex++
+                ) {
+                  const line = lines[lineIndex] as PlacedChild[];
+                  // Linha unica de wrap estica pro eixo contrario
+                  // inteiro (align-content normal): align-items
+                  // posiciona dentro do container, nao da linha.
+                  const lineSize =
+                    candidate.wrap && lines.length > 1
+                      ? (lineSizes[lineIndex] as number)
+                      : innerCounter;
+                  // Margem variavel (block/flex): spacing e o menor
+                  // gap e o excedente de cada filho vira wrapper
+                  // margin em fluxo, porque Figma nao tem margem
+                  // por filho. So justify MIN sem wrap: distribuicao
+                  // de folga nao se mistura com margem.
+                  const lineExtras = line.map((child, index) => {
+                    if (index === 0 || justify !== "MIN" || candidate.wrap)
+                      return 0;
+                    const previous = line[index - 1] as PlacedChild;
+                    return Math.max(
+                      0,
+                      startOf(child) -
+                        (startOf(previous) + primaryOf(previous)) -
+                        spacing,
+                    );
+                  });
+                  const totalPrimary =
+                    line.reduce((sum, child) => sum + primaryOf(child), 0) +
+                    spacing * Math.max(0, line.length - 1) +
+                    lineExtras.reduce((sum, value) => sum + value, 0);
+                  const freePrimary = innerPrimary - totalPrimary;
+                  freePrimaries.push(freePrimary);
+                  let cursor = padPrimaryStart;
+                  let extra = 0;
+                  if (justify === "CENTER")
+                    cursor += Math.max(0, freePrimary) / 2;
+                  else if (justify === "MAX")
+                    cursor += Math.max(0, freePrimary);
+                  else if (justify === "SPACE_BETWEEN" && line.length > 1)
+                    extra = Math.max(0, freePrimary) / (line.length - 1);
+                  else if (justify === "SPACE_AROUND" && line.length)
+                    extra = Math.max(0, freePrimary) / line.length;
+                  else if (justify === "SPACE_EVENLY")
+                    extra = Math.max(0, freePrimary) / (line.length + 1);
+                  if (justify === "SPACE_AROUND") cursor += extra / 2;
+                  if (justify === "SPACE_EVENLY") cursor += extra;
+                  for (const [childIndex, child] of line.entries()) {
+                    lineOf.set(child, { start: counterCursor, size: lineSize });
+                    const margin = lineExtras[childIndex] ?? 0;
+                    if (margin > AUTO_LAYOUT_TOLERANCE)
+                      extraPrimary.set(child, margin);
+                    cursor += margin;
+                    if (growAt === childIndex)
+                      cursor += Math.max(0, freePrimary);
+                    if (
+                      Math.abs(startOf(child) - cursor) > AUTO_LAYOUT_TOLERANCE
+                    ) {
+                      matches = false;
+                      break;
+                    }
+                    const offset = counterStartOf(child) - counterCursor;
+                    const ownAlign = alignOf(child.node.styles["align-self"]);
+                    const tries = unique([
+                      ownAlign && ownAlign !== "STRETCH" ? ownAlign : null,
+                      align,
+                      "MIN",
+                      "CENTER",
+                      "MAX",
+                      "STRETCH",
+                    ]);
+                    let childAlign: string | null = null;
+                    for (const option of tries) {
+                      const expected =
+                        option === "CENTER"
+                          ? (lineSize - counterOf(child)) / 2
+                          : option === "MAX"
+                            ? lineSize - counterOf(child)
+                            : 0;
+                      if (
+                        Math.abs(offset - expected) <= AUTO_LAYOUT_TOLERANCE &&
+                        (option !== "STRETCH" ||
+                          Math.abs(counterOf(child) - lineSize) <=
+                            AUTO_LAYOUT_TOLERANCE)
+                      ) {
+                        childAlign = option;
+                        break;
+                      }
+                    }
+                    if (!childAlign) {
+                      // Respiro contrario pequeno (label inset 2px)
+                      // nao casa align nenhum: wrapper margin com
+                      // padding contrario preserva a posicao exata.
+                      if (offset > 0 && offset <= 8) {
+                        childAlign = "MIN";
+                        extraCounter.set(child, offset);
+                      } else {
+                        matches = false;
+                        break;
+                      }
+                    }
+                    if (childAlign !== align || childAlign === "STRETCH")
+                      alignSelf.set(child, childAlign);
+                    cursor += primaryOf(child) + spacing + extra;
+                  }
+                  counterCursor += lineSize + counterSpacing + counterExtra;
+                }
+                if (!matches) continue;
+                // Hug (RESIZE_TO_FIT) so no eixo em que o conteudo
+                // preenche exato o tamanho capturado (Bruno,
+                // 2026-12-29: envolver conteudo, nao altura fixa):
+                // folga distribuida por justify/align-content ou
+                // altura/largura fixa do CSS encolheria no hug.
+                // Wrap nunca abraça o eixo primario — e a largura
+                // fixa que decide a quebra. Filho com flex-grow
+                // tambem nao: o tamanho dele nasce do container.
+                // Sizing por eixo do CSS (issue #55 bloco 5):
+                // container block preenche a largura (fill), nao
+                // abraça so porque o conteudo coincidiu com a
+                // largura capturada; altura abraça. Inline-flex/
+                // grid abraça os dois. Hug so no eixo hug E com
+                // conteudo preenchendo exato (folga de justify/
+                // min-height encolheria no resize-to-fit).
+                const sizing = deriveAxisSizing(node);
+                const primaryAxis = row ? sizing.width : sizing.height;
+                const counterAxis = row ? sizing.height : sizing.width;
+                const hugPrimary =
+                  primaryAxis === "hug" &&
+                  !candidate.wrap &&
+                  freePrimaries.every(
+                    (free) => Math.abs(free) <= AUTO_LAYOUT_TOLERANCE,
+                  ) &&
+                  !visible.some(
+                    (child) => Number(child.node.styles["flex-grow"]) > 0,
+                  );
+                const hugCounter =
+                  counterAxis === "hug" &&
+                  Math.abs(freeCounter) <= AUTO_LAYOUT_TOLERANCE;
+                const layout = new Map(childLayout);
+                for (const child of flow) {
+                  const own = alignSelf.get(child);
+                  const margin = extraPrimary.get(child);
+                  const counterMargin = extraCounter.get(child);
+                  if (own || margin || counterMargin) {
+                    const line = lineOf.get(child);
+                    layout.set(child, {
+                      ...(own ? { alignSelf: own } : {}),
+                      ...(margin ? { extraPrimary: margin } : {}),
+                      ...(counterMargin ? { extraCounter: counterMargin } : {}),
+                      ...(line
+                        ? {
+                            lineCounterStart: line.start,
+                            lineCounterSize: line.size,
+                          }
+                        : {}),
+                    });
+                  }
+                }
+                if (growAt !== null) {
+                  const previous = visible[growAt - 1] as PlacedChild;
+                  layout.set(previous, {
+                    ...layout.get(previous),
+                    grow: true,
+                  });
+                }
+                // bordersTakeSpace (stroke uniforme): o Figma ja
+                // recua o conteudo pela borda no relayout, entao o
+                // padding emitido e so o padding CSS/margem alem
+                // dela. Somar a borda aqui contava duas vezes:
+                // filho fill encolhia 2px (grade 1090 -> 1088 no
+                // print do Bruno, 2026-12-29) e a segunda coluna
+                // quebrava pra baixo. A simulacao acima segue com
+                // borda+padding, que e a geometria capturada.
+                const uniform = uniformBorder(borderSidesOf(node.styles));
+                const strokeInset =
+                  uniform &&
+                  !/transparent|rgba\(0,\s*0,\s*0,\s*0\)/.test(
+                    (uniform.colorRaw ?? "").trim().toLowerCase(),
+                  )
+                    ? uniform.width
+                    : 0;
+                const emittedPad = (value: number): number =>
+                  Math.max(0, value - strokeInset);
+                return {
+                  direction: candidate.direction,
+                  childLayout: layout,
+                  counterStart: padCounterStart,
+                  counterSize: innerCounter,
+                  fields: {
+                    stackMode: row ? "HORIZONTAL" : "VERTICAL",
+                    stackWrap: candidate.wrap ? "WRAP" : "NO_WRAP",
+                    stackSpacing: spacing,
+                    ...(candidate.wrap
+                      ? { stackCounterSpacing: counterSpacing }
+                      : {}),
+                    stackHorizontalPadding: emittedPad(
+                      row ? padPrimaryStart : padCounterStart,
+                    ),
+                    stackVerticalPadding: emittedPad(
+                      row ? padCounterStart : padPrimaryStart,
+                    ),
+                    stackPaddingRight: emittedPad(
+                      row ? padPrimaryEnd : padCounterEnd,
+                    ),
+                    stackPaddingBottom: emittedPad(
+                      row ? padCounterEnd : padPrimaryEnd,
+                    ),
+                    stackPrimarySizing: hugPrimary ? "RESIZE_TO_FIT" : "FIXED",
+                    stackCounterSizing: hugCounter ? "RESIZE_TO_FIT" : "FIXED",
+                    stackPrimaryAlignItems: justify,
+                    stackCounterAlignItems: align === "STRETCH" ? "MIN" : align,
+                    stackCounterAlignContent:
+                      alignContent === "SPACE_BETWEEN"
+                        ? "SPACE_BETWEEN"
+                        : "AUTO",
+                    stackLayoutVersion: 1,
+                  },
+                };
+              }
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------
@@ -4167,6 +5288,7 @@ function emitInstance(
   box: Box,
   expand: boolean,
   parentFlex: "row" | "column" | undefined,
+  childLayout?: ChildLayout,
 ): Size | null {
   const symbol = node.component ? ctx.symbols.get(node.component) : undefined;
   const faithful =
@@ -4237,7 +5359,9 @@ function emitInstance(
     uniformScaleFactor: 1,
   };
   fields.frameMaskDisabled = true;
-  applyFlexChild(fields, node, parentFlex);
+  const instanceScroll = scrollBehaviorOf(node);
+  if (instanceScroll) fields.scrollBehavior = instanceScroll;
+  applyFlexChild(fields, node, parentFlex, childLayout);
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
       guid: fields.guid as FigGuidParts,
@@ -4345,6 +5469,7 @@ interface ResolvedPaints {
   svgFill: Rgba | null;
   svgFillRef: VariableRef | null;
   gradient: FigPaint | null;
+  gradients: FigPaint[];
   /** Grade de pontinhos: substitui o gradiente esticado. */
   pattern: BackgroundPattern | null;
   image: FigPaint | null;
@@ -4421,10 +5546,11 @@ function resolvePaints(
     ? currentRef
     : variableForPaint(ctx, node.styles.fill, svgFill, "svg", constant("fill"));
   const pattern = backgroundPatternOf(ctx, node.styles, size);
-  const gradient =
+  const gradients =
     !pattern && node.styles["background-image"]
-      ? gradientPaint(ctx, node.styles["background-image"])
-      : null;
+      ? gradientPaints(ctx, node.styles["background-image"], size)
+      : [];
+  const gradient = gradients[0] ?? null;
   const image = node.image ? imagePaint(ctx, node) : null;
   if (image && ctx.collectingImages)
     ctx.collectingImages.push({
@@ -4493,6 +5619,7 @@ function resolvePaints(
     svgFill,
     svgFillRef,
     gradient,
+    gradients,
     pattern,
     image,
     borderColor,
@@ -4551,7 +5678,11 @@ function textMetrics(
       size.height <= lineHeightPx * 1.6 ||
       (size.height <= lineHeightPx * 2.4 &&
         estimatedWidth <= size.width * 1.3 &&
-        hasOwnBoxPaint(node)));
+        // Rotulo de nav/botao: caixa alta pelo padding vertical
+        // flex, texto curto de uma linha capturada. Exigir paint
+        // proprio excluia link de header e encolhia a fonte.
+        (hasOwnBoxPaint(node) ||
+          joinedText.trim().split(/\s+/).filter(Boolean).length <= 3)));
   // Figma glyphs render wider than the browser fallback that was
   // captured (Inter/JetBrains often not loaded at capture time):
   // 2026-12-27 real import wrapped badge/logo/title inside boxes
@@ -4587,56 +5718,70 @@ function textMetrics(
     paddingSide(node, "top", size.width) +
     paddingSide(node, "bottom", size.width);
   const contentHeight = Math.max(1, size.height - padY);
+  // Medido manda (metodo BuilderIO figma-html): fonte sai no
+  // tamanho capturado. Encolher tudo por estimativa deixava
+  // titulo menor e header comprimido; nao encolher nada estoura
+  // rotulo/paragrafo no gate de overflow (glifo do Figma mais
+  // largo que o fallback capturado). Escala minima so onde o
+  // glifo estimado nao cabe na caixa capturada: rotulo de uma
+  // linha encolhe pra caber, multilinha encolhe so o bastante
+  // pras linhas capturadas (rebalance reparte as palavras).
   let fontScale = 1;
-  if (isText && size.width > 0 && size.height > 0 && joinedText.trim()) {
-    if (singleLine) {
-      if (glyphWidth > contentWidth)
-        fontScale = Math.max(0.55, contentWidth / glyphWidth);
-    } else if (!node.attributes?.["data-briefing-reconhecido"]) {
+  if (isText && joinedText.trim() && contentWidth > 0) {
+    const font = fontOf(node);
+    const tracking =
+      px(node.styles["letter-spacing"], { fontSize: fontPx }) ?? 0;
+    const estimate = (value: string) =>
+      estimateTextWidthPx(value, fontPx, tracking, font.family, font.style);
+    if (autoWidth) {
+      // Rotulo de uma linha capturada e nowrap semantico:
+      // WIDTH_AND_HEIGHT absorve diferenca de metrica; encolher
+      // a fonte comprimia o header (12,32 -> 9,77-10,86).
+      fontScale = 1;
+    } else if (!node.attributes?.["data-briefingjs-reconhecido"]) {
       const capturedLines = Math.max(
         1,
         Math.round(contentHeight / Math.max(1, lineHeightPx)),
       );
-      // Greedy wrap under the conservative glyph estimate.
-      // Quebra capturada não é fixa: o rebalance move espaço↔\n
-      // pras linhas da caixa, então a simulação flui as palavras
-      // sem os \n — senão encolhia a fonte por uma quebra que o
-      // rebalance resolve de graça (grafo-status mono).
-      let needed = 1;
+      const words = joinedText.trim().split(/\s+/).filter(Boolean);
+      // Greedy wrap igual ao gate: total/largura subestima a
+      // ineficiencia da quebra por palavra (h1/p estouravam).
+      let neededLines = 1;
       let current = 0;
-      for (const word of joinedText.trim().split(/\s+/).filter(Boolean)) {
-        const wordWidth = estimatedTextWidth(node, word) * glyphSafety;
-        const spaceWidth =
-          current > 0 ? estimatedTextWidth(node, " ") * glyphSafety : 0;
+      for (const word of words) {
+        const wordWidth = estimate(word);
+        const spaceWidth = current > 0 ? estimate(" ") : 0;
         if (current > 0 && current + spaceWidth + wordWidth > contentWidth) {
-          needed++;
+          neededLines++;
           current = wordWidth;
         } else current += spaceWidth + wordWidth;
         while (current > contentWidth) {
-          needed++;
+          neededLines++;
           current -= contentWidth;
         }
       }
-      const explicitLines = joinedText.trim().split("\n").length;
-      // One-word label in a tall flex box (nav link): captured
-      // lines include padding height, so wrap simulation sees
-      // room that is not text room. Shrink to content width.
-      if (
-        explicitLines === 1 &&
-        !/\s/.test(joinedText.trim()) &&
-        glyphWidth > contentWidth
-      )
-        fontScale = Math.min(
-          fontScale,
-          Math.max(0.55, contentWidth / glyphWidth),
-        );
-      if (needed > capturedLines)
-        fontScale = Math.max(0.55, capturedLines / needed);
-      // Large display type: even when estimated lines match, the
-      // real Figma metric added a line and overlapped the next
-      // block (hero/contact titles). A small shrink keeps the
-      // captured line count without changing the layout boxes.
-      if (fontPx >= 32) fontScale = Math.min(fontScale, 0.92);
+      const widestWord = Math.max(...words.map((word) => estimate(word)), 0);
+      // Quebra explicita capturada: escala e a da linha mais
+      // larga (hero 593px estimados numa caixa de 557 = 0,94),
+      // nao linhas capturadas/necessarias do greedy (4/6=0,66
+      // encolhia o titulo pra 61px). Sem quebra, greedy manda.
+      const segments = joinedText.trim().split("\n");
+      const maxSegment =
+        segments.length > 1
+          ? Math.max(...segments.map((segment) => estimate(segment.trim())))
+          : 0;
+      const lineScale =
+        maxSegment > contentWidth
+          ? contentWidth / maxSegment
+          : neededLines > capturedLines
+            ? capturedLines / neededLines
+            : 1;
+      const wordScale =
+        widestWord > contentWidth ? contentWidth / widestWord : 1;
+      // Margem so quando encolhe: rebalance reparte e o greedy
+      // do gate reestima; texto que cabe sai no tamanho medido.
+      const rawScale = Math.min(lineScale, wordScale);
+      fontScale = rawScale >= 1 ? 1 : Math.max(0.7, rawScale * 0.96);
     }
   }
   return {
@@ -4665,7 +5810,7 @@ function emitTextFields(
   // mas o desenho é o viewport — modelo todo em HEIGHT quebrava
   // linha, crescia sobre o painel SAÍDA e escondia código. Emite
   // só as linhas que cabem na caixa, em mono do editor, sem wrap.
-  const recognized = node.attributes?.["data-briefing-reconhecido"];
+  const recognized = node.attributes?.["data-briefingjs-reconhecido"];
   const editorViewport = recognized === "monaco" || recognized === "xterm";
   let characters = joined
     ? joined.characters
@@ -4693,6 +5838,35 @@ function emitTextFields(
     font.size = 13;
   }
   if (!editorViewport) font.size *= metrics.fontScale;
+  let glyphShrink = 1;
+  // Linha capturada colada na largura da caixa (titulo tablet:
+  // 693px estimados numa caixa de 700) requebra no Figma, cuja
+  // metrica e mais larga, e a linha extra cai sobre o bloco
+  // seguinte. Margem de 3% (fonte 68,63) ainda requebrou no
+  // Figma real: a metrica real e >3,1% mais larga que a
+  // estimativa. Alvo 92% da caixa, mantendo as quebras.
+  const glyphMargin = 0.92;
+  if (!editorViewport && !metrics.autoWidth && characters.includes("\n")) {
+    const tracking =
+      px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0;
+    const widest = Math.max(
+      ...characters
+        .split("\n")
+        .map((segment) =>
+          estimateTextWidthPx(
+            segment,
+            font.size,
+            tracking * metrics.fontScale,
+            font.family,
+            font.style,
+          ),
+        ),
+    );
+    if (widest > metrics.contentWidth * glyphMargin) {
+      glyphShrink = (metrics.contentWidth * glyphMargin) / Math.max(1, widest);
+      font.size *= glyphShrink;
+    }
+  }
   // Linha capturada que a métrica estimada da fonte emitida não
   // comporta na largura da caixa (caption medida em fallback,
   // emitida em Inter; h1 com span colorido cuja quebra implícita
@@ -4725,6 +5899,10 @@ function emitTextFields(
     const endsAtWord =
       lastWord !== undefined &&
       lastWord.index + lastWord[0].length === characters.length;
+    // Rebalanceia só se a linha capturada estoura a largura
+    // estimada (currentMax abaixo): quebra que cabe é medida e
+    // fica intacta (titulo hero); a que estoura repartiria no
+    // Figma inventando linha extra (overflow do build-check).
     if (
       singleSeparators &&
       endsAtWord &&
@@ -4812,6 +5990,16 @@ function emitTextFields(
             chars[match.index - 1] = breakWords.has(index) ? "\n" : " ";
           });
           characters = chars.join("");
+          // Margem de glifo: particao estimada colada na largura
+          // requebra no Figma pra linha extra sobre o bloco
+          // seguinte. Mesmo alvo de 92% da quebra capturada;
+          // acumula com o shrink anterior pro letter-spacing.
+          if (best.maxWidth > metrics.contentWidth * glyphMargin) {
+            const shrink =
+              (metrics.contentWidth * glyphMargin) / Math.max(1, best.maxWidth);
+            glyphShrink *= shrink;
+            font.size *= shrink;
+          }
         }
       }
     }
@@ -4831,7 +6019,8 @@ function emitTextFields(
   fields.letterSpacing = {
     value:
       (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
-      metrics.fontScale,
+      metrics.fontScale *
+      glyphShrink,
     units: "PIXELS",
   };
   const alignment = node.styles["text-align"];
@@ -4848,6 +6037,32 @@ function emitTextFields(
   // botão/pílula e truncava rodapé. Uma linha cresce pros lados;
   // multilinha/título cresce pra baixo na largura do pai.
   fields.textAutoResize = metrics.autoWidth ? "WIDTH_AND_HEIGHT" : "HEIGHT";
+  // Rotulo de uma linha cujo glifo estimado nao cabe na caixa
+  // inicial quebra no import (WIDTH_AND_HEIGHT nao resgata caixa
+  // estreita). Encolhe a fonte o minimo pra caber, sem mover a
+  // caixa (posicao capturada manda).
+  let labelShrink = 1;
+  if (metrics.autoWidth && !characters.includes("\n")) {
+    const tracking =
+      (px(node.styles["letter-spacing"], { fontSize: metrics.fontPx }) ?? 0) *
+      metrics.fontScale;
+    const glyph = estimateTextWidthPx(
+      characters.trim(),
+      font.size,
+      tracking,
+      font.family,
+      font.style,
+    );
+    const sizeField = fields.size as { x: number; y: number } | undefined;
+    if (sizeField && glyph > sizeField.x + 4) {
+      const shrink = sizeField.x / glyph;
+      labelShrink = shrink;
+      font.size *= shrink;
+      fields.fontSize = font.size;
+      const spacing = fields.letterSpacing as { value: number };
+      spacing.value *= shrink;
+    }
+  }
   fields.textCase =
     node.styles["text-transform"] === "uppercase"
       ? "UPPER"
@@ -4885,6 +6100,12 @@ function emitTextFields(
   if (joined && joined.ranges.length > 1) {
     // Runs coloridos: characterStyleIDs por unidade UTF-16, 0 =
     // estilo da camada, N = entrada N da tabela de overrides.
+    // O fontSize do override e o que o Figma renderiza no run:
+    // a escala efetiva do no (fontScale x margem de glifo x
+    // encolhimento de rotulo) vale pros runs tambem. Override
+    // so com fontScale deixava o titulo tablet em 70,06 com o
+    // no em 65,10 e "util." requebrava sobre o paragrafo.
+    const runScale = metrics.fontScale * glyphShrink * labelShrink;
     const ids = new Array<number>(characters.length).fill(0);
     const table: FigNodeChange[] = [];
     const seen = new Map<string, number>();
@@ -4902,7 +6123,7 @@ function emitTextFields(
         colorKey(runColor ?? {}) === colorKey(paints.currentColor ?? {}) &&
         runFont.family === font.family &&
         runFont.style === font.style &&
-        runFont.size * metrics.fontScale === font.size;
+        runFont.size * runScale === font.size;
       if (sameAsBase) continue;
       const key = `${colorKey(runColor ?? {})}|${runFont.family}|${runFont.style}|${runFont.size}`;
       let styleId = seen.get(key);
@@ -4917,7 +6138,7 @@ function emitTextFields(
             style: runFont.style,
             postscript: "",
           },
-          fontSize: runFont.size * metrics.fontScale,
+          fontSize: runFont.size * runScale,
         });
       }
       for (let i = start; i < end; i++) ids[i] = styleId;
@@ -5030,6 +6251,7 @@ function emitRangeParts(
       part.y,
       !node.hidden,
     );
+    fields.stackPositioning = "ABSOLUTE";
     fields.fillPaints = [solidPaint(part.color)];
     fields.cornerRadius = part.name === "range-thumb" ? part.width / 2 : 2;
     ctx.nodes.push(fields);
@@ -5065,6 +6287,7 @@ function emitBackgroundPattern(
   // mesma cor do ponto, alfa multiplicado pelo alfa da mascara
   // em cada parada — sem isso os pontos descem com forca
   // constante onde o site ja apagou a grade.
+  fields.stackPositioning = "ABSOLUTE";
   fields.fillPaints = pattern.maskFade
     ? [
         {
@@ -5091,26 +6314,17 @@ function emitBackgroundPattern(
       ]
     : [solidPaint(pattern.color)];
   fields.strokePaints = [];
+  const dotCommands = centers.flatMap((center) =>
+    ellipseCommands(center.x, center.y, pattern.dotRadius, pattern.dotRadius),
+  );
   fields.fillGeometry = [
     {
       windingRule: "NONZERO",
-      commandsBlob: registerBlob(
-        ctx,
-        commandsBlob(
-          centers.flatMap((center) =>
-            ellipseCommands(
-              center.x,
-              center.y,
-              pattern.dotRadius,
-              pattern.dotRadius,
-            ),
-          ),
-          1,
-        ),
-      ),
+      commandsBlob: registerBlob(ctx, commandsBlob(dotCommands, 1)),
       styleID: 0,
     },
   ];
+  attachVectorData(ctx, fields, dotCommands, "NONZERO");
   ctx.nodes.push(fields);
 }
 
@@ -5159,6 +6373,7 @@ function emitBorderSides(
       y,
       !node.hidden,
     );
+    fields.stackPositioning = "ABSOLUTE";
     fields.fillPaints = [solidPaint(side.color, side.ref)];
     fields.strokePaints = [];
     // Segmentos do tracejado ao longo da faixa.
@@ -5173,27 +6388,23 @@ function emitBorderSides(
       for (let at = 0; at < length; at += dash.on + dash.off)
         segments.push({ start: at, length: Math.min(dash.on, length - at) });
     } else segments.push({ start: 0, length });
+    const stripCommands = segments.flatMap((segment) =>
+      roundedRectCommands(
+        horizontal ? segment.start : 0,
+        horizontal ? 0 : segment.start,
+        horizontal ? segment.length : side.width,
+        horizontal ? side.width : segment.length,
+        side.style === "dotted" ? side.width / 2 : 0,
+      ),
+    );
     fields.fillGeometry = [
       {
         windingRule: "NONZERO",
-        commandsBlob: registerBlob(
-          ctx,
-          commandsBlob(
-            segments.flatMap((segment) =>
-              roundedRectCommands(
-                horizontal ? segment.start : 0,
-                horizontal ? 0 : segment.start,
-                horizontal ? segment.length : side.width,
-                horizontal ? side.width : segment.length,
-                side.style === "dotted" ? side.width / 2 : 0,
-              ),
-            ),
-            1,
-          ),
-        ),
+        commandsBlob: registerBlob(ctx, commandsBlob(stripCommands, 1)),
         styleID: 0,
       },
     ];
+    attachVectorData(ctx, fields, stripCommands, "NONZERO");
     ctx.nodes.push(fields);
   });
 }
@@ -5208,6 +6419,7 @@ function emitNode(
   box: Box,
   expand: boolean,
   parentFlex?: "row" | "column",
+  childLayout?: ChildLayout,
 ): Size {
   const instanceSize = emitInstance(
     ctx,
@@ -5219,6 +6431,7 @@ function emitNode(
     box,
     expand,
     parentFlex,
+    childLayout,
   );
   if (instanceSize) return instanceSize;
 
@@ -5243,6 +6456,13 @@ function emitNode(
     y,
     !node.hidden,
   );
+  // Tag tipada da captura viaja com o no fig (interno, nao
+  // serializa): overlay nativo (datalist) se reconhece pela
+  // tag, nao por regex sobre o nome seletor — datalist sem
+  // id/classe escapava do padrao e desenhava (Akane).
+  fields.sourceTag = node.tag;
+  const nodeScroll = scrollBehaviorOf(node);
+  if (nodeScroll) fields.scrollBehavior = nodeScroll;
   if (ctx.collectingNodes && ctx.currentPath)
     ctx.collectingNodes.push({
       guid: fields.guid as FigGuidParts,
@@ -5262,15 +6482,24 @@ function emitNode(
   if (paints.image) {
     fields.fillPaints = [paints.image];
   } else if (isText) {
-    fields.fillPaints = paints.currentColor
-      ? [solidPaint(paints.currentColor, paints.currentRef)]
-      : [];
+    // background-clip:text: o gradiente capturado pinta o glifo,
+    // nao a caixa; cor solida transparente nao pode vence-lo.
+    const clipText = /text/.test(
+      `${node.styles["background-clip"] ?? ""} ${node.styles["-webkit-background-clip"] ?? ""}`,
+    );
+    fields.fillPaints =
+      clipText && paints.gradient
+        ? [paints.gradient]
+        : paints.currentColor
+          ? [solidPaint(paints.currentColor, paints.currentRef)]
+          : [];
   } else if (paints.gradient) {
+    // Fundo solido embaixo dos gradientes (bottom->top).
     fields.fillPaints = [
-      paints.gradient,
       ...(paints.background
         ? [solidPaint(paints.background, paints.backgroundRef)]
         : []),
+      ...paints.gradients,
     ];
   } else {
     const paint = paints.svgFill ?? paints.background;
@@ -5330,9 +6559,6 @@ function emitNode(
         },
       ];
     }
-    // Sem Auto Layout: o Figma relayouta flex no import a partir de
-    // gap/padding/grow e descarta a geometria capturada. Fidelidade
-    // manda: posição absoluta capturada em todo nó.
   } else {
     emitTextFields(ctx, node, fields, runs, metrics, paints);
   }
@@ -5344,6 +6570,8 @@ function emitNode(
   // flex sem paint: link de navegação é TEXT cuja caixa inclui
   // padding e cujo glifo é centrado por flex, então o Figma o
   // desenhava no canto da caixa e o menu saía desalinhado.
+  const plan = !isText && !svgGeometry ? autoLayoutPlan(node, size, box) : null;
+  if (plan) Object.assign(fields, plan.fields);
   const wrapped = wrapTextNode(
     ctx,
     node,
@@ -5355,10 +6583,11 @@ function emitNode(
     paints,
     radius,
     parentFlex,
+    childLayout,
   );
   if (wrapped) return size;
 
-  applyFlexChild(fields, node, parentFlex);
+  applyFlexChild(fields, node, parentFlex, childLayout);
   ctx.nodes.push(fields);
   const ownGuid = fields.guid as FigGuidParts;
   emitRangeParts(ctx, node, ownGuid, size);
@@ -5389,10 +6618,19 @@ function emitNode(
     // quando emitidos por último. parentIndex.position é a ordem
     // de pintura no Figma; a emissão continua na ordem do DOM.
     const paintIndex = new Map<number, number>();
+    // Com Auto Layout a ordem das camadas dos filhos em fluxo e
+    // a ordem do DOM (e a ordem do fluxo); absoluto fora do
+    // fluxo pinta atras com z negativo e na frente sem ele.
     box.children
       .map((child, childIndex) => ({
         childIndex,
-        z: paintOrderKey(child.node),
+        z: plan
+          ? plan.childLayout.get(child)?.absolute
+            ? paintOrderKey(child.node) < 0
+              ? -1
+              : 1
+            : 0
+          : paintOrderKey(child.node),
       }))
       .sort((a, b) => a.z - b.z || a.childIndex - b.childIndex)
       .forEach((entry, order) => {
@@ -5402,6 +6640,67 @@ function emitNode(
       ctx.currentPath = parentPath
         ? `${parentPath}/${child.node.tag}.${child.node.classes[0] ?? ""}[${childIndex}]`
         : undefined;
+      const layout = plan?.childLayout.get(child);
+      const margin = layout?.extraPrimary ?? 0;
+      if (
+        plan &&
+        (margin > AUTO_LAYOUT_TOLERANCE || layout?.extraCounter) &&
+        !layout?.grow
+      ) {
+        // Wrapper margin transparente em fluxo: padding primario
+        // e a margem excedente, filho na posicao exata dentro.
+        const row = plan.direction === "row";
+        const lineStart = layout?.lineCounterStart ?? plan.counterStart;
+        const lineSize = layout?.lineCounterSize ?? plan.counterSize;
+        const counterOffset =
+          layout?.extraCounter ?? (row ? child.y : child.x) - lineStart;
+        const wrapper = commonFields(
+          ctx,
+          ownGuid,
+          paintIndex.get(childIndex) ?? childIndex,
+          "FRAME",
+          "margin",
+          {
+            width: row ? child.box.width + margin : lineSize,
+            height: row ? lineSize : child.box.height + margin,
+          },
+          row ? child.x - margin : lineStart,
+          row ? lineStart : child.y - margin,
+          !child.node.hidden,
+        );
+        Object.assign(wrapper, {
+          fillPaints: [],
+          strokePaints: [],
+          frameMaskDisabled: true,
+          stackMode: row ? "HORIZONTAL" : "VERTICAL",
+          stackWrap: "NO_WRAP",
+          stackSpacing: 0,
+          stackHorizontalPadding: row ? margin : counterOffset,
+          stackVerticalPadding: row ? counterOffset : margin,
+          stackPaddingRight: 0,
+          stackPaddingBottom: 0,
+          stackPrimarySizing: "RESIZE_TO_FIT",
+          stackCounterSizing: "FIXED",
+          stackPrimaryAlignItems: "MIN",
+          stackCounterAlignItems: "MIN",
+          stackCounterAlignContent: "AUTO",
+          stackLayoutVersion: 1,
+        });
+        ctx.nodes.push(wrapper);
+        emitNode(
+          ctx,
+          child.node,
+          wrapper.guid as FigGuidParts,
+          0,
+          row ? margin : counterOffset,
+          row ? counterOffset : margin,
+          child.box,
+          false,
+          plan.direction,
+          layout?.alignSelf ? { alignSelf: layout.alignSelf } : undefined,
+        );
+        return;
+      }
       emitNode(
         ctx,
         child.node,
@@ -5411,7 +6710,8 @@ function emitNode(
         child.y,
         child.box,
         false,
-        undefined,
+        plan?.direction,
+        layout,
       );
     });
     ctx.currentPath = parentPath;
@@ -5473,7 +6773,10 @@ function emitSvgGeometry(
           },
         ]
       : [];
-  if (!paints.borderColor || paints.borderWidth <= 0) return;
+  if (!paints.borderColor || paints.borderWidth <= 0) {
+    attachVectorData(ctx, fields, local, windingRule);
+    return;
+  }
   const lineCap =
     node.styles["stroke-linecap"] ??
     node.attributes?.["stroke-linecap"] ??
@@ -5491,13 +6794,13 @@ function emitSvgGeometry(
   const centerline = scaledDash
     ? dashedCenterline(local, scaledDash, dashOffsetOf(node.styles) * scale)
     : local;
-  const outlineBlob = registerBlob(
-    ctx,
-    commandsBlob(
-      strokeOutlineCommands(centerline, paints.borderWidth, lineCap, lineJoin),
-      1,
-    ),
+  const outlineCommands = strokeOutlineCommands(
+    centerline,
+    paints.borderWidth,
+    lineCap,
+    lineJoin,
   );
+  const outlineBlob = registerBlob(ctx, commandsBlob(outlineCommands, 1));
   if (!paints.svgFill && !paints.background) {
     // Ícone só de stroke (lucide sol/lua, logo, chevron): o contorno
     // expandido em strokeGeometry com paint de stroke renderizava
@@ -5511,6 +6814,7 @@ function emitSvgGeometry(
     fields.strokePaints = [];
     fields.strokeWeight = 0;
     delete fields.bordersTakeSpace;
+    attachVectorData(ctx, fields, outlineCommands, "NONZERO");
   } else {
     fields.strokeGeometry = [
       { windingRule: "NONZERO", commandsBlob: outlineBlob, styleID: 0 },
@@ -5519,6 +6823,7 @@ function emitSvgGeometry(
       lineJoin === "miter" ? "MITER" : lineJoin === "bevel" ? "BEVEL" : "ROUND";
     fields.strokeCap =
       lineCap === "square" ? "SQUARE" : lineCap === "butt" ? "NONE" : "ROUND";
+    attachVectorData(ctx, fields, local, windingRule);
   }
 }
 
@@ -5535,6 +6840,7 @@ function wrapTextNode(
   paints: ResolvedPaints,
   radius: CornerRadii,
   parentFlex: "row" | "column" | undefined,
+  childLayout?: ChildLayout,
 ): boolean {
   const padLeft = paddingSide(node, "left", size.width);
   const padTop = paddingSide(node, "top", size.width);
@@ -5586,7 +6892,7 @@ function wrapTextNode(
     type: "FRAME",
     fillPaints: paints.gradient
       ? [
-          paints.gradient,
+          ...paints.gradients,
           ...(paints.background
             ? [solidPaint(paints.background, paints.backgroundRef)]
             : []),
@@ -5676,7 +6982,54 @@ function wrapTextNode(
   )
     fields.textAutoResize = "WIDTH_AND_HEIGHT";
   fields.strokePaints = [];
-  applyFlexChild(backgroundFields, node, parentFlex);
+  // Wrapper de texto (botao/link) tambem e Auto Layout: padding
+  // do elemento e centragem flex/grid viram stack configurado,
+  // texto como filho em fluxo. Hug no eixo em que padding +
+  // glifo/linha reproduzem a caixa capturada (botao abraça o
+  // rotulo); caixa fixa maior que o texto segue FIXED.
+  const hugWidth =
+    metrics.singleLine &&
+    Math.abs(
+      size.width -
+        (padLeft + padRight + metrics.glyphWidth * metrics.fontScale),
+    ) <= 10;
+  const hugHeight =
+    metrics.singleLine &&
+    Math.abs(size.height - (padTop + padBottom + lineHeightPx)) <= 4;
+  Object.assign(backgroundFields, {
+    stackMode: flexColumn ? "VERTICAL" : "HORIZONTAL",
+    stackWrap: "NO_WRAP",
+    stackSpacing: 0,
+    stackHorizontalPadding: padLeft,
+    stackVerticalPadding: padTop,
+    stackPaddingRight: padRight,
+    stackPaddingBottom: padBottom,
+    stackPrimarySizing: (flexColumn ? hugHeight : hugWidth)
+      ? "RESIZE_TO_FIT"
+      : "FIXED",
+    stackCounterSizing: (flexColumn ? hugWidth : hugHeight)
+      ? "RESIZE_TO_FIT"
+      : "FIXED",
+    stackPrimaryAlignItems: flexColumn
+      ? verticalCenter
+        ? "CENTER"
+        : "MIN"
+      : horizontalCenter
+        ? "CENTER"
+        : align === "right" || align === "end"
+          ? "MAX"
+          : "MIN",
+    stackCounterAlignItems: flexColumn
+      ? horizontalCenter
+        ? "CENTER"
+        : "MIN"
+      : verticalCenter
+        ? "CENTER"
+        : "MIN",
+    stackCounterAlignContent: "AUTO",
+    stackLayoutVersion: 1,
+  });
+  applyFlexChild(backgroundFields, node, parentFlex, childLayout);
   ctx.nodes.push(backgroundFields);
   if (paints.pattern)
     emitBackgroundPattern(
@@ -5733,7 +7086,7 @@ function unhideModel(
   // scroll inicial ainda não assentado nascia visível duplicando
   // o card no frame. Descendente de clone também nasce oculto.
   const declaredClone =
-    insideClone || node.attributes?.["data-briefing-clone"] !== undefined;
+    insideClone || node.attributes?.["data-briefingjs-clone"] !== undefined;
   const clone: CaptureNode = {
     ...node,
     ...(declaredClone && !isRoot ? { hidden: true } : {}),
@@ -5754,7 +7107,8 @@ function unhideModel(
 // só pra medir/emitir a geometria; quem chama restaura visible=false
 // nos nós originalmente ocultos e o override continua mandando.
 function revealModelGeometry(node: CaptureNode): CaptureNode {
-  const declaredClone = node.attributes?.["data-briefing-clone"] !== undefined;
+  const declaredClone =
+    node.attributes?.["data-briefingjs-clone"] !== undefined;
   const styles = { ...node.styles };
   if (!declaredClone && styles.display === "none") delete styles.display;
   const clone: CaptureNode = {
@@ -5766,6 +7120,64 @@ function revealModelGeometry(node: CaptureNode): CaptureNode {
   if (clone.rect && clone.rect.width === 0 && clone.rect.height === 0)
     delete clone.rect;
   return clone;
+}
+
+// Visibilidade dentro do símbolo: a da captura com a raiz
+// forçada visível, porque o símbolo é a definição do componente.
+// Modelo oculto como um todo (dialog fechado na tela base) tinha
+// hidden propagado pros filhos pela captura, e restaurar o
+// original esvaziava o ContactDialog no canvas (360×299 sem
+// conteúdo, print do Bruno 2026-12-29). Abaixo da raiz, só nasce
+// oculto quem tem motivo próprio (display:none, visibility,
+// clone declarado, dialog/template fechado, input hidden, fora
+// do documento) ou descende de quem tem — menu fechado dentro de
+// componente visível segue oculto e a instância liga via override.
+function ownHiddenReason(
+  node: CaptureNode,
+  parent: CaptureNode | null,
+): boolean {
+  if (
+    parent?.tag === "details" &&
+    parent.attributes?.open === undefined &&
+    node.tag !== "summary"
+  )
+    return true;
+  if (node.styles.display === "none") return true;
+  if (
+    node.styles.visibility === "hidden" ||
+    node.styles.visibility === "collapse"
+  )
+    return true;
+  if (node.attributes?.["data-briefingjs-clone"] !== undefined) return true;
+  if (node.tag === "template") return true;
+  if (node.tag === "dialog" && node.attributes?.open === undefined) return true;
+  if (node.tag === "input" && node.attributes?.type === "hidden") return true;
+  if (
+    node.rect &&
+    node.rect.width > 0 &&
+    node.rect.height > 0 &&
+    (node.rect.x + node.rect.width <= 0 || node.rect.y + node.rect.height <= 0)
+  )
+    return true;
+  return false;
+}
+
+function symbolHiddenPaths(
+  node: CaptureNode,
+  path: string,
+  ancestorHidden: boolean,
+  out: Map<string, boolean>,
+): void {
+  out.set(path, ancestorHidden);
+  if (collectTextRuns(node)) return;
+  effectiveChildren(node).forEach((child, index) => {
+    symbolHiddenPaths(
+      child,
+      `${path}/${child.tag}.${child.classes[0] ?? ""}[${index}]`,
+      ancestorHidden || ownHiddenReason(child, node),
+      out,
+    );
+  });
 }
 
 // Só variável de projeto vira variável do .fig: biblioteca separada
@@ -5804,6 +7216,36 @@ function modeMapFor(collectionLocal: number, theme: ThemeName): FigNodeChange {
 // precisam dos bytes das imagens coletados na conversão.
 let lastContext: EmitContext | null = null;
 
+// Campo de filho de auto layout so existe dentro de pai em
+// fluxo: stackPositioning/stackChild* sob pai sem stackMode e
+// estado que o Figma nativo nunca emite (sintetico de
+// borda/pattern/range nascia assim depois do auto layout em
+// tudo, e o clique de aba/tema/EN morreu no Figma real em
+// 2026-12-29). Posicao absoluta ja mora no transform; ignorar
+// layout automatico so faz sentido com pai em fluxo.
+export function stripOrphanStackFields(nodes: FigNodeChange[]): void {
+  const keyOf = (guid: FigGuidParts): string =>
+    `${guid.sessionID}:${guid.localID}`;
+  const byGuid = new Map<string, FigNodeChange>();
+  for (const node of nodes)
+    if (node.guid) byGuid.set(keyOf(node.guid as FigGuidParts), node);
+  for (const node of nodes) {
+    const parent = node.parentIndex as { guid: FigGuidParts } | undefined;
+    const parentNode = parent?.guid
+      ? byGuid.get(keyOf(parent.guid))
+      : undefined;
+    if (parentNode?.stackMode) {
+      // Oculto em fluxo empurra irmaos no relayout (issue #55):
+      // fora do fluxo com posicao exata, como flutuante.
+      if (node.visible === false) node.stackPositioning = "ABSOLUTE";
+      continue;
+    }
+    delete node.stackPositioning;
+    delete node.stackChildAlignSelf;
+    delete node.stackChildPrimaryGrow;
+  }
+}
+
 export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   // Lib-specific frames (Monaco/xterm) before the generic path:
   // registry handlers rewrite collapsed lib nodes into faithful
@@ -5814,10 +7256,22 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ...screen,
       root: applyLibHandlers(screen.root),
     })),
-    components: rawBundle.components.map((component) => ({
-      ...component,
-      model: applyLibHandlers(component.model),
-    })),
+    components: rawBundle.components.flatMap((component) => {
+      if (!component.variantModels || component.variantModels.length < 2) {
+        return [{ ...component, model: applyLibHandlers(component.model) }];
+      }
+      // Variante e simbolo proprio (issue #55): o plano agrupa os
+      // simbolos Name/variant num component set; instancia da
+      // pagina aponta pra variante inicial pelo id base.
+      return component.variantModels.map((variant, variantIndex) => ({
+        ...component,
+        id: `${component.id}:${variant.name}`,
+        name: `${component.name}/${variant.name}`,
+        instanceName: component.name,
+        initialVariant: variantIndex === 0,
+        model: applyLibHandlers(variant.model),
+      }));
+    }),
   };
   const ctx: EmitContext = {
     nodes: [],
@@ -5886,10 +7340,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     ...rootFields("Página 1", "CANVAS"),
     guid: pageGuid,
     parentIndex: { guid: guidOf(0, 0), position: "!" },
-    // Canvas neutro claro, como o do próprio Figma — nunca a cor da
-    // página do site: com canvas escuro, frame claro cujo fill
-    // falha na importação mostra preto sobre preto.
-    backgroundColor: { r: 0.898, g: 0.898, b: 0.898, a: 1 },
+    // Fundo da pagina sempre #1d1d1d (Bruno, 2026-12-29).
+    backgroundColor: PAGE_BACKGROUND_COLOR,
     backgroundOpacity: 1,
     backgroundEnabled: true,
   });
@@ -5950,6 +7402,10 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       parentIndex: { guid: internalGuid, position: siblingPosition(0) },
       type: "VARIABLE_SET",
       name: "Theme",
+      isPublishable: true,
+      version: "1:1",
+      userFacingVersion: "1:1",
+      isCollectionExtendable: true,
       sortPosition: siblingPosition(0),
       variableSetModes: [
         { id: lightMode, name: "Claro", sortPosition: siblingPosition(0) },
@@ -5983,6 +7439,9 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         },
         type: "VARIABLE",
         name: name.replace(/^--/, ""),
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
         sortPosition: siblingPosition(index + 1),
         variableSetID: { guid: guidOf(1, collectionLocal) },
         variableResolvedType: isColor ? "COLOR" : "STRING",
@@ -6004,7 +7463,15 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   let pageIndex = 0;
   let componentY = 0;
   let widestSymbol = 0;
-  for (const component of bundle.components) {
+  // Menor-primeiro tambem na emissao: simbolo aninhado (arquivos
+  // dentro do painel) precisa existir antes do pai compor a
+  // instancia dele; pai primeiro nascia com copia plain dentro.
+  const subtreeNodes = (node: CaptureNode): number =>
+    1 + node.children.reduce((sum, child) => sum + subtreeNodes(child), 0);
+  const orderedComponents = [...bundle.components].sort(
+    (a, b) => subtreeNodes(a.model) - subtreeNodes(b.model),
+  );
+  for (const component of orderedComponents) {
     // Símbolo nasce dos paints do modelo, capturado numa tela de um
     // tema só: emitir assumindo o padrão casava título claro com
     // token escuro e invertia os dois modes. Tema do modelo manda;
@@ -6021,13 +7488,8 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     const modelTexts = new Map<string, string>();
     const modelImages = new Map<string, CaptureNode>();
     const modelHidden = new Map<string, boolean>();
-    structuralPaths(
-      component.model,
-      modelPath,
-      modelTexts,
-      modelImages,
-      modelHidden,
-    );
+    structuralPaths(component.model, modelPath, modelTexts, modelImages);
+    symbolHiddenPaths(component.model, modelPath, false, modelHidden);
     ctx.textPathQueue = [...modelTexts.keys()];
     ctx.imagePathQueue = [...modelImages.keys()];
     ctx.viewport = { width: 1366, height: 768 };
@@ -6049,9 +7511,11 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       modelBox,
       true,
     );
-    // Geometria revelada, visibilidade original: filho oculto no
-    // modelo volta a nascer oculto no símbolo, com caixa real pra
-    // instância que o liga via override.
+    // Geometria revelada, visibilidade do símbolo (raiz forçada
+    // visível, motivo próprio abaixo dela): filho oculto por
+    // motivo próprio volta a nascer oculto, com caixa real pra
+    // instância que o liga via override; filho só herdando o
+    // oculto da raiz (dialog fechado) desenha na definição.
     const emittedByGuid = new Map(
       ctx.nodes
         .slice(nodesBefore)
@@ -6066,20 +7530,42 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         if (emitted) emitted.visible = false;
       }
     }
+    // Mode ancorado no simbolo e em todo descendente, igual aos
+    // nos inline da tela: heranca de mode nao e honrada na
+    // importacao e o mode da instancia nao alcanca o conteudo do
+    // simbolo — sem ancora o simbolo resolve no primeiro mode
+    // (Claro) e o sol escuro sumia na caixinha do header pc.
+    if (variableNames.length)
+      for (const emitted of ctx.nodes.slice(nodesBefore))
+        emitted.variableModeBySetMap = modeMapFor(
+          collectionLocal,
+          ctx.currentTheme,
+        );
     const symbol = ctx.nodes[nodesBefore];
     if (symbol) {
       symbol.type = "SYMBOL";
       symbol.name = component.name;
       symbol.isSymbolPublishable = true;
       symbol.isPublishable = true;
-      ctx.symbols.set(component.id, {
+      const symbolInfo = {
         guid: symbol.guid as FigGuidParts,
         size,
-        name: component.name,
+        name: component.instanceName ?? component.name,
         texts: ctx.collectingTexts ?? [],
         images: ctx.collectingImages ?? [],
         nodes: ctx.collectingNodes ?? [],
-      });
+      };
+      ctx.symbols.set(component.id, symbolInfo);
+      // Id base aponta pra variante inicial, nao pra primeira
+      // emitida: a ordem menor-primeiro emite a variante menor
+      // antes, e registrar ela fazia a instancia da pagina
+      // comparar tamanho com a variante errada — painel nascia
+      // inline sem instancia pra trocar (Figma real 2026-12-29,
+      // clique morto nas abas).
+      const baseId = component.id.split(":")[0] as string;
+      if (baseId !== component.id && component.initialVariant) {
+        ctx.symbols.set(baseId, symbolInfo);
+      }
     }
     delete ctx.collectingTexts;
     delete ctx.collectingImages;
@@ -6119,6 +7605,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     const screenBackground =
       (screenTheme ? basicColor(bundle.theme[screenTheme]["--page"]) : null) ??
       pageBackground;
+    const rootMargin = marginsOf(screen.root, screen.size.width);
     const frame: FigNodeChange = {
       ...commonFields(
         ctx,
@@ -6131,14 +7618,34 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         0,
         true,
       ),
-      // Fundo da tela literal, nunca ligado em --page: o Figma real
-      // renderizou frame claro preto mesmo com mode ancorado e
-      // fallback literal corretos. Tela temática já é a variante do
-      // tema; o fundo dela é esse tema no próprio arquivo, sem
-      // resolução de variável pra confiar.
-      fillPaints: [solidPaint(screenBackground)],
+      // Fundo da tela no fill do proprio frame (Bruno,
+      // 2026-12-29), nunca retangulo separado. Ligado em --page:
+      // literal escuro nao troca
+      // com o mode e o texto ligado vira invisivel no Claro
+      // (comparador color-token-theme). O fallback literal do
+      // paint e a cor do tema da tela; Escuro e o mode inicial.
+      fillPaints: [
+        solidPaint(screenBackground, ctx.variables.get("--page") ?? null),
+      ],
       strokePaints: [],
       frameMaskDisabled: false,
+      // Frame da tela e Auto Layout vertical envolvendo o
+      // conteudo (Bruno, 2026-12-29): altura hug
+      // (RESIZE_TO_FIT), nunca fixa em 5398; largura fixa e o
+      // breakpoint. Margem da raiz vira padding do frame.
+      stackMode: "VERTICAL",
+      stackWrap: "NO_WRAP",
+      stackSpacing: 0,
+      stackHorizontalPadding: rootMargin.left,
+      stackVerticalPadding: rootMargin.top,
+      stackPaddingRight: 0,
+      stackPaddingBottom: 0,
+      stackPrimarySizing: "RESIZE_TO_FIT",
+      stackCounterSizing: "FIXED",
+      stackPrimaryAlignItems: "MIN",
+      stackCounterAlignItems: "MIN",
+      stackCounterAlignContent: "AUTO",
+      stackLayoutVersion: 1,
       ...(variableNames.length && screenTheme
         ? { variableModeBySetMap: modeMapFor(collectionLocal, screenTheme) }
         : {}),
@@ -6154,36 +7661,6 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ],
     };
     ctx.nodes.push(frame);
-    // Retângulo de fundo literal atrás da raiz: fill do frame, este
-    // retângulo e fill da raiz são camadas literais independentes
-    // da cor do tema, então nenhuma resolução única de paint na
-    // importação inverte a tela.
-    ctx.nodes.push({
-      ...commonFields(
-        ctx,
-        frame.guid as FigGuidParts,
-        0,
-        "RECTANGLE",
-        "screen-background",
-        { width: screen.size.width, height: frameHeight },
-        0,
-        0,
-        true,
-      ),
-      fillPaints: [solidPaint(screenBackground)],
-      strokePaints: [],
-      fillGeometry: [
-        {
-          windingRule: "NONZERO",
-          commandsBlob: registerBlob(
-            ctx,
-            rectangleBlob(screen.size.width, frameHeight, 0),
-          ),
-          styleID: 0,
-        },
-      ],
-    });
-    const rootMargin = marginsOf(screen.root, screen.size.width);
     const nodesBeforeRoot = ctx.nodes.length;
     // Frame e raiz nunca nascem ocultos: a tela base é o estado
     // visível, o que quer que a captura tenha marcado na raiz.
@@ -6192,42 +7669,24 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       ctx,
       { ...unhideModel(screen.root), hidden: false },
       frame.guid as FigGuidParts,
-      1,
+      0,
       rootMargin.left,
       rootMargin.top,
       rootBox,
       false,
     );
-    // A raiz cobre o frame inteiro, então fill da raiz ligado em
-    // --page é a pilha de fundo visível: literaliza com a cor do
-    // tema da tela. Outros paints da raiz ficam como capturados.
-    const rootNode = ctx.nodes[nodesBeforeRoot];
-    const pageRef = ctx.variables.get("--page");
-    if (rootNode && pageRef && Array.isArray(rootNode.fillPaints)) {
-      rootNode.fillPaints = (rootNode.fillPaints as FigPaint[]).map((paint) => {
-        const colorVar = paint.colorVar as FigNodeChange | undefined;
-        const value = colorVar?.value as FigNodeChange | undefined;
-        const alias = value?.alias as FigNodeChange | undefined;
-        const aliasGuid = alias?.guid as FigNodeChange | undefined;
-        const boundToPage =
-          aliasGuid?.sessionID === pageRef.guid.sessionID &&
-          aliasGuid?.localID === pageRef.guid.localID;
-        return paint.type === "SOLID" && boundToPage
-          ? solidPaint(screenBackground)
-          : paint;
-      });
-    }
     // Modo do tema ancorado em TODO nó da tela, não só frame/raiz:
     // herança de mode dos ancestrais não é honrada na importação, e
     // frame escuro já renderizou com conteúdo claro. Instâncias
-    // também: o mode da instância governa o conteúdo do símbolo.
-    // Símbolos ficam sem âncora (são o modelo).
+    // também; o conteúdo do símbolo ancora no tema do modelo
+    // (acima), porque o mode da instância não o alcança.
     if (variableNames.length && screenTheme)
       for (const emitted of ctx.nodes.slice(nodesBeforeRoot))
         emitted.variableModeBySetMap = modeMapFor(collectionLocal, screenTheme);
     screenX += screen.size.width + 120;
   });
 
+  stripOrphanStackFields(ctx.nodes);
   return {
     type: "NODE_CHANGES",
     sessionID: 0,
@@ -6246,6 +7705,402 @@ export function generateFig(bundle: CaptureBundle): Uint8Array {
     lastContext?.images,
     bundle.project.name,
   );
+}
+
+// ---------------------------------------------------------------------
+// Pagina unica REAL (Bruno, 2026-12-28 12:53): o .fig do bundle
+// mostra o site capturado, nao prova sintetica. Reusa a emissao
+// fiel de nos (geometria, fills, textos, fontes, imagens, icones)
+// com tres frames (mobile/tablet/pc, tema escuro pt-BR como o site
+// abre) e os componentes nomeados organizados na mesma pagina.
+// Tema/idioma/estado nao geram frame: sao mode/variante.
+// ---------------------------------------------------------------------
+
+function cloneCaptureNode(
+  node: CaptureNode,
+  keptComponentIds: Set<string>,
+): CaptureNode {
+  const clone: CaptureNode = {
+    ...node,
+    classes: [...node.classes],
+    styles: { ...node.styles },
+    children: node.children.map((child) =>
+      cloneCaptureNode(child, keptComponentIds),
+    ),
+  };
+  if (clone.component && !keptComponentIds.has(clone.component)) {
+    delete clone.component;
+  }
+  return clone;
+}
+
+function findCaptureNode(
+  root: CaptureNode,
+  predicate: (node: CaptureNode) => boolean,
+): CaptureNode | null {
+  if (predicate(root)) return root;
+  for (const child of root.children) {
+    const found = findCaptureNode(child, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+export interface SinglePageFig {
+  bytes: Uint8Array;
+  limitations: string[];
+  substitutedPanels: string[];
+  frames: string[];
+  components: string[];
+}
+
+/** Mensagem fiel da pagina unica antes de virar bytes: o emissor
+ * unificado (plan-fig) funde a mecanica do plano (variantes,
+ * locale, reactions) nesta mesma mensagem — um caminho so. */
+export interface SinglePageMessage {
+  message: FigMessage;
+  images: Map<string, Uint8Array> | undefined;
+  limitations: string[];
+  /** Abas cujo painel veio da tela de estado inicializada:
+   * dado tipado pro comparador, nunca regex sobre a limitacao. */
+  substitutedPanels: string[];
+  frames: string[];
+  components: string[];
+}
+
+export function singlePageMessage(
+  rawBundle: CaptureBundle,
+  route?: string,
+): SinglePageMessage {
+  const limitations: string[] = [];
+  const substitutedPanels: string[] = [];
+  const targetRoute = route ?? rawBundle.screens[0]?.route;
+  const plain = rawBundle.screens.filter(
+    (screen) => screen.route === targetRoute && screen.state === undefined,
+  );
+  const breakpointOf = (screen: (typeof plain)[number]): string => {
+    const base = screen.size.name.split("·")[0] ?? screen.size.name;
+    return base === "wide" ? "pc" : base;
+  };
+  // Frame inicial e o site como abre: escuro, pt-BR. Sem essa
+  // combinacao, cai pra primeira tela do breakpoint nomeando.
+  const screens = ["mobile", "tablet", "pc"].flatMap((breakpoint) => {
+    const candidates = plain.filter(
+      (screen) => breakpointOf(screen) === breakpoint,
+    );
+    const chosen =
+      candidates.find(
+        (screen) => screen.themeName === "dark" && screen.language === "pt-BR",
+      ) ??
+      candidates.find((screen) => screen.themeName === "dark") ??
+      candidates[0];
+    if (!chosen) {
+      limitations.push(`sem tela capturada do breakpoint ${breakpoint}`);
+      return [];
+    }
+    if (chosen.themeName !== "dark" || chosen.language !== "pt-BR") {
+      limitations.push(
+        `frame ${breakpoint} em ${chosen.themeName ?? "?"}/${chosen.language ?? "?"}: captura sem dark/pt-BR nesse breakpoint`,
+      );
+    }
+    return [chosen];
+  });
+
+  // Componentes da pagina: landmarks/dialog genericos + eixo de
+  // estado derivado das telas (barra e painel separados, issue
+  // #55). Secao e frame que contem instancias, nunca variante;
+  // nenhum nome/classe de site decide componente aqui.
+  const clonedScreens = rawBundle.screens.map((screen) => ({
+    ...screen,
+    root: cloneCaptureNode(screen.root, new Set()),
+  }));
+  const stateDrafts = detectStateComponents(clonedScreens);
+  const byName = new Map<
+    string,
+    { width: number; component: CaptureBundle["components"][number] }
+  >();
+  for (const component of rawBundle.components) {
+    const name = semanticComponentName(component.model);
+    if (name === null) continue;
+    const width = component.model.rect?.width ?? 0;
+    const existing = byName.get(name);
+    if (!existing || width > existing.width) {
+      byName.set(name, { width, component: { ...component, name } });
+    }
+  }
+  const pcScreen = screens.find(
+    (screen) => breakpointOf(screen) === "pc" && screen.themeName === "dark",
+  );
+  const components = [...byName.values()].map((entry) => {
+    const component = entry.component;
+    if (!pcScreen || component.modelTheme === "dark") return component;
+    const darkModel = findCaptureNode(
+      pcScreen.root,
+      (node) => semanticComponentName(node) === component.name,
+    );
+    return darkModel
+      ? { ...component, model: darkModel, modelTheme: "dark" as const }
+      : component;
+  });
+  const stateIdByNode = new Map<CaptureNode, string>();
+  for (const draft of stateDrafts) {
+    const id = `state-${draft.stateAxis}-${draft.componentKind}`;
+    for (const node of draft.nodes) {
+      node.component = id;
+      stateIdByNode.set(node, id);
+    }
+    components.push({
+      id,
+      name: draft.name,
+      nameProvenance: draft.nameProvenance,
+      occurrences: draft.occurrences,
+      componentKind: draft.componentKind,
+      stateAxis: draft.stateAxis,
+      variantModels: draft.variantModels,
+      variants: draft.variantModels.map((variant) => variant.name),
+      evidence: ["state-diff"],
+      modelTheme: draft.modelTheme ?? "dark",
+      model: draft.model,
+    });
+    if (draft.componentKind === "tab-panels") {
+      for (const variant of draft.variantModels) {
+        substitutedPanels.push(variant.name);
+      }
+      limitations.push(
+        `${draft.name}: painel de cada variante vem da tela de estado inicializada (diff generico), sem casca oculta da base`,
+      );
+    }
+  }
+  // Componente aninhado dentro da variante de outro (arquivos
+  // dentro do painel): o clone da variante perdeu a marcacao;
+  // caminha fonte e clone em paralelo copiando o id do menor.
+  const propagateNested = (source: CaptureNode, model: CaptureNode): void => {
+    const nestedId = stateIdByNode.get(source);
+    if (nestedId && model.component === undefined) model.component = nestedId;
+    source.children.forEach((child, index) => {
+      const modelChild = model.children[index];
+      if (modelChild) propagateNested(child, modelChild);
+    });
+  };
+  for (const draft of stateDrafts)
+    for (const variant of draft.variantModels)
+      if (variant.source) propagateNested(variant.source, variant.model);
+
+  // Painel oculto e variante, nao elemento da pagina: sai das
+  // arvores dos frames (heading e barra ficam, painel visivel
+  // vira instancia). Sem isso o frame carregava todos os paineis
+  // ocultos como elementos extras.
+  const hiddenPanelNodes = new Set<CaptureNode>();
+  for (const draft of stateDrafts) {
+    if (draft.componentKind !== "tab-panels") continue;
+    for (const node of draft.nodes) {
+      if (node.hidden) hiddenPanelNodes.add(node);
+    }
+  }
+  const pruneHiddenPanels = (node: CaptureNode): void => {
+    node.children = node.children.filter(
+      (child) => !hiddenPanelNodes.has(child),
+    );
+    for (const child of node.children) pruneHiddenPanels(child);
+  };
+  for (const screen of clonedScreens) pruneHiddenPanels(screen.root);
+  const frameScreens = screens.map((screen) => {
+    const cloned = clonedScreens.find(
+      (candidate) =>
+        candidate.route === screen.route &&
+        candidate.size.name === screen.size.name &&
+        candidate.themeName === screen.themeName &&
+        candidate.language === screen.language &&
+        candidate.state === screen.state,
+    );
+    return cloned ?? screen;
+  });
+  const keptIds = new Set(components.map((component) => component.id));
+  const bundle: CaptureBundle = {
+    ...rawBundle,
+    screens: frameScreens.map((screen) => ({
+      ...screen,
+      root: cloneCaptureNode(screen.root, keptIds),
+    })),
+    components: components.map((component) => ({
+      ...component,
+      model: cloneCaptureNode(component.model, keptIds),
+      ...(component.variantModels
+        ? {
+            variantModels: component.variantModels.map((variant) => ({
+              ...variant,
+              model: cloneCaptureNode(variant.model, keptIds),
+            })),
+          }
+        : {}),
+    })),
+  };
+
+  const message = bundleToMessage(bundle);
+  const nodes = (message.nodeChanges ?? []) as FigNodeChange[];
+  const canvas = nodes.find(
+    (node) => node.type === "CANVAS" && !node.internalOnly,
+  );
+  if (!canvas) throw new Error("emissao real sem pagina visivel");
+  canvas.name = "briefingjs";
+  const canvasGuid = canvas.guid as FigGuidParts;
+
+  const symbols = nodes.filter((node) => node.type === "SYMBOL");
+  const frames = nodes.filter(
+    (node) =>
+      node.type === "FRAME" &&
+      (node.parentIndex as FigNodeChange | undefined)?.guid !== undefined &&
+      JSON.stringify((node.parentIndex as FigNodeChange).guid) ===
+        JSON.stringify(canvasGuid) &&
+      String(node.name).includes("·"),
+  );
+
+  // Organizacao da pagina unica: area de componentes em cima
+  // (simbolos empilhados com respiro), frames lado a lado abaixo.
+  const gap = 120;
+  const labelHeight = 80;
+  let componentY = labelHeight;
+  for (const symbol of symbols) {
+    const size = symbol.size as { x: number; y: number } | undefined;
+    symbol.transform = translationMatrix(32, componentY);
+    componentY += (size?.y ?? 0) + gap;
+  }
+  const framesY = componentY + gap;
+  let frameX = 32;
+  const frameNames: string[] = [];
+  for (const frame of frames) {
+    const size = frame.size as { x: number; y: number };
+    const breakpoint =
+      size.x <= 500 ? "mobile" : size.x <= 900 ? "tablet" : "pc";
+    frame.name = `${targetRoute ?? "/"} ${breakpoint}`;
+    frameNames.push(frame.name);
+    frame.transform = translationMatrix(frameX, framesY + labelHeight);
+    if (breakpoint === "pc") {
+      frame.prototypeStartingPoint = {
+        name: "briefingjs",
+        description: `${targetRoute ?? "/"} pc`,
+        position: siblingPosition(0),
+      };
+      canvas.prototypeStartNodeID = frame.guid as FigGuidParts;
+    }
+    frameX += size.x + gap;
+  }
+
+  // Rotulos das areas, texto simples atras do conteudo.
+  let nextLocal =
+    Math.max(
+      0,
+      ...nodes.map((node) => (node.guid as FigGuidParts).localID ?? 0),
+    ) + 1;
+  let labelIndex = 10000;
+  const label = (name: string, text: string, x: number, y: number): void => {
+    nodes.push({
+      guid: guidOf(1, nextLocal++),
+      phase: "CREATED",
+      parentIndex: {
+        guid: canvasGuid,
+        position: siblingPosition(labelIndex++),
+      },
+      type: "TEXT",
+      name,
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: "NORMAL",
+      size: { x: 600, y: 44 },
+      transform: translationMatrix(x, y),
+      strokeWeight: 0,
+      strokeAlign: "INSIDE",
+      strokeJoin: "MITER",
+      horizontalConstraint: "MIN",
+      verticalConstraint: "MIN",
+      fillPaints: [
+        {
+          type: "SOLID",
+          color: { r: 0.35, g: 0.35, b: 0.38, a: 1 },
+          opacity: 1,
+          visible: true,
+          blendMode: "NORMAL",
+        },
+      ],
+      strokePaints: [],
+      fontSize: 32,
+      fontName: { family: "Inter", style: "Semi Bold", postscript: "" },
+      lineHeight: { value: 140, units: "PERCENT" },
+      letterSpacing: { value: 0, units: "PIXELS" },
+      textAlignHorizontal: "LEFT",
+      textAlignVertical: "TOP",
+      textAutoResize: "HEIGHT",
+      textCase: "ORIGINAL",
+      textDecoration: "NONE",
+      autoRename: false,
+      textData: { characters: text, lines: textLines(text) },
+    });
+  };
+  label("label/components", "components", 32, 16);
+  label("label/frames", "frames", 32, framesY + 16);
+  let labelX = 32;
+  for (const frame of frames) {
+    const size = frame.size as { x: number; y: number };
+    label(
+      `label/frame-${String(frame.name).split(" ").pop()}`,
+      String(frame.name).split(" ").pop() ?? "",
+      labelX,
+      framesY + labelHeight - 48,
+    );
+    labelX += size.x + gap;
+  }
+
+  // Tema clicavel na pagina unica: mode explicito ancorado em todo
+  // no (variableModeBySetMap) vence a action set-variable-mode e
+  // mata o clique (doc oficial Figma). A pagina unica nasce no
+  // tema em que o site abre (escuro): Escuro vira o primeiro mode
+  // da colecao (o inicial no Auto) e nenhuma ancora sobra — o
+  // clique troca pra Claro e alcanca todo paint ligado.
+  const themeSet = nodes.find((node) => node.type === "VARIABLE_SET");
+  if (themeSet && Array.isArray(themeSet.variableSetModes)) {
+    const modes = themeSet.variableSetModes as FigNodeChange[];
+    modes.sort((a, b) =>
+      String(a.name) === "Escuro" ? -1 : String(b.name) === "Escuro" ? 1 : 0,
+    );
+    modes.forEach((mode, index) => {
+      mode.sortPosition = siblingPosition(index);
+    });
+  }
+  for (const node of nodes) delete node.variableModeBySetMap;
+  stripOrphanStackFields(nodes);
+  limitations.push(
+    "frames iniciais dark/pt-BR com conteudo capturado; tema por mode sem ancora (Escuro inicial) e mecanica de variantes/locale fundida pelo emissor unificado; tema clicou escuro->claro no Figma real da equipe Vectora em 2026-12-28 (Starter nao bloqueou a action), idioma/aba seguem prova separada",
+  );
+  return {
+    message: message as FigMessage,
+    images: lastContext?.images,
+    limitations,
+    substitutedPanels,
+    frames: frameNames,
+    components: symbols.map((symbol) => String(symbol.name)),
+  };
+}
+
+export function generateSinglePageFig(
+  rawBundle: CaptureBundle,
+  route?: string,
+): SinglePageFig {
+  const single = singlePageMessage(rawBundle, route);
+  return {
+    bytes: writeFig(
+      FIG_SCHEMA,
+      "Message",
+      single.message,
+      101,
+      single.images,
+      "briefingjs",
+    ),
+    limitations: single.limitations,
+    substitutedPanels: single.substitutedPanels,
+    frames: single.frames,
+    components: single.components,
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -6405,7 +8260,8 @@ export function mergeFigPages(
         const output: FigNodeChange = {};
         for (const [key, entry] of Object.entries(value as FigNodeChange))
           output[key] =
-            key === "commandsBlob" && typeof entry === "number"
+            (key === "commandsBlob" || key === "vectorNetworkBlob") &&
+            typeof entry === "number"
               ? entry + blobOffset
               : cloneValue(entry);
         return output;

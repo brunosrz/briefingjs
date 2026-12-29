@@ -1,7 +1,7 @@
 // Chart handling (Recharts in labs/tanstack, manual SVG chart in
 // labs/html): capture collapses the chart to sorted label tokens;
 // capture enrichment writes the real series (label/value pairs
-// matched by SVG x position) into data-briefing-lib-series. Emit
+// matched by SVG x position) into data-briefingjs-lib-series. Emit
 // rebuilds bars with selectable label/value text.
 
 import type { CaptureNode } from "../core/model.js";
@@ -17,7 +17,7 @@ function isDatum(value: unknown): value is ChartDatum {
 }
 
 function seriesOf(node: CaptureNode): ChartDatum[] {
-  const raw = attr(node, "data-briefing-lib-series");
+  const raw = attr(node, "data-briefingjs-lib-series");
   if (raw) {
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -42,7 +42,7 @@ export const rechartsHandler: LibHandler<RechartsState> = {
   kind: "recharts",
   priority: 30,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "grafico" ||
+    attr(node, "data-briefingjs-reconhecido") === "grafico" ||
     node.classes.includes("recharts-wrapper"),
   extract: (node) => {
     const series = seriesOf(node);

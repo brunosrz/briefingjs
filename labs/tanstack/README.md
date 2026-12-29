@@ -1,6 +1,6 @@
 # TanStack (Vectora)
 
-Stack de teste do briefing: mesmo site de referência das outras
+Stack de teste do briefingjs: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
 Motor desta bancada: Vite + Nitro — a bancada principal do encaixe do briefingjs, que como extensão do sistema de build emite Figma em vez de código aproveitando rotas, grafo, prerender e `.output` do motor.
@@ -55,3 +55,10 @@ Rodar: `bun install && bun run dev` (porta 3101) ou
 Os labs são o mesmo site: editor, terminal, grafo, PDF e jogo aqui
 são porte fiel dos do `labs/html`, não versão resumida — diferença
 entre labs é bug, não característica da stack.
+
+> Export deste lab segue a ordem de 2026-12-28 (issue #4):
+> componentes e variantes primeiro, paleta como variáveis/modes,
+> idioma dentro da página, animações como troca de variante com
+> Smart Animate e página única por último, com componentes e só 3 frames nela (mobile, tablet, pc).
+> Tema, idioma e opção de componente não geram página. Checks em
+> aberto; o modelo antigo de tela por combinação está aposentado.

@@ -1,10 +1,39 @@
 # src/libs — handlers específicos por lib
 
+## Ordem de geração — componentes primeiro, página única por último (2026-12-28)
+
+Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
+contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
+tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
+(componente reativo como o Playground é uma seção com variantes por
+aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
+ligadas em todos os nós, sem cor solta; **idioma dentro da página**
+(variável de texto + auto-layout absorvendo diferença de tamanho);
+**animações do código** (Motion ou o sistema que for: duração, easing,
+spring, gatilho) viram **troca de variante com Smart Animate** e
+actions do Figma; **página única por último** por rota — uma só,
+com os componentes e os 3 frames (mobile, tablet e pc) organizados
+nela, frames montados com instâncias (Bruno, 2026-12-28). Tema não
+gera página nem frame, idioma não gera página nem frame, opção de
+componente não gera página nem frame; breakpoint só separa frame
+dentro da página única. Nomes de pastas/arquivos do export só
+em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
+
+Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
+checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
+pelo modelo antigo (tela por combinação, as 35 telas), aposentado
+como modelo, e a refatoração entra em um único PR no topo da stack,
+commit a commit em TDD. A suíte de testes do modelo antigo foi
+removida nesse primeiro commit; teste novo entra vermelho antes do
+código. Prova de fidelidade continua sendo o Figma real da emissão
+atual, clicando tema, idioma e aba na página única, com veredito de
+animação separado do de frame — teste verde não prova export.
+
 Um arquivo por lib, interface `detect`/`extract`/`emit`, tipos na
 união discriminada em `src/vtypes/libs.ts`, registro central em
 `index.ts` com prioridade declarada (menor primeiro). A captura
 colapsa componentes de lib num nó com texto extraído e grava o
-estado real em atributos `data-briefing-lib-*`; a emissão consulta
+estado real em atributos `data-briefingjs-lib-*`; a emissão consulta
 o registro antes do caminho genérico aproximado.
 
 ## Inventário labs html + tanstack
@@ -34,7 +63,7 @@ Fonte: `package.json` de cada lab + `docs/STACKS-DE-TESTE.md` +
 validação, dados, i18n, datas): elas mudam o que o frame do
 Figma mostra, então o estado entra tipado na união discriminada
 em `src/vtypes/libs.ts`. Libs sem superfície própria detectam
-pelo papel declarado na captura (`data-briefing-reconhecido`),
+pelo papel declarado na captura (`data-briefingjs-reconhecido`),
 nunca por classe genérica que roubaria nó de outra lib.
 Placeholder = stack planejada nos docs, lab ainda sem deps/site;
 handler por convenção, sem prova de captura real.

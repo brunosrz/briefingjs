@@ -13,7 +13,7 @@
     "vectora",
     "vectora-bot",
     "engine",
-    "briefing",
+    "briefingjs",
     "bau-de-berries",
     "hotel",
     "ability",
@@ -7537,15 +7537,15 @@
    ]
   },
   {
-   "id": "briefing",
-   "nome": "briefing",
+   "id": "briefingjs",
+   "nome": "briefingjs",
    "tipo": "repo",
    "pai": "brunosrz",
    "filhos": [
-    "briefing/packages",
-    "briefing/labs",
-    "briefing/tools",
-    "briefing/server"
+    "briefingjs/packages",
+    "briefingjs/labs",
+    "briefingjs/tools",
+    "briefingjs/server"
    ],
    "caminho": "",
    "link": "https://github.com/brunosrz/briefingjs",
@@ -7568,18 +7568,18 @@
     "pt": "Código ⇄ Figma: plugin, builder, extensão de navegador e VS Code.",
     "en": "Code ⇄ Figma: plugin, builder, browser extension and VS Code extension."
    },
-   "pacote": "briefing"
+   "pacote": "briefingjs"
   },
   {
-   "id": "briefing/packages",
+   "id": "briefingjs/packages",
    "nome": "packages",
    "tipo": "area",
-   "pai": "briefing",
+   "pai": "briefingjs",
    "filhos": [
-    "briefing/packages/builder",
-    "briefing/packages/figma",
-    "briefing/packages/navegador",
-    "briefing/packages/vscode"
+    "briefingjs/packages/builder",
+    "briefingjs/packages/figma",
+    "briefingjs/packages/navegador",
+    "briefingjs/packages/vscode"
    ],
    "caminho": "packages",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages",
@@ -7600,27 +7600,27 @@
    ]
   },
   {
-   "id": "briefing/packages/builder",
+   "id": "briefingjs/packages/builder",
    "nome": "builder",
    "tipo": "pacote",
-   "pai": "briefing/packages",
+   "pai": "briefingjs/packages",
    "filhos": [
-    "briefing/packages/builder/biblioteca",
-    "briefing/packages/builder/browser",
-    "briefing/packages/builder/capture",
-    "briefing/packages/builder/cli",
-    "briefing/packages/builder/components",
-    "briefing/packages/builder/css",
-    "briefing/packages/builder/detect",
-    "briefing/packages/builder/fig-bundle",
-    "briefing/packages/builder/fig",
-    "briefing/packages/builder/html",
-    "briefing/packages/builder/index",
-    "briefing/packages/builder/kiwi",
-    "briefing/packages/builder/prova",
-    "briefing/packages/builder/routes",
-    "briefing/packages/builder/server",
-    "briefing/packages/builder/types"
+    "briefingjs/packages/builder/biblioteca",
+    "briefingjs/packages/builder/browser",
+    "briefingjs/packages/builder/capture",
+    "briefingjs/packages/builder/cli",
+    "briefingjs/packages/builder/components",
+    "briefingjs/packages/builder/css",
+    "briefingjs/packages/builder/detect",
+    "briefingjs/packages/builder/fig-bundle",
+    "briefingjs/packages/builder/fig",
+    "briefingjs/packages/builder/html",
+    "briefingjs/packages/builder/index",
+    "briefingjs/packages/builder/kiwi",
+    "briefingjs/packages/builder/prova",
+    "briefingjs/packages/builder/routes",
+    "briefingjs/packages/builder/server",
+    "briefingjs/packages/builder/types"
    ],
    "caminho": "packages/builder",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder",
@@ -7640,16 +7640,16 @@
     }
    ],
    "descricao": {
-    "pt": "briefing builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
-    "en": "briefing builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas)."
+    "pt": "briefingjs builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas).",
+    "en": "briefingjs builder: builda o app inteiro e gera o bundle pro Figma (todos os componentes e telas)."
    },
-   "pacote": "briefing"
+   "pacote": "briefingjs"
   },
   {
-   "id": "briefing/packages/builder/biblioteca",
+   "id": "briefingjs/packages/builder/biblioteca",
    "nome": "biblioteca",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/biblioteca.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/biblioteca.ts",
@@ -7662,10 +7662,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/browser",
+   "id": "briefingjs/packages/builder/browser",
    "nome": "browser",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/browser.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/browser.ts",
@@ -7678,10 +7678,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/capture",
+   "id": "briefingjs/packages/builder/capture",
    "nome": "capture",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/capture.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/capture.ts",
@@ -7694,10 +7694,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/cli",
+   "id": "briefingjs/packages/builder/cli",
    "nome": "cli",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/cli.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/cli.ts",
@@ -7710,10 +7710,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/components",
+   "id": "briefingjs/packages/builder/components",
    "nome": "components",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/components.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/components.ts",
@@ -7726,10 +7726,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/css",
+   "id": "briefingjs/packages/builder/css",
    "nome": "css",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/css.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/css.ts",
@@ -7742,10 +7742,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/detect",
+   "id": "briefingjs/packages/builder/detect",
    "nome": "detect",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/detect.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/detect.ts",
@@ -7758,10 +7758,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/fig-bundle",
+   "id": "briefingjs/packages/builder/fig-bundle",
    "nome": "fig-bundle",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/fig-bundle.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/fig-bundle.ts",
@@ -7774,10 +7774,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/fig",
+   "id": "briefingjs/packages/builder/fig",
    "nome": "fig",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/fig.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/fig.ts",
@@ -7790,10 +7790,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/html",
+   "id": "briefingjs/packages/builder/html",
    "nome": "html",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/html.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/html.ts",
@@ -7806,10 +7806,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/index",
+   "id": "briefingjs/packages/builder/index",
    "nome": "index",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/index.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/index.ts",
@@ -7822,10 +7822,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/kiwi",
+   "id": "briefingjs/packages/builder/kiwi",
    "nome": "kiwi",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/kiwi.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/kiwi.ts",
@@ -7838,10 +7838,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/prova",
+   "id": "briefingjs/packages/builder/prova",
    "nome": "prova",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/prova.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/prova.ts",
@@ -7854,10 +7854,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/routes",
+   "id": "briefingjs/packages/builder/routes",
    "nome": "routes",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/routes.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/routes.ts",
@@ -7870,10 +7870,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/server",
+   "id": "briefingjs/packages/builder/server",
    "nome": "server",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/server.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/server.ts",
@@ -7886,10 +7886,10 @@
    ]
   },
   {
-   "id": "briefing/packages/builder/types",
+   "id": "briefingjs/packages/builder/types",
    "nome": "types",
    "tipo": "modulo",
-   "pai": "briefing/packages/builder",
+   "pai": "briefingjs/packages/builder",
    "filhos": [],
    "caminho": "packages/builder/src/types.ts",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/builder/src/types.ts",
@@ -7902,10 +7902,10 @@
    ]
   },
   {
-   "id": "briefing/packages/figma",
+   "id": "briefingjs/packages/figma",
    "nome": "figma",
    "tipo": "pacote",
-   "pai": "briefing/packages",
+   "pai": "briefingjs/packages",
    "filhos": [],
    "caminho": "packages/figma",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/figma",
@@ -7926,10 +7926,10 @@
    }
   },
   {
-   "id": "briefing/packages/navegador",
+   "id": "briefingjs/packages/navegador",
    "nome": "navegador",
    "tipo": "pacote",
-   "pai": "briefing/packages",
+   "pai": "briefingjs/packages",
    "filhos": [],
    "caminho": "packages/navegador",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/navegador",
@@ -7941,10 +7941,10 @@
    }
   },
   {
-   "id": "briefing/packages/vscode",
+   "id": "briefingjs/packages/vscode",
    "nome": "vscode",
    "tipo": "pacote",
-   "pai": "briefing/packages",
+   "pai": "briefingjs/packages",
    "filhos": [],
    "caminho": "packages/vscode",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/packages/vscode",
@@ -7956,21 +7956,21 @@
    }
   },
   {
-   "id": "briefing/labs",
+   "id": "briefingjs/labs",
    "nome": "labs",
    "tipo": "area",
-   "pai": "briefing",
+   "pai": "briefingjs",
    "filhos": [
-    "briefing/labss/html",
-    "briefing/labss/tanstack",
-    "briefing/labss/angular",
-    "briefing/labss/astro",
-    "briefing/labss/qwik",
-    "briefing/labss/remix",
-    "briefing/labss/solid",
-    "briefing/labss/svelte",
-    "briefing/labss/vinext",
-    "briefing/labss/vue-nuxt"
+    "briefingjs/labss/html",
+    "briefingjs/labss/tanstack",
+    "briefingjs/labss/angular",
+    "briefingjs/labss/astro",
+    "briefingjs/labss/qwik",
+    "briefingjs/labss/remix",
+    "briefingjs/labss/solid",
+    "briefingjs/labss/svelte",
+    "briefingjs/labss/vinext",
+    "briefingjs/labss/vue-nuxt"
    ],
    "caminho": "labs",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs",
@@ -7991,13 +7991,13 @@
    ]
   },
   {
-   "id": "briefing/labss/html",
+   "id": "briefingjs/labss/html",
    "nome": "html",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [
-    "briefing/labss/html/css",
-    "briefing/labss/html/js"
+    "briefingjs/labss/html/css",
+    "briefingjs/labss/html/js"
    ],
    "caminho": "labs/html",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html",
@@ -8017,16 +8017,16 @@
     }
    ],
    "descricao": {
-    "pt": "Stack de teste do briefing: html — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: html — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: html — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: html — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-html"
   },
   {
-   "id": "briefing/labss/html/css",
+   "id": "briefingjs/labss/html/css",
    "nome": "css",
    "tipo": "modulo",
-   "pai": "briefing/labss/html",
+   "pai": "briefingjs/labss/html",
    "filhos": [],
    "caminho": "labs/html/css",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html/css",
@@ -8043,10 +8043,10 @@
    ]
   },
   {
-   "id": "briefing/labss/html/js",
+   "id": "briefingjs/labss/html/js",
    "nome": "js",
    "tipo": "modulo",
-   "pai": "briefing/labss/html",
+   "pai": "briefingjs/labss/html",
    "filhos": [],
    "caminho": "labs/html/js",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/html/js",
@@ -8059,10 +8059,10 @@
    ]
   },
   {
-   "id": "briefing/labss/tanstack",
+   "id": "briefingjs/labss/tanstack",
    "nome": "tanstack",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/tanstack",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/tanstack",
@@ -8074,144 +8074,144 @@
     }
    ],
    "descricao": {
-    "pt": "Stack de teste do briefing: tanstack — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: tanstack — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: tanstack — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: tanstack — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-tanstack"
   },
   {
-   "id": "briefing/labss/angular",
+   "id": "briefingjs/labss/angular",
    "nome": "angular",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/angular",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/angular",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: angular — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: angular — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: angular — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: angular — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-angular"
   },
   {
-   "id": "briefing/labss/astro",
+   "id": "briefingjs/labss/astro",
    "nome": "astro",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/astro",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/astro",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: astro — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: astro — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: astro — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: astro — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-astro"
   },
   {
-   "id": "briefing/labss/qwik",
+   "id": "briefingjs/labss/qwik",
    "nome": "qwik",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/qwik",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/qwik",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: qwik — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: qwik — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: qwik — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: qwik — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-qwik"
   },
   {
-   "id": "briefing/labss/remix",
+   "id": "briefingjs/labss/remix",
    "nome": "remix",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/remix",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/remix",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: remix — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: remix — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: remix — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: remix — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-remix"
   },
   {
-   "id": "briefing/labss/solid",
+   "id": "briefingjs/labss/solid",
    "nome": "solid",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/solid",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/solid",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: solid — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: solid — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: solid — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: solid — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-solidstart"
   },
   {
-   "id": "briefing/labss/svelte",
+   "id": "briefingjs/labss/svelte",
    "nome": "svelte",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/svelte",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/svelte",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: svelte — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: svelte — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: svelte — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: svelte — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-sveltekit"
   },
   {
-   "id": "briefing/labss/vinext",
+   "id": "briefingjs/labss/vinext",
    "nome": "vinext",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/vinext",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/vinext",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: vinext — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: vinext — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: vinext — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: vinext — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-vinext"
   },
   {
-   "id": "briefing/labss/vue-nuxt",
+   "id": "briefingjs/labss/vue-nuxt",
    "nome": "vue-nuxt",
    "tipo": "labs",
-   "pai": "briefing/labs",
+   "pai": "briefingjs/labs",
    "filhos": [],
    "caminho": "labs/vue-nuxt",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/labs/vue-nuxt",
    "arquivos": 0,
    "linguagens": [],
    "descricao": {
-    "pt": "Stack de teste do briefing: vue-nuxt — mesmo site de referência das outras stacks.",
-    "en": "Stack de teste do briefing: vue-nuxt — mesmo site de referência das outras stacks."
+    "pt": "Stack de teste do briefingjs: vue-nuxt — mesmo site de referência das outras stacks.",
+    "en": "Stack de teste do briefingjs: vue-nuxt — mesmo site de referência das outras stacks."
    },
    "pacote": "@briefingjs/lab-nuxt"
   },
   {
-   "id": "briefing/tools",
+   "id": "briefingjs/tools",
    "nome": "tools",
    "tipo": "area",
-   "pai": "briefing",
+   "pai": "briefingjs",
    "filhos": [],
    "caminho": "tools",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/tools",
@@ -8228,10 +8228,10 @@
    ]
   },
   {
-   "id": "briefing/server",
+   "id": "briefingjs/server",
    "nome": "server",
    "tipo": "area",
-   "pai": "briefing",
+   "pai": "briefingjs",
    "filhos": [],
    "caminho": "server",
    "link": "https://github.com/brunosrz/briefingjs/tree/main/server",

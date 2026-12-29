@@ -46,7 +46,11 @@ import {
 import { findBrowser } from "../capture/browser.js";
 import { applyTreeImages, type RouteCapture } from "../capture/capture.js";
 import type { compareAll } from "../compare/compare.js";
-import { applyComponents, detectComponents } from "../core/components.js";
+import {
+  annotateConstantColors,
+  applyComponents,
+  detectComponents,
+} from "../core/components.js";
 import {
   type Breakpoint,
   BriefingError,
@@ -62,8 +66,14 @@ import {
 } from "../core/contracts.js";
 import { CSS_PROPERTIES } from "../core/css.js";
 import { bundleToGraph, referenceFromBundle } from "../core/graph.js";
+import { asJsonStreamValue } from "../core/json-stream.js";
 import { annotateLibrary, recognizeLibrary } from "../core/library.js";
-import type { CaptureBundle, Screen, ThemeTokens } from "../core/model.js";
+import type {
+  CaptureBundle,
+  CaptureNode,
+  Screen,
+  ThemeTokens,
+} from "../core/model.js";
 import { decodePng } from "../core/png.js";
 import {
   detectProject,
@@ -1333,7 +1343,7 @@ function scriptInicial(setup: VariantSetup): string {
     if (setup.animation !== "live") {
       const aplicar = () => {
         const estilo = document.createElement("style");
-        estilo.setAttribute("data-briefingjs", "animation");
+        estilo.setAttribute("data-briefingjsjs", "animation");
         estilo.textContent =
           "*,*::before,*::after{animation-play-state:paused !important;transition:none !important;scroll-behavior:auto !important}";
         (document.head ?? document.documentElement)?.appendChild(estilo);
@@ -1768,7 +1778,7 @@ function scriptExtrator(): string {
   return `(() => {
     const props = ${JSON.stringify(props)};
     const ignorar = new Set(["script","style","link","meta","noscript","head","title"]);
-    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","role","name","min","max","step","checked"];
+    const uteis = ["src","alt","href","placeholder","type","value","rows","viewBox","d","cx","cy","r","rx","ry","x","y","x1","y1","x2","y2","points","width","height","fill-rule","aria-label","aria-current","aria-selected","aria-expanded","aria-pressed","aria-controls","role","name","min","max","step","checked"];
     const defaults = new Set(["", "none", "normal", "auto", "static", "visible", "0px", "1"]);
     // Valor com cara de default mas semântico: overflow-x:auto do
     // trilho/tabela era descartado como "auto" e o Figma vazava o
@@ -1855,10 +1865,10 @@ function scriptExtrator(): string {
       return metas;
     }
     function reconhecer(el, tag) {
-      // Papel declared pelo site (data-briefing-reconhecido="grafico"
+      // Papel declared pelo site (data-briefingjs-reconhecido="grafico"
       // num SVG manual, por exemplo): a árvore interna é desenho de
       // biblioteca/implementação, o conteúdo é papel+texto+caixa.
-      const declared = el.getAttribute?.("data-briefing-reconhecido");
+      const declared = el.getAttribute?.("data-briefingjs-reconhecido");
       if (declared) return declared;
       if (el.classList?.contains("monaco-editor")) return "monaco";
       if (el.classList?.contains("xterm")) return "xterm";
@@ -1880,16 +1890,16 @@ function scriptExtrator(): string {
       return null;
     }
     function textoReconhecido(el, kind) {
-      // Texto declared pelo site (data-briefing-texto) manda: a
+      // Texto declared pelo site (data-briefingjs-texto) manda: a
       // view-lines do Monaco só tem as linhas renderizadas, com
       // wrap — conteúdo é o modelo, não a janela virtualizada.
-      // Atributo do site: data-briefing-text, com o nome legado
-      // data-briefing-texto ainda reconhecido na entrada.
+      // Atributo do site: data-briefingjs-text, com o nome legado
+      // data-briefingjs-texto ainda reconhecido na entrada.
       const declared =
-        el.getAttribute?.("data-briefing-text") ||
-        el.getAttribute?.("data-briefing-texto") ||
-        el.closest?.("[data-briefing-text]")?.getAttribute("data-briefing-text") ||
-        el.closest?.("[data-briefing-texto]")?.getAttribute("data-briefing-texto");
+        el.getAttribute?.("data-briefingjs-text") ||
+        el.getAttribute?.("data-briefingjs-texto") ||
+        el.closest?.("[data-briefingjs-text]")?.getAttribute("data-briefingjs-text") ||
+        el.closest?.("[data-briefingjs-texto]")?.getAttribute("data-briefingjs-texto");
       if (declared) return declared.slice(0, 20000);
       if (kind === "monaco") {
         try {
@@ -1953,7 +1963,7 @@ function scriptExtrator(): string {
       // aproximado. Outra função de filter segue limitação.
       const checarBlur = (value, label) => {
         if (!value || value === "none" || value === "normal") return;
-        if (/^blur([d.]+(px|rem|em)?)$/.test(value.trim())) {
+        if (/^blur(s*[d.]+(px|rem|em)?s*)$/.test(value.trim())) {
           register(path, tag, "filter", "capturado",
             label + " (" + value.slice(0, 80) + ") vira effect de blur no .fig");
           marcas.push("filter:capturado");
@@ -1964,7 +1974,7 @@ function scriptExtrator(): string {
       checar(cs.mixBlendMode, "blend", "mix-blend-mode");
       checar(cs.backgroundBlendMode, "blend", "background-blend-mode");
       if (marcas.length) {
-        no.attributes = { ...(no.attributes ?? {}), "data-briefing-limitacao": marcas.join(",") };
+        no.attributes = { ...(no.attributes ?? {}), "data-briefingjs-limitacao": marcas.join(",") };
       }
     }
     function pseudo(el, qual, retPai, path) {
@@ -2042,11 +2052,23 @@ function scriptExtrator(): string {
       const isGrid = display === "grid" || display === "inline-grid";
       const rowDirection = parentStyle.flexDirection !== "column" &&
         parentStyle.flexDirection !== "column-reverse";
-      const align = parentStyle.alignItems;
+      // Chromium serializa align-items:flex-end como "flow-end"
+      // no computed style: aceitar so flex-end/end punha o ponto
+      // do monograma no topo do pai. align-self vence o pai.
+      const isEndAlign = (value) =>
+        ["flex-end", "end", "flow-end", "self-end"].includes(
+          String(value || "").trim(),
+        );
+      const alignSelf = style.alignSelf;
+      const align =
+        alignSelf && alignSelf !== "auto" ? alignSelf : parentStyle.alignItems;
       const justify = parentStyle.justifyContent;
       const placeItems = parentStyle.placeItems || "";
-      const centeredCross = align === "center" || placeItems.includes("center");
-      const endCross = align === "flex-end" || align === "end";
+      const centeredCross =
+        align === "center" ||
+        align === "self-center" ||
+        placeItems.includes("center");
+      const endCross = isEndAlign(align);
       // Texto direto do pai (botão "Rodar" sem elemento filho):
       // o Range dá o retângulo real do glifo.
       let textRect = null;
@@ -2104,7 +2126,7 @@ function scriptExtrator(): string {
           if (justify === "center" && rightEdge !== null) {
             const total = rightEdge - content.x + gapX + width + margin.left + margin.right;
             x = content.x + Math.max(0, (content.width - total) / 2) + margin.left;
-          } else if ((justify === "flex-end" || justify === "end") && rightEdge !== null) {
+          } else if (isEndAlign(justify) && rightEdge !== null) {
             x = content.x + content.width - (rightEdge - content.x) - gapX - width - margin.right;
           }
         } else {
@@ -2250,7 +2272,7 @@ function scriptExtrator(): string {
                 : r.y + window.scrollY) + deslocY,
             width: r.width, height: r.height,
           };
-      const isClone = Boolean(el.hasAttribute?.("data-briefing-clone"));
+      const isClone = Boolean(el.hasAttribute?.("data-briefingjs-clone"));
       const hardHidden = ctx.hidden || displayNone || isClone ||
         (tag === "dialog" && !el.open);
       const offDocument = !hardHidden &&
@@ -2345,6 +2367,27 @@ function scriptExtrator(): string {
         // aproximado — nunca finge nó fiel do editor/terminal/PDF.
         reconhecidos[reconhecido] = (reconhecidos[reconhecido] || 0) + 1;
         textoColapsado = textoReconhecido(el, reconhecido);
+        // PDF renderizado em canvas (pdfjs dos labs): colapsar
+        // sem o bitmap deixava o miolo vazio — texto extraido e
+        // so a barra de ferramentas. O canvas visivel da pagina
+        // viaja como bitmap do no, igual ao canvas nu.
+        if (reconhecido === "pdf" && !hardHidden) {
+          const canvasPdf = el.querySelector?.("canvas");
+          const rectPdf = canvasPdf?.getBoundingClientRect?.();
+          if (canvasPdf && rectPdf && rectPdf.width > 0 && rectPdf.height > 0) {
+            try {
+              const data = canvasPdf.toDataURL("image/png");
+              imagemCanvas = {
+                src: "canvas:" + path, kind: "png",
+                width: canvasPdf.width, height: canvasPdf.height,
+                data: data.split(",")[1] ?? "",
+              };
+            } catch {
+              register(path, tag, "canvas", "limitacao",
+                "canvas do PDF contaminado (cross-origin): so o texto foi capturado");
+            }
+          }
+        }
         register(path, tag, reconhecido, "aproximado",
           reconhecido + " reconhecido e colapsado: text extraído (" +
           textoColapsado.length + " chars, teto 20000), árvore interna não vira nós; " +
@@ -2439,7 +2482,7 @@ function scriptExtrator(): string {
       for (const a of el.attributes) {
         if (a.name.startsWith("data-") || uteis.includes(a.name)) attributes[a.name] = a.value;
       }
-      if (reconhecido) attributes["data-briefing-reconhecido"] = reconhecido;
+      if (reconhecido) attributes["data-briefingjs-reconhecido"] = reconhecido;
       // Lib state for src/libs handlers: Monaco language/theme/
       // selection from the live editor, xterm cursor from the
       // cursor layer; absence stays absent (handler defaults).
@@ -2450,9 +2493,9 @@ function scriptExtrator(): string {
             const dom = editor.getDomNode?.();
             if (dom && (dom === el || el.contains(dom) || dom.contains(el))) {
               const idioma = editor.getModel?.()?.getLanguageId?.();
-              if (idioma) attributes["data-briefing-lib-language"] = idioma;
+              if (idioma) attributes["data-briefingjs-lib-language"] = idioma;
               const selecao = editor.getSelection?.();
-              if (selecao) attributes["data-briefing-lib-selection"] =
+              if (selecao) attributes["data-briefingjs-lib-selection"] =
                 [selecao.startLineNumber, selecao.startColumn,
                  selecao.endLineNumber, selecao.endColumn].join(",");
             }
@@ -2460,11 +2503,11 @@ function scriptExtrator(): string {
         } catch {}
         for (const tema of ["vs-dark", "vs", "hc-black", "hc-light"])
           if (el.classList?.contains(tema))
-            attributes["data-briefing-lib-theme"] = tema;
+            attributes["data-briefingjs-lib-theme"] = tema;
       }
       if (reconhecido === "xterm") {
         const linhas = el.querySelectorAll(".xterm-rows > div").length;
-        if (linhas) attributes["data-briefing-lib-cursor-row"] = String(linhas - 1);
+        if (linhas) attributes["data-briefingjs-lib-cursor-row"] = String(linhas - 1);
       }
       // Lib state for chart/graph/pdf handlers: real series,
       // counts, focus, zoom and page, not sorted label tokens.
@@ -2486,25 +2529,25 @@ function scriptExtrator(): string {
             return { label: rotulo.text, value: melhor ? melhor.value : 0 };
           }).filter((d) => d.value > 0);
           if (serie.length)
-            attributes["data-briefing-lib-series"] = JSON.stringify(serie).slice(0, 4000);
+            attributes["data-briefingjs-lib-series"] = JSON.stringify(serie).slice(0, 4000);
         } catch {}
       }
       if (reconhecido === "grafo") {
         try {
           const nos = el.querySelectorAll("g.no, circle").length;
           const arestas = el.querySelectorAll("#grafo-arestas > *, g.arestas > *, line").length;
-          if (nos) attributes["data-briefing-lib-node-count"] = String(nos);
-          if (arestas) attributes["data-briefing-lib-edge-count"] = String(arestas);
+          if (nos) attributes["data-briefingjs-lib-node-count"] = String(nos);
+          if (arestas) attributes["data-briefingjs-lib-edge-count"] = String(arestas);
           const rotulos = [...el.querySelectorAll("text")]
             .map((n) => (n.textContent || "").trim()).filter(Boolean);
           if (rotulos.length)
-            attributes["data-briefing-lib-labels"] =
+            attributes["data-briefingjs-lib-labels"] =
               JSON.stringify(rotulos.slice(0, 200)).slice(0, 8000);
           const foco = el.querySelector(".selecionado text, .atual")?.textContent?.trim();
-          if (foco) attributes["data-briefing-lib-focused"] = foco.slice(0, 200);
+          if (foco) attributes["data-briefingjs-lib-focused"] = foco.slice(0, 200);
           const mundo = el.querySelector("#grafo-mundo, g");
           const escala = /scale\\(([\\d.]+)\\)/.exec(mundo?.getAttribute("transform") || "");
-          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+          if (escala) attributes["data-briefingjs-lib-zoom"] = escala[1];
         } catch {}
       }
       if (reconhecido === "pdf") {
@@ -2512,23 +2555,47 @@ function scriptExtrator(): string {
           const indicador = /^(\\d+)\\s*\\/\\s*(\\d+)$/.exec(
             (el.parentElement?.textContent || "").match(/\\d+\\s*\\/\\s*\\d+/)?.[0] || "");
           if (indicador) {
-            attributes["data-briefing-lib-page"] = indicador[1];
-            attributes["data-briefing-lib-total-pages"] = indicador[2];
+            attributes["data-briefingjs-lib-page"] = indicador[1];
+            attributes["data-briefingjs-lib-total-pages"] = indicador[2];
           }
           const canvasPdf = el.querySelector("canvas");
           const transform = canvasPdf?.style?.transform || "";
           const escala = /scale\\(([\\d.]+)\\)/.exec(transform);
-          if (escala) attributes["data-briefing-lib-zoom"] = escala[1];
+          if (escala) attributes["data-briefingjs-lib-zoom"] = escala[1];
+          // Geometria interna relativa ao corpo: o colapso apaga
+          // canvas/controles, sem o rect medido a pagina nascia
+          // encostada a esquerda e a toolbar em 0,0 coberta
+          // (Bruno, 2026-12-29). Handler posiciona pelo medido.
+          const corpo = el.getBoundingClientRect();
+          const relativo = (alvo) => {
+            if (!alvo) return null;
+            const r = alvo.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return null;
+            return [r.x - corpo.x, r.y - corpo.y, r.width, r.height]
+              .map((v) => Math.round(v * 100) / 100).join(",");
+          };
+          const paginaRect = relativo(canvasPdf);
+          if (paginaRect)
+            attributes["data-briefingjs-lib-page-rect"] = paginaRect;
+          const controles = el.querySelector(".pdf-controles");
+          const controlesRect = relativo(controles);
+          if (controlesRect) {
+            attributes["data-briefingjs-lib-controls-rect"] = controlesRect;
+            const opacidade = parseFloat(
+              getComputedStyle(controles).opacity || "0");
+            attributes["data-briefingjs-lib-controls-visible"] =
+              String(opacidade > 0.05);
+          }
         } catch {}
       }
       // Markdown/carousel/canvas keep their DOM (no collapse);
       // role + state ride in attributes for src/libs handlers.
       if (!reconhecido && (el.classList?.contains("markdown-saida") ||
           el.classList?.contains("markdown-body")))
-        attributes["data-briefing-reconhecido"] = "markdown";
+        attributes["data-briefingjs-reconhecido"] = "markdown";
       if (!reconhecido && (el.classList?.contains("carrossel-trilho") ||
           el.classList?.contains("embla__container") || el.id === "carrossel-trilho")) {
-        attributes["data-briefing-reconhecido"] = "carrossel";
+        attributes["data-briefingjs-reconhecido"] = "carrossel";
         try {
           const itens = [...el.querySelectorAll(".carrossel-item, .embla__slide")];
           const caixa = el.getBoundingClientRect();
@@ -2537,16 +2604,16 @@ function scriptExtrator(): string {
             return r.right > caixa.left + 1 && r.left < caixa.right - 1;
           });
           if (ativo >= 0)
-            attributes["data-briefing-lib-active-index"] = String(ativo);
+            attributes["data-briefingjs-lib-active-index"] = String(ativo);
         } catch {}
       }
       if (tag === "canvas" && !reconhecido) {
-        attributes["data-briefing-reconhecido"] = "canvas";
+        attributes["data-briefingjs-reconhecido"] = "canvas";
         try {
           const painel = el.closest?.("[data-painel]");
           const pontos = painel?.querySelector("#jogo-pontos")?.textContent?.trim();
           if (pontos && /^\\d+$/.test(pontos))
-            attributes["data-briefing-lib-score"] = pontos;
+            attributes["data-briefingjs-lib-score"] = pontos;
         } catch {}
       }
       // Recortado pelo overflow do ancestral (item do carrossel
@@ -2565,8 +2632,8 @@ function scriptExtrator(): string {
           rect.x + rect.width > ctx.clip.x2 + eps ||
           rect.y < ctx.clip.y1 - eps ||
           rect.y + rect.height > ctx.clip.y2 + eps;
-        if (fora) attributes["data-briefing-clipped"] = "true";
-        else if (cruza) attributes["data-briefing-clipped"] = "partial";
+        if (fora) attributes["data-briefingjs-clipped"] = "true";
+        else if (cruza) attributes["data-briefingjs-clipped"] = "partial";
       }
       if (Object.keys(attributes).length) no.attributes = attributes;
       if (imagemCanvas) no.image = imagemCanvas;
@@ -2737,6 +2804,112 @@ type CapturaComLimitacoes = RouteCapture & {
   fontes?: string[];
 };
 
+// Tela de prova de constância só precisa de identidade
+// estrutural + cores: guardar a árvore inteira de cada estado
+// (texto, imagem, geometria, todos os estilos) estourava o heap
+// no lab html (47 telas, painéis todos no DOM). Enxuta na
+// captura, antes de reter.
+const PROOF_COLOR_PROPERTIES = [
+  "color",
+  "background-color",
+  "border-color",
+  "fill",
+  "stroke",
+];
+
+function slimProofTree(node: CaptureNode): CaptureNode {
+  const styles: CaptureNode["styles"] = {};
+  for (const property of PROOF_COLOR_PROPERTIES) {
+    const value = node.styles[property];
+    if (value) styles[property] = value;
+  }
+  return {
+    tag: node.tag,
+    ...(node.id ? { id: node.id } : {}),
+    classes: node.classes,
+    styles,
+    children: node.children.map(slimProofTree),
+  };
+}
+
+/**
+ * Teto por operação/tela da captura: evaluate/goto/screenshot do
+ * Playwright e do CDP não têm timeout próprio — uma fonte/rede/
+ * animação pendurada travava a tela por 15min sem erro nomeado.
+ * Estourou, rejeita CAPTURE_FAILED nomeando tela, operação e teto;
+ * quem chama fecha a página, o que aborta a operação pendurada.
+ */
+export async function withCaptureTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  screenLabel: string,
+  operationName: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new BriefingError(
+                "CAPTURE_FAILED",
+                `CAPTURE_FAILED: tela ${screenLabel} travou em ${operationName} ` +
+                  `por mais de ${timeoutMs}ms (teto por tela/operação; ` +
+                  "fonte, rede ou animação pendurada não trava a captura)",
+                {
+                  hint: "investigue o recurso pendurado da tela; teto em CAPTURE_SCREEN_TIMEOUT_MS",
+                },
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Teto total por tela capturada (todas as operações somadas). */
+export const CAPTURE_SCREEN_TIMEOUT_MS = 120_000;
+/** Teto por operação isolada dentro da tela. */
+export const CAPTURE_OPERATION_TIMEOUT_MS = 45_000;
+
+function pageWithDeadline(page: CapturePage, screenLabel: string): CapturePage {
+  const deadline = Date.now() + CAPTURE_SCREEN_TIMEOUT_MS;
+  const run = <T>(name: string, operation: Promise<T>): Promise<T> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0)
+      return withCaptureTimeout(
+        new Promise<never>(() => {}),
+        0,
+        screenLabel,
+        name,
+      );
+    return withCaptureTimeout(
+      operation,
+      Math.min(CAPTURE_OPERATION_TIMEOUT_MS, remaining),
+      screenLabel,
+      name,
+    ).catch(async (error: unknown) => {
+      // Fecha a página pra abortar a operação pendurada no driver.
+      await page.close().catch(() => undefined);
+      throw error;
+    });
+  };
+  return {
+    goto: (url) => run("goto", page.goto(url)),
+    evaluate: <T>(script: string) => run("evaluate", page.evaluate<T>(script)),
+    setViewport: (width, height) =>
+      run("setViewport", page.setViewport(width, height)),
+    screenshot: (options) => run("screenshot", page.screenshot(options)),
+    events: () => page.events(),
+    close: () => page.close(),
+  };
+}
+
 interface CapturePage {
   goto(url: string): Promise<void>;
   evaluate<T>(script: string): Promise<T>;
@@ -2819,7 +2992,7 @@ const CHART_RASTER_SCRIPT = `(async () => {
   // gráfico. Raiz aninhada em outra raiz sai; papel vem do
   // ancestral declarado mais próximo.
   const matched = [...document.querySelectorAll(
-    "[data-briefing-reconhecido='grafico'], [data-briefing-reconhecido='grafo'], .recharts-wrapper",
+    "[data-briefingjs-reconhecido='grafico'], [data-briefingjs-reconhecido='grafo'], .recharts-wrapper",
   )];
   const roots = matched.filter(
     (root) => !matched.some((other) => other !== root && other.contains(root)),
@@ -2827,8 +3000,8 @@ const CHART_RASTER_SCRIPT = `(async () => {
   const out = [];
   for (const root of roots) {
     const role =
-      root.closest("[data-briefing-reconhecido]")?.getAttribute(
-        "data-briefing-reconhecido",
+      root.closest("[data-briefingjs-reconhecido]")?.getAttribute(
+        "data-briefingjs-reconhecido",
       ) || "grafico";
     const svg = root.tagName.toLowerCase() === "svg" ? root : root.querySelector("svg");
     const rect = (svg || root).getBoundingClientRect();
@@ -2900,7 +3073,7 @@ async function applyChartImages(
   if (!charts.length) return;
   let index = 0;
   const walk = (node: RouteCapture["root"]): void => {
-    const role = node.attributes?.["data-briefing-reconhecido"];
+    const role = node.attributes?.["data-briefingjs-reconhecido"];
     if (role === "grafico" || role === "grafo") {
       const chart = charts[index++];
       if (chart?.dataUrl?.startsWith("data:image/png;base64,"))
@@ -3482,6 +3655,10 @@ export async function captureProduction(
   }
 
   const screens: CapturedScreen[] = [];
+  // Telas de prova de constância: mesmo estado com o tema virado
+  // na mesma página, só pra anotar cor constante — fora do
+  // bundle, sem frame nem página nova.
+  const proofScreens: Screen[] = [];
   const screenshotsCapturados: {
     route: string;
     variant: string;
@@ -3534,7 +3711,10 @@ export async function captureProduction(
         animationSampleMs: captureEfetiva.animationSampleMs,
       };
       const url = variantUrl(baseUrl, screen, localeIsDefault);
-      const pagina = await driver.novaPagina(setup);
+      const pagina = pageWithDeadline(
+        await driver.novaPagina(setup),
+        `${screen.route} (${screen.variantName})`,
+      );
       try {
         await pagina.setViewport(
           screen.breakpoint.width,
@@ -3739,7 +3919,10 @@ export async function captureProduction(
           // nos estados do playground, não não-determinismo do
           // site (provado 2026-12-27: hashes estáveis entre
           // rodadas, diferentes só original × repetida).
-          const paginaRepetida = await driver.novaPagina(setup);
+          const paginaRepetida = pageWithDeadline(
+            await driver.novaPagina(setup),
+            `${screen.route} (${screen.variantName} repetida)`,
+          );
           try {
             await paginaRepetida.setViewport(
               screen.breakpoint.width,
@@ -3834,6 +4017,81 @@ export async function captureProduction(
           }
         }
 
+        // Estado capturado num tema só, sem contraparte no plano:
+        // vira o tema na mesma página (atributo/classe no root, o
+        // mecanismo do toggle do site) e relê a árvore como tela
+        // de prova de constância. Controle com cor própria dentro
+        // de pai de outra cor (zoom do grafo, output do jogo) não
+        // tem cadeia de herança nem testemunha na base — só a cor
+        // relida no outro tema distingue literal de token. Tema
+        // só por storage/query/colorScheme não vira pós-load: sem
+        // atributo/classe não há prova, e virada sem efeito na
+        // raiz descarta a prova em vez de marcar tudo constante.
+        // Depois de screenshot e determinismo: a página fecha em
+        // seguida, nada da captura real é contaminado.
+        const outroTema =
+          screen.state && screen.theme
+            ? captureEfetiva.themes.find(
+                (tema) =>
+                  tema.name !== screen.theme?.name &&
+                  (tema.attributes || tema.classes),
+              )
+            : undefined;
+        const temContraparte =
+          outroTema !== undefined &&
+          plano.some(
+            (candidata) =>
+              candidata.route === screen.route &&
+              candidata.breakpoint.name === screen.breakpoint.name &&
+              candidata.locale?.name === screen.locale?.name &&
+              candidata.state?.name === screen.state?.name &&
+              candidata.theme?.name === outroTema.name,
+          );
+        if (outroTema && !temContraparte) {
+          try {
+            const antes = await pagina.evaluate<typeof declaracao>(
+              scriptAssert(setup),
+            );
+            const depois = await pagina.evaluate<typeof declaracao>(
+              scriptAssert({ ...setup, theme: outroTema }),
+            );
+            const virou =
+              depois.background !== antes.background ||
+              depois.color !== antes.color ||
+              depois.themeName !== antes.themeName ||
+              depois.classeDark !== antes.classeDark;
+            if (!virou) {
+              warnings.push(
+                `prova de constância sem efeito em ${screen.route} (${screen.variantName}): ` +
+                  `virar pra "${outroTema.name}" não mudou a raiz — constância do estado segue por testemunha/base, limitação nomeada`,
+              );
+            } else {
+              const prova = await pagina.evaluate<CapturaComLimitacoes>(
+                scriptExtrator(),
+              );
+              if (prova?.root)
+                proofScreens.push({
+                  route: screen.route,
+                  title: prova.title,
+                  size: {
+                    name: screen.variantName,
+                    width: screen.breakpoint.width,
+                    height: screen.breakpoint.height,
+                  },
+                  root: slimProofTree(prova.root),
+                  themeName: outroTema.name,
+                  ...(screen.locale ? { language: screen.locale.name } : {}),
+                  ...(screen.state ? { state: screen.state.name } : {}),
+                });
+            }
+          } catch (erroProva) {
+            warnings.push(
+              `prova de constância falhou em ${screen.route} (${screen.variantName}): ` +
+                `${describeError(erroProva)} — constância do estado segue por testemunha/base, limitação nomeada`,
+            );
+          }
+        }
+
         screens.push({
           route: screen.route,
           title: captureMode.title,
@@ -3888,47 +4146,11 @@ export async function captureProduction(
   });
   // Cor constante entre temas em TODA tela (não só modelo de
   // componente): painel escuro constante com texto claro nos dois
-  // modes não pode ligar em token de texto e inverter no claro —
-  // instância expandida por fidelidade expôs isso no comparador.
-  {
-    const pairKey = (t: CapturedScreen): string =>
-      `${t.route}|${t.size.name.split("·")[0]}|${t.language ?? ""}|${t.state ?? ""}`;
-    const byKey = new Map<string, CapturedScreen[]>();
-    for (const screen of screens) {
-      const lista = byKey.get(pairKey(screen)) ?? [];
-      lista.push(screen);
-      byKey.set(pairKey(screen), lista);
-    }
-    const annotate = (a: Screen["root"], b: Screen["root"]): void => {
-      for (const prop of [
-        "color",
-        "background-color",
-        "border-color",
-        "fill",
-        "stroke",
-      ]) {
-        const va = a.styles[prop];
-        const vb = b.styles[prop];
-        if (va && va === vb && !va.includes("var(")) {
-          a.constantColors = [...new Set([...(a.constantColors ?? []), prop])];
-          b.constantColors = [...new Set([...(b.constantColors ?? []), prop])];
-        }
-      }
-      a.children.forEach((filho, i) => {
-        const par = b.children[i];
-        if (par) annotate(filho, par);
-      });
-    };
-    for (const group of byKey.values()) {
-      const light = group.find(
-        (t) => t.themeName === "light" || t.themeName === "claro",
-      );
-      const dark = group.find(
-        (t) => t.themeName === "dark" || t.themeName === "escuro",
-      );
-      if (light && dark) annotate(light.root, dark.root);
-    }
-  }
+  // modes não pode ligar em token de texto e inverter no claro.
+  // Estado capturado num tema só pareia com a base do outro tema;
+  // com tela de prova (tema virado na mesma página), a prova
+  // direta manda e veta a transferência por testemunha.
+  annotateConstantColors(screens, proofScreens);
   const library = recognizeLibrary(site.root);
   annotateLibrary(screens, library);
   const components = detectComponents(screens);
@@ -3958,7 +4180,7 @@ export async function captureProduction(
   );
   if (resumoLimitacoes)
     warnings.push(
-      `mapa de limitação por nó: ${resumoLimitacoes} (detalhe por screen em limitations[] e data-briefing-limitacao no nó)`,
+      `mapa de limitação por nó: ${resumoLimitacoes} (detalhe por screen em limitations[] e data-briefingjs-limitacao no nó)`,
     );
   if (limitationsTruncated > 0)
     warnings.push(
@@ -4458,49 +4680,51 @@ export async function buildFigmaArtifacts(
     // procedência não deixa artefato no destino. Vanilla: o
     // artefato é a própria pasta e a saída Figma mora dentro
     // dela — declarar outputDir faria o emit recusar.
-    emitido = await emitAll(bundle, graph, reference, outDir, {
-      engine: {
-        builder: site.builder,
-        ...(saidaDentroDoArtefato
-          ? {}
-          : { outputDir: engineOutputDir(servidor.artifact) }),
-        ...(servidor.buildCommand ? { command: servidor.buildCommand } : {}),
-      },
-      fonte: servidor.url,
-      cssSources,
-      assetDeclarations: site.assets ?? [],
-      siteRoot: site.root,
-      baseUrl: servidor.url,
-      paletteJpg: site.paletteJpg ?? false,
-      failOnSecret: true,
-      screenshots: [...screenshots, ...externos],
-      screenshotArtifacts,
-      extraArtifacts: [
-        {
-          path: "bundle-graph.json",
-          content: `${JSON.stringify(graph, null, 2)}\n`,
+    emitido = await emitAll(
+      asJsonStreamValue(bundle),
+      asJsonStreamValue(graph),
+      asJsonStreamValue(reference),
+      outDir,
+      {
+        engine: {
+          builder: site.builder,
+          ...(saidaDentroDoArtefato
+            ? {}
+            : { outputDir: engineOutputDir(servidor.artifact) }),
+          ...(servidor.buildCommand ? { command: servidor.buildCommand } : {}),
         },
-        {
-          path: "bundle.json",
-          content: `${JSON.stringify(bundle, null, 2)}\n`,
+        fonte: servidor.url,
+        cssSources,
+        assetDeclarations: site.assets ?? [],
+        siteRoot: site.root,
+        baseUrl: servidor.url,
+        paletteJpg: site.paletteJpg ?? false,
+        failOnSecret: true,
+        screenshots: [...screenshots, ...externos],
+        screenshotArtifacts,
+        // bundle.json em streaming pelo emitAll (json, sem string
+        // gigante retida); bundle-graph.json o próprio emitAll
+        // escreve — duplicar aqui segurava outra cópia de 100+ MB.
+        extraArtifacts: [
+          { path: "bundle.json", json: asJsonStreamValue(bundle) },
+        ],
+        limitations,
+        manifestExtra: {
+          site: site.name,
+          builder: site.builder,
+          generatedAt: new Date().toISOString(),
+          canonicalUrl: canonicalizeUrl(servidor.url),
+          captureHash: captureMode.captureHash,
+          reference: captureMode.reference,
+          buildCommand: servidor.buildCommand ?? null,
+          artifact: servidor.artifact,
+          url: servidor.url,
+          routes: graph.manifest.routes,
+          counts: graph.manifest.counts,
+          capture: toJsonValue(captureMode),
         },
-      ],
-      limitations,
-      manifestExtra: {
-        site: site.name,
-        builder: site.builder,
-        generatedAt: new Date().toISOString(),
-        canonicalUrl: canonicalizeUrl(servidor.url),
-        captureHash: captureMode.captureHash,
-        reference: captureMode.reference,
-        buildCommand: servidor.buildCommand ?? null,
-        artifact: servidor.artifact,
-        url: servidor.url,
-        routes: graph.manifest.routes,
-        counts: graph.manifest.counts,
-        capture: toJsonValue(captureMode),
       },
-    });
+    );
   } catch (erro) {
     throw new BriefingError(
       "EMIT_FAILED",
@@ -4648,9 +4872,9 @@ function siteDoPlugin(
     builder: detectBuilder(root),
     routes: options.routes ?? [],
     breakpoints: options.breakpoints ?? [
-      { name: "mobile", width: 420, height: 840 },
-      { name: "tablet", width: 768, height: 1024 },
-      { name: "wide", width: 1366, height: 768 },
+      { name: "mobile", width: 390, height: 844 },
+      { name: "tablet", width: 834, height: 1112 },
+      { name: "wide", width: 1440, height: 900 },
     ],
     themes: capture.themes.map((t) => t.name),
     locales: capture.locales.map((l) => l.name),
@@ -4827,7 +5051,7 @@ export function briefingjsDevReload(options: {
         root,
         builder: detectBuilder(root),
         routes: [],
-        breakpoints: [{ name: "wide", width: 1366, height: 768 }],
+        breakpoints: [{ name: "wide", width: 1440, height: 900 }],
         themes: capture.themes.map((themeName) => themeName.name),
         locales: capture.locales.map((language) => language.name),
         outputDir: resolve(root, options.output ?? join("export", "site")),

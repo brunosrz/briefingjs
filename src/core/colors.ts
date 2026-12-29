@@ -134,6 +134,18 @@ export function parseColor(
         ? parseAlpha(args[3])
         : 1;
 
+  // CSS Color 4: color(srgb r g b / a), canais 0-1 ou porcentagem.
+  // Outro espaco (display-p3, rec2020) nao e sRGB: null, sem chutar
+  // conversao que o navegador nao declarou.
+  if (fn === "color") {
+    if (args[0] !== "srgb" || args.length < 4) return null;
+    const channel = (token: string): number =>
+      token.endsWith("%")
+        ? clamp255((Number(token.slice(0, -1)) / 100) * 255)
+        : clamp255(Number(token) * 255);
+    const [r, g, b] = args.slice(1, 4).map(channel);
+    return { r: r ?? 0, g: g ?? 0, b: b ?? 0, a: alpha };
+  }
   if (fn === "rgb" || fn === "rgba") {
     if (args.length < 3) return null;
     const [r, g, b] = args.slice(0, 3).map(parseChannel);

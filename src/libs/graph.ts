@@ -17,7 +17,7 @@ import {
 import type { LibHandler } from "./monaco.js";
 
 function labelsOf(node: CaptureNode): string[] {
-  const raw = attr(node, "data-briefing-lib-labels");
+  const raw = attr(node, "data-briefingjs-lib-labels");
   if (raw) {
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -36,18 +36,19 @@ export const graphHandler: LibHandler<GraphState> = {
   kind: "graph",
   priority: 40,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "grafo" ||
+    attr(node, "data-briefingjs-reconhecido") === "grafo" ||
     node.id === "grafo-svg",
   extract: (node) => {
     const labels = labelsOf(node);
     return {
       kind: "graph",
       title: titleOf(node),
-      nodeCount: intAttr(node, "data-briefing-lib-node-count") ?? labels.length,
-      edgeCount: intAttr(node, "data-briefing-lib-edge-count") ?? 0,
+      nodeCount:
+        intAttr(node, "data-briefingjs-lib-node-count") ?? labels.length,
+      edgeCount: intAttr(node, "data-briefingjs-lib-edge-count") ?? 0,
       labels,
-      focusedLabel: attr(node, "data-briefing-lib-focused"),
-      zoom: floatAttr(node, "data-briefing-lib-zoom"),
+      focusedLabel: attr(node, "data-briefingjs-lib-focused"),
+      zoom: floatAttr(node, "data-briefingjs-lib-zoom"),
     };
   },
   emit: (node, state) => {

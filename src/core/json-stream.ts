@@ -1,0 +1,219 @@
+// Escrita de JSON grande em streaming: bundle/graph/reference de
+// 47 telas passam de 100 MB cada; JSON.stringify bonito materializa
+// a string inteira (e quem retém os artefatos segura todas ao mesmo
+// tempo — OOM local após a captura, mascarado na CI por heap maior).
+// Aqui o valor é serializado em pedaços direto pro arquivo, com
+// hash e contagem de bytes no caminho, sem string gigante viva.
+// Saída idêntica a `${JSON.stringify(value, null, 2)}\n` pra dado
+// plano (objeto/array/string/number/boolean/null, undefined omitido
+// em objeto e null em array, toJSON honrado).
+
+import { createHash } from "node:crypto";
+import { closeSync, openSync, writeSync } from "node:fs";
+
+export interface JsonFileResult {
+  bytes: number;
+  sha256: string;
+}
+
+const CHUNK_LIMIT = 64 * 1024;
+
+class ChunkWriter {
+  private buffer = "";
+  bytes = 0;
+  private readonly hash = createHash("sha256");
+
+  constructor(private readonly fd: number) {}
+
+  write(text: string): void {
+    this.buffer += text;
+    if (this.buffer.length >= CHUNK_LIMIT) this.flush();
+  }
+
+  private flush(): void {
+    if (this.buffer === "") return;
+    const chunk = Buffer.from(this.buffer, "utf8");
+    writeSync(this.fd, chunk);
+    this.hash.update(chunk);
+    this.bytes += chunk.length;
+    this.buffer = "";
+  }
+
+  finish(): JsonFileResult {
+    this.flush();
+    return { bytes: this.bytes, sha256: this.hash.digest("hex") };
+  }
+}
+
+import type { JsonStreamObject, JsonStreamValue } from "../vtypes/json.js";
+
+export {
+  asJsonStreamValue,
+  type JsonStreamCheck,
+  type JsonStreamObject,
+  type JsonStreamToJson,
+  type JsonStreamValue,
+} from "../vtypes/json.js";
+
+type JsonContainer = object;
+
+function isRecord(value: JsonStreamValue): value is JsonStreamObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toJsonOf(
+  value: JsonStreamValue,
+): ((key: string) => JsonStreamValue) | null {
+  if (typeof value !== "object" || value === null) return null;
+  const candidate: JsonStreamValue | undefined = (value as JsonStreamObject)
+    .toJSON;
+  return typeof candidate === "function"
+    ? (candidate as (key: string) => JsonStreamValue)
+    : null;
+}
+
+/**
+ * Resolve o toJSON com a chave da posição ("" na raiz, nome do campo
+ * em objeto, índice em array). Fonte já ancestral — direto ou via
+ * toJSON que devolve a si mesmo ou um descendente que volta nela —
+ * é circular: TypeError nomeado, nunca recursão até RangeError.
+ * Devolve null pra omitido (undefined/função/symbol após o toJSON).
+ */
+const OMIT = Symbol("omit");
+
+function resolveValue(
+  value: JsonStreamValue,
+  key: string,
+  ancestors: Set<JsonContainer>,
+): JsonStreamValue | typeof OMIT {
+  if (value === undefined) return OMIT;
+  const toJson = toJsonOf(value);
+  if (toJson === null) return value;
+  const source: JsonContainer = value as JsonContainer;
+  if (ancestors.has(source))
+    throw new TypeError("Converting circular structure to JSON");
+  ancestors.add(source);
+  try {
+    const resolved = toJson.call(value, key);
+    if (resolved === undefined) return OMIT;
+    // O resultado pode ele mesmo ter toJSON (ex.: Date dentro de
+    // objeto devolvido): resolve em cadeia, com a mesma chave e a
+    // fonte original ainda ancestral, então voltar nela é circular.
+    return resolveValue(resolved, key, ancestors);
+  } finally {
+    ancestors.delete(source);
+  }
+}
+
+function writeValue(
+  writer: ChunkWriter,
+  rawValue: JsonStreamValue,
+  key: string,
+  depth: number,
+  ancestors: Set<JsonContainer>,
+): boolean {
+  // false = omitido: o pai decide (objeto omite, array escreve null).
+  // A resolução vem antes de qualquer byte do campo, então toJSON
+  // que devolve undefined não deixa chave pendurada no arquivo.
+  const value = resolveValue(rawValue, key, ancestors);
+  if (value === OMIT) return false;
+  return writeResolved(writer, value, rawValue, depth, ancestors);
+}
+
+function writeResolved(
+  writer: ChunkWriter,
+  value: JsonStreamValue,
+  rawValue: JsonStreamValue,
+  depth: number,
+  ancestors: Set<JsonContainer>,
+): boolean {
+  if (value === null || typeof value === "boolean") {
+    writer.write(String(value));
+    return true;
+  }
+  if (typeof value === "number") {
+    writer.write(Number.isFinite(value) ? String(value) : "null");
+    return true;
+  }
+  if (typeof value === "string") {
+    writer.write(JSON.stringify(value));
+    return true;
+  }
+  if (value === undefined) return false;
+  const container: JsonContainer = value;
+  if (ancestors.has(container))
+    throw new TypeError("Converting circular structure to JSON");
+  ancestors.add(container);
+  // A fonte do toJSON segue ancestral enquanto o resultado é
+  // escrito: descendente que volta nela é circular, mesmo que o
+  // objeto devolvido seja novo a cada chamada.
+  const source =
+    typeof rawValue === "object" && rawValue !== null ? rawValue : null;
+  if (source !== null && source !== container) ancestors.add(source);
+  try {
+    const indent = "  ".repeat(depth + 1);
+    const closing = "  ".repeat(depth);
+    if (Array.isArray(value)) {
+      if (value.length === 0) {
+        writer.write("[]");
+        return true;
+      }
+      writer.write("[\n");
+      // Índice a índice, não forEach: buraco de array esparso é
+      // posição com null, igual ao JSON.stringify.
+      for (let index = 0; index < value.length; index += 1) {
+        if (index > 0) writer.write(",\n");
+        writer.write(indent);
+        if (
+          !writeValue(writer, value[index], String(index), depth + 1, ancestors)
+        )
+          writer.write("null");
+      }
+      writer.write(`\n${closing}]`);
+      return true;
+    }
+    if (isRecord(value)) {
+      // Resolve cada campo antes de escrever a chave: campo cujo
+      // toJSON devolve undefined some inteiro, sem vírgula sobrando.
+      const entries: [string, JsonStreamValue, JsonStreamValue][] = [];
+      for (const [field, item] of Object.entries(value)) {
+        if (item === undefined) continue;
+        const resolved = resolveValue(item, field, ancestors);
+        if (resolved === OMIT) continue;
+        entries.push([field, resolved, item]);
+      }
+      if (entries.length === 0) {
+        writer.write("{}");
+        return true;
+      }
+      writer.write("{\n");
+      entries.forEach(([field, resolved, item], index) => {
+        if (index > 0) writer.write(",\n");
+        writer.write(`${indent}${JSON.stringify(field)}: `);
+        writeResolved(writer, resolved, item, depth + 1, ancestors);
+      });
+      writer.write(`\n${closing}}`);
+      return true;
+    }
+    return false;
+  } finally {
+    ancestors.delete(container);
+    if (source !== null && source !== container) ancestors.delete(source);
+  }
+}
+
+/** Grava `value` como JSON pretty (2 espaços) + "\n", em streaming. */
+export function writeJsonFileSync(
+  path: string,
+  value: JsonStreamValue,
+): JsonFileResult {
+  const fd = openSync(path, "w");
+  try {
+    const writer = new ChunkWriter(fd);
+    if (!writeValue(writer, value, "", 0, new Set())) writer.write("null");
+    writer.write("\n");
+    return writer.finish();
+  } finally {
+    closeSync(fd);
+  }
+}

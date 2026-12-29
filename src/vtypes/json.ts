@@ -59,3 +59,69 @@ export function toJsonObject(value: unknown): JsonObject {
     throw new TypeError("valor JSON não é objeto para JsonObject");
   return json;
 }
+
+/** Valor serializável em streaming (domínio, sem tipagem crua). */
+export type JsonStreamValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly JsonStreamValue[]
+  | JsonStreamObject
+  | JsonStreamToJson;
+
+export interface JsonStreamObject {
+  readonly [field: string]: JsonStreamValue;
+}
+
+/** Objeto cuja forma JSON nasce do toJSON, recebendo a chave. */
+export interface JsonStreamToJson {
+  toJSON(key: string): JsonStreamValue;
+}
+
+/**
+ * Compatibilidade estrutural de um tipo de domínio com a fronteira:
+ * interface sem index signature (BundleGraph, Reference, manifesto)
+ * não é JsonStreamObject, mas cada campo dela precisa ser valor de
+ * streaming. Campo função/bigint/symbol reprova na
+ * compilação; undefined é omitido em objeto e null em array, como
+ * no JSON.stringify.
+ */
+export type JsonStreamCheck<
+  T,
+  Depth extends readonly unknown[] = [],
+> = Depth["length"] extends 6
+  ? // Tipo recursivo (CaptureNode.children, JsonValue): a checagem
+    // desce 6 níveis e para — além disso quem reprova é o runtime
+    // do streaming (circular/bigint viram TypeError nomeado).
+    true
+  : T extends string | number | boolean | null | undefined
+    ? true
+    : T extends readonly (infer Item)[]
+      ? JsonStreamCheck<Item, [...Depth, unknown]>
+      : T extends { toJSON(key: string): infer Result }
+        ? JsonStreamCheck<Result, [...Depth, unknown]>
+        : T extends (...args: never[]) => unknown
+          ? false
+          : T extends object
+            ? false extends {
+                [Field in keyof T]: JsonStreamCheck<
+                  T[Field],
+                  [...Depth, unknown]
+                >;
+              }[keyof T]
+              ? false
+              : true
+            : false;
+
+/**
+ * Cruza um valor de domínio pra fronteira de streaming sem passar
+ * por unknown: o tipo é conferido campo a campo na compilação e a
+ * referência segue a mesma (nada é copiado nem materializado).
+ */
+export function asJsonStreamValue<T>(
+  value: JsonStreamCheck<T> extends true ? T : never,
+): JsonStreamValue {
+  return value as JsonStreamValue;
+}

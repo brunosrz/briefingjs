@@ -3053,7 +3053,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               ["whoami", "the short version"],
               [
                 "projects [name]",
-                "list projects, or detail one (projects briefing)",
+                "list projects, or detail one (projects briefingjs)",
               ],
               ["stack", "the full stack, by layer"],
               ["contact", "where to find me"],
@@ -3073,7 +3073,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               [null, "Play"],
               ["js <code>", "run JavaScript like the browser console (js 2+2)"],
               ["js", "enter JS mode — variables persist, .exit leaves"],
-              ["briefing build", "simulate a briefing build of this lab"],
+              ["briefingjs build", "simulate a briefingjs build of this lab"],
               ["open <target>", "open github, youtube, site or a project"],
               ["theme [light|dark]", "show or switch the site theme"],
               ["lang [pt|en]", "show or switch the language"],
@@ -3090,7 +3090,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               ["whoami", "a versão curta"],
               [
                 "projetos [nome]",
-                "lista os projetos, ou detalha um (projetos briefing)",
+                "lista os projetos, ou detalha um (projetos briefingjs)",
               ],
               ["stack", "a stack completa, por camada"],
               ["contato", "onde me encontrar"],
@@ -3113,7 +3113,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
                 "roda JavaScript como o console do navegador (js 2+2)",
               ],
               ["js", "entra no modo JS — variáveis persistem, .exit sai"],
-              ["briefing build", "simula um build do briefing neste lab"],
+              ["briefingjs build", "simula um build do briefingjs neste lab"],
               ["abrir <alvo>", "abre github, youtube, site ou um projeto"],
               ["tema [claro|escuro]", "mostra ou troca o tema do site"],
               ["idioma [pt|en]", "mostra ou troca o idioma"],
@@ -3181,7 +3181,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
             ) {
               return textoAjudaProgramacao();
             }
-            if (alvo === "briefing") return comandos.briefing.run("--help");
+            if (alvo === "briefingjs") return comandos.briefingjs.run("--help");
             return textoAjuda();
           },
         },
@@ -3378,7 +3378,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               .join("\n");
           },
         },
-        briefing: {
+        briefingjs: {
           comArgumento: true,
           run: (args: string) => {
             const sub = args.trim().toLowerCase();
@@ -3386,7 +3386,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
               return (
                 en()
                   ? [
-                      `${cor.verde("$")} briefing build labs/html`,
+                      `${cor.verde("$")} briefingjs build labs/html`,
                       "detecting project... plain HTML, no framework, no build step",
                       "capturing routes... / × mobile, tablet, laptop, widescreen (4 screens)",
                       "theme... 13 light variables · 13 dark, dark by default",
@@ -3395,7 +3395,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
                       `output... dist/html.json + dist/html.fig ${cor.verde("✓")}`,
                     ]
                   : [
-                      `${cor.verde("$")} briefing build labs/html`,
+                      `${cor.verde("$")} briefingjs build labs/html`,
                       "detectando projeto... HTML puro, sem framework e sem etapa de build",
                       "capturando rotas... / × mobile, tablet, laptop, widescreen (4 telas)",
                       "theme... 13 variáveis claras · 13 escuras, padrão escuro",
@@ -3412,12 +3412,12 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
             }
             if (sub === "" || sub === "--help" || sub === "help") {
               return en()
-                ? "briefing — code ⇄ Figma\n  briefing build   simulate a build of this lab\n  briefing prova   what the .txt proof is for"
-                : "briefing — código ⇄ Figma\n  briefing build   simula um build deste lab\n  briefing prova   pra que serve a prova .txt";
+                ? "briefingjs — code ⇄ Figma\n  briefingjs build   simulate a build of this lab\n  briefingjs prova   what the .txt proof is for"
+                : "briefingjs — código ⇄ Figma\n  briefingjs build   simula um build deste lab\n  briefingjs prova   pra que serve a prova .txt";
             }
             return en()
-              ? `briefing: unknown command "${sub}" — try briefing --help`
-              : `briefing: comando desconhecido "${sub}" — tenta briefing --help`;
+              ? `briefingjs: unknown command "${sub}" — try briefingjs --help`
+              : `briefingjs: comando desconhecido "${sub}" — tenta briefingjs --help`;
           },
         },
         abrir: {
@@ -3726,9 +3726,9 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
         theme: () => ["light", "dark"],
         idioma: () => ["pt", "en"],
         lang: () => ["pt", "en"],
-        briefing: () => ["build", "prova", "--help"],
-        help: () => ["js", "matematica", "programacao", "briefing"],
-        ajuda: () => ["js", "matematica", "programacao", "briefing"],
+        briefingjs: () => ["build", "prova", "--help"],
+        help: () => ["js", "matematica", "programacao", "briefingjs"],
+        ajuda: () => ["js", "matematica", "programacao", "briefingjs"],
       };
       function completar() {
         if (modoJs) return;
@@ -3979,7 +3979,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
       <p className="dica pg-status">
         {t(
           idioma,
-          'Comandos: help, print("oi"), 2+10, projetos, briefing build',
+          'Comandos: help, print("oi"), 2+10, projetos, briefingjs build',
         )}
       </p>
     </div>

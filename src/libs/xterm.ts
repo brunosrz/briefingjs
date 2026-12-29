@@ -17,7 +17,7 @@ export const xtermHandler: LibHandler<XtermState> = {
   kind: "xterm",
   priority: 20,
   detect: (node) =>
-    node.attributes?.["data-briefing-reconhecido"] === "xterm" ||
+    node.attributes?.["data-briefingjs-reconhecido"] === "xterm" ||
     node.classes.includes("xterm") ||
     node.classes.includes("output-fallback") ||
     node.classes.includes("saida-fallback"),
@@ -27,13 +27,13 @@ export const xtermHandler: LibHandler<XtermState> = {
       kind: "xterm",
       lines,
       cursorRow:
-        intAttribute(node, "data-briefing-lib-cursor-row") ??
+        intAttribute(node, "data-briefingjs-lib-cursor-row") ??
         Math.max(lines.length - 1, 0),
       cursorColumn:
-        intAttribute(node, "data-briefing-lib-cursor-column") ??
+        intAttribute(node, "data-briefingjs-lib-cursor-column") ??
         lines[lines.length - 1]?.length ??
         0,
-      theme: node.attributes?.["data-briefing-lib-theme"] ?? null,
+      theme: node.attributes?.["data-briefingjs-lib-theme"] ?? null,
     };
   },
   emit: (node, state) => {
@@ -61,7 +61,7 @@ export const xtermHandler: LibHandler<XtermState> = {
     if (cursorLine !== undefined) {
       const column = Math.min(state.cursorColumn, cursorLine.length);
       visibleLines[state.cursorRow] =
-        cursorLine.slice(0, column) + "█" + cursorLine.slice(column + 1);
+        `${cursorLine.slice(0, column)}█${cursorLine.slice(column + 1)}`;
     }
     const screen: CaptureNode = {
       tag: "pre",
@@ -76,6 +76,12 @@ export const xtermHandler: LibHandler<XtermState> = {
       },
       text: visibleLines.join("\n"),
       children: [],
+      // Cor do terminal e constante entre temas (painel escuro
+      // nos dois modes): a evidencia viaja pro filho sintetico,
+      // senao o texto liga em token de tema e some no Claro.
+      ...(node.constantColors
+        ? { constantColors: [...node.constantColors] }
+        : {}),
     };
     return {
       ...rest,
@@ -87,8 +93,8 @@ export const xtermHandler: LibHandler<XtermState> = {
       },
       attributes: {
         ...node.attributes,
-        "data-briefing-lib": "xterm",
-        ...(state.theme ? { "data-briefing-lib-theme": state.theme } : {}),
+        "data-briefingjs-lib": "xterm",
+        ...(state.theme ? { "data-briefingjs-lib-theme": state.theme } : {}),
       },
       children: [screen],
     };

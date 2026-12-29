@@ -215,28 +215,49 @@ export async function validarFig(caminhoFig) {
   if (!tipos.includes("SYMBOL")) falhas.push(".fig sem SYMBOL");
   if (!tipos.includes("INSTANCE")) falhas.push(".fig sem INSTANCE");
   if (!tipos.includes("VARIABLE")) falhas.push(".fig sem VARIABLE");
-  // Geometria: frame de tela com largura do viewport e altura da
-  // página inteira (não do viewport, com conteúdo transbordando),
-  // e card de grid com largura de coluna, não esticado.
-  // Nome atual do frame de tela: "<rota> · <tamanho>·<tema>·
-  // <idioma>[·<estado>]" (ex.: "/ · wide·claro·pt-BR").
-  const screens = (mensagem.nodeChanges ?? []).filter((no) =>
-    / · (mobile|tablet|wide)(·|$)/.test(String(no.name)),
+  // Pagina unica (Bruno, 2026-12-28): uma pagina visivel com
+  // componentes e os 3 frames mobile/tablet/pc nela. Tema/idioma
+  // sao mode (colecoes Theme/locale), estado e variante do
+  // component set — nada de frame por combinacao.
+  const paginas = (mensagem.nodeChanges ?? []).filter(
+    (no) => no.type === "CANVAS" && !no.internalOnly,
   );
-  if (screens.length === 0) falhas.push(".fig sem frames de screen");
-  const alturasViewport = {
-    mobile: 840,
-    tablet: 1024,
-    wide: 768,
-  };
+  if (paginas.length !== 1)
+    falhas.push(`.fig com ${paginas.length} paginas visiveis, esperado 1`);
+  const screens = (mensagem.nodeChanges ?? []).filter((no) =>
+    / (mobile|tablet|pc)$/.test(String(no.name)),
+  );
+  const breakpoints = screens.map((no) => String(no.name).split(" ").pop());
+  for (const esperado of ["mobile", "tablet", "pc"])
+    if (!breakpoints.includes(esperado))
+      falhas.push(`.fig sem frame ${esperado} na pagina unica`);
+  const alturasViewport = { mobile: 840, tablet: 1024, pc: 768 };
+  const larguras = { mobile: 390, tablet: 834, pc: 1440 };
   for (const screen of screens) {
-    const size = String(screen.name).split(" · ")[1]?.split("·")[0];
-    const alturaViewport = alturasViewport[size] ?? 0;
-    if ((screen.size?.y ?? 0) <= alturaViewport)
+    const size = String(screen.name).split(" ").pop();
+    if ((screen.size?.y ?? 0) <= (alturasViewport[size] ?? 0))
       falhas.push(
         `frame ${screen.name} com height de viewport (${Math.round(screen.size?.y ?? 0)}): conteúdo transborda`,
       );
+    if (Math.abs((screen.size?.x ?? 0) - (larguras[size] ?? 0)) > 2)
+      falhas.push(
+        `frame ${screen.name} com width ${Math.round(screen.size?.x ?? 0)}, esperado ${larguras[size]}`,
+      );
   }
+  const colecoes = (mensagem.nodeChanges ?? []).filter(
+    (no) => no.type === "VARIABLE_SET",
+  );
+  for (const nome of ["Theme", "locale"])
+    if (!colecoes.some((no) => no.name === nome))
+      falhas.push(`.fig sem colecao de variaveis ${nome}`);
+  const sets = (mensagem.nodeChanges ?? []).filter((no) => no.isStateGroup);
+  if (sets.length === 0)
+    falhas.push(".fig sem component set (variantes do Playground)");
+  const reactions = (mensagem.nodeChanges ?? []).flatMap(
+    (no) => no.prototypeInteractions ?? [],
+  );
+  if (reactions.length === 0)
+    falhas.push(".fig sem reactions (aba/tema/idioma clicaveis)");
   for (const no of mensagem.nodeChanges ?? []) {
     if (
       (no.type === "INSTANCE" &&

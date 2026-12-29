@@ -44,7 +44,8 @@
       "!**/.astro",
       "!**/paraglide",
       "!**/project.inlang/cache",
-      "!**/project.inlang/.meta.json"
+      "!**/project.inlang/.meta.json",
+      "!**/project.inlang/README.md"
     ]
   },
   "css": {

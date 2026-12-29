@@ -1,6 +1,6 @@
 # HTML
 
-Stack de teste do briefing: mesmo site de referência das outras
+Stack de teste do briefingjs: mesmo site de referência das outras
 stacks, entregando as mesmas coisas com esta lista.
 
 Bancada sem motor: HTML puro não tem sistema de build pra encaixar — é o chão da compatibilidade, onde o briefingjs captura o estático direto. Nas outras stacks ele encaixa no motor (Nitro, Turbo, Vite...) e emite Figma em vez de código.
@@ -111,7 +111,7 @@ a aba abre.
 
 Os dados não nascem no site: `grafo.json` é gerado fora, na
 máquina de quem tem os clones, e commitado. Pra regenerar (na
-raiz do briefing, clones irmãos):
+raiz do briefingjs, clones irmãos):
 
 ```bash
 python3 tools/gerar-grafo.py
@@ -119,7 +119,7 @@ python3 tools/gerar-grafo.py
 ```
 
 O gerador lê a estrutura de verdade dos clones (Vectora, Vectora
-Bot, engine, briefing, bau-de-berries, hotel, AbilitySystem,
+Bot, engine, briefingjs, bau-de-berries, hotel, AbilitySystem,
 ZyrisEngine) e emite JSON versionado. A ligação AbilitySystem →
 Zyris aponta pro módulo nativo `modules/ability_system` dentro da
 engine (a outra distribuição do AbilitySystem é o plugin
@@ -132,7 +132,7 @@ mostra estado vazio/erro honesto — nenhum lab tem grafo de reserva.
 
 Terminal interativo (xterm.js) com comandos de verdade: `help`
 lista tudo (sobre, projetos com detalhe, stack completa, contato,
-`briefing build` simulado, `abrir <alvo>`, `tema claro|escuro`,
+`briefingjs build` simulado, `abrir <alvo>`, `tema claro|escuro`,
 `idioma pt|en`, eco, data/hora, histórico, limpar e uns easter
 eggs discretos), Tab completando comando e subargumento, setas
 navegando o histórico e edição de linha com cursor (←/→,
@@ -169,3 +169,10 @@ nome? ")` pergunta e a próxima linha digitada vira a resposta
 Variável e função definida persistem no reload junto do estado
 (`vars` lista tudo), e variável numérica sincroniza com a
 matemática (`a = 5` vale pros dois lados).
+
+> Export deste lab segue a ordem de 2026-12-28 (issue #4):
+> componentes e variantes primeiro, paleta como variáveis/modes,
+> idioma dentro da página, animações como troca de variante com
+> Smart Animate e página única por último, com componentes e só 3 frames nela (mobile, tablet, pc).
+> Tema, idioma e opção de componente não geram página. Checks em
+> aberto; o modelo antigo de tela por combinação está aposentado.

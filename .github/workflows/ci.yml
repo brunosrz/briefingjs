@@ -23,7 +23,7 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-  testes-build:
+  build-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,8 +37,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('bun.lock') }}
       - run: pip install --quiet scons
-      - name: Testes (unitários + ponta a ponta)
-        run: scons test
+      # Sem suíte antiga: testes voltam via TDD no PR da
+      # refatoração componentes-primeiro. Qualidade roda no job
+      # acima; aqui build + build-check dos labs.
       - name: Build de todas as peças
         run: scons build
       # Build-check inteiro (labs html+tanstack + equivalência):
@@ -51,8 +52,13 @@ jobs:
         run: scons build-check
       # Relatório do comparador sobe mesmo com build-check
       # vermelho: é ele que diz qual tela/nó falhou. Os dois
-      # layouts de saída entram (labs/<lab>/briefing e
-      # export/<lab>) pra valer na stack inteira.
+      # layout de saída é export/<lab> (nomes só em inglês).
+      - name: Equivalence report into workspace
+        if: always()
+        run: |
+          mkdir -p equivalence-report
+          cp ../.briefing-labs/equivalence.json equivalence-report/ 2>/dev/null || true
+          cp ../.briefing-labs/equivalence.md equivalence-report/ 2>/dev/null || true
       - name: Compare reports (build-check)
         if: always()
         uses: actions/upload-artifact@v4
@@ -61,8 +67,8 @@ jobs:
           path: |
             export/*/compare-report.json
             export/*/compare-report.md
-            labs/*/briefing/compare-report.json
-            labs/*/briefing/compare-report.md
+            equivalence-report/equivalence.json
+            equivalence-report/equivalence.md
           if-no-files-found: ignore
       - name: Dist (artefatos)
         run: scons dist

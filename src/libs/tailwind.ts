@@ -14,7 +14,7 @@ export const tailwindHandler: LibHandler<TailwindState> = {
   kind: "tailwind",
   priority: 400,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "tailwind" ||
+    attr(node, "data-briefingjs-reconhecido") === "tailwind" ||
     node.classes.filter((name) => UTILITY.test(name)).length >= 3,
   extract: (node) => {
     const utilities = node.classes.filter((name) => UTILITY.test(name));

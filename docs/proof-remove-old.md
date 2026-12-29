@@ -1,5 +1,9 @@
 # Prova — remoção do `old/` e reescrita em `src/` (PR #13)
 
+> Documento histórico. Os testes citados aqui seguiam o modelo
+> antigo de tela por combinação e foram removidos em 2026-12-28 na
+> refatoração componentes-primeiro (issue #4); testes voltam via TDD.
+
 ## Contenção estrutural contra o `old/` da branch base
 
 Método: shingles de 5 tokens do arquivo novo contidos no arquivo

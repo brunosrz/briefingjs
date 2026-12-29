@@ -337,6 +337,8 @@ export const BUILDER_LIMITATIONS: Partial<Record<BuilderId, string>> = {
   qwik: "Qwik detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; resumability/SSR do Qwik City não provados",
   vinext:
     "vinext detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; compatibilidade Next do vinext não provada aqui",
+  webpack:
+    "webpack detectado sem encaixe provado: build normal + artefato estático/startCommand na mesma rodada; plugin no build do webpack não existe nesta rodada",
 };
 
 /**
@@ -412,12 +414,23 @@ export function detectSite(root: string): Detection {
       return achou("nitro", `${vite} com nitro() (Vite+Nitro)`);
     return achou("vite", vite);
   }
-  if (deps.nitro && deps.vite)
-    return achou("nitro", "dependências nitro + vite");
+  if (deps.nitro)
+    return achou(
+      "nitro",
+      deps.vite
+        ? "dependências nitro + vite"
+        : "dependência nitro no package.json",
+    );
   if (deps.vite) return achou("vite", "dependência vite no package.json");
+  const webpack = hasConfig(root, "webpack.config");
+  if (webpack) return achou("webpack", webpack);
+  if (deps.webpack)
+    return achou("webpack", "dependência webpack no package.json");
   if (svelte) return achou("vite", `${svelte} sem @sveltejs/kit (Svelte+Vite)`);
   if (existsSync(join(root, "index.html")))
     return achou("html", "index.html sem builder (HTML/CSS/JS vanilla)");
+  if (pkg && Object.keys(deps).length === 0)
+    return achou("html", "package.json sem dependência de builder (buildless)");
   return { builder: "unknown", evidence, limitations: [] };
 }
 

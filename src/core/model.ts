@@ -140,13 +140,40 @@ export function isVisibleNode(node: CaptureNode): boolean {
 // Componentes, telas e tema
 // ---------------------------------------------------------------------
 
+export type ComponentKind =
+  | "tab-bar"
+  | "tab-panels"
+  | "state-region"
+  | "repeated"
+  | "landmark"
+  | "library";
+
+export interface ComponentVariantModel {
+  name: string;
+  label?: string;
+  model: CaptureNode;
+  state?: string;
+}
+
 /** Modelo deduplicado de um componente do projeto e suas ocorrências. */
 export interface ComponentModel extends VariantSet {
   id: string;
   name: string;
+  /** Nome base da instancia quando o simbolo e variante (Name/variant). */
+  instanceName?: string;
+  /** Variante inicial do set: e ela que a instancia da pagina mostra. */
+  initialVariant?: boolean;
   /** De onde o nome veio (arquivo, export, inferência…). */
   nameProvenance?: string;
   occurrences: number;
+  occurrencesPerScreen?: number;
+  componentKind?: ComponentKind;
+  /** Eixo de estado compartilhado (barra e painel do mesmo widget). */
+  stateAxis?: string;
+  variantModels?: ComponentVariantModel[];
+  /** Componentes menores compostos dentro deste (menor-primeiro). */
+  nested?: string[];
+  evidence?: string[];
   /** Tema em que o modelo foi capturado, quando isso importa. */
   modelTheme?: ThemeMode;
   model: CaptureNode;
@@ -281,14 +308,14 @@ export interface BuildOptions extends CapturePreferences {
 // ---------------------------------------------------------------------
 
 /**
- * Frames padrão de captura: mobile 420×840, tablet 768×1024 e
- * wide 1366×768. Congelados — quem precisar mexer, copia antes.
+ * Frames padrão de captura: mobile 390×844, tablet 834×1112 e
+ * wide 1440×900. Congelados — quem precisar mexer, copia antes.
  */
 export const DEFAULT_SIZES: readonly NamedSize[] = Object.freeze(
   [
-    { name: "mobile", width: 420, height: 840 },
-    { name: "tablet", width: 768, height: 1024 },
-    { name: "wide", width: 1366, height: 768 },
+    { name: "mobile", width: 390, height: 844 },
+    { name: "tablet", width: 834, height: 1112 },
+    { name: "wide", width: 1440, height: 900 },
   ].map((size) => Object.freeze(size)),
 );
 

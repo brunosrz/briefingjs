@@ -1173,7 +1173,7 @@ export function Grafo(props: HTMLAttributes<HTMLDivElement>) {
         <svg
           ref={svgRef}
           id="grafo-svg"
-          data-briefing-reconhecido="grafo"
+          data-briefingjs-reconhecido="grafo"
           viewBox="0 0 900 560"
           role="img"
           aria-label={t(idioma, "Grafo do ecossistema de projetos")}

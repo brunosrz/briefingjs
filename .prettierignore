@@ -1,0 +1,3 @@
+# Arquivos gerados: fora do prettier, espelhando as exclusoes do biome.json
+**/paraglide/**
+**/project.inlang/README.md

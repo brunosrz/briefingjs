@@ -18,10 +18,10 @@ export const projetos = [
     stack: "TanStack + Rust",
   },
   {
-    nome: "briefing",
-    repo: "briefing",
-    img: "/imagens/briefing.svg",
-    alt: "Logo do briefing",
+    nome: "briefingjs",
+    repo: "briefingjs",
+    img: "/imagens/briefingjs.svg",
+    alt: "Logo do briefingjs",
     badges: ["figma"],
     texto:
       "Código ⇄ Figma sem redesenhar: plugin, builder que builda o app inteiro, extensão de navegador e de VS Code.",
@@ -57,7 +57,7 @@ export const projetos = [
     alt: "Logo do hotel",
     badges: ["hotel", "landing-page"],
     texto:
-      "Redesign do site do Casa Grande Hotel: HTML/CSS responsivo a partir do Figma, com SEO completo.",
+      "Projeto de 2022 para o Casa Grande Hotel: design no Figma, primeira versão em WordPress e agora refeito em HTML/CSS responsivo, com SEO completo.",
     href: "https://github.com/brunosrz/hotel",
     stack: "HTML + CSS",
   },
@@ -132,11 +132,11 @@ export const frentes = [
     href: "https://github.com/brunosrz/bau-de-berries",
   },
   {
-    id: "briefing",
+    id: "briefingjs",
     marco: "desde dez/2026 · ativa",
     marcoEn: "since Dec 2026 · active",
-    titulo: "briefing — uma frente entre várias",
-    tituloEn: "briefing — one front among several",
+    titulo: "briefingjs — uma frente entre várias",
+    tituloEn: "briefingjs — one front among several",
     inicio: 92,
     texto:
       "A frente mais nova: código ⇄ Figma sem redesenhar — builder que builda o app inteiro, plugin, extensões de navegador e VS Code, com prova em texto antes de abrir o arquivo. Importante, mas uma entre várias: nem de longe é o produto principal.",
@@ -156,7 +156,10 @@ export const linguagens = [
   { nome: "Rust", repos: 1 },
 ];
 
-export const markdownPadrao = `# briefing
+// Mesmo padrão por idioma do lab html (markdownPadrao pt/en):
+// em en a fonte e a prévia nascem em inglês, não no texto pt.
+export const markdownPadrao: Record<Idioma, string> = {
+  pt: `# briefingjs
 
 **Código ⇄ Figma**, sem redesenhar.
 
@@ -165,4 +168,15 @@ export const markdownPadrao = `# briefing
 - Extensão de navegador
 - Extensão de VS Code
 
-> Promessa não é entrega: a gente mede.`;
+> Promessa não é entrega: a gente mede.`,
+  en: `# briefingjs
+
+**Code ⇄ Figma**, without redesigning.
+
+- Figma plugin
+- Builder that builds the whole app
+- Browser extension
+- VS Code extension
+
+> A promise is not delivery: we measure.`,
+};

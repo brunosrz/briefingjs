@@ -52,12 +52,12 @@ export const markdownHandler: LibHandler<MarkdownState> = {
   kind: "markdown",
   priority: 60,
   detect: (node) =>
-    attr(node, "data-briefing-reconhecido") === "markdown" ||
+    attr(node, "data-briefingjs-reconhecido") === "markdown" ||
     node.classes.includes("markdown-saida") ||
     node.classes.includes("markdown-body"),
   extract: (node) => ({
     kind: "markdown",
-    source: attr(node, "data-briefing-lib-source"),
+    source: attr(node, "data-briefingjs-lib-source"),
     blocks: blocksOf(node),
   }),
   // A árvore capturada já é a hierarquia fiel (h1/p/ul/blockquote
@@ -67,6 +67,6 @@ export const markdownHandler: LibHandler<MarkdownState> = {
   // estado extraído.
   emit: (node, state) =>
     libFrame(node, "markdown", [], node.children, {
-      "data-briefing-lib-blocks": String(state.blocks.length),
+      "data-briefingjs-lib-blocks": String(state.blocks.length),
     }),
 };

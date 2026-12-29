@@ -33,6 +33,11 @@ import {
   FIGMA_REAL_EVIDENCE,
   type ScreenshotPair,
 } from "../core/contracts.js";
+import {
+  asJsonStreamValue,
+  type JsonStreamValue,
+  writeJsonFileSync,
+} from "../core/json-stream.js";
 import type { CaptureBundle } from "../core/model.js";
 import {
   type ArtifactInput,
@@ -45,6 +50,7 @@ import {
   scanArtifacts,
 } from "../core/security.js";
 import { buildTheme, type CssSource, type ThemeEntity } from "../core/theme.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   type FigNodeChange,
   type GraphRaw,
@@ -56,7 +62,6 @@ import {
   type RunMetadata,
 } from "../vtypes/index.js";
 import { collectAssets } from "./assets.js";
-import { generateFig } from "./fig-bundle.js";
 import { readFig } from "./fig-file.js";
 import {
   buildFigNodeMap,
@@ -65,6 +70,7 @@ import {
   type FigNodeMap,
   figNodesOf,
 } from "./fig-nodes.js";
+import { generateBundleFig } from "./plan-fig.js";
 import { generateProof } from "./proof.js";
 import { generateReport, generateReportPdf } from "./report.js";
 
@@ -118,7 +124,10 @@ export interface EmitOptions {
   screenshotArtifacts?: { path: string; png: Uint8Array }[];
   /** Artefatos extras da rodada (bundle.json, bundle-graph.json...),
    * emitidos e varridos junto, na mesma quarantine. */
-  extraArtifacts?: { path: string; content: string | Uint8Array }[];
+  extraArtifacts?: (
+    | { path: string; content: string | Uint8Array }
+    | { path: string; json: JsonStreamValue }
+  )[];
   /** Avisos/limitações da rodada, propagados pro manifesto (redigidos). */
   limitations?: string[];
   /** Rodar o comparador dentro da emissão (padrão: com reference). */
@@ -192,6 +201,13 @@ export interface EmitManifest {
   /** Esta emissão, especificamente, não foi reimportada. */
   thisEmissionReimported: false;
   limitations: string[];
+  /** Abas com painel da tela de estado, dado tipado pro
+   * comparador reler sem regex sobre limitacao. */
+  substitutedPanels: string[];
+  /** Deltas geometricos intencionais por frame (altura uniforme
+   * de variante), dado tipado pro comparador conferir a cascata
+   * contra reference+delta exato sem regex sobre limitacao. */
+  intentionalDeltas: IntentionalGeometryDelta[];
   warnings: string[];
   palette: { jpgOptIn: boolean; jpgGenerated: boolean };
   screenshots: {
@@ -820,9 +836,9 @@ const KNOWN_ARTIFACTS = [
  * novo no destino. Nunca escreve dentro da saída do motor.
  */
 export async function emitAll(
-  bundle: unknown,
-  graph: unknown,
-  reference: unknown,
+  bundle: JsonStreamValue,
+  graph: JsonStreamValue,
+  reference: JsonStreamValue,
   outDir: string,
   opts: EmitOptions = {},
 ): Promise<EmitResult> {
@@ -848,7 +864,30 @@ export async function emitAll(
     const failOnSecret = opts.failOnSecret ?? true;
     const paletteJpg = opts.paletteJpg ?? false;
 
-    const written: ArtifactInput[] = [];
+    // written guarda caminho/bytes/hash, nunca o conteúdo: bundle,
+    // graph e reference somam centenas de MB e reter as strings
+    // todas pra varredura estourava o heap local após a captura.
+    // A varredura lê do disco um artefato por vez.
+    type WrittenArtifact = ArtifactInput & { bytes: number; sha256: string };
+    const written: WrittenArtifact[] = [];
+    const register = (
+      name: string,
+      full: string,
+      bytes: number,
+      hash: string,
+      extra?: Partial<ArtifactInput>,
+    ) => {
+      const existing = written.findIndex((w) => w.path === name);
+      const entry: WrittenArtifact = {
+        path: name,
+        filePath: full,
+        bytes,
+        sha256: hash,
+        ...extra,
+      };
+      if (existing >= 0) written[existing] = entry;
+      else written.push(entry);
+    };
     const write = (
       name: string,
       data: string | Uint8Array,
@@ -857,18 +896,48 @@ export async function emitAll(
       const full = join(quarantine, name);
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, data);
-      written.push({ path: name, content: data, ...extra });
+      register(
+        name,
+        full,
+        typeof data === "string" ? Buffer.byteLength(data) : data.length,
+        sha256(data),
+        extra,
+      );
+    };
+    const writeJson = (name: string, value: JsonStreamValue) => {
+      const full = join(quarantine, name);
+      mkdirSync(dirname(full), { recursive: true });
+      const result = writeJsonFileSync(full, value);
+      register(name, full, result.bytes, result.sha256);
     };
 
-    for (const extra of opts.extraArtifacts ?? [])
-      write(extra.path, extra.content);
-    write("bundle-graph.json", `${JSON.stringify(graph ?? bundle, null, 2)}\n`);
-    if (reference != null)
-      write("reference.json", `${JSON.stringify(reference, null, 2)}\n`);
-    write("theme.json", `${JSON.stringify(theme, null, 2)}\n`);
+    for (const extra of opts.extraArtifacts ?? []) {
+      if ("json" in extra) writeJson(extra.path, extra.json);
+      else write(extra.path, extra.content);
+    }
+    writeJson("bundle-graph.json", graph ?? bundle);
+    if (reference != null) writeJson("reference.json", reference);
+    writeJson("theme.json", asJsonStreamValue(theme));
     const prova = generateProof(captureBundle);
     write("proof.txt", prova);
-    const figBytes = generateFig(captureBundle);
+    // Emissor unificado ponta a ponta: producao emite o mesmo
+    // caminho fiel componentes-primeiro (pagina unica, variantes,
+    // locale, reactions). Gate reprovado nao emite byte nem cai
+    // pro emissor antigo de telas por combinacao.
+    const unified = generateBundleFig(captureBundle, undefined, {
+      cssSources:
+        typeof opts.cssSources === "string"
+          ? [{ css: opts.cssSources }]
+          : (opts.cssSources ?? []),
+    });
+    if (!unified.ok || !unified.bytes) {
+      throw new Error(
+        `emissao briefingjs recusada pelos gates do plano: ${unified.failures
+          .map((failure) => `${failure.gate} (${failure.message})`)
+          .join("; ")}`,
+      );
+    }
+    const figBytes = unified.bytes;
     const figStrings = await decodeFigStrings(figBytes).catch(
       () => [] as string[],
     );
@@ -876,8 +945,17 @@ export async function emitAll(
     const figNodes = await decodeFigNodes(figBytes).catch(
       () => [] as FigNode[],
     );
-    const { nodeMap: figNodeMap } = buildFigNodeMap(figNodes, graph, reference);
-    write("fig-node-map.json", `${JSON.stringify(figNodeMap, null, 2)}\n`);
+    const { nodeMap: figNodeMap } = buildFigNodeMap(
+      figNodes,
+      graph,
+      reference,
+      undefined,
+      {
+        substitutedPanels: unified.substitutedPanels,
+        intentionalDeltas: unified.intentionalDeltas,
+      },
+    );
+    writeJson("fig-node-map.json", asJsonStreamValue(figNodeMap));
 
     const paletteResult = await exportPalette(
       captureBundle,
@@ -896,15 +974,20 @@ export async function emitAll(
     for (const name of paletteResult.files) {
       const full = join(quarantine, "palette", name);
       if (!existsSync(full)) continue;
-      written.push({
-        path: `palette/${name}`,
-        content: readFileSync(full),
-        // JPG: varre a fonte (SVG) antes da rasterização junto —
-        // metadado do JPG a varredura decodifica sozinha.
-        ...(name.endsWith(".jpg") && paletteSvg
-          ? { sourceText: paletteSvg }
-          : {}),
-      });
+      const paletteBytes = readFileSync(full);
+      register(
+        `palette/${name}`,
+        full,
+        paletteBytes.length,
+        sha256(paletteBytes),
+        {
+          // JPG: varre a fonte (SVG) antes da rasterização junto —
+          // metadado do JPG a varredura decodifica sozinha.
+          ...(name.endsWith(".jpg") && paletteSvg
+            ? { sourceText: paletteSvg }
+            : {}),
+        },
+      );
     }
     for (const shot of opts.screenshotArtifacts ?? [])
       write(shot.path, shot.png);
@@ -917,13 +1000,15 @@ export async function emitAll(
         ? await compareAll(reference, graph, figBytes, {
             provaTxt: prova,
             figNodeMap,
+            substitutedPanels: unified.substitutedPanels,
+            intentionalDeltas: unified.intentionalDeltas,
             ...(opts.screenshots?.length
               ? { screenshots: opts.screenshots }
               : {}),
           })
         : null;
     if (report) {
-      write("compare-report.json", `${JSON.stringify(report, null, 2)}\n`);
+      writeJson("compare-report.json", asJsonStreamValue(report));
       write("compare-report.md", renderCompareMarkdown(report));
     }
 
@@ -947,6 +1032,7 @@ export async function emitAll(
       ...(opts.assets ?? []),
     ];
     const limitations = [
+      ...unified.limitations,
       ...(opts.limitations ?? []),
       ...(Array.isArray(captureBundle.warnings)
         ? captureBundle.warnings.filter(
@@ -971,6 +1057,8 @@ export async function emitAll(
       figmaRealEvidence: FIGMA_REAL_EVIDENCE,
       thisEmissionReimported: false,
       limitations,
+      substitutedPanels: unified.substitutedPanels,
+      intentionalDeltas: unified.intentionalDeltas,
       warnings: avisosRedigidos,
       palette: {
         jpgOptIn: paletteJpg,
@@ -1018,11 +1106,8 @@ export async function emitAll(
         .filter((w) => w.path !== "briefingjs-manifest.json")
         .map((w) => ({
           path: w.path,
-          bytes:
-            typeof w.content === "string"
-              ? Buffer.byteLength(w.content)
-              : w.content.length,
-          sha256: sha256(w.content),
+          bytes: w.bytes,
+          sha256: w.sha256,
           kind: "figma" as const,
         })),
       paints,
@@ -1054,9 +1139,9 @@ export async function emitAll(
     const manifestoProvisorio = montarManifest(
       scanArtifacts([], assets, securityOpts),
     );
-    write(
+    writeJson(
       "briefingjs-manifest.json",
-      `${JSON.stringify(manifestoProvisorio, null, 2)}\n`,
+      asJsonStreamValue(manifestoProvisorio),
     );
     let security = scanArtifacts(written, assets, securityOpts);
     assertScannedPaths(
@@ -1069,7 +1154,10 @@ export async function emitAll(
     const entradaManifesto = written.find(
       (w) => w.path === "briefingjs-manifest.json",
     );
-    if (entradaManifesto) entradaManifesto.content = manifestoFinal;
+    if (entradaManifesto) {
+      entradaManifesto.bytes = Buffer.byteLength(manifestoFinal);
+      entradaManifesto.sha256 = sha256(manifestoFinal);
+    }
     const revarredura = scanArtifacts(
       [{ path: "briefingjs-manifest.json", content: manifestoFinal }],
       [],

@@ -103,6 +103,11 @@ function extractPage(config: PageConfig): RouteCapture {
     "fill-rule",
     "role",
     "aria-label",
+    "aria-current",
+    "aria-selected",
+    "aria-expanded",
+    "aria-pressed",
+    "aria-controls",
     "title",
     "name",
   ]);
@@ -291,6 +296,12 @@ function extractPage(config: PageConfig): RouteCapture {
   const mainCentered = (ctx: PlacementContext): boolean =>
     ctx.parentStyle.justifyContent === "center" ||
     (ctx.parentStyle.placeItems || "").includes("center");
+  // Chromium serializa align-items:flex-end como "flow-end" no
+  // computed style (provado no monograma do hero): aceitar so
+  // flex-end/end punha o ponto azul no topo do pai. self-end e
+  // o align-self equivalente.
+  const isEndAlign = (value: string): boolean =>
+    ["flex-end", "end", "flow-end", "self-end"].includes(value.trim());
 
   // Eixo transversal (vertical em linha, horizontal em coluna):
   // alinhamento do pai decide entre centro, fim e início.
@@ -370,10 +381,7 @@ function extractPage(config: PageConfig): RouteCapture {
               contentBox.x +
               Math.max(0, (contentBox.width - total) / 2) +
               margin.left;
-          } else if (
-            contentRight !== null &&
-            (justify === "flex-end" || justify === "end")
-          ) {
+          } else if (contentRight !== null && isEndAlign(justify)) {
             x =
               contentBox.x +
               contentBox.width -
@@ -588,7 +596,10 @@ function extractPage(config: PageConfig): RouteCapture {
     const edge = (pick: (box: Box) => number): number | null =>
       siblingBoxes.length ? Math.max(...siblingBoxes.map(pick)) : null;
 
-    const align = parentStyle.alignItems;
+    // align-self do pseudo vence o align-items do pai.
+    const alignSelf = pseudoStyle.alignSelf;
+    const align =
+      alignSelf && alignSelf !== "auto" ? alignSelf : parentStyle.alignItems;
     const ctx: PlacementContext = {
       kind,
       pseudoStyle,
@@ -604,8 +615,10 @@ function extractPage(config: PageConfig): RouteCapture {
       gapX: parsePx(parentStyle.columnGap),
       gapY: parsePx(parentStyle.rowGap),
       crossCentered:
-        align === "center" || (parentStyle.placeItems || "").includes("center"),
-      crossAtEnd: align === "flex-end" || align === "end",
+        align === "center" ||
+        align === "self-center" ||
+        (parentStyle.placeItems || "").includes("center"),
+      crossAtEnd: isEndAlign(align),
     };
     const strategy = PLACEMENT_STRATEGIES.find((candidate) =>
       candidate.applies(ctx),
@@ -746,7 +759,7 @@ function extractPage(config: PageConfig): RouteCapture {
     const hidden =
       state.ancestorHidden ||
       displayNone ||
-      element.hasAttribute("data-briefing-clone") ||
+      element.hasAttribute("data-briefingjs-clone") ||
       (tag === "dialog" && !(element as HTMLDialogElement).open);
     // Fora do documento (inteiro acima/à esquerda da origem):
     // oculto, mas sem propagar — filho pode voltar para dentro.
@@ -846,7 +859,7 @@ function extractPage(config: PageConfig): RouteCapture {
     }
     if (!hidden) {
       const mark = clippedMark(box, state.clip);
-      if (mark) attributes["data-briefing-clipped"] = mark;
+      if (mark) attributes["data-briefingjs-clipped"] = mark;
     }
     if (Object.keys(attributes).length) node.attributes = attributes;
     return node;

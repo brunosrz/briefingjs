@@ -21,6 +21,7 @@ import {
   type FigStructuralFinding,
   figNodesOf,
 } from "../emit/fig-nodes.js";
+import type { IntentionalGeometryDelta } from "../vtypes/components-first.js";
 import {
   type FigBlob,
   type GraphRawNode,
@@ -79,6 +80,9 @@ export interface GraphNode {
   breakpoint: string | null;
   /** Estado declared da tela (aba/painel/menu...), null = padrão. */
   state: string | null;
+  /** Tema/idioma da tela capturada: identidade da variante. */
+  theme: string | null;
+  locale: string | null;
   section: string | null;
   parentId: string | null;
   /** Identidade preservada da captura (não só id/texto): tag,
@@ -105,6 +109,9 @@ export interface GraphNode {
     isMaster: boolean;
     fixedSize: boolean;
     variant: string | null;
+    /** Proveniência do nome (ex.: "landmark <header>"): landmark
+     * com proveniência é identidade, não nome genérico. */
+    nameProvenance: string | null;
   } | null;
 }
 
@@ -213,6 +220,16 @@ export interface CompareOptions {
   provaTxt?: string | null;
   /** fig-node-map.json lido do artefato, conferido contra o recálculo. */
   figNodeMap?: FigNodeMap | null;
+  /** Abas com painel substituído pelo inicializado da tela de
+   * estado, dado tipado da emissão/manifesto: texto/nome da aba
+   * nomeada diverge da casca como limitação. Nunca regex sobre
+   * texto livre de limitação. */
+  substitutedPanels?: string[];
+  /** Deltas geométricos intencionais da emissão/manifesto
+   * (altura uniforme de variante empurrando a página): a
+   * cascata estrutural confere contra reference+delta exato.
+   * Sem o delta, ou com delta errado, reprova igual. */
+  intentionalDeltas?: IntentionalGeometryDelta[];
 }
 
 const isObj = isJsonObject;
@@ -348,7 +365,7 @@ function hiddenOf(
     "hidden" in attributes ||
     // aria-hidden pintado continua front visível (decorativo); oculto
     // é display/visibility/hidden, clone declared ou fora da tela.
-    "data-briefing-clone" in attributes ||
+    "data-briefingjs-clone" in attributes ||
     style.display === "none" ||
     style.visibility === "hidden" ||
     style.visibility === "collapse"
@@ -459,6 +476,10 @@ function componentOf(v: GraphRawNode): GraphNode["component"] {
     variant: comp
       ? (s(comp.variant) ?? s(comp.variant))
       : (s(v.variant) ?? s(v.variant)),
+    nameProvenance:
+      (comp ? s(comp.nameProvenance) : null) ??
+      s(v.nameProvenance) ??
+      s(payloadOf(v).nameProvenance),
   };
 }
 
@@ -478,6 +499,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
     route: string | null;
     breakpoint: string | null;
     state: string | null;
+    theme: string | null;
+    locale: string | null;
     section: string | null;
     hidden: boolean;
   }
@@ -510,6 +533,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       route,
       breakpoint,
       state,
+      theme: ctx.theme,
+      locale: ctx.locale,
       section,
       parentId: s(v.parentId) ?? parentId,
       tag,
@@ -534,7 +559,15 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         walkTree(
           child,
           id,
-          { route, breakpoint, state, section, hidden },
+          {
+            route,
+            breakpoint,
+            state,
+            theme: ctx.theme,
+            locale: ctx.locale,
+            section,
+            hidden,
+          },
           `${id}/${i}`,
         );
     });
@@ -567,6 +600,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
         route,
         breakpoint,
         state: state,
+        theme: s(screen.themeName) ?? s(screen.theme),
+        locale: s(screen.language) ?? s(screen.locale),
         section: null,
         parentId: null,
         tag: "",
@@ -596,7 +631,15 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       walkTree(
         screen.root,
         frameId,
-        { route, breakpoint, state: state, section: null, hidden: false },
+        {
+          route,
+          breakpoint,
+          state: state,
+          theme: s(screen.themeName) ?? s(screen.theme),
+          locale: s(screen.language) ?? s(screen.locale),
+          section: null,
+          hidden: false,
+        },
         `${frameId}/root`,
       );
     }
@@ -613,6 +656,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
           route: null,
           breakpoint: null,
           state: null,
+          theme: null,
+          locale: null,
           section: null,
           parentId: null,
           tag: tagOf(comp),
@@ -631,6 +676,7 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
             isMaster: true,
             fixedSize: false,
             variant: s(comp.variant) ?? s(comp.variant),
+            nameProvenance: s(comp.nameProvenance),
           },
         });
       }
@@ -651,6 +697,8 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
             route: s(root.route),
             breakpoint: s(root.breakpoint),
             state: s(root.state) ?? s(root.state),
+            theme: null,
+            locale: null,
             section: null,
             hidden: false,
           },
@@ -671,10 +719,28 @@ export function normalizeGraph(input: unknown): NormalizedGraph {
       node.route ??= pai.route;
       node.breakpoint ??= pai.breakpoint;
       node.state ??= pai.state;
+      node.theme ??= pai.theme;
+      node.locale ??= pai.locale;
       if (pai.hidden) node.hidden = true;
       pai = pai.parentId ? byId.get(pai.parentId) : undefined;
     }
   }
+
+  // Instância emitida não carrega proveniência; herda do mestre
+  // pelo masterId — sem isso o gate de nome genérico reprova
+  // Header/Footer landmark legítimos (Bruno, 2026-12-28).
+  const provenanceByMaster = new Map<string, string>();
+  for (const node of nodes)
+    if (node.component?.isMaster && node.component.nameProvenance)
+      provenanceByMaster.set(node.id, node.component.nameProvenance);
+  for (const node of nodes)
+    if (
+      node.component &&
+      !node.component.nameProvenance &&
+      node.component.masterId
+    )
+      node.component.nameProvenance =
+        provenanceByMaster.get(node.component.masterId) ?? null;
 
   const counts: Record<string, number> = {
     nodes: nodes.length,
@@ -900,6 +966,17 @@ export function compareGraphs(
   compareCounts(expected, obtained, findings);
   compareSiblingOverlap(expected, obtained, tol, findings);
   return { findings, expected, obtained };
+}
+
+function isGenericComponentName(
+  name: string,
+  nameProvenance: string | null,
+): boolean {
+  if (!(GENERIC_COMPONENT_NAMES as readonly string[]).includes(name))
+    return false;
+  if (name === "Header" && nameProvenance === "landmark <header>") return false;
+  if (name === "Footer" && nameProvenance === "landmark <footer>") return false;
+  return true;
 }
 
 function compareNode(
@@ -1193,10 +1270,12 @@ function compareNode(
     );
 
   // Componente: nome genérico reprova mesmo se o resto bate.
+  // Landmark com proveniência exata é identidade (header.topo é
+  // o Header do site), não nome genérico; sem ela, reprova.
   const compName = got.component?.name;
   if (
     compName &&
-    (GENERIC_COMPONENT_NAMES as readonly string[]).includes(compName)
+    isGenericComponentName(compName, got.component?.nameProvenance ?? null)
   )
     findings.push(
       finding(
@@ -1489,7 +1568,7 @@ export const COMPARE_TOLERANCES: Record<
   },
   "fig-decodificado": {
     tolerance:
-      "nó a nó estrutural (frame/símbolo/children/name/text/size ±2px, posição ±2px); layout renderizado: text estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao reference, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
+      "nó a nó estrutural (frame/símbolo/children/name/text/size ±2px, posição ±2px); delta geométrico intencional declarado tipado (altura uniforme de variante) confere a cascata contra reference+delta exato, fora dela reference puro; layout renderizado: text estimado (métrica conservadora por caractere) cabendo nas linhas capturadas, runs inline fundidos num TEXT, sem vazamento substancial sem clip, rodapé dentro do frame, frame com conteúdo visível, visibilidade igual ao reference, sem fonte ausente (JetBrains Mono/Segoe WPC); casado divergente reprova, não-casado é limitação; paint literal com theme vira limitação",
     justification:
       "round-trip com casamento estrutural prova consistência interna, não importação fiel; os checks de layout pegam o que o olho viu no Figma real (run sobreposto, pill quebrando, carrossel vazando, rodapé cortado, frame vazio, menu aberto, fonte ausente) sem provar a reimportação",
   },
@@ -1647,11 +1726,16 @@ export async function compareAll(
         const imageFormats = await decodeFigImageFormats(figBytes).catch(
           () => undefined,
         );
+        const substitutedPanels = opts.substitutedPanels ?? [];
         const { nodeMap, findings: estruturais } = buildFigNodeMap(
           figNodes,
           graph,
           reference,
           imageFormats,
+          {
+            substitutedPanels,
+            intentionalDeltas: opts.intentionalDeltas ?? [],
+          },
         );
         for (const achado of estruturais) {
           const f = finding(
@@ -1835,7 +1919,7 @@ export function validate(bundle: unknown): string[] {
   const errors: string[] = [];
   for (const node of nodes) {
     const name = node.component?.name ?? node.name;
-    if ((GENERIC_COMPONENT_NAMES as readonly string[]).includes(name))
+    if (isGenericComponentName(name, node.component?.nameProvenance ?? null))
       errors.push(`name generico: ${node.id}`);
   }
   const root = isObj(bundle) ? bundle : {};
@@ -2504,7 +2588,7 @@ export function identityAttributes(node: GraphNode): Record<string, string> {
     if (
       key.startsWith("data-") &&
       !(key in out) &&
-      !key.startsWith("data-briefing") &&
+      !key.startsWith("data-briefingjs") &&
       !key.startsWith("data-radix") &&
       !LIBRARY_DATA_ATTR.has(key)
     )
@@ -2514,7 +2598,7 @@ export function identityAttributes(node: GraphNode): Record<string, string> {
 
 /** Papel reconhecido na captura (monaco/xterm/pdf/grafico/...). */
 export function recognizerRole(node: GraphNode): string | null {
-  return node.attributes["data-briefing-reconhecido"] ?? null;
+  return node.attributes["data-briefingjs-reconhecido"] ?? null;
 }
 
 const isCanvas = (node: GraphNode) =>
@@ -2600,7 +2684,12 @@ function nodeCategory(node: GraphNode): string {
  * seção/papel (compareStacks calcula).
  */
 export function semanticKey(node: GraphNode, canvasOrder = 0): string | null {
-  const where = `${node.route ?? "-"}@${normalizeBreakpoint(node.breakpoint)}`;
+  // Variante inteira na identidade: sem tema/idioma/estado, o nó
+  // da tela playground-grafo casava com o da playground-editor da
+  // outra stack e o y abaixo do painel virava divergência falsa.
+  const where =
+    `${node.route ?? "-"}@${normalizeBreakpoint(node.breakpoint)}` +
+    `·${node.theme ?? "-"}·${node.locale ?? "-"}·${node.state ?? "-"}`;
   const category = nodeCategory(node);
   const classes = semanticClasses(node.classes);
   const attrs = identityAttributes(node);
@@ -2664,6 +2753,9 @@ function canvasOrders(nodes: GraphNode[]): Map<string, number> {
     const bucket = [
       node.route ?? "-",
       normalizeBreakpoint(node.breakpoint),
+      node.theme ?? "-",
+      node.locale ?? "-",
+      node.state ?? "-",
       node.section ?? "-",
       papel ?? canvasRole(node),
       node.hidden ? "hidden" : "visivel",
@@ -2983,8 +3075,13 @@ export function compareStacks(
       );
   };
 
-  // 1) Chave exata; duplicados desempatam por similaridade/proximidade
-  //    (não pela ordem de varredura nem pelo caminho DOM).
+  // 1) Chave exata; duplicados casam pela ordem dentro do grupo
+  //    (o n-ésimo repetido de um lado é o n-ésimo do outro:
+  //    paradas, badges, cards). Proximidade absoluta não decide:
+  //    conteúdo mais alto numa stack desloca a seção inteira mais
+  //    que o espaçamento entre repetidos, e parear pelo vizinho
+  //    mais perto cruzava os pares inventando falha de cor/x.
+  //    Similaridade só desempata quando a ordem empata.
   const groupByKey = (entries: Entry[]) => {
     const map = new Map<string, Entry[]>();
     for (const entry of entries) {
@@ -2999,15 +3096,15 @@ export function compareStacks(
   for (const [key, aList] of leftGroups) {
     const bList = rightGroups.get(key) ?? [];
     const candidates = aList
-      .flatMap((a) =>
-        bList.map((b) => ({ a, b, score: similarity(a.node, b.node) })),
+      .flatMap((a, ai) =>
+        bList.map((b, bi) => ({
+          a,
+          b,
+          ordem: Math.abs(ai - bi),
+          score: similarity(a.node, b.node),
+        })),
       )
-      .sort(
-        (x, y) =>
-          y.score - x.score ||
-          Math.abs(x.a.node.order - x.b.node.order) -
-            Math.abs(y.a.node.order - y.b.node.order),
-      );
+      .sort((x, y) => x.ordem - y.ordem || y.score - x.score);
     for (const { a, b } of candidates) {
       if (pairedLeft.has(a.node.id) || pairedRight.has(b.node.id)) continue;
       pair(a, b);
@@ -3022,6 +3119,9 @@ export function compareStacks(
     if ((a.route ?? "-") !== (b.route ?? "-")) return false;
     if (normalizeBreakpoint(a.breakpoint) !== normalizeBreakpoint(b.breakpoint))
       return false;
+    if ((a.theme ?? "-") !== (b.theme ?? "-")) return false;
+    if ((a.locale ?? "-") !== (b.locale ?? "-")) return false;
+    if ((a.state ?? "-") !== (b.state ?? "-")) return false;
     const catA = nodeCategory(a),
       catB = nodeCategory(b);
     if (catA === catB) return true;
@@ -3957,7 +4057,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
     ),
     make(
       "theme-background-dark-canvas-light-frame",
-      "canvas dark atrás do frame light: vaza e apaga o título",
+      "fundo da pagina fora de #1d1d1d (Bruno, 2026-12-29)",
       "fig.themeBackground",
       (nodes, reference) => {
         at(nodes, 2).name = "/ · wide·light·pt-BR";
@@ -4598,7 +4698,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           classes: [],
           attributes: {
             "data-dom-id": "grafico-svg",
-            "data-briefing-reconhecido": "grafico",
+            "data-briefingjs-reconhecido": "grafico",
           },
           text: "1 2 2 3 6 8 C++ GDScript HTML Python Rust TypeScript",
           rect: { x: 40, y: 540, width: 344, height: 215 },
@@ -4734,7 +4834,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:div.monaco-editor",
           tag: "div",
           classes: ["monaco-editor"],
-          attributes: { "data-briefing-reconhecido": "monaco" },
+          attributes: { "data-briefingjs-reconhecido": "monaco" },
           text: model,
           rect: { x: 40, y: 540, width: 384, height: 320 },
           children: [],
@@ -4766,7 +4866,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:div.monaco-editor",
           tag: "div",
           classes: ["monaco-editor"],
-          attributes: { "data-briefing-reconhecido": "monaco" },
+          attributes: { "data-briefingjs-reconhecido": "monaco" },
           text: line,
           rect: { x: 40, y: 540, width: 384, height: 320 },
           children: [],
@@ -4882,7 +4982,7 @@ export function figLayoutMutations(): FigLayoutMutation[] {
           id: "no:article.carrossel-item",
           tag: "article",
           classes: ["carrossel-item"],
-          attributes: { "data-briefing-clone": "carrossel" },
+          attributes: { "data-briefingjs-clone": "carrossel" },
           text: "Vectora",
           rect: { x: 40, y: 540, width: 328, height: 200 },
           children: [],

@@ -71,7 +71,9 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
             emIngles: { state: true },
           };
           static styles = css`
-            :host { display: block; }
+            :host {
+              display: block;
+            }
             .status {
               display: inline-flex;
               align-items: center;
@@ -160,15 +162,28 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
 
   const frente = frentes.find((f) => f.id === s.trajetoria) ?? frentes[0];
   if (!frente) throw new Error("no fronts configured");
+  // Mesma ordem default e nome de exibição da tabela do lab html
+  // (repos em main.js): sem ordenação, a sequência é a da régua,
+  // não a ordem dos cards de projetos.
+  const ordemTabela = [
+    "AbilitySystem",
+    "bau-de-berries",
+    "hotel",
+    "briefingjs",
+    "Vectora",
+    "Vectora Bot",
+  ];
   const repos = s.ordenacao
     ? [...projetos].sort((a, b) =>
         s.ordenacao === "nome"
-          ? a.repo.localeCompare(b.repo)
+          ? a.nome.localeCompare(b.nome)
           : s.ordenacao === "stack"
             ? a.stack.localeCompare(b.stack)
             : a.badges.join(", ").localeCompare(b.badges.join(", ")),
       )
-    : projetos;
+    : [...projetos].sort(
+        (a, b) => ordemTabela.indexOf(a.nome) - ordemTabela.indexOf(b.nome),
+      );
 
   const enviar = (e: React.FormEvent) => {
     e.preventDefault();
@@ -448,7 +463,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
           <p className="leitura">
             {t(
               idioma,
-              "Aprendo programação desde 2020 construindo produto de verdade. Nada aqui é fase encerrada: cada frente começou num problema concreto e segue ativa em 2026, em paralelo com as outras. Clique numa frente — ela fica salva pra quando você voltar.",
+              "Comecei em 2020 com Java, publiquei jogo no GameMaker, trabalhei com WordPress, aprendi Godot, passei por FlutterFlow, WeWeb e Figma e em 2024 passei a programar sites com Next.js e Hono; hoje meu foco é a interseção entre engenharia de engines e agentes de IA. As barras são proporcionais ao tempo, de 2020 até hoje, e as frentes seguem em paralelo. Clique numa frente — ela fica salva pra quando você voltar.",
             )}
           </p>
           <div className="trajetoria">
@@ -511,7 +526,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
             <figure className="grafico">
               <div
                 style={{ width: "100%", aspectRatio: "320 / 200" }}
-                data-briefing-reconhecido="grafico"
+                data-briefingjs-reconhecido="grafico"
                 role="img"
                 aria-label={t(
                   idioma,
@@ -547,7 +562,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
                         <Cell
                           key={l.nome}
                           fill="var(--blue)"
-                          fillOpacity={0.45 + (0.55 * l.repos) / 8}
+                          opacity={0.45 + (0.55 * l.repos) / 8}
                         />
                       ))}
                       <LabelList
@@ -604,7 +619,7 @@ export function Pagina({ idiomaInicial }: { idiomaInicial?: Idioma }) {
                 <tbody>
                   {repos.map((p) => (
                     <tr key={p.nome}>
-                      <td>{p.repo}</td>
+                      <td>{p.nome}</td>
                       <td>{p.stack}</td>
                       <td>{p.badges.join(", ")}</td>
                     </tr>

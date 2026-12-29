@@ -6,6 +6,7 @@
 // bloqueante configurável: imagem/SVG/fonte sem procedência não
 // entra no Figma como se fosse do projeto.
 
+import { readFileSync, statSync } from "node:fs";
 import { brotliDecompressSync, inflateRawSync, inflateSync } from "node:zlib";
 
 export type SecretKind =
@@ -41,7 +42,13 @@ export interface SecurityFinding {
 
 export interface ArtifactInput {
   path: string;
-  content: string | Uint8Array;
+  /**
+   * Conteúdo em memória (artefato pequeno) OU arquivo no disco
+   * (artefato grande: bundle/reference de centenas de MB são lidos
+   * um por vez na varredura, nunca retidos todos juntos).
+   */
+  content?: string | Uint8Array;
+  filePath?: string;
   /**
    * Textos já decodificados por quem conhece o formato (ex.: strings
    * do .fig relido com readFig). A varredura soma os decodificados
@@ -1907,32 +1914,47 @@ export function decodeFontText(bytes: Uint8Array): string[] {
   return texts;
 }
 
+/** Conteúdo do artefato: memória ou disco (lido na hora, um por vez). */
+export function artifactContent(artifact: ArtifactInput): string | Uint8Array {
+  if (artifact.content !== undefined) return artifact.content;
+  if (artifact.filePath === undefined)
+    throw new Error(
+      `artefato ${artifact.path} sem content nem filePath pra varrer`,
+    );
+  return /\.(?:json|md|txt|svg|css|js|mjs|html|xml|csv)$/i.test(artifact.path)
+    ? readFileSync(artifact.filePath, "utf8")
+    : readFileSync(artifact.filePath);
+}
+
 /** Textos decodificados que a varredura sabe extrair sozinha. */
 export function decodedTextsOf(artifact: ArtifactInput): string[] {
+  return decodedTextsOfContent(artifact, artifactContent(artifact));
+}
+
+function decodedTextsOfContent(
+  artifact: ArtifactInput,
+  content: string | Uint8Array,
+): string[] {
   const texts = [...(artifact.decodedTexts ?? [])];
-  if (typeof artifact.content === "string") return texts;
+  if (typeof content === "string") return texts;
   const name = artifact.path.toLowerCase();
-  if (name.endsWith(".aco")) texts.push(...decodeAcoNames(artifact.content));
-  else if (name.endsWith(".pdf"))
-    texts.push(...decodePdfText(artifact.content));
+  if (name.endsWith(".aco")) texts.push(...decodeAcoNames(content));
+  else if (name.endsWith(".pdf")) texts.push(...decodePdfText(content));
   else if (name.endsWith(".jpg") || name.endsWith(".jpeg"))
-    texts.push(...decodeJpegMetadata(artifact.content));
-  else if (name.endsWith(".png"))
-    texts.push(...decodePngText(artifact.content));
-  else if (name.endsWith(".gif"))
-    texts.push(...decodeGifText(artifact.content));
-  else if (name.endsWith(".webp"))
-    texts.push(...decodeWebpText(artifact.content));
+    texts.push(...decodeJpegMetadata(content));
+  else if (name.endsWith(".png")) texts.push(...decodePngText(content));
+  else if (name.endsWith(".gif")) texts.push(...decodeGifText(content));
+  else if (name.endsWith(".webp")) texts.push(...decodeWebpText(content));
   else if (name.endsWith(".ico") || name.endsWith(".cur"))
-    texts.push(...decodeIcoText(artifact.content));
+    texts.push(...decodeIcoText(content));
   else if (
     name.endsWith(".avif") ||
     name.endsWith(".heic") ||
     name.endsWith(".heif")
   )
-    texts.push(...decodeAvifText(artifact.content));
+    texts.push(...decodeAvifText(content));
   else if (/\.(?:ttf|otf|ttc|woff2?)$/.test(name))
-    texts.push(...decodeFontText(artifact.content));
+    texts.push(...decodeFontText(content));
   return texts;
 }
 
@@ -2014,25 +2036,35 @@ function scanText(
   }
   // Linhas estilo .env (CHAVE_SECRETA=valor) mesmo fora de .env:
   // é assim que env de build vaza pra dentro de bundle/prova.
-  text.split("\n").forEach((linha, idx) => {
+  // Iteração por índice, sem split: texto de centenas de MB não
+  // vira array de milhões de linhas retido.
+  let inicio = 0;
+  let idx = 0;
+  while (inicio <= text.length) {
+    const fim = text.indexOf("\n", inicio);
+    const linha = fim === -1 ? text.slice(inicio) : text.slice(inicio, fim);
     const m = linha.match(ENV_KEY);
-    if (!m?.[1] || !m[2] || isPlaceholder(m[2])) return;
-    if (
-      findings.some(
-        (f) => f.line === idx + 1 && f.path === artifact.path && f.via === via,
+    if (m?.[1] && m[2] && !isPlaceholder(m[2])) {
+      if (
+        !findings.some(
+          (f) =>
+            f.line === idx + 1 && f.path === artifact.path && f.via === via,
+        )
       )
-    )
-      return;
-    adicionar({
-      kind: "env-leak",
-      severity: "blocking",
-      path: artifact.path,
-      line: idx + 1,
-      message: `variável de ambiente secreta ${m[1]} com value em ${artifact.path}:${idx + 1} (value omitido)`,
-      redacted: `${m[1]}=<omitido, ${m[2].trim().length} chars>`,
-      via,
-    });
-  });
+        adicionar({
+          kind: "env-leak",
+          severity: "blocking",
+          path: artifact.path,
+          line: idx + 1,
+          message: `variável de ambiente secreta ${m[1]} com value em ${artifact.path}:${idx + 1} (value omitido)`,
+          redacted: `${m[1]}=<omitido, ${m[2].trim().length} chars>`,
+          via,
+        });
+    }
+    if (fim === -1) break;
+    inicio = fim + 1;
+    idx += 1;
+  }
 }
 
 /**
@@ -2042,10 +2074,11 @@ function scanText(
  */
 export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
+  const content = artifactContent(artifact);
   const text =
-    typeof artifact.content === "string"
-      ? artifact.content
-      : new TextDecoder("latin1").decode(artifact.content);
+    typeof content === "string"
+      ? content
+      : new TextDecoder("latin1").decode(content);
   const base = artifact.path.replace(/\\/g, "/").split("/").pop() ?? "";
   const isEnvFile =
     /^\.env(\..+)?$/.test(base) &&
@@ -2062,7 +2095,7 @@ export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
     });
   }
   scanText(artifact, text, "raw", findings);
-  for (const decodificado of decodedTextsOf(artifact))
+  for (const decodificado of decodedTextsOfContent(artifact, content))
     scanText(artifact, decodificado, "decoded", findings);
   if (artifact.sourceText)
     scanText(artifact, artifact.sourceText, "source", findings);
@@ -2245,9 +2278,11 @@ export function scanArtifacts(
     scannedBytes: scanned.reduce(
       (total, a) =>
         total +
-        (typeof a.content === "string"
-          ? new TextEncoder().encode(a.content).length
-          : a.content.length),
+        (a.filePath !== undefined && a.content === undefined
+          ? statSync(a.filePath).size
+          : typeof a.content === "string"
+            ? Buffer.byteLength(a.content)
+            : (a.content?.length ?? 0)),
       0,
     ),
     scannedPaths: [...new Set(scanned.map((a) => a.path))].sort(),

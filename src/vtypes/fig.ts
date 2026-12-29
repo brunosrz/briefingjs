@@ -65,6 +65,10 @@ export interface FigPaint {
 export type FigEffectType =
   "INNER_SHADOW" | "DROP_SHADOW" | "FOREGROUND_BLUR" | "BACKGROUND_BLUR";
 
+/** CSS position sticky/fixed no prototipo do Figma. */
+export type FigScrollBehavior =
+  "SCROLLS" | "FIXED_WHEN_CHILD_OF_SCROLLING_FRAME" | "STICKY_SCROLLS";
+
 export interface FigEffect {
   type: FigEffectType;
   color?: FigColor;
@@ -105,6 +109,12 @@ export interface FigNodeChange {
   symbolData?: FigRecord;
   variableSetModes?: FigVariableMode[];
   variableModeBySetMap?: FigRecord;
+  /** Tag tipada do nó capturado que originou este nó fig.
+   * Interno da emissão (fora do schema kiwi, não serializa):
+   * quem decide comportamento por elemento lê a tag, nunca
+   * regex sobre o nome seletor. */
+  sourceTag?: string;
+  scrollBehavior?: FigScrollBehavior;
   visible?: boolean;
   opacity?: number;
   [field: string]: FigValue;
