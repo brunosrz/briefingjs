@@ -462,13 +462,21 @@ uniformScaleFactor}`; os filhos vêm do símbolo, não são nós da
   `fontName{family,style,postscript}`, `fontSize`, `lineHeight`
   (`Number{value,units}`), `letterSpacing`, alinhamentos,
   `textAutoResize`, versões de layout de texto.
-- Auto Layout: `stackMode` (NONE/HORIZONTAL/VERTICAL/GRID),
-  `stackSpacing`, `stackCounterSpacing`, `stackWrap`,
-  `stackHorizontalPadding`/`stackVerticalPadding`/
-  `stackPaddingRight`/`stackPaddingBottom`,
+- Auto Layout sempre onde puder (Bruno, 2026-12-29): container
+  flex/grid/block cujo layout o Figma reproduz nasce com
+  `stackMode` HORIZONTAL/VERTICAL, `stackWrap`, `stackSpacing`,
+  `stackCounterSpacing`, padding dos 4 lados
+  (`stackHorizontalPadding`/`stackVerticalPadding`/
+  `stackPaddingRight`/`stackPaddingBottom`),
   `stackPrimaryAlignItems`, `stackCounterAlignItems`,
-  `stackPrimarySizing`, `stackCounterSizing`,
-  `stackCounterAlignContent`, `stackLayoutVersion=1`.
+  `stackChildAlignSelf` quando difere do pai, sizing FIXED e
+  `stackLayoutVersion=1`. O plano só liga quando a simulação
+  (padding, gap, justify, align, wrap) reproduz a geometria
+  capturada dos filhos em fluxo; overlap, reverse, transform e
+  ordem de pintura divergente ficam absolutos. Absoluto e
+  sintético (pattern, borda, range) saem do fluxo com
+  `stackPositioning=ABSOLUTE`. Fundo da tela mora no fill do
+  próprio frame, nunca em retângulo separado.
 - Camada desenhada carrega o contorno: `fillGeometry`/`strokeGeometry`
   (`Path{windingRule, commandsBlob, styleID}`), onde
   `commandsBlob` é índice em `blobs` e o blob é uma sequência de

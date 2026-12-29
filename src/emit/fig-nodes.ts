@@ -2497,20 +2497,14 @@ export function buildFigNodeMap(
       }
       return;
     }
-    // Explicit screen-background rectangle: synthetic literal
-    // layer behind the root, part of the screen frame itself,
-    // not a graph node.
+    // Fundo da tela mora no fill do frame (Bruno, 2026-12-29):
+    // retangulo screen-background separado nao casa e reprova.
     const restantes = figFilhos.filter((child) => {
       if (
         exp.tag === "input" &&
         exp.inputType === "range" &&
         ["range-track", "range-fill", "range-thumb"].includes(child.name)
       ) {
-        map[child.guid] = exp.id;
-        casados.add(child.guid);
-        return false;
-      }
-      if (child.type === "RECTANGLE" && child.name === "screen-background") {
         map[child.guid] = exp.id;
         casados.add(child.guid);
         return false;
@@ -2981,15 +2975,31 @@ export function buildFigNodeMap(
     frame: string;
   }[] = [];
   for (const { fig, exp } of matchedPairs) {
-    if (fig.stackMode && fig.stackMode !== "NONE")
-      divergencia(
-        exp,
-        fig,
-        "fig.autoLayout",
-        "geometria absoluta capturada, sem Auto Layout",
-        `stackMode ${fig.stackMode}`,
-        `Auto Layout no .fig relayouta no import e descarta a geometria capturada em ${exp.figName}`,
-      );
+    // Auto Layout sempre onde puder (Bruno, 2026-12-29), mas
+    // configurado certinho: stackMode sem padding/spacing/
+    // alinhamento/sizing declarados relayouta errado no import.
+    if (fig.stackMode && fig.stackMode !== "NONE") {
+      const raw = fig.raw;
+      const configured =
+        typeof raw.stackSpacing === "number" &&
+        typeof raw.stackHorizontalPadding === "number" &&
+        typeof raw.stackVerticalPadding === "number" &&
+        typeof raw.stackPaddingRight === "number" &&
+        typeof raw.stackPaddingBottom === "number" &&
+        typeof raw.stackPrimaryAlignItems === "string" &&
+        typeof raw.stackCounterAlignItems === "string" &&
+        typeof raw.stackPrimarySizing === "string" &&
+        typeof raw.stackCounterSizing === "string";
+      if (!configured)
+        divergencia(
+          exp,
+          fig,
+          "fig.autoLayout",
+          "Auto Layout configurado (padding, spacing, alinhamento, sizing)",
+          `stackMode ${fig.stackMode} sem configuracao completa`,
+          `Auto Layout incompleto no .fig relayouta errado no import em ${exp.figName}`,
+        );
+    }
     const root = rootExpOf(exp);
     if (!root || exp === root) continue;
     // Rotacionado: posição absoluta do .fig é canto sem rotação,
