@@ -151,3 +151,22 @@ describe("issue 55 bloco 2: menor-primeiro com teto", () => {
     expect(components.length).toBeLessThanOrEqual(2);
   });
 });
+
+describe("issue 55 bloco 2: contagem por tela", () => {
+  test("ocorrencia e por tela, nao pooled entre telas", () => {
+    const header = () =>
+      node("header", {
+        children: [node("nav", { children: [node("a", { text: "x" }), node("a", { text: "y" })] })],
+      });
+    const mk = (themeName) => ({
+      route: "/", title: "g", size: { name: "wide", width: 800, height: 600 },
+      themeName, language: "en",
+      root: node("body", { children: [header(), node("main", { children: [node("p", { text: "hi" })] })] }),
+    });
+    const components = detectComponents([mk("dark"), mk("light"), mk("dark")]);
+    const found = components.find((c) => c.name === "Header");
+    expect(found.occurrences).toBe(3);
+    expect(found.occurrencesPerScreen).toBe(1);
+    expect(components.length).toBeLessThanOrEqual(3);
+  });
+});
