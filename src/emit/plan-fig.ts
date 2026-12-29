@@ -2073,10 +2073,20 @@ function mergePlanMechanics(
   // de componentes separados e variavel string do eixo:
   // propriedade de variante das instancias dos dois sets
   // ligada nela (VARIANT_PROPERTIES + RESOLVE_VARIANT, formato
-  // do kit nativo conferido no figcraft) e hotspot escrevendo
-  // nela com SET_VARIABLE. Uma fonte de estado, sem nome de
-  // site: qualquer par de componentes de estado no mesmo eixo.
-  const stateVariableByAxis = new Map<string, Guid>();
+  // do kit nativo conferido no figcraft). A escrita NAO e
+  // SET_VARIABLE: variavel em prototipo e recurso pago e no
+  // Starter o clique nao sincronizava o painel (Figma real
+  // 2026-12-29). Quem troca e o mode: colecao propria do eixo
+  // com um mode por valor, valor da variavel em cada mode e o
+  // proprio valor do eixo, e hotspot com SET_VARIABLE_MODE —
+  // o mesmo mecanismo que ja trocou tema/idioma importados no
+  // Starter. Uma fonte de estado, sem nome de site: qualquer
+  // par de componentes de estado no mesmo eixo.
+  interface StateAxisRefs {
+    setGuid: Guid;
+    modeGuidByValue: Map<string, Guid>;
+  }
+  const stateAxisByAxis = new Map<string, StateAxisRefs>();
   const axisGroups = new Map<string, typeof stateComponents>();
   for (const component of stateComponents) {
     if (!component.axis) continue;
@@ -2088,56 +2098,68 @@ function mergePlanMechanics(
     ([, group]) => group.length > 1,
   );
   if (sharedAxes.length > 0 && internal) {
-    const stateSetGuid = alloc();
-    const stateModeGuid = guid(2, nextModeLocal++);
-    nodes.push({
-      guid: stateSetGuid,
-      phase: "CREATED",
-      parentIndex: {
-        guid: internal.guid as Guid,
-        position: position(30000),
-      },
-      type: "VARIABLE_SET",
-      name: "state",
-      isPublishable: true,
-      version: "1:1",
-      userFacingVersion: "1:1",
-      isCollectionExtendable: true,
-      sortPosition: position(2),
-      variableSetModes: [
-        { id: stateModeGuid, name: "default", sortPosition: position(0) },
-      ],
-    });
     sharedAxes.forEach(([axis, group], axisIndex) => {
+      // Valores do eixo na ordem das variantes, inicial
+      // primeiro: mode inicial da colecao (Auto) resolve a
+      // instancia pra variante inicial, sem ancora de mode.
       const initial = group[0]?.variants[0]?.name ?? "";
+      const values = [
+        initial,
+        ...group
+          .flatMap((component) => component.variants.map((v) => v.name))
+          .filter((value, index, all) => all.indexOf(value) === index)
+          .filter((value) => value !== initial),
+      ].filter((value) => value.length > 0);
+      const stateSetGuid = alloc();
+      const modeGuidByValue = new Map<string, Guid>(
+        values.map((value) => [value, guid(2, nextModeLocal++)]),
+      );
+      stateAxisByAxis.set(axis, { setGuid: stateSetGuid, modeGuidByValue });
+      nodes.push({
+        guid: stateSetGuid,
+        phase: "CREATED",
+        parentIndex: {
+          guid: internal.guid as Guid,
+          position: position(30000 + axisIndex * 2),
+        },
+        type: "VARIABLE_SET",
+        name: `state/${axis}`,
+        isPublishable: true,
+        version: "1:1",
+        userFacingVersion: "1:1",
+        isCollectionExtendable: true,
+        sortPosition: position(2 + axisIndex),
+        variableSetModes: values.map((value, index) => ({
+          id: modeGuidByValue.get(value) as Guid,
+          name: value,
+          sortPosition: position(index),
+        })),
+      });
       const variableGuid = alloc();
-      stateVariableByAxis.set(axis, variableGuid);
       nodes.push({
         guid: variableGuid,
         phase: "CREATED",
         parentIndex: {
           guid: internal.guid as Guid,
-          position: position(30001 + axisIndex),
+          position: position(30001 + axisIndex * 2),
         },
         type: "VARIABLE",
-        name: `state/${axis}`,
+        name: "current",
         isPublishable: true,
         version: "1:1",
         userFacingVersion: "1:1",
-        sortPosition: position(axisIndex),
+        sortPosition: position(0),
         variableSetID: { guid: stateSetGuid },
         variableResolvedType: "STRING",
         variableDataValues: {
-          entries: [
-            {
-              modeID: stateModeGuid,
-              variableData: {
-                value: { textValue: initial },
-                dataType: "STRING",
-                resolvedDataType: "STRING",
-              },
+          entries: values.map((value) => ({
+            modeID: modeGuidByValue.get(value) as Guid,
+            variableData: {
+              value: { textValue: value },
+              dataType: "STRING",
+              resolvedDataType: "STRING",
             },
-          ],
+          })),
         },
       });
       // Instancia dos sets do eixo na pagina: variante ligada
@@ -2206,8 +2228,9 @@ function mergePlanMechanics(
     });
   }
 
-  // Hotspot na barra: clique escreve o estado unico do eixo
-  // (SET_VARIABLE) e barra+painel trocam juntos pela variavel.
+  // Hotspot na barra: clique troca o mode do eixo
+  // (SET_VARIABLE_MODE) e barra+painel trocam juntos pela
+  // variavel ligada na propriedade de variante.
   // TEXT filho direto do simbolo, ABSOLUTE fora do fluxo,
   // constraints herdadas do rotulo: alvo provado no Figma
   // real; quadro transparente nao recebe clique e reaction
@@ -2282,24 +2305,21 @@ function mergePlanMechanics(
         delete hotspot.stackChildPrimaryGrow;
         delete hotspot.stackChildAlignSelf;
         hotspot.stackPositioning = "ABSOLUTE";
-        // Com painel no mesmo eixo, estado unico por variavel:
-        // uma action SET_VARIABLE troca os dois sets ligados.
-        // Sem par, SWAP_STATE no proprio set com Smart Animate
-        // do timing do CSS, como provado no experimento nativo.
-        const stateVariable = bar.axis
-          ? stateVariableByAxis.get(bar.axis)
-          : undefined;
+        // Com painel no mesmo eixo, estado unico por mode:
+        // uma action SET_VARIABLE_MODE troca os dois sets
+        // ligados na variavel do eixo. SET_VARIABLE e recurso
+        // pago de prototipo e morre no Starter. Sem par,
+        // SWAP_STATE no proprio set com Smart Animate do
+        // timing do CSS, como provado no experimento nativo.
+        const stateAxis = bar.axis ? stateAxisByAxis.get(bar.axis) : undefined;
+        const modeGuid = stateAxis?.modeGuidByValue.get(to.name);
         const actions: NodeRecord[] =
-          panels && stateVariable
+          panels && stateAxis && modeGuid
             ? [
                 {
-                  connectionType: "SET_VARIABLE",
-                  targetVariable: { id: { guid: stateVariable } },
-                  targetVariableData: {
-                    value: { textValue: to.name },
-                    dataType: "STRING",
-                    resolvedDataType: "STRING",
-                  },
+                  connectionType: "SET_VARIABLE_MODE",
+                  targetVariableSetID: { guid: stateAxis.setGuid },
+                  targetVariableModeID: modeGuid,
                 },
               ]
             : [
@@ -2319,7 +2339,7 @@ function mergePlanMechanics(
                     : {}),
                 },
               ];
-        if (!actions[0]?.targetVariable && !actions[0]?.transitionNodeID)
+        if (!actions[0]?.targetVariableSetID && !actions[0]?.transitionNodeID)
           return;
         nodes.push({
           ...hotspot,
@@ -2359,7 +2379,7 @@ function mergePlanMechanics(
   }
   if (tabTimings.size > 0)
     limitations.push(
-      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, estado unico do eixo em variavel string com SET_VARIABLE ligando barra+painel (Change to so vale no mesmo set); timing do CSS ${tabTimings.has("plain sem timing provado") ? "sem timing provado" : [...tabTimings].join(", ")} nao vira Smart Animate na troca por variavel, limitacao nomeada; clique barra+painel juntos segue prova no Figma real desta emissao`,
+      `hotspot TEXT do rotulo direto no simbolo da barra, ABSOLUTE fora do fluxo, estado unico do eixo em colecao de modes com SET_VARIABLE_MODE ligando barra+painel pela variavel (Change to so vale no mesmo set; SET_VARIABLE e pago e nao roda no Starter); timing do CSS ${tabTimings.has("plain sem timing provado") ? "sem timing provado" : [...tabTimings].join(", ")} nao vira Smart Animate na troca por variavel, limitacao nomeada; clique barra+painel juntos segue prova no Figma real desta emissao`,
     );
   if (stateComponents.length > 0)
     limitations.push(

@@ -520,7 +520,13 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     // painel separados sincronizam por estado unico: variavel
     // string do eixo, propriedade de variante das duas
     // instancias ligada nela (VARIANT_PROPERTIES/
-    // RESOLVE_VARIANT) e hotspot com uma action SET_VARIABLE.
+    // RESOLVE_VARIANT). A escrita e SET_VARIABLE_MODE, nao
+    // SET_VARIABLE: variavel em prototipo (Set variable) e
+    // recurso pago e no Starter o clique nao sincronizava o
+    // painel (Figma real 2026-12-29), enquanto set-variable-
+    // mode importado ja trocou tema/idioma no Starter. Um
+    // mode por valor do eixo; o valor da variavel em cada
+    // mode e o proprio valor do eixo.
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
@@ -531,24 +537,41 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       const actions = hotspot.prototypeInteractions.flatMap(
         (interaction) => interaction.actions,
       );
-      // Uma action so, e nenhuma SWAP_STATE pra outro set.
+      // Uma action so, nenhuma SWAP_STATE pra outro set e
+      // nenhum SET_VARIABLE (morto no Starter).
       expect(actions).toHaveLength(1);
-      expect(actions[0].connectionType).toBe("SET_VARIABLE");
+      expect(actions[0].connectionType).toBe("SET_VARIABLE_MODE");
       expect(actions[0].navigationType).toBeUndefined();
-      targets.add(key(actions[0].targetVariable.id.guid));
-      expect(actions[0].targetVariableData.value.textValue).toBe(
-        hotspot.name.slice("tab-hotspot-".length),
+      targets.add(key(actions[0].targetVariableSetID.guid));
+      const collection = byGuid.get(key(actions[0].targetVariableSetID.guid));
+      const mode = collection.variableSetModes.find(
+        (candidate) =>
+          key(candidate.id) === key(actions[0].targetVariableModeID),
       );
+      expect(mode.name).toBe(hotspot.name.slice("tab-hotspot-".length));
     }
-    // Estado unico: todos os hotspots escrevem na mesma
-    // variavel string, inicial na variante inicial.
+    // Estado unico: todos os hotspots trocam o mode da mesma
+    // colecao do eixo, modes na ordem das variantes.
     expect(targets.size).toBe(1);
-    const stateVariable = byGuid.get([...targets][0]);
-    expect(stateVariable.type).toBe("VARIABLE");
+    const stateCollection = byGuid.get([...targets][0]);
+    expect(stateCollection.type).toBe("VARIABLE_SET");
+    expect(stateCollection.variableSetModes.map((mode) => mode.name)).toEqual(
+      TABS,
+    );
+    const stateVariable = nodes.find(
+      (n) =>
+        n.type === "VARIABLE" &&
+        key(n.variableSetID.guid) === key(stateCollection.guid),
+    );
     expect(stateVariable.variableResolvedType).toBe("STRING");
-    expect(
-      stateVariable.variableDataValues.entries[0].variableData.value.textValue,
-    ).toBe(TABS[0]);
+    // Valor por mode = valor do eixo; mode inicial (primeiro)
+    // e a variante inicial, sem ancora de mode nas instancias.
+    for (const mode of stateCollection.variableSetModes) {
+      const entry = stateVariable.variableDataValues.entries.find(
+        (candidate) => key(candidate.modeID) === key(mode.id),
+      );
+      expect(entry.variableData.value.textValue).toBe(mode.name);
+    }
     // Instancias de barra e painel na pagina: visiveis, na
     // ordem do fluxo (barra antes do painel no pc) e com a
     // propriedade de variante ligada na mesma variavel.
@@ -616,7 +639,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
 
   test("timing do CSS nao vira Smart Animate na troca sincronizada por variavel", async () => {
     // Barra e painel separados sincronizam por variavel
-    // (estado unico); SET_VARIABLE nao anima no Figma, entao o
+    // (estado unico); SET_VARIABLE_MODE nao anima no Figma, entao o
     // timing do CSS (180ms) vira limitacao nomeada, nunca
     // duracao inventada numa action que nao a carrega.
     const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
@@ -643,7 +666,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       .flatMap((interaction) => interaction.actions);
     expect(actions.length).toBe(TABS.length * (TABS.length - 1));
     for (const action of actions) {
-      expect(action.connectionType).toBe("SET_VARIABLE");
+      expect(action.connectionType).toBe("SET_VARIABLE_MODE");
       expect(action.transitionType).toBeUndefined();
       expect(action.transitionDuration).toBeUndefined();
     }
@@ -1126,10 +1149,16 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const nodes = await unifiedFig();
     const key = (g) => `${g.sessionID}:${g.localID}`;
     const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    // SET_VARIABLE_MODE tambem e a action de tema/idioma; a
+    // da aba mira a colecao do eixo (state/<eixo>).
     const swapActions = (n) =>
       (n.prototypeInteractions ?? []).flatMap((interaction) =>
         interaction.actions.filter(
-          (action) => action.connectionType === "SET_VARIABLE",
+          (action) =>
+            action.connectionType === "SET_VARIABLE_MODE" &&
+            String(
+              byGuid.get(key(action.targetVariableSetID.guid))?.name,
+            ).startsWith("state/"),
         ),
       );
     const owners = nodes.filter((n) => swapActions(n).length > 0);
@@ -1156,10 +1185,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
         ),
       ).toBe(true);
       for (const action of swapActions(owner)) {
-        expect(action.connectionType).toBe("SET_VARIABLE");
-        expect(action.targetVariableData.value.textValue).toBe(
-          owner.name.slice("tab-hotspot-".length),
+        expect(action.connectionType).toBe("SET_VARIABLE_MODE");
+        const collection = byGuid.get(key(action.targetVariableSetID.guid));
+        const mode = collection.variableSetModes.find(
+          (candidate) => key(candidate.id) === key(action.targetVariableModeID),
         );
+        expect(mode.name).toBe(owner.name.slice("tab-hotspot-".length));
       }
     }
   });
@@ -1182,10 +1213,16 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     ).toBe(true);
     const { readFig } = await import("../src/emit/fig-file.ts");
     const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
     const owners = nodes.filter((n) =>
       (n.prototypeInteractions ?? []).some((interaction) =>
         interaction.actions.some(
-          (action) => action.connectionType === "SET_VARIABLE",
+          (action) =>
+            action.connectionType === "SET_VARIABLE_MODE" &&
+            String(
+              byGuid.get(key(action.targetVariableSetID.guid))?.name,
+            ).startsWith("state/"),
         ),
       ),
     );
@@ -1194,7 +1231,7 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       expect(owner.name).toStartWith("tab-hotspot-");
       for (const interaction of owner.prototypeInteractions)
         for (const action of interaction.actions) {
-          expect(action.connectionType).toBe("SET_VARIABLE");
+          expect(action.connectionType).toBe("SET_VARIABLE_MODE");
           expect(action.transitionType).toBeUndefined();
           expect(action.transitionDuration).toBeUndefined();
         }
