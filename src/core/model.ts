@@ -161,6 +161,8 @@ export interface ComponentModel extends VariantSet {
   name: string;
   /** Nome base da instancia quando o simbolo e variante (Name/variant). */
   instanceName?: string;
+  /** Variante inicial do set: e ela que a instancia da pagina mostra. */
+  initialVariant?: boolean;
   /** De onde o nome veio (arquivo, export, inferência…). */
   nameProvenance?: string;
   occurrences: number;

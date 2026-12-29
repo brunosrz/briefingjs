@@ -7209,11 +7209,12 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
       // Variante e simbolo proprio (issue #55): o plano agrupa os
       // simbolos Name/variant num component set; instancia da
       // pagina aponta pra variante inicial pelo id base.
-      return component.variantModels.map((variant) => ({
+      return component.variantModels.map((variant, variantIndex) => ({
         ...component,
         id: `${component.id}:${variant.name}`,
         name: `${component.name}/${variant.name}`,
         instanceName: component.name,
+        initialVariant: variantIndex === 0,
         model: applyLibHandlers(variant.model),
       }));
     }),
@@ -7501,8 +7502,14 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
         nodes: ctx.collectingNodes ?? [],
       };
       ctx.symbols.set(component.id, symbolInfo);
+      // Id base aponta pra variante inicial, nao pra primeira
+      // emitida: a ordem menor-primeiro emite a variante menor
+      // antes, e registrar ela fazia a instancia da pagina
+      // comparar tamanho com a variante errada — painel nascia
+      // inline sem instancia pra trocar (Figma real 2026-12-29,
+      // clique morto nas abas).
       const baseId = component.id.split(":")[0] as string;
-      if (baseId !== component.id && !ctx.symbols.has(baseId)) {
+      if (baseId !== component.id && component.initialVariant) {
         ctx.symbols.set(baseId, symbolInfo);
       }
     }

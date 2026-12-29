@@ -348,7 +348,11 @@ function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
     const symbol = byGuid.get(keyOf(symbolData.symbolID));
     if (!symbol) continue;
     const derived: FigNodeChange[] = [];
-    const walk = (node: FigNodeChange): void => {
+    const walk = (
+      node: FigNodeChange,
+      prefix: Guid[],
+      symbolStack: string[],
+    ): void => {
       for (const child of children.get(keyOf(node.guid as Guid)) ?? []) {
         // Dono de reaction entra mesmo sem fillGeometry (hotspot
         // TEXT, span de idioma): o derivado e o mapa da
@@ -365,7 +369,7 @@ function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
         const clone = <T>(value: T): T =>
           JSON.parse(JSON.stringify(value)) as T;
         derived.push({
-          guidPath: { guids: [child.guid as Guid] },
+          guidPath: { guids: [...prefix, child.guid as Guid] },
           ...(child.transform ? { transform: clone(child.transform) } : {}),
           ...(child.size ? { size: clone(child.size) } : {}),
           ...(Array.isArray(child.fillGeometry) && child.fillGeometry.length
@@ -378,10 +382,34 @@ function applyDerivedSymbolData(nodes: FigNodeChange[]): void {
             ? { effects: clone(child.effects) }
             : {}),
         });
-        walk(child);
+        walk(child, prefix, symbolStack);
+        // Instancia aninhada dentro do simbolo (arquivos dentro
+        // da variante editor): os descendentes dela nao sao
+        // filhos na mensagem, entao sem expandir o simbolo dela
+        // com guidPath de dois niveis o derived da instancia
+        // externa nao alcanca o hotspot aninhado e o clique
+        // morre (Figma real 2026-12-29).
+        if (child.type === "INSTANCE") {
+          const nestedData = child.symbolData as
+            | { symbolID?: Guid }
+            | undefined;
+          const nestedSymbol = nestedData?.symbolID
+            ? byGuid.get(keyOf(nestedData.symbolID))
+            : undefined;
+          if (
+            nestedSymbol?.guid &&
+            !symbolStack.includes(keyOf(nestedSymbol.guid as Guid))
+          ) {
+            walk(
+              nestedSymbol,
+              [...prefix, child.guid as Guid],
+              [...symbolStack, keyOf(nestedSymbol.guid as Guid)],
+            );
+          }
+        }
       }
     };
-    walk(symbol);
+    walk(symbol, [], [keyOf(symbol.guid as Guid)]);
     if (derived.length) {
       instance.derivedSymbolData = derived;
       instance.derivedSymbolDataLayoutVersion = 3;

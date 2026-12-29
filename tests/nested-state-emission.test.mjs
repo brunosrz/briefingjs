@@ -36,7 +36,7 @@ function screen(
     node("div", {
       attributes: { role: "tabpanel", "data-value": value },
       ...(value !== outer ? { hidden: true } : {}),
-      rect: rect(32, 200, width - 64, 360),
+      rect: rect(32, 200, width - 64, value === "editor" ? 360 : 200),
       styles: { display: value === outer ? "block" : "none", color: text },
       children:
         value === "editor"
@@ -240,6 +240,57 @@ describe("estado aninhado na emissao", () => {
       const actions = hotspot.prototypeInteractions.flatMap((i) => i.actions);
       expect(actions[0].connectionType).toBe("SET_VARIABLE_MODE");
       expect(key(actions[0].targetVariableSetID.guid)).toBe(key(fileSet.guid));
+    }
+  });
+
+  test("painel externo vira instancia na pagina e derived alcanca hotspot aninhado", async () => {
+    // Figma real 2026-12-29: clique tudo morto. A variante menor
+    // (other, 200px, menos nos) era emitida primeiro pela ordem
+    // menor-primeiro e registrava o id base do componente; a
+    // instancia da pagina comparava o tamanho com ela, nao com a
+    // variante inicial (editor, 360px), e o painel nascia inline
+    // sem instancia pra trocar. E o derived da instancia externa
+    // nao alcancava o hotspot dentro da instancia aninhada.
+    const { generateBundleFig } = await import("../src/emit/plan-fig.ts");
+    const result = generateBundleFig(bundle());
+    expect(result.ok).toBe(true);
+    const { readFig } = await import("../src/emit/fig-file.ts");
+    const nodes = readFig(result.bytes, "Message").mensagem.nodeChanges;
+    const key = (g) => `${g.sessionID}:${g.localID}`;
+    const byGuid = new Map(nodes.map((n) => [key(n.guid), n]));
+    const pc = nodes.find((n) => n.name === "/ pc");
+    expect(pc).toBeDefined();
+    const inPc = (node) => {
+      let current = node;
+      while (current) {
+        if (current === pc) return true;
+        current = current.parentIndex
+          ? byGuid.get(key(current.parentIndex.guid))
+          : undefined;
+      }
+      return false;
+    };
+    const panelInstance = nodes.find(
+      (n) => n.type === "INSTANCE" && n.name === "OuterPanels" && inPc(n),
+    );
+    expect(panelInstance).toBeDefined();
+    const symbol = byGuid.get(key(panelInstance.symbolData.symbolID));
+    expect(symbol.name).toBe("tab=editor");
+    const derivedPaths = (panelInstance.derivedSymbolData ?? []).map((entry) =>
+      entry.guidPath.guids.map(key),
+    );
+    const nestedHotspots = nodes.filter(
+      (n) =>
+        ["tab-hotspot-beta", "tab-hotspot-gamma"].includes(n.name) &&
+        byGuid.get(key(n.parentIndex.guid))?.name === "tab=alpha",
+    );
+    expect(nestedHotspots.length).toBeGreaterThan(0);
+    for (const hotspot of nestedHotspots) {
+      expect(
+        derivedPaths.some(
+          (path) => path.length === 2 && path[1] === key(hotspot.guid),
+        ),
+      ).toBe(true);
     }
   });
 });
