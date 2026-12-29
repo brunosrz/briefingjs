@@ -161,6 +161,60 @@ describe("capture properties equivalence", () => {
     expect(stylesOf("tres").bottom).toBe("4px");
   });
 
+  test("shorthand de caixa expande e vence longhand anterior", () => {
+    // margin/padding/gap/overflow/border-radius/place-items estão
+    // em CSS_PROPERTIES junto dos longhands, e o computed do
+    // navegador guarda os dois coerentes. Sem expandir na cascata,
+    // longhand de regra anterior sobrevivia ao shorthand posterior
+    // (margin-bottom: 99px com margin: 0 0 14px depois) e o
+    // emissor, que prefere o longhand, pintava o valor velho.
+    const rules = parseCss(`
+      .a { margin-bottom: 99px; padding-top: 88px; column-gap: 77px;
+           overflow-x: auto; border-top-left-radius: 66px;
+           align-items: start; }
+      .a { margin: 0 0 14px; padding: 16px 18px; gap: 8px 12px;
+           overflow: hidden; border-radius: 7px 7px 0 0;
+           place-items: center; }
+      .b { margin: calc(1rem + 2px) auto; border-radius: 10px 20px / 30px; }
+      .c { margin: 0; margin-bottom: 5px; gap: 4px; overflow: auto hidden; }
+    `);
+    const stylesOf = (className) =>
+      computeStyles(
+        { tag: "div", classes: [className], attributes: {} },
+        rules,
+        {},
+        {},
+        {},
+      );
+    const a = stylesOf("a");
+    expect(a["margin-bottom"]).toBe("14px");
+    expect(a["margin-top"]).toBe("0");
+    expect(a["margin-left"]).toBe("0");
+    expect(a["padding-top"]).toBe("16px");
+    expect(a["padding-left"]).toBe("18px");
+    expect(a["row-gap"]).toBe("8px");
+    expect(a["column-gap"]).toBe("12px");
+    expect(a["overflow-x"]).toBe("hidden");
+    expect(a["overflow-y"]).toBe("hidden");
+    expect(a["border-top-left-radius"]).toBe("7px");
+    expect(a["border-bottom-right-radius"]).toBe("0");
+    expect(a["align-items"]).toBe("center");
+    expect(a["justify-items"]).toBe("center");
+    // O shorthand continua capturado, como no computed.
+    expect(a.margin).toBe("0 0 14px");
+    const b = stylesOf("b");
+    expect(b["margin-top"]).toBe("calc(1rem + 2px)");
+    expect(b["margin-left"]).toBe("auto");
+    expect(b["border-top-left-radius"]).toBe("10px 30px");
+    expect(b["border-top-right-radius"]).toBe("20px 30px");
+    const c = stylesOf("c");
+    expect(c["margin-bottom"]).toBe("5px");
+    expect(c["row-gap"]).toBe("4px");
+    expect(c["column-gap"]).toBe("4px");
+    expect(c["overflow-x"]).toBe("auto");
+    expect(c["overflow-y"]).toBe("hidden");
+  });
+
   test("extratores não mantêm lista extra divergente", () => {
     const browser = readFileSync("src/capture/browser.ts", "utf8");
     const nitro = readFileSync("src/builders/nitro.ts", "utf8");
