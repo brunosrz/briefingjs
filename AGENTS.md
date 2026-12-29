@@ -317,7 +317,303 @@ correção mais recente do Bruno sobrescreve na hora.
 - No fim de cada bloco: explicar causa raiz, mudança e prova, sem
   declarar verificação não rodada.
 
-### 12. Critério final
+### 12. Metodologia de código — arquitetura e pipeline
+
+O briefingjs é um pacote só, global, fora do projeto briefado: não
+entra no `package.json` dele nem polui o `node_modules`. Ele roda o
+builder do projeto e gera a exportação Figma e o `briefingjs.json`
+como saída adicional; o build normal do site sai intacto e a falha
+do briefingjs é isolada e declarada no manifesto, sem derrubar o
+build de produção salvo pedido explícito (`failOnError`). Código é a
+fonte, Figma é o espelho: build/parser sem Chromium primeiro,
+Chromium é secundário, comparando e corrigindo. São 10 labs;
+diferença entre stacks é bug da ferramenta, não do site.
+
+Pipeline, nesta ordem, sem atalho que pule etapa:
+
+1. **Detectar** (`src/detect/`): framework, builder, libs, tema,
+   idioma, rotas e estados pelos contratos tipados e pelo código do
+   projeto, nunca por chute de nome de pasta.
+2. **Capturar** (`src/capture/`): medir o renderizado e o código —
+   DOM, computed style, geometria, texto, fontes, imagens, CSS e
+   animações declaradas.
+3. **Modelar** (`src/core/`): bundle, grafo, componentes, tema e
+   plano de geração como representações tipadas únicas.
+4. **Planejar** (`src/core/components-first.ts`): plano de geração
+   componentes-primeiro validado por gates antes de emitir byte.
+5. **Emitir** (`src/emit/`): um caminho só de produção
+   (`generateBundleFig` via `emitAll`), página única fiel com a
+   mecânica do plano fundida na mesma mensagem. Emissor paralelo,
+   caminho legado e "emite assim mesmo" são defeito, não opção.
+6. **Comparar** (`src/compare/`): comparador contra gabarito,
+   gates, mutações e equivalência entre labs.
+7. **Provar**: decodificar o `.fig`, importar no Figma real, clicar.
+   Sem essa etapa, o bloco está incompleto, não "pronto".
+
+Fronteiras de módulo são limpas para separar em libs no futuro
+movendo pasta, não refatorando: `src/core` não importa de
+`src/emit`; handler de lib não conhece o emissor; comparador lê o
+arquivo gerado, não o estado interno de quem emitiu. Dependência
+nova entre módulos precisa de motivo nomeado no commit.
+
+### 13. Captura: o medido é a verdade visual
+
+- Captura grava fato medido, não interpretação: retângulo,
+  computed style, texto com quebra real, fonte e tamanho medidos,
+  `background-clip`, text-fill, text-shadow, transform-origin,
+  pseudo-elementos, shadow DOM, imagem resolvida (`currentSrc`,
+  poster, background com FIT/FILL) e SVG resolvido.
+- Oculto se decide subindo os pais e pelo motivo próprio
+  (`display:none`, `visibility`, dialog/template fechado, filho de
+  `details` fechado, input hidden, fora do documento); filho de
+  ancestral oculto não ganha motivo próprio inventado.
+- Estado da página (aba ativa, menu aberto, dialog, tema, idioma)
+  é capturado como estado declarado com ação que o produz, não como
+  tela solta sem origem. Painel oculto não inicializado é casca:
+  o painel mais rico do estado substitui a casca, nunca o contrário.
+- Determinismo na captura: relógio fixo, semente fixa de
+  `Math.random`, reduced-motion declarado — e o que reduced-motion
+  zera (transition) não pode apagar interação nem timing do código:
+  timing se lê do CSS/fonte, não só do computed sob reduced-motion.
+- Captura tem teto de tempo por operação e por tela, com falha
+  nomeada (`CAPTURE_FAILED`), nunca travamento silencioso nem
+  resultado parcial disfarçado de completo.
+- Geometria interna de lib reconhecida (página e controles do PDF,
+  meta do canvas) se grava medida e relativa ao corpo antes do
+  colapso do reconhecido apagar a estrutura; filho sintético sem
+  rect medido é defeito de captura, não licença para posicionar no
+  padding do pai.
+- Fonte que não carrega é limitação nomeada com a fonte citada;
+  nunca substituir em silêncio nem encolher texto por estimativa de
+  glifo inflada. Texto que não cabe se resolve na caixa medida, sem
+  mover a caixa nem sobrepor o vizinho.
+
+### 14. Detecção: frameworks, builders e libs
+
+- `src/frameworks/`, `src/builders/` e `src/libs/` são registros de
+  handlers tipados, um arquivo por domínio, inclusive libs
+  não-visuais (zod, zustand, motion) e placeholders. Placeholder se
+  declara `proven: false` com o que falta; handler morto, registro
+  que nunca casa e prefixo sem fronteira roubando nó de outro
+  handler são defeitos com regressão.
+- Handler reconhece pelo fato do código/DOM (tag, atributo, classe
+  do sistema, estrutura), não por regex de nome solto nem por texto
+  parecido. Reconhecido colapsa para o modelo da lib preservando
+  geometria, conteúdo e estado; o que o handler não sabe representar
+  vira limitação nomeada por nó, não some.
+- Builder: o motor do projeto (Nitro, Vite, Next, HTML puro) roda
+  como sempre; encaixe próprio só onde provado, o resto pelo runner
+  genérico com limitação declarada. Saída normal do builder intacta.
+- Lib específica se implementa a partir do código e dos dados dela:
+  Monaco como texto com sintaxe e tema, xterm como grade de
+  caracteres, grafo como vetor a partir dos nós/arestas, PDF como
+  páginas com toolbar, gráfico a partir da série, canvas a partir
+  da geometria que o código dá. Bitmap é último recurso nomeado,
+  com o motivo; reduzir bitmap onde o código dá geometria é o
+  trabalho, não enfeite.
+- Jogo no Figma é não jogável e isso está bom; layout, placar,
+  controles e tabuleiro precisam bater com o site, sem corte.
+
+### 15. Grafo, componentes e plano
+
+- Grafo não é gráfico: `src/core/graph.ts` é o bundle-graph
+  (entidades, nós, identidade estável por hash), e o gráfico da
+  página é uma lib visual entre outras. Confundir os dois na
+  emissão ou no comparador é defeito nomeado.
+- Identidade de nó e de componente é única e compartilhada por
+  detector, grafo, comparador e plano. Se cada representação
+  renomeia por conta, o invariante está quebrado mesmo com cada
+  gate verde isolado. Referência rastreável plano → subárvore
+  capturada → nó gravado, com mapa inverso, e negativo com
+  componente inventado (ex.: Header que não existe) reprovando.
+- Componente se detecta por repetição e identidade forte fundindo
+  estados; landmark nomeia pelo papel com proveniência tipada
+  nascida na detecção, nunca pelo nome solto. Nome genérico
+  (`div`, `section`, `dialog`) não vira nome de componente por
+  chute; `main` não é candidato a componente.
+- Plano (`planGeneration`) declara componentes, variantes,
+  variáveis/modes, idioma, animações e os 3 frames antes da
+  emissão, e `validateGenerationPlan` reprova plano incompleto com
+  gate nomeado. Gate reprovado não emite byte e não cai para
+  emissor antigo.
+- Constância entre temas/idiomas se prova por testemunha no mesmo
+  contexto ou virando o mode no estado, nunca por igualdade de cor
+  solta; delta intencional (altura uniforme da instância, painel
+  substituído) é fato tipado no manifesto, não exceção escondida
+  no comparador.
+
+### 16. Emissão do `.fig`
+
+- Um emissor de produção, uma página, uma mensagem: componentes e
+  variantes primeiro em wrap com altura própria, frames por último
+  com instâncias, fundo da página `#1d1d1d`, fill no frame ligado
+  a variável, nenhum retângulo de fundo separado.
+- Schema do `.fig` (kiwi) se trata como contrato: campo novo só com
+  id provado contra arquivo nativo do Figma ou fonte pública
+  corroborada, experimento nativo quando o comportamento é dúvida
+  (binding de texto, variante, reaction), e o experimento fica
+  registrado. Chutar id de campo é proibido.
+- Variante é component set de verdade: prop de variante, símbolo
+  por valor, hotspot do rótulo como filho direto do símbolo,
+  `derivedSymbolData` completo para a instância responder ao
+  clique. Reaction aninhada e quadro transparente não recebem
+  clique — não usar como mecanismo.
+- Instância na página assume a altura que não cobre a seção
+  seguinte ao trocar de variante, como delta tipado; símbolo cujo
+  modelo nasce oculto nasce com conteúdo visível sem vazar para a
+  página; menu fechado dentro de componente segue oculto.
+- Vetor nasce com rede (`vectorData`) válida, não só geometria em
+  cache; ícone sem glifo é defeito. Gradiente usa transform
+  inverso como o Figma espera, stop translúcido não liga token
+  opaco por fallback, ordem de camadas CSS se inverte onde o
+  Figma pinta ao contrário.
+- Emissão é determinística: mesmo bundle, mesmo arquivo, byte a
+  byte onde o formato permite; ordem de nós, ids e posições
+  estáveis entre rodadas e entre labs.
+- Memória é contrato: bundle e grafo grandes se escrevem em
+  streaming, um arquivo por vez, sem reter string gigante nem
+  duplicar representação. JSON em streaming honra a semântica do
+  `JSON.stringify` (toJSON, esparso, circular com erro nomeado) e a
+  fronteira é tipada, sem `unknown` vazando. OOM no PC do Bruno é
+  defeito nosso, não "máquina fraca".
+
+### 17. Variáveis, modes, tema e idioma
+
+- Paleta é coleção de variáveis com modes (Escuro/Claro) ligada em
+  todos os nós por binding; cor solta onde existe token é defeito.
+  Alfa sobre token vira opacity, não cor nova. Contraste do tema
+  claro se prova no comparador, texto invisível no Claro reprova.
+- Tema troca por action no botão real, sem âncora explícita de
+  mode que vença a action; toggle condicional quando o botão é um
+  só. Mode importado troca mesmo no plano Starter — não declarar
+  bloqueio de plano sem experimento nativo que o prove.
+- Idioma é coleção de variáveis de texto dentro da página, binding
+  pelo mapa que o Figma realmente lê, texto combinado de spans com
+  espaços preservados e quebra só onde o código quebra (`<br>` é
+  fato tipado, prosa requebra, código/`pre` preserva). Texto
+  ambíguo só fica literal se as traduções divergirem; cobertura
+  parcial se declara por contagem, texto sem par segue nomeado.
+- Auto layout absorve diferença de tamanho entre idiomas; label
+  que quebra em duas linhas num idioma e uma no outro é defeito de
+  caixa, não do texto.
+
+### 18. Animações e interações
+
+- A missão é trazer as animações do site para o Figma lendo o
+  código de animação (Motion ou o sistema usado): duração, easing,
+  spring e gatilho viram troca de variante com Smart Animate e
+  actions. É o diferencial; concorrente que só importa frame não
+  tem isso.
+- Timing não declarado não se inventa: interação nasce plain, sem
+  duração forjada, com limitação nomeada. Mas troca de variante
+  nunca depende do timing para existir: sem timing provado, a aba
+  troca sem Smart Animate, não some.
+- Estado capturado vira interação: aba, menu, dialog, tema,
+  idioma, tabela ordenada, trajetória. Tela capturada sem variante
+  nem reaction é dívida nomeada no plano, não entrega.
+- Hotspot e controle flutuante nascem fora do fluxo
+  (`stackPositioning=ABSOLUTE`, ignorar layout automático) com
+  posição exata, para auto layout e hug não arrastarem o clique.
+
+### 19. Auto layout no código
+
+- A decisão fluxo × posição própria se toma do código/builder e da
+  geometria capturada, container a container: flex/grid/block em
+  fluxo vira auto layout configurado (direção, padding, gap,
+  justify, align, align-self, wrap, sizing, grow); absoluto, float,
+  transform, flutuante e sintético saem do fluxo como ABSOLUTE;
+  box de posições próprias fica frame livre.
+- Só liga `stackMode` quando a simulação do relayout do Figma
+  reproduz a geometria capturada dentro da tolerância declarada.
+  Simulação que não reproduz não liga — e o motivo (margem
+  variável, overlap, reverse, z-index) fica nomeado para o próximo
+  bloco, não mascarado afrouxando a tolerância.
+- Hug (`RESIZE_TO_FIT`) onde o conteúdo preenche exato; fixo onde
+  há folga distribuída, tamanho do CSS, wrap no eixo primário ou
+  grow. Frame da tela envolve conteúdo na altura; largura é a do
+  breakpoint.
+- Margin auto vira grow no irmão anterior depois de esgotar spacing
+  sem grow; wrap de linha única continua WRAP; linha de wrap
+  agrupa por sobreposição no eixo contrário, não por topo igual.
+- Ressalva de auto layout só fecha com negativo e prova de
+  comportamento no Figma (redimensionar, trocar EN/tema,
+  mostrar/ocultar), não com a simulação sozinha.
+
+### 20. Comparador, equivalência e gates
+
+- Comparador casa o arquivo gerado contra o gabarito renderizado e
+  contra o bundle, por identidade compartilhada, e reprova com
+  gate nomeado: estrutura, texto, cor/token/tema, geometria,
+  sobreposição, corte, variável sem binding, interação ausente,
+  auto layout incompleto, fundo fora do contrato.
+- Gate novo nasce com mutação que o faz reprovar; gate que nunca
+  reprova é decoração. Afrouxar tolerância, isentar por nome ou
+  aceitar por igualdade solta é afrouxamento, não correção — a
+  correção é na representação que o gate lê.
+- Equivalência html × tanstack é igualdade semântica das 47 telas,
+  não fidelidade visual; os dois podem estar igualmente errados
+  contra o site. Fidelidade se prova contra o site real e o
+  baseline congelado do concorrente.
+- Varredura de segredo cobre texto e binário emitido (PNG, `.fig`,
+  GIF, WebP, SVG, fontes, PDF) incluindo streams comprimidos e
+  escapes; segredo no export reprova a emissão.
+- Relatório de prova declara camada: o que foi provado local, o
+  que foi provado no Figma real, o que segue limitação. Manifesto
+  com `figmaReal` não provado não vira "provado" em resumo.
+
+### 21. Tipagem e estilo de código
+
+- Tipagem extrema em tudo, inclusive placeholder e lib não-visual:
+  tipos por domínio em `src/vtypes/`, IDs branded, uniões
+  discriminadas, `JsonValue` recursivo, narrowing na borda.
+  Proibido `any`, `object` cru, `Record<string, unknown>` em
+  fronteira e cast que esconde fato não provado. Pre-commit detecta
+  tipagem crua com prova negativa.
+- Identificadores em inglês; texto de UI e documentação em
+  português. Nome do produto é briefingjs em tudo; export só em
+  inglês, sem pasta duplicada em português.
+- Função faz uma coisa com nome que diz o fato que ela garante;
+  comentário explica porquê e limitação, não repete o código.
+  Constante única para contrato compartilhado (ex.: cor de fundo da
+  página) — duplicação que pode divergir é defeito esperando.
+- Sem código morto, handler inalcançável, campo capturado que
+  ninguém lê nem flag sem consumidor: ou liga no fluxo, ou sai com
+  o motivo no commit.
+
+### 22. Refatoração e TDD no código
+
+- Refatoração completa vai em um único PR no topo da stack:
+  primeiro commit markdowns, pre-commit, workflows e remoção dos
+  testes do modelo antigo; depois TDD commit a commit no mesmo PR.
+- Teste antes do código, de todos os sistemas tocados, inclusive
+  tipagem: vermelho pelo contrato ausente, negativo onde o sucesso
+  é o erro acontecer, regressão com bad path e happy path, e o
+  teste nomeia o defeito que ele guarda.
+- Correção na raiz no dono do invariante, representação autoritativa
+  única, um caminho de transição só; nada de camada compensatória,
+  fallback silencioso, flag de caso especial ou heurística de
+  texto para tapar defeito grande.
+- Commit pequeno e coerente por bloco, mensagem dizendo causa e
+  mudança; nada de commit de fachada, cópia literal é literal.
+  Trabalho sujo de outro bloco não entra no commit alheio; conferir
+  `git status` e commits não pusheados antes de encerrar.
+
+### 23. Revisão, CI e entrega
+
+- Revisão cruzada arquivo a arquivo antes de declarar bloco: furo
+  com ideia de correção, ressalva nomeada que não some de resumo,
+  correção no mesmo PR dono do escopo e reconferência de quem
+  apontou.
+- CI completo no head de cada PR da stack: pre-commit, suíte,
+  typecheck, build-check de todos os labs, comparador e
+  equivalência. Vermelho se corrige na raiz; flake se prova flake
+  com a causa, não se re-roda até passar em silêncio.
+- Entrega é o fluxo inteiro conferido onde o Bruno vê: PR empurrado
+  pronto pra review, stack inteira rebaseada e pusheada, `.fig` do
+  head importado no Figma real clicando o que o bloco promete, e
+  conta curta com hash, prova e próximo bloco. Sem merge nosso.
+
+### 24. Critério final
 
 O briefingjs só está pronto quando exportar com resultado impecável,
 melhor que todos os concorrentes, provado clicando no Figma real e
