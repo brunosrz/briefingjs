@@ -2,6 +2,12 @@
 
 Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior versionada. Nenhuma capacidade abaixo é considerada provada até existir código e teste no head atual.
 
+## Primeiro bloco implementado
+
+O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de imports lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais e imports dinâmicos literais ou não resolvidos. Isso ainda não resolve módulos nem prova uso de componentes.
+
+O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck. O instalador global ainda precisa incluir essa dependência ao reconstruir a CLI.
+
 ## Entrada e descoberta
 
 A descoberta identifica projeto, linguagem, framework, builder, bibliotecas, rotas, tema e idioma por evidências tipadas. Dependência instalada, importada, usada e alcançável por rota são fatos distintos. Pasta ou nome isolado não prova identidade nem uso.

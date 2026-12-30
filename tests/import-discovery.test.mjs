@@ -1,0 +1,71 @@
+import { describe, expect, test } from "bun:test";
+import { discoverImports } from "../src/parser/imports.ts";
+
+describe("descoberta de imports na fonte", () => {
+  test("preserva pacote, alias, fronteira de tipo e side effect", () => {
+    const source = [
+      'import DefaultThing, { Root as LocalRoot, type Options } from "@radix-ui/react-tabs";',
+      'import * as Tabs from "@radix-ui/react-tabs";',
+      'import type { Foo } from "./types";',
+      'import "./theme.css";',
+      'const text = "import Fake from \\"ignored\\"";',
+      '// import Fake from "commented";',
+    ].join("\n");
+    const result = discoverImports("src/feature.tsx", source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.imports).toHaveLength(4);
+    expect(result.imports[0]).toMatchObject({
+      specifier: "@radix-ui/react-tabs",
+      bindings: [
+        { kind: "default", local: "DefaultThing", typeOnly: false },
+        {
+          kind: "named",
+          imported: "Root",
+          local: "LocalRoot",
+          typeOnly: false,
+        },
+        {
+          kind: "named",
+          imported: "Options",
+          local: "Options",
+          typeOnly: true,
+        },
+      ],
+    });
+    expect(result.imports[1].bindings).toEqual([
+      { kind: "namespace", local: "Tabs", typeOnly: false },
+    ]);
+    expect(result.imports[2].bindings[0].typeOnly).toBe(true);
+    expect(result.imports[3].bindings).toEqual([]);
+    expect(result.imports[3].sideEffect).toBe(true);
+    expect(result.imports[0].origin.file).toBe("src/feature.tsx");
+    expect(
+      source.slice(
+        result.imports[0].origin.start,
+        result.imports[0].origin.end,
+      ),
+    ).toContain("LocalRoot");
+  });
+
+  test("declara import dinâmico em vez de inventar destino", () => {
+    const result = discoverImports(
+      "src/load.ts",
+      'import("./fixed"); import(path);',
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.dynamic).toEqual([
+      expect.objectContaining({ kind: "literal", specifier: "./fixed" }),
+      expect.objectContaining({ kind: "unresolved" }),
+    ]);
+  });
+
+  test("erro de sintaxe não vira inventário completo vazio", () => {
+    const result = discoverImports(
+      "src/broken.tsx",
+      'import { Broken from "lib";',
+    );
+    expect(result).toMatchObject({ ok: false, code: "SOURCE_SYNTAX_ERROR" });
+  });
+});

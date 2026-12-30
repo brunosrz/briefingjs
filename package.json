@@ -3,7 +3,8 @@
     "briefingjs": "./dist/src/cli/index.js"
   },
   "dependencies": {
-    "playwright": "^1.66.1"
+    "playwright": "^1.66.1",
+    "typescript-ast": "npm:typescript@^5.9.3"
   },
   "description": "Extensão dos sistemas de build: o motor builda o site intacto e, junto, o briefingjs builda Figma.",
   "devDependencies": {
