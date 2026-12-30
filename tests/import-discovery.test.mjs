@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { discoverImports } from "../src/parser/imports.ts";
+import { analyzeSource } from "../src/parser/source.ts";
 
 describe("descoberta de imports na fonte", () => {
   test("preserva pacote, alias, fronteira de tipo e side effect", () => {
@@ -11,7 +11,7 @@ describe("descoberta de imports na fonte", () => {
       'const text = "import Fake from \\"ignored\\"";',
       '// import Fake from "commented";',
     ].join("\n");
-    const result = discoverImports("src/feature.tsx", source);
+    const result = analyzeSource("src/feature.tsx", source);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("Unexpected syntax error");
     expect(result.imports).toHaveLength(4);
@@ -49,7 +49,7 @@ describe("descoberta de imports na fonte", () => {
   });
 
   test("declara import dinâmico em vez de inventar destino", () => {
-    const result = discoverImports(
+    const result = analyzeSource(
       "src/load.ts",
       'import("./fixed"); import(path);',
     );
@@ -62,10 +62,36 @@ describe("descoberta de imports na fonte", () => {
   });
 
   test("erro de sintaxe não vira inventário completo vazio", () => {
-    const result = discoverImports(
+    const result = analyzeSource(
       "src/broken.tsx",
       'import { Broken from "lib";',
     );
     expect(result).toMatchObject({ ok: false, code: "SOURCE_SYNTAX_ERROR" });
+  });
+
+  test("registra usos JSX com identidade de origem, sem inventar componente por nome", () => {
+    const source = [
+      'const example = "<Fake />";',
+      "export function Panel() {",
+      "  return <main><Tabs.Root><Button /><Button /></Tabs.Root></main>;",
+      "}",
+    ].join("\n");
+    const result = analyzeSource("src/panel.tsx", source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.jsx.map((entry) => entry.tag)).toEqual([
+      "main",
+      "Tabs.Root",
+      "Button",
+      "Button",
+    ]);
+    const buttons = result.jsx.filter((entry) => entry.tag === "Button");
+    expect(buttons[0].origin.start).not.toBe(buttons[1].origin.start);
+    for (const entry of result.jsx) {
+      expect(source.slice(entry.origin.start, entry.origin.end)).toContain(
+        entry.tag,
+      );
+      expect(entry.origin.file).toBe("src/panel.tsx");
+    }
   });
 });

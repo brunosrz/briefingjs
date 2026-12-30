@@ -37,11 +37,17 @@ export type DynamicImport =
     }
   | { readonly kind: "unresolved"; readonly origin: SourceSpan };
 
-export type ImportDiscovery =
+export interface JsxUse {
+  readonly tag: string;
+  readonly origin: SourceSpan;
+}
+
+export type SourceAnalysis =
   | {
       readonly ok: true;
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];
+      readonly jsx: readonly JsxUse[];
     }
   | {
       readonly ok: false;

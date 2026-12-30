@@ -2,15 +2,13 @@ import ts from "typescript-ast";
 import type {
   DynamicImport,
   ImportBinding,
-  ImportDiscovery,
+  JsxUse,
+  SourceAnalysis,
   SourceSpan,
   StaticImport,
 } from "../vtypes/modules.js";
 
-export function discoverImports(
-  file: string,
-  content: string,
-): ImportDiscovery {
+export function analyzeSource(file: string, content: string): SourceAnalysis {
   const diagnostics =
     ts.transpileModule(content, {
       fileName: file,
@@ -39,12 +37,16 @@ export function discoverImports(
   );
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
+  const jsx: JsxUse[] = [];
   const span = (node: ts.Node): SourceSpan => ({
     file,
     start: node.getStart(source),
     end: node.getEnd(),
   });
   function visit(node: ts.Node): void {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      jsx.push({ tag: node.tagName.getText(source), origin: span(node) });
+    }
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier)
@@ -95,5 +97,5 @@ export function discoverImports(
     ts.forEachChild(node, visit);
   }
   visit(source);
-  return { ok: true, imports, dynamic };
+  return { ok: true, imports, dynamic, jsx };
 }

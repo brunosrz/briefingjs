@@ -4,7 +4,7 @@ Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior
 
 ## Primeiro bloco implementado
 
-O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de imports lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais e imports dinâmicos literais ou não resolvidos. Isso ainda não resolve módulos nem prova uso de componentes.
+O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de fonte lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais, imports dinâmicos literais ou não resolvidos e marcações JSX com suas posições. Isso ainda não resolve módulos nem identifica quais marcações correspondem a componentes.
 
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
 
