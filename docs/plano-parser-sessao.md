@@ -59,26 +59,34 @@ fingindo ser a página.
 - Sem captura (sem sessão, sem backend), emissão segue do
   parser com limitação nomeada por tela não medida.
 
-### 3. Proxy de API + cookies de sessão
+### 3. Operar dentro do fluxo natural do app
 
-- Config no `briefingjs.json`: `"api": "http://127.0.0.1:8080"`
-  (endereço do backend rodando, como o proxy do Vite).
-- Servidor temporário de captura proxia as chamadas de API
-  pro backend declarado; artefato do motor continua intacto.
-- Sessão: cookie semeado a partir de arquivo de sessão
-  declarado na config, ou login uma vez no navegador de
-  captura com storage state salvo fora do repo. Credencial
-  nunca entra no `briefingjs.json` versionado.
-- Com sessão, captura mede a página real logada (usuário de
-  `~/.vectora-dev` no caso do Vectora); sem sessão, frente 1
-  garante o export e a limitação diz o que faltou medir.
+A promessa sempre foi: o fluxo de build segue o original e o
+briefingjs se une a ele — é daí que vêm as integrações com
+libs e frameworks. Servidor temporário próprio servindo o
+artefato por fora quebra essa promessa: perde proxy, sessão,
+middleware e tudo que o fluxo natural já resolve.
+
+- Captura roda contra o fluxo do próprio app: o servidor que
+  o projeto já usa (dev server do motor, ou o backend servindo
+  o frontend), com o proxy e a sessão que ele já tem. No
+  Vectora, isso é o backend em `127.0.0.1:8080` com o usuário
+  de `~/.vectora-dev` — a sessão vale porque é o fluxo real,
+  não porque o briefingjs imitou o proxy.
+- O encaixe por motor declara como entrar no fluxo (comando,
+  endereço, como saber que subiu); briefingjs não reimplementa
+  proxy, cookie nem auth de nenhum framework.
+- Sessão é a do app: logado no fluxo natural, captura mede a
+  página real; deslogado, frente 1 garante o export do parser
+  e a limitação diz o que faltou medir. Credencial nunca entra
+  no `briefingjs.json` versionado.
 
 ## Ordem
 
 1. Inventário do parser virando fonte da emissão (frente 1) —
    é o que destrava página sem login.
-2. Proxy de API + cookies (frente 3) — captura logada medindo
-   a página de verdade.
+2. Fluxo natural do app (frente 3) — captura dentro do
+   servidor/proxy/sessão que o projeto já usa.
 3. Reconciliação código × medição com dono por categoria
    (frente 2) fechando o ciclo.
 
