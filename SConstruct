@@ -52,6 +52,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 # Environment/Action/Default/BUILD_TARGETS são globais do SCons.
 env = Environment(ENV=os.environ)  # noqa: F821
@@ -504,6 +505,31 @@ def lab_tem_site(lab):
 
 
 def fazer_build_check(target, source, env):
+    codigo = garantir_dependencias()
+    if codigo:
+        return codigo
+    # Uma compilação isolada impede que arquivos removidos de src/
+    # sobrevivam em dist/ e sejam aceitos como emissão atual.
+    with tempfile.TemporaryDirectory(
+        prefix=".briefingjs-build-", dir=os.getcwd()
+    ) as build_dir:
+        codigo = rodar(
+            ["node_modules/.bin/tsc", "-p", "tsconfig.json", "--outDir", build_dir]
+        )
+        if codigo:
+            return codigo
+        previous = os.environ.get("BRIEFINGJS_BUILD_DIR")
+        os.environ["BRIEFINGJS_BUILD_DIR"] = build_dir
+        try:
+            return _fazer_build_check(target, source, env)
+        finally:
+            if previous is None:
+                os.environ.pop("BRIEFINGJS_BUILD_DIR", None)
+            else:
+                os.environ["BRIEFINGJS_BUILD_DIR"] = previous
+
+
+def _fazer_build_check(target, source, env):
     # Sem rota: prova em TODOS os labs com site. Com rota
     # (scons build-check --tanstack, -- tanstack ou -- labs/tanstack):
     # só aquele.

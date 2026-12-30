@@ -14,6 +14,8 @@ Estado: requisitos da reconstrução. Aprovação de teste local não prova inte
 
 Gate obrigatório reprovado não publica `briefingjs.fig`. O relatório identifica o gate e a execução sem expor segredos. Um arquivo de execução anterior não pode ser confundido com o resultado atual.
 
+O `scons build-check` compila o head em um diretório temporário isolado e o fornece ao validador e à equivalência entre labs. A verificação não usa executáveis residuais de `dist/`. Sem CLI compilada na execução atual, ela falha antes de iniciar o lab.
+
 ## Permitem emissão com limitação
 
 A emissão pode ser parcial quando o plano é consistente e registra origem, localização, impacto e cobertura da limitação. Exemplos: rota com dados externos indisponíveis; ação de backend; interação não resolvida; timing não comprovado com troca simples; biblioteca parcialmente suportada; fonte ausente; jogo não jogável; estado dinâmico não observado.
