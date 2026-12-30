@@ -77,3 +77,31 @@ describe("rotas TanStack declaradas na fonte", () => {
     ]);
   });
 });
+
+test("detecta layout raiz e hook herdável sem criar rota concreta", () => {
+  const file = "/project/routes/__root.tsx";
+  const source = `import { createRootRouteWithContext as root } from '@tanstack/react-router';
+    export const Route = root<AppContext>()({ beforeLoad: authGuard, component: Root });
+    function Root() { return <Outlet/>; }`;
+  const result = analyzeTanStackRoutes(file, source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  expect(result.routes).toEqual([]);
+  expect(result.layouts).toEqual([
+    expect.objectContaining({
+      id: "__root__",
+      hooks: ["beforeLoad"],
+      component: expect.objectContaining({ kind: "reference", name: "Root" }),
+      origin: expect.objectContaining({ file }),
+    }),
+  ]);
+});
+
+test("detecta raiz sem contexto e ignora função de pacote diferente", () => {
+  const valid = `import { createRootRoute } from '@tanstack/react-router'; export const Route = createRootRoute({ component: Root });`;
+  const wrong = `import { createRootRoute } from './fake'; export const Route = createRootRoute({ component: Root });`;
+  const first = analyzeTanStackRoutes("/app/root.tsx", valid);
+  const second = analyzeTanStackRoutes("/app/root.tsx", wrong);
+  expect(first.ok && first.layouts).toHaveLength(1);
+  expect(second.ok && second.layouts).toEqual([]);
+});

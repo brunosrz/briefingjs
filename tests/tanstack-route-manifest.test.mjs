@@ -103,3 +103,57 @@ test("lê evidência do manifesto real do lab sem alterar arquivo gerado", () =>
     }),
   ]);
 });
+
+test("pai presente sem import correspondente é limitação e não vira relação inventada", () => {
+  const broken = tree.replace(
+    "preLoaderRoute: typeof AboutImport;",
+    "preLoaderRoute: typeof AboutImport; parentRoute: typeof UnknownRoute;",
+  );
+  const manifest = analyzeTanStackManifest("/app/tree.ts", broken);
+  expect(manifest.ok).toBe(true);
+  if (!manifest.ok) throw new Error("invalid manifest");
+  expect(manifest.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_MANIFEST_PARENT_UNRESOLVED" }),
+    ]),
+  );
+});
+
+test("pai importado cuja aresta não resolve é declarado no relatório", () => {
+  const broken = tree
+    .replace(
+      "import { Route as AboutImport }",
+      "import { Route as Root } from './root'; import { Route as AboutImport }",
+    )
+    .replace(
+      "preLoaderRoute: typeof AboutImport;",
+      "preLoaderRoute: typeof AboutImport; parentRoute: typeof Root;",
+    );
+  const manifest = analyzeTanStackManifest("/app/tree.ts", broken);
+  if (!manifest.ok) throw new Error("invalid manifest");
+  const source = [route("/app/routes/_shell/about.tsx", "/_shell/about")];
+  const result = reconcileTanStackRoutes(source, manifest.entries, [
+    edge(source[0].origin.file, "./routes/_shell/about"),
+  ]);
+  expect(result.routes[0].manifest.parent).toBeNull();
+  expect(result.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_PARENT_UNRESOLVED" }),
+    ]),
+  );
+});
+
+test("resolve pai aninhado pela variável update ligada ao import", () => {
+  const input = `import { Route as ParentImport } from './parent'; import { Route as ChildImport } from './child';
+  const Parent = ParentImport.update({ id: '/parent' });
+  declare module '@tanstack/react-router' { interface FileRoutesByPath {
+    '/parent/child': { id: '/parent/child'; fullPath: '/parent/child'; preLoaderRoute: typeof ChildImport; parentRoute: typeof Parent; }
+  } }`;
+  const manifest = analyzeTanStackManifest("/app/tree.ts", input);
+  if (!manifest.ok) throw new Error("invalid manifest");
+  expect(manifest.entries[0]).toMatchObject({
+    specifier: "./child",
+    parentSpecifier: "./parent",
+  });
+  expect(manifest.limitations).toEqual([]);
+});

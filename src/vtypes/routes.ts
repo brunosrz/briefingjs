@@ -20,6 +20,14 @@ export interface TanStackSourceRoute {
   readonly origin: SourceSpan;
 }
 
+export interface TanStackSourceLayout {
+  readonly framework: "tanstack-router";
+  readonly id: "__root__";
+  readonly component: RouteComponent;
+  readonly hooks: readonly ("beforeLoad" | "loader")[];
+  readonly origin: SourceSpan;
+}
+
 export interface RouteAnalysisLimitation {
   readonly code: "ROUTE_ID_UNRESOLVED" | "ROUTE_OPTIONS_UNRESOLVED";
   readonly origin: SourceSpan;
@@ -29,6 +37,7 @@ export type TanStackRouteAnalysis =
   | {
       readonly ok: true;
       readonly routes: readonly TanStackSourceRoute[];
+      readonly layouts: readonly TanStackSourceLayout[];
       readonly limitations: readonly RouteAnalysisLimitation[];
     }
   | {
@@ -40,6 +49,7 @@ export interface TanStackManifestEntry {
   readonly id: string;
   readonly fullPath: string;
   readonly specifier: string;
+  readonly parentSpecifier: string | null;
   readonly origin: SourceSpan;
 }
 
@@ -52,12 +62,15 @@ export type TanStackManifestAnalysis =
       readonly ok: true;
       readonly entries: readonly TanStackManifestEntry[];
       readonly limitations: readonly {
-        readonly code: "ROUTE_MANIFEST_ENTRY_UNRESOLVED";
+        readonly code:
+          | "ROUTE_MANIFEST_ENTRY_UNRESOLVED"
+          | "ROUTE_MANIFEST_PARENT_UNRESOLVED";
         readonly origin: SourceSpan;
       }[];
     };
 
 export interface RouteManifestLink {
+  readonly parent: { readonly file: string } | null;
   readonly fullPath: string;
   readonly origin: SourceSpan;
 }
@@ -68,7 +81,8 @@ export interface RouteReconciliationLimitation {
   readonly code:
     | "ROUTE_MANIFEST_UNMATCHED"
     | "SOURCE_ROUTE_UNMATCHED"
-    | "ROUTE_MANIFEST_AMBIGUOUS";
+    | "ROUTE_MANIFEST_AMBIGUOUS"
+    | "ROUTE_PARENT_UNRESOLVED";
   readonly id: string;
   readonly origin: SourceSpan;
 }

@@ -209,3 +209,76 @@ test("inspect liga rota à função da página e mantém origem das raízes JSX"
     }),
   ]);
 });
+
+test("inspect mantém layout raiz e origem do hook herdado sem criar rota extra", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./tree";');
+  writeFileSync(
+    join(root, "src", "root.tsx"),
+    `
+    import { createRootRouteWithContext } from '@tanstack/react-router';
+    export const Route = createRootRouteWithContext()({ beforeLoad: guard, component: Root });
+    function Root() { return <Outlet/>; }
+  `,
+  );
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `
+    import { createFileRoute } from '@tanstack/react-router';
+    export const Route = createFileRoute('/')({ component: Page }); function Page() { return <main/>; }
+  `,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    `
+    import { Route as Root } from './root'; import { Route as Page } from './route';
+    declare module '@tanstack/react-router' { interface FileRoutesByPath {
+      '/': { id: '/'; fullPath: '/'; preLoaderRoute: typeof Page; parentRoute: typeof Root; }
+    } }
+  `,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.routes).toHaveLength(1);
+  expect(output.routes[0].manifest.parent.file).toBe(
+    join(root, "src", "root.tsx"),
+  );
+  expect(output.layouts).toEqual([
+    expect.objectContaining({
+      id: "__root__",
+      hooks: ["beforeLoad"],
+      visual: expect.objectContaining({
+        kind: "source-function",
+        name: "Root",
+      }),
+    }),
+  ]);
+});
+
+test("pai do manifesto sem definição reconhecida é limitação nomeada", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./tree";');
+  writeFileSync(
+    join(root, "src", "root.ts"),
+    "export const Route = unknownFactory();",
+  );
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/')({ component: Page }); function Page() { return <main/>; }`,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    `import { Route as Root } from './root'; import { Route as Page } from './route'; declare module '@tanstack/react-router' { interface FileRoutesByPath { '/': { id: '/'; fullPath: '/'; preLoaderRoute: typeof Page; parentRoute: typeof Root; } } }`,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout).limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        code: "ROUTE_PARENT_DEFINITION_UNRESOLVED",
+        id: "/",
+      }),
+    ]),
+  );
+});

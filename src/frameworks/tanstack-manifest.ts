@@ -38,6 +38,27 @@ export function analyzeTanStackManifest(
     start: node.getStart(source),
     end: node.getEnd(),
   });
+  // Generated child aliases are assigned from an imported Route via .update().
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (
+        !ts.isIdentifier(declaration.name) ||
+        !declaration.initializer ||
+        !ts.isCallExpression(declaration.initializer)
+      )
+        continue;
+      const call = declaration.initializer.expression;
+      if (
+        !ts.isPropertyAccessExpression(call) ||
+        call.name.text !== "update" ||
+        !ts.isIdentifier(call.expression)
+      )
+        continue;
+      const imported = imports.get(call.expression.text);
+      if (imported) imports.set(declaration.name.text, imported);
+    }
+  }
   const entries: TanStackManifestEntry[] = [];
   const limitations: Extract<
     TanStackManifestAnalysis,
@@ -73,6 +94,7 @@ export function analyzeTanStackManifest(
         let id: string | null = null;
         let fullPath: string | null = null;
         let specifier: string | null = null;
+        let parentSpecifier: string | null = null;
         for (const field of member.type.members) {
           if (
             !ts.isPropertySignature(field) ||
@@ -95,6 +117,18 @@ export function analyzeTanStackManifest(
             ts.isIdentifier(field.type.exprName)
           )
             specifier = imports.get(field.type.exprName.text) ?? null;
+          if (field.name.text === "parentRoute") {
+            if (
+              ts.isTypeQueryNode(field.type) &&
+              ts.isIdentifier(field.type.exprName)
+            )
+              parentSpecifier = imports.get(field.type.exprName.text) ?? null;
+            if (parentSpecifier === null)
+              limitations.push({
+                code: "ROUTE_MANIFEST_PARENT_UNRESOLVED",
+                origin: span(field),
+              });
+          }
         }
         if (id === null || fullPath === null || specifier === null) {
           limitations.push({
@@ -103,7 +137,13 @@ export function analyzeTanStackManifest(
           });
           continue;
         }
-        entries.push({ id, fullPath, specifier, origin: span(member) });
+        entries.push({
+          id,
+          fullPath,
+          specifier,
+          parentSpecifier,
+          origin: span(member),
+        });
       }
     }
   }
@@ -149,9 +189,33 @@ export function reconcileTanStackRoutes(
     const match = matches[0];
     if (!match) throw new Error("route manifest match missing");
     consumed.add(match.index);
+    const parentTargets = new Set(
+      edges
+        .filter(
+          (edge) =>
+            edge.kind === "import" &&
+            edge.from === match.entry.origin.file &&
+            edge.specifier === match.entry.parentSpecifier,
+        )
+        .map((edge) => edge.target),
+    );
+    const parentFile =
+      parentTargets.size === 1
+        ? parentTargets.values().next().value
+        : undefined;
+    if (match.entry.parentSpecifier !== null && !parentFile)
+      limitations.push({
+        code: "ROUTE_PARENT_UNRESOLVED",
+        id: route.id,
+        origin: match.entry.origin,
+      });
     return {
       ...route,
-      manifest: { fullPath: match.entry.fullPath, origin: match.entry.origin },
+      manifest: {
+        fullPath: match.entry.fullPath,
+        origin: match.entry.origin,
+        parent: parentFile ? { file: parentFile } : null,
+      },
     };
   });
   entries.forEach((entry, index) => {

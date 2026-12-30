@@ -5,6 +5,7 @@ import type {
   RouteAnalysisLimitation,
   RouteComponent,
   TanStackRouteAnalysis,
+  TanStackSourceLayout,
   TanStackSourceRoute,
 } from "../vtypes/routes.js";
 
@@ -15,19 +16,21 @@ export function analyzeTanStackRoutes(
 ): TanStackRouteAnalysis {
   const analysis = analyzeSource(file, content);
   if (!analysis.ok) return { ok: false, code: analysis.code };
-  const factories = new Set<string>();
+  const factories = new Map<string, "file" | "root" | "root-context">();
   for (const item of analysis.imports) {
     if (item.specifier !== "@tanstack/react-router") continue;
     for (const binding of item.bindings) {
-      if (
-        binding.kind === "named" &&
-        binding.imported === "createFileRoute" &&
-        !binding.typeOnly
-      )
-        factories.add(binding.local);
+      if (binding.kind !== "named" || binding.typeOnly) continue;
+      if (binding.imported === "createFileRoute")
+        factories.set(binding.local, "file");
+      if (binding.imported === "createRootRoute")
+        factories.set(binding.local, "root");
+      if (binding.imported === "createRootRouteWithContext")
+        factories.set(binding.local, "root-context");
     }
   }
-  if (!factories.size) return { ok: true, routes: [], limitations: [] };
+  if (!factories.size)
+    return { ok: true, routes: [], layouts: [], limitations: [] };
   const source = ts.createSourceFile(
     file,
     content,
@@ -40,6 +43,7 @@ export function analyzeTanStackRoutes(
     end: node.getEnd(),
   });
   const routes: TanStackSourceRoute[] = [];
+  const layouts: TanStackSourceLayout[] = [];
   const limitations: RouteAnalysisLimitation[] = [];
   for (const statement of source.statements) {
     if (
@@ -59,23 +63,29 @@ export function analyzeTanStackRoutes(
         continue;
       const outer = declaration.initializer;
       const factoryCall = outer.expression;
-      if (
-        !ts.isCallExpression(factoryCall) ||
-        !ts.isIdentifier(factoryCall.expression) ||
-        !factories.has(factoryCall.expression.text)
-      )
-        continue;
-      const routeId = factoryCall.arguments[0];
-      if (!routeId || !ts.isStringLiteral(routeId)) {
-        limitations.push({
-          code: "ROUTE_ID_UNRESOLVED",
-          origin: span(factoryCall),
-        });
-        continue;
-      }
-      const params = [...routeId.text.matchAll(/\$([\w]+)?/g)].map(
-        (match) => match[1] ?? "*",
-      );
+      let kind: "file" | "root" | "root-context" | undefined;
+      let routeId: ts.StringLiteral | null = null;
+      if (ts.isIdentifier(factoryCall)) {
+        kind = factories.get(factoryCall.text);
+        if (kind !== "root") continue;
+      } else if (
+        ts.isCallExpression(factoryCall) &&
+        ts.isIdentifier(factoryCall.expression)
+      ) {
+        kind = factories.get(factoryCall.expression.text);
+        if (kind !== "file" && kind !== "root-context") continue;
+        if (kind === "file") {
+          const argument = factoryCall.arguments[0];
+          if (!argument || !ts.isStringLiteral(argument)) {
+            limitations.push({
+              code: "ROUTE_ID_UNRESOLVED",
+              origin: span(factoryCall),
+            });
+            continue;
+          }
+          routeId = argument;
+        }
+      } else continue;
       let component: RouteComponent = { kind: "absent" };
       const hooks: ("beforeLoad" | "loader")[] = [];
       const options = outer.arguments[0];
@@ -121,16 +131,29 @@ export function analyzeTanStackRoutes(
           }
         }
       }
-      routes.push({
-        framework: "tanstack-router",
-        id: routeId.text,
-        availability: params.length ? "parameterized" : "static-id",
-        parameters: params,
-        component,
-        hooks,
-        origin: span(declaration),
-      });
+      if (kind === "root" || kind === "root-context") {
+        layouts.push({
+          framework: "tanstack-router",
+          id: "__root__",
+          component,
+          hooks,
+          origin: span(declaration),
+        });
+      } else if (routeId) {
+        const params = [...routeId.text.matchAll(/\$([\w]+)?/g)].map(
+          (match) => match[1] ?? "*",
+        );
+        routes.push({
+          framework: "tanstack-router",
+          id: routeId.text,
+          availability: params.length ? "parameterized" : "static-id",
+          parameters: params,
+          component,
+          hooks,
+          origin: span(declaration),
+        });
+      }
     }
   }
-  return { ok: true, routes, limitations };
+  return { ok: true, routes, layouts, limitations };
 }

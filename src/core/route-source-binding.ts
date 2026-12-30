@@ -13,7 +13,9 @@ type FunctionCandidate = {
 };
 
 /** Resolve explicit identifiers through graph edges; ambiguity and unsupported expressions stay unresolved. */
-export function bindRouteSources<T extends TanStackSourceRoute>(
+export function bindRouteSources<
+  T extends Pick<TanStackSourceRoute, "component" | "origin">,
+>(
   routes: readonly T[],
   graph: Graph,
   limitations: readonly RouteAnalysisLimitation[] = [],

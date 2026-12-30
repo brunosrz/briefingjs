@@ -14,6 +14,7 @@ import type {
   TanStackManifestAnalysis,
   TanStackManifestEntry,
   TanStackRouterCandidate,
+  TanStackSourceLayout,
   TanStackSourceRoute,
 } from "../vtypes/routes.js";
 
@@ -64,6 +65,7 @@ function main(args: readonly string[]): number {
   }
   if (!entryFile) return fail("ENTRY_REQUIRED");
   const routes: TanStackSourceRoute[] = [];
+  const layouts: TanStackSourceLayout[] = [];
   const entries: TanStackManifestEntry[] = [];
   const manifestLimitations: Extract<
     TanStackManifestAnalysis,
@@ -97,6 +99,7 @@ function main(args: readonly string[]): number {
         const found = analyzeTanStackRoutes(file, content);
         if (found.ok) {
           routes.push(...found.routes);
+          layouts.push(...found.layouts);
           routeLimitations.push(...found.limitations);
         }
       }
@@ -110,6 +113,21 @@ function main(args: readonly string[]): number {
     graph,
     routeLimitations,
   );
+  const knownParents = new Set(
+    [...routes, ...layouts].map((item) => item.origin.file),
+  );
+  const parentLimitations = routeSources.flatMap((route) => {
+    const parent = route.manifest?.parent;
+    return parent && !knownParents.has(parent.file)
+      ? [
+          {
+            code: "ROUTE_PARENT_DEFINITION_UNRESOLVED",
+            id: route.id,
+            origin: route.manifest?.origin,
+          },
+        ]
+      : [];
+  });
   process.stdout.write(
     `${JSON.stringify({
       status: "partial",
@@ -121,6 +139,7 @@ function main(args: readonly string[]): number {
         0,
       ),
       routes: routeSources,
+      layouts: bindRouteSources(layouts, graph, routeLimitations),
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
         ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),
@@ -128,6 +147,7 @@ function main(args: readonly string[]): number {
         ...routeLimitations,
         ...manifestLimitations,
         ...reconciled.limitations,
+        ...parentLimitations,
         ...graph.limitations,
       ],
     })}\n`,
