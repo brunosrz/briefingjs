@@ -169,3 +169,18 @@ test("inspect não escolhe silenciosamente entre dois roteadores diferentes", ()
   expect(result.status).not.toBe(0);
   expect(result.stderr).toContain("ENTRY_DISCOVERY_AMBIGUOUS");
 });
+
+test("inspect informa cobertura estrutural JSX do grafo sem alegar emissão", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./view";');
+  writeFileSync(
+    join(root, "src", "view.tsx"),
+    "export function View() { return <main><h1>Oi</h1></main>; }",
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    markupNodes: 3,
+    status: "partial",
+  });
+});

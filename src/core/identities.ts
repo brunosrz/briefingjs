@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { ComponentId, ComponentUseId } from "../vtypes/components.js";
+import type { MarkupNodeId } from "../vtypes/modules.js";
 
 function digestIdentity(
-  kind: "component" | "use",
+  kind: "component" | "use" | "markup",
   file: string,
   symbol: string,
   start: number,
@@ -30,4 +31,8 @@ export function useId(
   start: number,
 ): ComponentUseId {
   return digestIdentity("use", file, symbol, start) as ComponentUseId;
+}
+
+export function markupId(file: string, start: number): MarkupNodeId {
+  return digestIdentity("markup", file, "markup", start) as MarkupNodeId;
 }

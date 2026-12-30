@@ -1,8 +1,11 @@
 import ts from "typescript-ast";
+import { markupId } from "../core/identities.js";
 import type {
   DynamicImport,
   ImportBinding,
-  JsxUse,
+  MarkupAttribute,
+  MarkupNode,
+  MarkupNodeId,
   SourceAnalysis,
   SourceExport,
   SourceFunction,
@@ -44,7 +47,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const typeImports: TypeImport[] = [];
-  const jsx: JsxUse[] = [];
+  const markup: MarkupNode[] = [];
   const functions: SourceFunction[] = [];
   const exports: SourceExport[] = [];
   const span = (node: ts.Node): SourceSpan => ({
@@ -68,7 +71,54 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
       if (ts.isBindingElement(element)) exportBinding(element.name, ambient);
     }
   }
-  function visit(node: ts.Node, parentFunction: number | null): void {
+  function attributes(items: ts.JsxAttributes): MarkupAttribute[] {
+    return items.properties.map((item): MarkupAttribute => {
+      if (ts.isJsxSpreadAttribute(item))
+        return { kind: "spread", origin: span(item) };
+      const name = item.name.getText(source);
+      if (!item.initializer)
+        return { kind: "boolean", name, origin: span(item) };
+      if (ts.isStringLiteral(item.initializer))
+        return {
+          kind: "literal",
+          name,
+          value: item.initializer.text,
+          origin: span(item),
+        };
+      return {
+        kind: "expression",
+        name,
+        expression: markupId(file, item.initializer.getStart(source)),
+        origin: span(item),
+      };
+    });
+  }
+  function rootContext(
+    node: ts.Node,
+    parent: MarkupNodeId | null,
+  ): SourceSpan | null {
+    if (parent !== null) return null;
+    let current = node.parent;
+    while (
+      current &&
+      !ts.isReturnStatement(current) &&
+      !ts.isFunctionLike(current)
+    ) {
+      if (
+        ts.isConditionalExpression(current) ||
+        ts.isBinaryExpression(current) ||
+        ts.isCallExpression(current)
+      )
+        return span(current);
+      current = current.parent;
+    }
+    return null;
+  }
+  function visit(
+    node: ts.Node,
+    parentFunction: number | null,
+    parentMarkup: MarkupNodeId | null,
+  ): void {
     if (ts.isImportTypeNode(node)) {
       const argument = node.argument;
       typeImports.push(
@@ -182,11 +232,61 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin,
       });
     }
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      jsx.push({
-        tag: node.tagName.getText(source),
-        origin: span(node),
+    let nextMarkup = parentMarkup;
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const opening = ts.isJsxElement(node) ? node.openingElement : node;
+      const origin = span(node);
+      const id = markupId(file, origin.start);
+      markup.push({
+        kind: "element",
+        id,
+        parent: parentMarkup,
+        origin,
         functionStart,
+        context: rootContext(node, parentMarkup),
+        tag: opening.tagName.getText(source),
+        attributes: attributes(opening.attributes),
+      });
+      nextMarkup = id;
+    } else if (ts.isJsxFragment(node)) {
+      const origin = span(node);
+      const id = markupId(file, origin.start);
+      markup.push({
+        kind: "fragment",
+        id,
+        parent: parentMarkup,
+        origin,
+        functionStart,
+        context: rootContext(node, parentMarkup),
+      });
+      nextMarkup = id;
+    } else if (ts.isJsxExpression(node)) {
+      const origin = span(node);
+      const id = markupId(file, origin.start);
+      markup.push({
+        kind: "expression",
+        id,
+        parent: parentMarkup,
+        origin,
+        functionStart,
+        context: rootContext(node, parentMarkup),
+        placement: ts.isJsxAttribute(node.parent) ? "attribute" : "child",
+      });
+      nextMarkup = id;
+    } else if (ts.isJsxText(node)) {
+      const origin: SourceSpan = {
+        file,
+        start: node.getFullStart(),
+        end: node.getEnd(),
+      };
+      markup.push({
+        kind: "text",
+        id: markupId(file, origin.start),
+        parent: parentMarkup,
+        origin,
+        functionStart,
+        context: rootContext(node, parentMarkup),
+        raw: content.slice(origin.start, origin.end),
       });
     }
     if (
@@ -236,8 +336,16 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
           : { kind: "unresolved", origin: span(node) },
       );
     }
-    ts.forEachChild(node, (child) => visit(child, functionStart));
+    ts.forEachChild(node, (child) => visit(child, functionStart, nextMarkup));
   }
-  visit(source, null);
-  return { ok: true, imports, dynamic, typeImports, jsx, functions, exports };
+  visit(source, null, null);
+  return {
+    ok: true,
+    imports,
+    dynamic,
+    typeImports,
+    markup,
+    functions,
+    exports,
+  };
 }

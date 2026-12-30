@@ -82,11 +82,48 @@ export type TypeImport =
       readonly origin: SourceSpan;
     };
 
-export interface JsxUse {
-  readonly tag: string;
+declare const markupBrand: unique symbol;
+export type MarkupNodeId = string & { readonly [markupBrand]: "markup" };
+
+export type MarkupAttribute =
+  | {
+      readonly kind: "boolean";
+      readonly name: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly kind: "literal";
+      readonly name: string;
+      readonly value: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly kind: "expression";
+      readonly name: string;
+      readonly expression: MarkupNodeId;
+      readonly origin: SourceSpan;
+    }
+  | { readonly kind: "spread"; readonly origin: SourceSpan };
+
+interface MarkupNodeBase {
+  readonly id: MarkupNodeId;
+  readonly parent: MarkupNodeId | null;
   readonly origin: SourceSpan;
   readonly functionStart: number | null;
+  readonly context: SourceSpan | null;
 }
+
+export type MarkupNode = MarkupNodeBase &
+  (
+    | {
+        readonly kind: "element";
+        readonly tag: string;
+        readonly attributes: readonly MarkupAttribute[];
+      }
+    | { readonly kind: "fragment" }
+    | { readonly kind: "text"; readonly raw: string }
+    | { readonly kind: "expression"; readonly placement: "child" | "attribute" }
+  );
 
 export interface SourceFunction {
   readonly name: string | null;
@@ -135,7 +172,7 @@ export type SourceAnalysis =
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];
       readonly typeImports: readonly TypeImport[];
-      readonly jsx: readonly JsxUse[];
+      readonly markup: readonly MarkupNode[];
       readonly functions: readonly SourceFunction[];
       readonly exports: readonly SourceExport[];
     }

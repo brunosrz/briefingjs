@@ -110,6 +110,10 @@ function main(args: readonly string[]): number {
       entry: discovered ?? { kind: "explicit", file: entryFile },
       modules: graph.modules.length,
       edges: graph.edges.length,
+      markupNodes: graph.modules.reduce(
+        (total, module) => total + module.analysis.markup.length,
+        0,
+      ),
       routes: reconciled.routes,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
