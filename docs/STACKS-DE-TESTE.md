@@ -1,50 +1,6 @@
 # Stacks de teste — mesmo site, todos os frameworks
 
-## Ordem de geração — componentes primeiro, página única por último (2026-12-28)
-
-Modelo vigente (issue #4): **detecta** framework, builder e libs pelos
-contratos TypeScript (`src/frameworks/`, `src/builders/`, `src/libs/`,
-tipos em `src/vtypes/`); **gera componentes e variantes primeiro**
-(componente reativo como o Playground é uma seção com variantes por
-aba/estado, não páginas regeneradas); **paleta como variáveis/modes**
-ligadas em todos os nós, sem cor solta; **idioma dentro da página**
-(variável de texto + auto-layout absorvendo diferença de tamanho);
-**animações do código** (Motion ou o sistema que for: duração, easing,
-spring, gatilho) viram **troca de variante com Smart Animate** e
-actions do Figma; **página única por último** por rota — uma só,
-com os componentes e os 3 frames (mobile, tablet e pc) organizados
-nela, frames montados com instâncias (Bruno, 2026-12-28). Tema não
-gera página nem frame, idioma não gera página nem frame, opção de
-componente não gera página nem frame; breakpoint só separa frame
-dentro da página única. Nomes de pastas/arquivos do export só
-em inglês (`briefingjs.fig`, `palette/`, `report.md`, `proof.txt`).
-
-Estado honesto: esta ordem é o desenho aprovado em 2026-12-28 e os
-checks dela na issue #4 seguem **em aberto** — a `src/` ainda emite
-pelo modelo antigo (tela por combinação, as 35 telas), aposentado
-como modelo, e a refatoração entra em um único PR no topo da stack,
-commit a commit em TDD. A suíte de testes do modelo antigo foi
-removida nesse primeiro commit; teste novo entra vermelho antes do
-código. Prova de fidelidade continua sendo o Figma real da emissão
-atual, clicando tema, idioma e aba na página única, com veredito de
-animação separado do de frame — teste verde não prova export.
-
-Ideia doente (do jeito bom): uma pasta com vários projetos, todos
-iguais — scaffolds de 1 página com os mesmos componentes — pra botar
-em prática o suporte do builder. Como o briefingjs é uma extensão pros
-sistemas de build, cada stack exercita um **motor** diferente
-(Nitro, Vite, Turborepo, webpack/Rspack, Nx...): o mesmo site
-buildado por cada motor, com o briefingjs encaixando em cada processo e
-emitindo Figma em vez de código. Um projeto por framework (cobre a
-família dele); dependências podem e devem repetir entre stacks,
-framework não. Cada stack roda o bootstrap/init oficial, instala o
-que falta e implementa o mesmo site de referência.
-
-Regra de distribuição: tudo da lista de compatibilidade
-([COMPATIBILIDADE.md](COMPATIBILIDADE.md)) precisa aparecer em pelo
-menos uma stack, e o que é transversal (ícones, animação, estado,
-gráfico, carrossel) aparece em várias — cada stack com um pacote
-diferente da mesma categoria, pra cobrir a categoria inteira.
+> **Registro histórico.** O conteúdo abaixo descreve uma investigação ou referência anterior. A base do PR #57 removeu a implementação versionada de `src/` e `tests/`. Caminhos, alegações de capacidade e provas citados neste documento não comprovam o estado atual. O desenho vigente está em [arquitetura](arquitetura.md) e os critérios de prova em [gates](gates.md).
 
 ## Stack TanStack (padrão ouro, a do Bruno, baseada no Vectora)
 

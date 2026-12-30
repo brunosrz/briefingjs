@@ -1,6 +1,6 @@
 # Prova — remoção do `old/` e reescrita em `src/` (PR #13)
 
-> Documento histórico. Os testes citados aqui seguiam o modelo
+> Documento histórico. A base do PR #57 também removeu a implementação versionada; esta prova não demonstra a reconstrução atual. Os testes citados aqui seguiam o modelo
 > antigo de tela por combinação e foram removidos em 2026-12-28 na
 > refatoração componentes-primeiro (issue #4); testes voltam via TDD.
 
