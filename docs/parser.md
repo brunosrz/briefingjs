@@ -10,7 +10,9 @@ O analisador também registra declarações, expressões de função, arrows e m
 
 Referências de tipo como `typeof import("mathjs")` são registradas separadamente de imports dinâmicos executáveis. Há regressão com o arquivo do terminal do lab TanStack. A integração da resolução ao grafo de uso permanece pendente.
 
-Um resolvedor inicial consulta a configuração TypeScript, identifica o arquivo e o motor usados e retorna destinos ausentes como não resolvidos. Ele foi testado com um import relativo real do lab TanStack e com alias em fixture. É evidência da resolução TypeScript, não prova da resolução do builder, que pode aplicar plugins e regras próprias. O grafo entre módulos ainda não está ligado a ele.
+Um resolvedor inicial consulta a configuração TypeScript, identifica o arquivo e o motor usados e retorna destinos ausentes como não resolvidos. O grafo de fontes o usa para ligar imports, reexports e dependências dinâmicas ou de tipo. Ciclos entre módulos não apagam referências. Dependências externas e formatos não analisados ficam como limitações. O grafo recebe serviços tipados para aceitar evidências de builder sem tratá-las como resolução TypeScript.
+
+Há teste com a rota real do lab TanStack e com aliases em fixture. A resolução TypeScript não prova a resolução do builder, que pode aplicar plugins e regras próprias. O grafo de fontes ainda não resolve a identidade dos componentes nem substitui a integração com Vite ou Nitro.
 
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
 

@@ -4,23 +4,25 @@ export interface SourceSpan {
   readonly end: number;
 }
 
-export type ModuleResolution =
-  | {
-      readonly kind: "resolved";
-      readonly engine: "typescript";
-      readonly config: string;
-      readonly path: string;
-      readonly specifier: string;
-      readonly from: string;
-      readonly external: boolean;
-    }
-  | {
-      readonly kind: "unresolved";
-      readonly engine: "typescript";
-      readonly config: string;
-      readonly specifier: string;
-      readonly from: string;
-    };
+export type ResolutionOrigin =
+  | { readonly engine: "typescript"; readonly config: string }
+  | { readonly engine: "builder"; readonly builder: string };
+
+export type ModuleResolution = ResolutionOrigin &
+  (
+    | {
+        readonly kind: "resolved";
+        readonly path: string;
+        readonly specifier: string;
+        readonly from: string;
+        readonly external: boolean;
+      }
+    | {
+        readonly kind: "unresolved";
+        readonly specifier: string;
+        readonly from: string;
+      }
+  );
 
 export type TypeScriptResolver =
   | {
@@ -140,4 +142,102 @@ export type SourceAnalysis =
       readonly ok: false;
       readonly code: "SOURCE_SYNTAX_ERROR";
       readonly diagnostics: readonly string[];
+    };
+
+export type SourceReadResult =
+  | { readonly kind: "source"; readonly file: string; readonly source: string }
+  | {
+      readonly kind: "read-error";
+      readonly file: string;
+      readonly reason: string;
+    };
+
+export interface SourceGraphServices {
+  readonly read: (file: string) => SourceReadResult;
+  readonly resolve: (from: string, specifier: string) => ModuleResolution;
+}
+
+export type SourceGraphEdgeKind =
+  "import" | "type-import" | "dynamic-import" | "reexport" | "type-reexport";
+
+export interface SourceGraphEdge {
+  readonly kind: SourceGraphEdgeKind;
+  readonly from: string;
+  readonly target: string;
+  readonly specifier: string;
+  readonly origin: SourceSpan;
+  readonly resolution: Extract<ModuleResolution, { readonly kind: "resolved" }>;
+}
+
+export type SourceGraphLimitation =
+  | {
+      readonly code: "MODULE_UNRESOLVED";
+      readonly from: string;
+      readonly specifier: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly code: "DYNAMIC_SPECIFIER_UNRESOLVED";
+      readonly from: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly code: "TYPE_SPECIFIER_UNRESOLVED";
+      readonly from: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly code: "EXTERNAL_MODULE_NOT_ANALYZED";
+      readonly from: string;
+      readonly specifier: string;
+      readonly target: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly code: "SOURCE_FORMAT_UNSUPPORTED";
+      readonly from: string;
+      readonly specifier: string;
+      readonly target: string;
+      readonly origin: SourceSpan;
+    };
+
+export type SourceModuleGraph =
+  | { readonly ok: false; readonly code: "NO_ENTRY" }
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_IDENTITY_MISMATCH";
+      readonly file: string;
+      readonly received: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "RESOLUTION_IDENTITY_MISMATCH";
+      readonly file: string;
+      readonly specifier: string;
+    }
+  | {
+      readonly ok: true;
+      readonly modules: readonly {
+        readonly file: string;
+        readonly analysis: Extract<SourceAnalysis, { readonly ok: true }>;
+      }[];
+      readonly edges: readonly SourceGraphEdge[];
+      readonly limitations: readonly SourceGraphLimitation[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_READ_FAILED";
+      readonly file: string;
+      readonly reason: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_SYNTAX_ERROR";
+      readonly file: string;
+      readonly diagnostics: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_FORMAT_UNSUPPORTED";
+      readonly file: string;
     };
