@@ -7,6 +7,7 @@ import type {
   MarkupNode,
   MarkupNodeId,
   SourceAnalysis,
+  SourceBinding,
   SourceExport,
   SourceFunction,
   SourceSpan,
@@ -49,6 +50,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   const typeImports: TypeImport[] = [];
   const markup: MarkupNode[] = [];
   const functions: SourceFunction[] = [];
+  const bindings: SourceBinding[] = [];
   const exports: SourceExport[] = [];
   const span = (node: ts.Node): SourceSpan => ({
     file,
@@ -152,6 +154,24 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     }
     return null;
   }
+  function registerBinding(
+    name: ts.BindingName,
+    scopeStart: number | null,
+    functionStart: number | null,
+  ): void {
+    if (ts.isIdentifier(name)) {
+      bindings.push({
+        name: name.text,
+        scopeStart,
+        functionStart,
+        origin: span(name),
+      });
+    } else {
+      for (const element of name.elements)
+        if (ts.isBindingElement(element))
+          registerBinding(element.name, scopeStart, null);
+    }
+  }
   function visit(
     node: ts.Node,
     parentFunction: number | null,
@@ -244,6 +264,38 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         exportBinding(declaration.name, isAmbient);
       }
     }
+    if (ts.isFunctionDeclaration(node) && node.name) {
+      const enclosing = node.parent;
+      const direct =
+        ts.isSourceFile(enclosing) ||
+        (ts.isBlock(enclosing) && ts.isFunctionLike(enclosing.parent));
+      registerBinding(
+        node.name,
+        parentFunction,
+        direct ? node.getStart(source) : null,
+      );
+    }
+    if (ts.isClassDeclaration(node) && node.name)
+      registerBinding(node.name, parentFunction, null);
+    if (ts.isVariableDeclaration(node)) {
+      const value = node.initializer;
+      const statement = node.parent.parent;
+      const enclosing = ts.isVariableStatement(statement)
+        ? statement.parent
+        : null;
+      const direct =
+        enclosing !== null &&
+        (ts.isSourceFile(enclosing) ||
+          (ts.isBlock(enclosing) && ts.isFunctionLike(enclosing.parent)));
+      const functionStart =
+        direct &&
+        value &&
+        (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+          ? value.getStart(source)
+          : null;
+      registerBinding(node.name, parentFunction, functionStart);
+    }
+    if (ts.isParameter(node)) registerBinding(node.name, parentFunction, null);
     let functionStart = parentFunction;
     if (
       ts.isFunctionDeclaration(node) ||
@@ -389,6 +441,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     typeImports,
     markup,
     functions,
+    bindings,
     exports,
   };
 }

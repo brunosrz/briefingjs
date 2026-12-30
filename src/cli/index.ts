@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { bindRouteSources } from "../core/route-source-binding.js";
+import { buildSourceComposition } from "../core/source-composition.js";
 import {
   analyzeTanStackManifest,
   reconcileTanStackRoutes,
@@ -113,6 +114,11 @@ function main(args: readonly string[]): number {
     graph,
     routeLimitations,
   );
+  const layoutSources = bindRouteSources(layouts, graph, routeLimitations);
+  const composition = buildSourceComposition(
+    [...routeSources, ...layoutSources],
+    graph,
+  );
   const knownParents = new Set(
     [...routes, ...layouts].map((item) => item.origin.file),
   );
@@ -139,7 +145,8 @@ function main(args: readonly string[]): number {
         0,
       ),
       routes: routeSources,
-      layouts: bindRouteSources(layouts, graph, routeLimitations),
+      layouts: layoutSources,
+      composition,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
         ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),

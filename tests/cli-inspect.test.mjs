@@ -282,3 +282,28 @@ test("pai do manifesto sem definição reconhecida é limitação nomeada", () =
     ]),
   );
 });
+
+test("inspect inclui a composição alcançável das páginas em ordem menor-primeiro", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./route";');
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `
+    import { createFileRoute } from '@tanstack/react-router'; import { Button } from './button';
+    export const Route = createFileRoute('/')({ component: Page }); function Page() { return <Button/>; }
+  `,
+  );
+  writeFileSync(
+    join(root, "src", "button.tsx"),
+    "export function Button() { return <button>OK</button>; }",
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  const composition = JSON.parse(result.stdout).composition;
+  expect(
+    composition.order.map(
+      (id) => composition.components.find((item) => item.id === id).name,
+    ),
+  ).toEqual(["Button", "Page"]);
+  expect(composition.uses).toHaveLength(1);
+});

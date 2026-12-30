@@ -1,0 +1,96 @@
+import { expect, test } from "bun:test";
+import { bindRouteSources } from "../src/core/route-source-binding.ts";
+import { buildSourceComposition } from "../src/core/source-composition.ts";
+import { analyzeTanStackRoutes } from "../src/frameworks/tanstack-routes.ts";
+import { buildSourceModuleGraph } from "../src/parser/module-graph.ts";
+
+function fixture(files, targets) {
+  const graph = buildSourceModuleGraph(["/app/route.tsx"], {
+    read(file) {
+      return files[file] === undefined
+        ? { kind: "read-error", file, reason: "missing" }
+        : { kind: "source", file, source: files[file] };
+    },
+    resolve(from, specifier) {
+      const path = targets[`${from}|${specifier}`];
+      return path
+        ? {
+            kind: "resolved",
+            from,
+            specifier,
+            path,
+            external: false,
+            engine: "builder",
+            builder: "test",
+          }
+        : {
+            kind: "unresolved",
+            from,
+            specifier,
+            engine: "builder",
+            builder: "test",
+          };
+    },
+  });
+  if (!graph.ok) throw new Error("graph");
+  const routes = analyzeTanStackRoutes(
+    "/app/route.tsx",
+    files["/app/route.tsx"],
+  );
+  if (!routes.ok) throw new Error("routes");
+  return {
+    graph,
+    roots: bindRouteSources(routes.routes, graph, routes.limitations),
+  };
+}
+
+test("compõe componentes menores antes dos maiores seguindo imports reais e usos", () => {
+  const files = {
+    "/app/route.tsx": `import { createFileRoute } from '@tanstack/react-router'; import { Card } from './card'; export const Route = createFileRoute('/')({component:Page}); function Page(){return <main><Card/><Card/></main>}`,
+    "/app/card.tsx": `import { Button as Save } from './button'; export function Card(){return <article><Save/></article>}`,
+    "/app/button.tsx": `export function Button(){return <button>OK</button>} export function Unused(){return <div/>}`,
+  };
+  const { graph, roots } = fixture(files, {
+    "/app/route.tsx|./card": "/app/card.tsx",
+    "/app/card.tsx|./button": "/app/button.tsx",
+  });
+  const composition = buildSourceComposition(roots, graph);
+  expect(composition.order).not.toBeNull();
+  const names = composition.order.map(
+    (id) => composition.components.find((c) => c.id === id).name,
+  );
+  expect(names).toEqual(["Button", "Card", "Page"]);
+  expect(composition.uses).toHaveLength(3);
+  expect(composition.components.some((c) => c.name === "Unused")).toBe(false);
+  expect(composition.limitations).toEqual([]);
+});
+
+test("referência externa não vira componente inventado e preserva origem", () => {
+  const files = {
+    "/app/route.tsx": `import { createFileRoute } from '@tanstack/react-router'; import * as Tabs from '@radix-ui/react-tabs'; export const Route=createFileRoute('/')({component:Page}); function Page(){return <Tabs.Root/>}`,
+  };
+  const { graph, roots } = fixture(files, {});
+  const composition = buildSourceComposition(roots, graph);
+  expect(composition.components.map((c) => c.name)).toEqual(["Page"]);
+  expect(composition.limitations).toEqual([
+    expect.objectContaining({
+      code: "COMPONENT_REFERENCE_UNRESOLVED",
+      tag: "Tabs.Root",
+      origin: expect.objectContaining({ file: "/app/route.tsx" }),
+    }),
+  ]);
+});
+
+test("componente recursivo deixa ciclo explícito sem ordem falsa", () => {
+  const files = {
+    "/app/route.tsx": `import { createFileRoute } from '@tanstack/react-router'; export const Route=createFileRoute('/')({component:Page}); function Page(){return <Page/>}`,
+  };
+  const { graph, roots } = fixture(files, {});
+  const composition = buildSourceComposition(roots, graph);
+  expect(composition.order).toBeNull();
+  expect(composition.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "COMPONENT_COMPOSITION_CYCLE" }),
+    ]),
+  );
+});

@@ -1,3 +1,5 @@
+import type { SourceSpan } from "./modules.js";
+
 declare const componentBrand: unique symbol;
 declare const useBrand: unique symbol;
 
@@ -73,3 +75,20 @@ export interface ComponentGraphSuccess {
 
 export type ComponentGraphResult =
   ComponentGraphSuccess | ComponentGraphFailure;
+
+export interface SourceCompositionLimitation {
+  readonly code:
+    | "COMPONENT_REFERENCE_UNRESOLVED"
+    | "COMPONENT_REFERENCE_AMBIGUOUS"
+    | "COMPONENT_MARKUP_UNAVAILABLE"
+    | "COMPONENT_COMPOSITION_CYCLE"
+    | "COMPONENT_GRAPH_INVALID";
+  readonly tag: string | null;
+  readonly origin: SourceSpan | null;
+}
+export interface SourceComposition {
+  readonly components: readonly ComponentDefinition[];
+  readonly uses: readonly ComponentUse[];
+  readonly order: readonly ComponentId[] | null;
+  readonly limitations: readonly SourceCompositionLimitation[];
+}

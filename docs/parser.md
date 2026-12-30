@@ -26,6 +26,8 @@ O `inspect` liga uma referência explícita `component` da rota a uma função l
 
 A análise reconhece também declarações `createRootRoute` e `createRootRouteWithContext` como layouts, sem criá-las como rotas adicionais. O manifesto estático associa pais aos arquivos por imports, inclusive aliases gerados por `.update()`. No Vectora, as sete rotas observadas apontam para o layout raiz, que declara `beforeLoad`. Isso prova apenas a declaração e a relação estática; não classifica todas as rotas como protegidas nem interpreta o guard ou prova sua execução.
 
+A composição alcançável das raízes de rota e layout percorre usos JSX e resolve funções por bindings, imports e reexports, ordenando-as pelo grafo de componentes. Referências externas, bindings opacos e ciclos são limitações; a ordem fica indisponível se o grafo contém ciclo. Parâmetros e declarações locais opacas impedem associar um import sombreado. Na análise do Vectora foram encontradas 195 definições, 480 usos e 484 limitações, incluindo recursão real em `DirNode`. Esses números descrevem o analisador parcial, não cobertura completa de componentes ou prova de Figma.
+
 ## Entrada e descoberta
 
 A descoberta identifica projeto, linguagem, framework, builder, bibliotecas, rotas, tema e idioma por evidências tipadas. Dependência instalada, importada, usada e alcançável por rota são fatos distintos. Pasta ou nome isolado não prova identidade nem uso.

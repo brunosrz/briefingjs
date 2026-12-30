@@ -126,6 +126,13 @@ export type MarkupNode = MarkupNodeBase &
     | { readonly kind: "expression"; readonly placement: "child" | "attribute" }
   );
 
+export interface SourceBinding {
+  readonly name: string;
+  readonly scopeStart: number | null;
+  readonly functionStart: number | null;
+  readonly origin: SourceSpan;
+}
+
 export interface SourceFunction {
   readonly name: string | null;
   readonly kind: "function" | "arrow" | "method";
@@ -176,6 +183,7 @@ export type SourceAnalysis =
       readonly typeImports: readonly TypeImport[];
       readonly markup: readonly MarkupNode[];
       readonly functions: readonly SourceFunction[];
+      readonly bindings: readonly SourceBinding[];
       readonly exports: readonly SourceExport[];
     }
   | {
@@ -286,3 +294,17 @@ export type SourceModuleGraph =
       readonly code: "SOURCE_FORMAT_UNSUPPORTED";
       readonly file: string;
     };
+
+export type SourceFunctionResolution =
+  | {
+      readonly kind: "resolved";
+      readonly file: string;
+      readonly definition: SourceFunction;
+    }
+  | { readonly kind: "ambiguous" }
+  | { readonly kind: "unresolved" };
+export type SourceFunctionResolver = (
+  file: string,
+  name: string,
+  scopeStart: number | null,
+) => SourceFunctionResolution;
