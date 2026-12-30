@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
+  NitroBuildContext,
+  NitroBuildObservation,
   ViteModuleObservation,
   ViteObservationFailure,
   ViteObserver,
@@ -13,6 +15,8 @@ export function createViteObserver(
 ): ViteObserver {
   const transforms: ViteTransformObservation[] = [];
   const modules: ViteModuleObservation[] = [];
+  const nitro: NitroBuildObservation[] = [];
+  const registeredNitro = new WeakSet<NitroBuildContext>();
   const failures: ViteObservationFailure[] = [];
   const report = (
     error: Error,
@@ -20,7 +24,10 @@ export function createViteObserver(
     id: string,
   ) => {
     failures.push({
-      code: "VITE_OBSERVATION_FAILED",
+      code:
+        stage === "nitro-setup" || stage === "nitro-build-before"
+          ? "NITRO_OBSERVATION_FAILED"
+          : "VITE_OBSERVATION_FAILED",
       stage,
       id,
       cause: error.name,
@@ -70,6 +77,44 @@ export function createViteObserver(
           );
         }
       },
+      nitro: {
+        setup(context) {
+          try {
+            if (registeredNitro.has(context)) return;
+            context.hooks.hook("build:before", (current) => {
+              try {
+                nitro.push({
+                  stage: "build:before",
+                  rootDir: current.options.rootDir,
+                  configuredHandlers: current.options.handlers.map(
+                    ({ route, handler }) => ({ route, handler }),
+                  ),
+                  scannedHandlers: current.scannedHandlers.map(
+                    ({ route, handler }) => ({ route, handler }),
+                  ),
+                });
+              } catch (error) {
+                report(
+                  error instanceof Error
+                    ? error
+                    : new Error("NITRO_OBSERVATION_FAILED"),
+                  "nitro-build-before",
+                  "<nitro>",
+                );
+              }
+            });
+            registeredNitro.add(context);
+          } catch (error) {
+            report(
+              error instanceof Error
+                ? error
+                : new Error("NITRO_OBSERVATION_FAILED"),
+              "nitro-setup",
+              "<nitro>",
+            );
+          }
+        },
+      },
     },
     snapshot() {
       return {
@@ -81,6 +126,15 @@ export function createViteObserver(
           dynamicallyImportedIds: [...item.dynamicallyImportedIds],
         })),
         failures: failures.map((failure) => ({ ...failure })),
+        nitro: nitro.map((item) => ({
+          ...item,
+          configuredHandlers: item.configuredHandlers.map((handler) => ({
+            ...handler,
+          })),
+          scannedHandlers: item.scannedHandlers.map((handler) => ({
+            ...handler,
+          })),
+        })),
       };
     },
   };

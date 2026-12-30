@@ -24,13 +24,44 @@ export interface ViteObservationSnapshot {
   readonly transforms: readonly ViteTransformObservation[];
   readonly modules: readonly ViteModuleObservation[];
   readonly failures: readonly ViteObservationFailure[];
+  readonly nitro: readonly NitroBuildObservation[];
 }
 
 export interface ViteObservationFailure {
-  readonly code: "VITE_OBSERVATION_FAILED";
-  readonly stage: "transform" | "moduleParsed";
+  readonly code: "VITE_OBSERVATION_FAILED" | "NITRO_OBSERVATION_FAILED";
+  readonly stage:
+    | "transform"
+    | "moduleParsed"
+    | "nitro-setup"
+    | "nitro-build-before";
   readonly id: string;
   readonly cause: string;
+}
+
+export interface NitroHandlerReference {
+  readonly route: string;
+  readonly handler: string;
+}
+
+export interface NitroBuildContext {
+  readonly options: {
+    readonly rootDir: string;
+    readonly handlers: readonly NitroHandlerReference[];
+  };
+  readonly scannedHandlers: readonly NitroHandlerReference[];
+  readonly hooks: {
+    readonly hook: (
+      name: "build:before",
+      callback: (nitro: NitroBuildContext) => void,
+    ) => void;
+  };
+}
+
+export interface NitroBuildObservation {
+  readonly stage: "build:before";
+  readonly rootDir: string;
+  readonly configuredHandlers: readonly NitroHandlerReference[];
+  readonly scannedHandlers: readonly NitroHandlerReference[];
 }
 
 export interface ViteObserverOptions {
@@ -42,6 +73,9 @@ export interface ViteObserverPlugin {
   readonly enforce: "pre";
   readonly transform: (this: ViteHookContext, code: string, id: string) => null;
   readonly moduleParsed: (this: ViteHookContext, info: ViteModuleInfo) => void;
+  readonly nitro: {
+    readonly setup: (this: void, nitro: NitroBuildContext) => void;
+  };
 }
 
 export interface ViteObserver {
