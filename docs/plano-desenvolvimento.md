@@ -41,7 +41,7 @@ As etapas indicam dependências, não permissão para pular testes nem compromis
 
 ## Questões que ainda precisam de prova ou decisão
 
-- Política concreta de publicação parcial quando só parte das rotas ou componentes é estruturalmente representável; nunca confundir arquivo anterior, saída parcial e conclusão completa.
+- A entrega completa exige todas as rotas concretas disponíveis: falha estrutural em uma delas bloqueia a emissão, identifica a causa e exige correção. Não oferecer export parcial como solução; falta de medição, isoladamente, é limitação declarada de uma rota estruturalmente válida.
 - Estratégia de disponibilização do navegador e versões suportadas por adaptador. Descoberta automática não equivale a suporte universal.
 - Contratos de versão/migração do modelo e do manifesto; identidade estável entre revisões quando declarações mudam de posição.
 - Limites de representação de ações de backend, animações e combinações de estados no Figma; registrar o que exige intervenção humana, sem prometer execução de serviços no protótipo.

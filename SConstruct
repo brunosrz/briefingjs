@@ -437,72 +437,64 @@ def prefixo():
 
 
 def fazer_install(target, source, env):
-    # install deixa tudo pronto: bun install em todo o briefingjs
-    # sempre, sem depender do carimbo.
+    import shlex
+
     codigo = garantir_dependencias(forcar=True)
-    if codigo:
-        return codigo
-    codigo = fazer_build(target, source, env)
     if codigo:
         return codigo
     destino = os.path.join(prefixo(), "share", "briefingjs")
     binario = os.path.join(prefixo(), "bin", "briefingjs")
-    if os.path.isdir(destino):
-        shutil.rmtree(destino)
-    shutil.copytree("dist", os.path.join(destino, "dist"))
-    for extra in ("package.json", "briefingjs.schema.json"):
-        if os.path.isfile(extra):
-            shutil.copy2(extra, os.path.join(destino, extra))
-    # Dependências de runtime: sem elas junto, o binário instalado só
-    # funciona dentro do repo. Copia TODAS as dependencies do
-    # package.json e as transitivas delas, desreferenciado (bun linka
-    # via symlink em .bun/) — lista fixa apodrece a cada dep nova.
-    import json as _json
-
-    with open("package.json", encoding="utf-8") as arquivo:
-        fila = list(_json.load(arquivo).get("dependencies", {}))
-    copiadas = set()
-    while fila:
-        nome = fila.pop()
-        if nome in copiadas:
-            continue
-        origem = os.path.realpath(os.path.join("node_modules", nome))
-        if not os.path.isdir(origem):
-            # Transitiva pode morar ao lado da mãe no layout do bun.
-            print(f"dependência de runtime ausente: {nome} — bun install não trouxe")
-            return 1
-        copiadas.add(nome)
-        shutil.copytree(origem, os.path.join(destino, "node_modules", nome))
-        manifesto = os.path.join(origem, "package.json")
-        if os.path.isfile(manifesto):
-            with open(manifesto, encoding="utf-8") as arquivo:
-                transitivas = _json.load(arquivo).get("dependencies", {})
-            for transitiva in transitivas:
-                if transitiva not in copiadas:
-                    # Resolve como o node resolveria a partir da mãe.
-                    candidata = os.path.realpath(
-                        os.path.join(os.path.dirname(origem), transitiva)
-                    )
-                    if os.path.isdir(candidata) and not os.path.isdir(
-                        os.path.join("node_modules", transitiva)
-                    ):
-                        copiadas.add(transitiva)
-                        shutil.copytree(
-                            candidata,
-                            os.path.join(destino, "node_modules", transitiva),
-                        )
-                    else:
-                        fila.append(transitiva)
+    share = os.path.dirname(destino)
+    os.makedirs(share, exist_ok=True)
     os.makedirs(os.path.dirname(binario), exist_ok=True)
-    with open(binario, "w", encoding="utf-8") as arquivo:
-        arquivo.write(
-            f'#!/bin/sh\nexec node "{os.path.join(destino, "dist", "src", "cli", "index.js")}" "$@"\n'
+    with tempfile.TemporaryDirectory(
+        prefix=".briefingjs-install-", dir=share
+    ) as temporario:
+        preparado = os.path.join(temporario, "package")
+        os.makedirs(preparado)
+        codigo = rodar(
+            [
+                "node_modules/.bin/tsc",
+                "-p",
+                "tsconfig.json",
+                "--outDir",
+                os.path.join(preparado, "dist"),
+            ]
         )
-    os.chmod(binario, 0o755)
+        if codigo:
+            return codigo
+        for extra in ("package.json", "briefingjs.schema.json"):
+            if os.path.isfile(extra):
+                shutil.copy2(extra, os.path.join(preparado, extra))
+        codigo = rodar([sys.executable, "tools/install_runtime.py", ".", preparado])
+        if codigo:
+            return codigo
+        cli = os.path.join(preparado, "dist", "src", "cli", "index.js")
+        codigo = rodar(["node", cli, "--help"])
+        if codigo:
+            return codigo
+        wrapper = os.path.join(temporario, "briefingjs")
+        with open(wrapper, "w", encoding="utf-8") as arquivo:
+            caminho = os.path.join(destino, "dist", "src", "cli", "index.js")
+            arquivo.write(f'#!/bin/sh\nexec node {shlex.quote(caminho)} "$@"\n')
+        os.chmod(wrapper, 0o755)
+        anterior = os.path.join(temporario, "previous")
+        tinha_anterior = os.path.exists(destino)
+        if tinha_anterior:
+            os.replace(destino, anterior)
+        try:
+            os.replace(preparado, destino)
+            os.replace(wrapper, binario)
+        except OSError:
+            if os.path.isdir(destino):
+                shutil.rmtree(destino)
+            if tinha_anterior:
+                os.replace(anterior, destino)
+            raise
     print(f"instalado: {binario} (pacote em {destino})")
     if os.path.dirname(binario) not in os.environ.get("PATH", "").split(":"):
         print(f"aviso: {os.path.dirname(binario)} não está no PATH")
-    return rodar([binario, "--help"])
+    return 0
 
 
 def fazer_uninstall(target, source, env):
