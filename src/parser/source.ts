@@ -4,15 +4,22 @@ import type {
   ImportBinding,
   JsxUse,
   SourceAnalysis,
+  SourceExport,
   SourceFunction,
   SourceSpan,
   StaticImport,
 } from "../vtypes/modules.js";
 
 export function analyzeSource(file: string, content: string): SourceAnalysis {
+  const source = ts.createSourceFile(
+    file,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const diagnostics =
     ts.transpileModule(content, {
-      fileName: file,
+      fileName: source.isDeclarationFile ? "briefingjs-analysis.ts" : file,
       reportDiagnostics: true,
       compilerOptions: {
         jsx: ts.JsxEmit.Preserve,
@@ -30,22 +37,107 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         ts.flattenDiagnosticMessageText(item.messageText, "\n"),
       ),
     };
-  const source = ts.createSourceFile(
-    file,
-    content,
-    ts.ScriptTarget.Latest,
-    true,
-  );
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const jsx: JsxUse[] = [];
   const functions: SourceFunction[] = [];
+  const exports: SourceExport[] = [];
   const span = (node: ts.Node): SourceSpan => ({
     file,
     start: node.getStart(source),
     end: node.getEnd(),
   });
+  function exportBinding(name: ts.BindingName, ambient: boolean): void {
+    if (ts.isIdentifier(name)) {
+      exports.push({
+        kind: "declaration",
+        local: name.text,
+        exported: name.text,
+        typeOnly: false,
+        ambient,
+        origin: span(name),
+      });
+      return;
+    }
+    for (const element of name.elements) {
+      if (ts.isBindingElement(element)) exportBinding(element.name, ambient);
+    }
+  }
   function visit(node: ts.Node, parentFunction: number | null): void {
+    if (ts.isExportDeclaration(node)) {
+      const from =
+        node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+          ? node.moduleSpecifier.text
+          : null;
+      if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+        for (const item of node.exportClause.elements) {
+          exports.push({
+            kind: "named",
+            local: (item.propertyName ?? item.name).text,
+            exported: item.name.text,
+            from,
+            typeOnly: node.isTypeOnly || item.isTypeOnly,
+            origin: span(item),
+          });
+        }
+      } else if (from !== null) {
+        exports.push({
+          kind: "all",
+          from,
+          alias:
+            node.exportClause && ts.isNamespaceExport(node.exportClause)
+              ? node.exportClause.name.text
+              : null,
+          typeOnly: node.isTypeOnly,
+          origin: span(node),
+        });
+      }
+    } else if (ts.isExportAssignment(node)) {
+      exports.push({
+        kind: "assignment",
+        exported: node.isExportEquals ? "commonjs" : "default",
+        origin: span(node),
+      });
+    }
+    const modifiers = ts.canHaveModifiers(node)
+      ? ts.getModifiers(node)
+      : undefined;
+    const isExported = modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+    );
+    const isDefault = modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword,
+    );
+    const isAmbient =
+      source.isDeclarationFile ||
+      (modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword,
+      ) ??
+        false);
+    if (
+      isExported &&
+      (ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isInterfaceDeclaration(node) ||
+        ts.isTypeAliasDeclaration(node) ||
+        ts.isEnumDeclaration(node))
+    ) {
+      const local = node.name?.text ?? null;
+      if (local !== null || isDefault)
+        exports.push({
+          kind: "declaration",
+          local,
+          exported: isDefault ? "default" : (local ?? "default"),
+          typeOnly:
+            ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node),
+          ambient: isAmbient,
+          origin: span(node),
+        });
+    } else if (isExported && ts.isVariableStatement(node)) {
+      for (const declaration of node.declarationList.declarations) {
+        exportBinding(declaration.name, isAmbient);
+      }
+    }
     let functionStart = parentFunction;
     if (
       ts.isFunctionDeclaration(node) ||
@@ -129,5 +221,5 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     ts.forEachChild(node, (child) => visit(child, functionStart));
   }
   visit(source, null);
-  return { ok: true, imports, dynamic, jsx, functions };
+  return { ok: true, imports, dynamic, jsx, functions, exports };
 }

@@ -4,7 +4,7 @@ Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior
 
 ## Primeiro bloco implementado
 
-O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de fonte lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais, imports dinâmicos literais ou não resolvidos e marcações JSX com suas posições. Isso ainda não resolve módulos nem identifica quais marcações correspondem a componentes.
+O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de fonte lê sintaxe JavaScript/TypeScript, identifica imports, exports e reexports com aliases e origem, declarações ambientais, importações somente de tipo, efeitos colaterais, imports dinâmicos literais ou não resolvidos e marcações JSX com suas posições. Isso ainda não resolve módulos nem identifica quais marcações correspondem a componentes.
 
 O analisador também registra declarações, expressões de função, arrows e métodos, associando cada marcação JSX ao escopo léxico de função mais próximo quando reconhecido. Essa associação é sintática e não prova propriedade de componente ou comportamento em execução.
 

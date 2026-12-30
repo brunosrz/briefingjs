@@ -49,6 +49,36 @@ export interface SourceFunction {
   readonly origin: SourceSpan;
 }
 
+export type SourceExport =
+  | {
+      readonly kind: "named";
+      readonly local: string;
+      readonly exported: string;
+      readonly from: string | null;
+      readonly typeOnly: boolean;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly kind: "all";
+      readonly from: string;
+      readonly alias: string | null;
+      readonly typeOnly: boolean;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly kind: "declaration";
+      readonly local: string | null;
+      readonly exported: string;
+      readonly typeOnly: boolean;
+      readonly ambient: boolean;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly kind: "assignment";
+      readonly exported: "default" | "commonjs";
+      readonly origin: SourceSpan;
+    };
+
 export type SourceAnalysis =
   | {
       readonly ok: true;
@@ -56,6 +86,7 @@ export type SourceAnalysis =
       readonly dynamic: readonly DynamicImport[];
       readonly jsx: readonly JsxUse[];
       readonly functions: readonly SourceFunction[];
+      readonly exports: readonly SourceExport[];
     }
   | {
       readonly ok: false;

@@ -120,4 +120,94 @@ describe("descoberta de imports na fonte", () => {
       result.jsx.find((entry) => entry.tag === "section").functionStart,
     ).toBeNull();
   });
+
+  test("preserva exports e reexports com origem, aliases e fronteira de tipo", () => {
+    const source = [
+      'export { Button as Save, type ButtonProps } from "./button";',
+      'export * as Icons from "./icons";',
+      'export * from "./common";',
+      "export { Panel as default };",
+      "export const Panel = () => <div />;",
+      "export default function App() { return <Panel />; }",
+    ].join("\n");
+    const result = analyzeSource("src/index.tsx", source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.exports).toEqual([
+      expect.objectContaining({
+        kind: "named",
+        local: "Button",
+        exported: "Save",
+        from: "./button",
+        typeOnly: false,
+      }),
+      expect.objectContaining({
+        kind: "named",
+        local: "ButtonProps",
+        exported: "ButtonProps",
+        from: "./button",
+        typeOnly: true,
+      }),
+      expect.objectContaining({ kind: "all", alias: "Icons", from: "./icons" }),
+      expect.objectContaining({ kind: "all", alias: null, from: "./common" }),
+      expect.objectContaining({
+        kind: "named",
+        local: "Panel",
+        exported: "default",
+        from: null,
+      }),
+      expect.objectContaining({
+        kind: "declaration",
+        local: "Panel",
+        exported: "Panel",
+      }),
+      expect.objectContaining({
+        kind: "declaration",
+        local: "App",
+        exported: "default",
+      }),
+    ]);
+    for (const entry of result.exports)
+      expect(entry.origin.file).toBe("src/index.tsx");
+  });
+
+  test("declara exports obtidos por desestruturação sem perder aliases locais", () => {
+    const result = analyzeSource(
+      "src/index.ts",
+      "export const {x: local, nested: { inner }} = values;",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.exports.map((entry) => entry.exported)).toEqual([
+      "local",
+      "inner",
+    ]);
+  });
+
+  test("não declara exports ambientais como valores garantidos em execução", () => {
+    const result = analyzeSource(
+      "src/types.ts",
+      "export declare const external: string; export interface Props {}",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.exports).toEqual([
+      expect.objectContaining({
+        exported: "external",
+        typeOnly: false,
+        ambient: true,
+      }),
+      expect.objectContaining({ exported: "Props", typeOnly: true }),
+    ]);
+  });
+
+  test("declarações em arquivo .d.ts são ambientais sem exigir declare explícito", () => {
+    const result = analyzeSource(
+      "src/entry.d.ts",
+      "export function run(): void;",
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.exports[0]).toMatchObject({ exported: "run", ambient: true });
+  });
 });
