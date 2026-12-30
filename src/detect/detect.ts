@@ -1574,8 +1574,39 @@ export function loadOrDiscoverInfo(
   const config = discoverConfig(root);
   if (options.write !== false) {
     writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+    ensureOutputIgnored(root, config.output ?? DEFAULT_OUTPUT);
   }
   return { config, created: true, path: path };
+}
+
+/**
+ * A pasta de saída do briefingjs é gerada, não versionada: ao
+ * gravar o briefingjs.json, garante a entrada dela no .gitignore
+ * do projeto (cria o arquivo se não existir, não duplica se já
+ * estiver lá em qualquer forma equivalente).
+ */
+export function ensureOutputIgnored(root: string, output: string): void {
+  const entry = `${output.replace(/^\/+|\/+$/g, "")}/`;
+  const gitignorePath = join(root, ".gitignore");
+  const current = existsSync(gitignorePath)
+    ? readFileSync(gitignorePath, "utf8")
+    : "";
+  const covered = current
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .some(
+      (line) =>
+        line === entry ||
+        line === `/${entry}` ||
+        line === entry.slice(0, -1) ||
+        line === `/${entry.slice(0, -1)}`,
+    );
+  if (covered) return;
+  const separator = current === "" || current.endsWith("\n") ? "" : "\n";
+  writeFileSync(
+    gitignorePath,
+    `${current}${separator}\n# saída gerada pelo briefingjs\n${entry}\n`,
+  );
 }
 
 export function loadOrDiscover(folder: string): BriefingConfig {
