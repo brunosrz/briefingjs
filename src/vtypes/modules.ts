@@ -111,6 +111,7 @@ interface MarkupNodeBase {
   readonly origin: SourceSpan;
   readonly functionStart: number | null;
   readonly context: SourceSpan | null;
+  readonly returnOrigin: SourceSpan | null;
 }
 
 export type MarkupNode = MarkupNodeBase &
@@ -128,6 +129,7 @@ export type MarkupNode = MarkupNodeBase &
 export interface SourceFunction {
   readonly name: string | null;
   readonly kind: "function" | "arrow" | "method";
+  readonly parentFunctionStart: number | null;
   readonly origin: SourceSpan;
 }
 

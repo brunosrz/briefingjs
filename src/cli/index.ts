@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { bindRouteSources } from "../core/route-source-binding.js";
 import {
   analyzeTanStackManifest,
   reconcileTanStackRoutes,
@@ -104,6 +105,11 @@ function main(args: readonly string[]): number {
   });
   if (!graph.ok) return fail(graph.code);
   const reconciled = reconcileTanStackRoutes(routes, entries, graph.edges);
+  const routeSources = bindRouteSources(
+    reconciled.routes,
+    graph,
+    routeLimitations,
+  );
   process.stdout.write(
     `${JSON.stringify({
       status: "partial",
@@ -114,7 +120,7 @@ function main(args: readonly string[]): number {
         (total, module) => total + module.analysis.markup.length,
         0,
       ),
-      routes: reconciled.routes,
+      routes: routeSources,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
         ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),

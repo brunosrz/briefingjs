@@ -114,6 +114,44 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     }
     return null;
   }
+  function returnedRoot(
+    node: ts.Node,
+    parent: MarkupNodeId | null,
+  ): SourceSpan | null {
+    if (parent !== null) return null;
+    let child: ts.Node = node;
+    let current = node.parent;
+    while (current) {
+      if (ts.isReturnStatement(current)) return span(current);
+      if (ts.isArrowFunction(current) && !ts.isBlock(current.body))
+        return span(current.body);
+      if (ts.isFunctionLike(current)) return null;
+      if (ts.isConditionalExpression(current) && current.condition === child)
+        return null;
+      if (ts.isBinaryExpression(current)) {
+        const op = current.operatorToken.kind;
+        if (
+          current.left === child ||
+          (op !== ts.SyntaxKind.AmpersandAmpersandToken &&
+            op !== ts.SyntaxKind.BarBarToken &&
+            op !== ts.SyntaxKind.QuestionQuestionToken)
+        )
+          return null;
+      } else if (
+        !ts.isParenthesizedExpression(current) &&
+        !ts.isConditionalExpression(current) &&
+        !ts.isArrayLiteralExpression(current) &&
+        !ts.isAsExpression(current) &&
+        !ts.isTypeAssertionExpression(current) &&
+        !ts.isNonNullExpression(current) &&
+        !ts.isSatisfiesExpression(current)
+      )
+        return null;
+      child = current;
+      current = current.parent;
+    }
+    return null;
+  }
   function visit(
     node: ts.Node,
     parentFunction: number | null,
@@ -224,6 +262,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
             : null;
       functions.push({
         name,
+        parentFunctionStart: parentFunction,
         kind: ts.isArrowFunction(node)
           ? "arrow"
           : ts.isMethodDeclaration(node)
@@ -244,6 +283,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin,
         functionStart,
         context: rootContext(node, parentMarkup),
+        returnOrigin: returnedRoot(node, parentMarkup),
         tag: opening.tagName.getText(source),
         attributes: attributes(opening.attributes),
       });
@@ -258,6 +298,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin,
         functionStart,
         context: rootContext(node, parentMarkup),
+        returnOrigin: returnedRoot(node, parentMarkup),
       });
       nextMarkup = id;
     } else if (ts.isJsxExpression(node)) {
@@ -270,6 +311,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin,
         functionStart,
         context: rootContext(node, parentMarkup),
+        returnOrigin: returnedRoot(node, parentMarkup),
         placement: ts.isJsxAttribute(node.parent) ? "attribute" : "child",
       });
       nextMarkup = id;
@@ -286,6 +328,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin,
         functionStart,
         context: rootContext(node, parentMarkup),
+        returnOrigin: returnedRoot(node, parentMarkup),
         raw: content.slice(origin.start, origin.end),
       });
     }

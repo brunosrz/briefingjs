@@ -1,4 +1,4 @@
-import type { SourceSpan } from "./modules.js";
+import type { MarkupNodeId, SourceSpan } from "./modules.js";
 
 export type RouteComponent =
   | {
@@ -83,3 +83,23 @@ export interface TanStackRouterCandidate {
   readonly routeTreeImport: string;
   readonly origin: SourceSpan;
 }
+
+export type RouteVisualSource =
+  | {
+      readonly kind: "source-function";
+      readonly file: string;
+      readonly name: string | null;
+      readonly origin: SourceSpan;
+      readonly roots: readonly MarkupNodeId[];
+    }
+  | {
+      readonly kind: "unresolved";
+      readonly code:
+        | "ROUTE_COMPONENT_UNRESOLVED"
+        | "ROUTE_COMPONENT_AMBIGUOUS"
+        | "ROUTE_COMPONENT_MARKUP_UNAVAILABLE"
+        | "ROUTE_OPTIONS_UNRESOLVED";
+    };
+export type RouteWithVisualSource = ReconciledTanStackRoute & {
+  readonly visual: RouteVisualSource;
+};

@@ -184,3 +184,28 @@ test("inspect informa cobertura estrutural JSX do grafo sem alegar emissão", ()
     status: "partial",
   });
 });
+
+test("inspect liga rota à função da página e mantém origem das raízes JSX", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./route";');
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/")({ component: Page });
+    function Page() { return <main>Olá</main>; }
+  `,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout).routes).toEqual([
+    expect.objectContaining({
+      id: "/",
+      visual: expect.objectContaining({
+        kind: "source-function",
+        name: "Page",
+        roots: expect.any(Array),
+      }),
+    }),
+  ]);
+});

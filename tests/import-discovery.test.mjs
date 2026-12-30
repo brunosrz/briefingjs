@@ -355,3 +355,14 @@ test("espaços JSX preservam intervalo próprio e não duplicam identidade do pr
     expect(source.slice(node.origin.start, node.origin.end)).toBe(node.raw);
   }
 });
+
+test("escopo léxico distingue componente de rota de função homônima aninhada", () => {
+  const source = `function Page() { function Child() { return <span/> } return <Child/> }`;
+  const result = analyzeSource("src/page.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const page = result.functions.find((item) => item.name === "Page");
+  const child = result.functions.find((item) => item.name === "Child");
+  expect(page.parentFunctionStart).toBeNull();
+  expect(child.parentFunctionStart).toBe(page.origin.start);
+});
