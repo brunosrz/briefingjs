@@ -1244,7 +1244,41 @@ function bundleNodes(
       const winners = matches.filter(
         (entry) => Math.abs(entry.opacity - bestRatio) <= 0.001,
       );
-      const match = winners.length === 1 ? winners[0] : undefined;
+      // Ambiguidade de valor (background/card/popover com o mesmo
+      // hex nos dois temas): a classe utilitaria do no nomeia o
+      // token (bg-background, text-foreground) e desempata. Sem
+      // classe, cor de texto herdada e o foreground e fundo e o
+      // background — semantica do tema, nao chute.
+      const hinted = winners.filter((entry) => {
+        const bare = entry.name.replace(/^--/, "");
+        const prefixes =
+          property === "background-color"
+            ? ["bg-", "from-", "to-", "via-"]
+            : ["text-", "fill-", "stroke-", "caret-", "decoration-"];
+        return node.classes.some((name) =>
+          prefixes.some(
+            (prefix) =>
+              name === `${prefix}${bare}` ||
+              name.startsWith(`${prefix}${bare}/`),
+          ),
+        );
+      });
+      const semantic =
+        hinted.length === 0
+          ? winners.filter(
+              (entry) =>
+                entry.name.replace(/^--/, "") ===
+                (property === "background-color" ? "background" : "foreground"),
+            )
+          : [];
+      const match =
+        winners.length === 1
+          ? winners[0]
+          : hinted.length === 1
+            ? hinted[0]
+            : semantic.length === 1
+              ? semantic[0]
+              : undefined;
       if (match !== undefined) {
         fills.push({
           property,
