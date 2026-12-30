@@ -8,7 +8,9 @@ O grafo de composição valida referências, duplicatas e ciclos e ordena depend
 
 O analisador também registra declarações, expressões de função, arrows e métodos, associando cada marcação JSX ao escopo léxico de função mais próximo quando reconhecido. Essa associação é sintática e não prova propriedade de componente ou comportamento em execução.
 
-Referências de tipo como `typeof import("mathjs")` são registradas separadamente de imports dinâmicos executáveis. Há regressão com o arquivo do terminal do lab TanStack. A resolução de módulos e o grafo de uso permanecem pendentes.
+Referências de tipo como `typeof import("mathjs")` são registradas separadamente de imports dinâmicos executáveis. Há regressão com o arquivo do terminal do lab TanStack. A integração da resolução ao grafo de uso permanece pendente.
+
+Um resolvedor inicial consulta a configuração TypeScript, identifica o arquivo e o motor usados e retorna destinos ausentes como não resolvidos. Ele foi testado com um import relativo real do lab TanStack e com alias em fixture. É evidência da resolução TypeScript, não prova da resolução do builder, que pode aplicar plugins e regras próprias. O grafo entre módulos ainda não está ligado a ele.
 
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
 

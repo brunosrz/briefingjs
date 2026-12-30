@@ -4,6 +4,35 @@ export interface SourceSpan {
   readonly end: number;
 }
 
+export type ModuleResolution =
+  | {
+      readonly kind: "resolved";
+      readonly engine: "typescript";
+      readonly config: string;
+      readonly path: string;
+      readonly specifier: string;
+      readonly from: string;
+      readonly external: boolean;
+    }
+  | {
+      readonly kind: "unresolved";
+      readonly engine: "typescript";
+      readonly config: string;
+      readonly specifier: string;
+      readonly from: string;
+    };
+
+export type TypeScriptResolver =
+  | {
+      readonly ok: true;
+      readonly resolve: (from: string, specifier: string) => ModuleResolution;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "CONFIG_INVALID";
+      readonly diagnostics: readonly string[];
+    };
+
 export type ImportBinding =
   | {
       readonly kind: "default";
