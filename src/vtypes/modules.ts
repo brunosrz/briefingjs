@@ -153,7 +153,11 @@ export type SourceReadResult =
     };
 
 export interface SourceGraphServices {
-  readonly onSource?: (file: string, source: string) => void;
+  readonly onSource?: (
+    file: string,
+    source: string,
+    analysis: Extract<SourceAnalysis, { readonly ok: true }>,
+  ) => void;
   readonly read: (file: string) => SourceReadResult;
   readonly resolve: (from: string, specifier: string) => ModuleResolution;
 }

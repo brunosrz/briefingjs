@@ -108,7 +108,7 @@ export function buildSourceModuleGraph(
           }
         : { ok: false, code: analysis.code, file };
     }
-    services.onSource?.(file, read.source);
+    services.onSource?.(file, read.source, analysis);
     modules.push({ file, analysis });
     for (const item of analysis.imports) {
       const kind =

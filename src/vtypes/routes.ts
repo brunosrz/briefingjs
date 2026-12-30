@@ -35,3 +35,44 @@ export type TanStackRouteAnalysis =
       readonly ok: false;
       readonly code: "SOURCE_FORMAT_UNSUPPORTED" | "SOURCE_SYNTAX_ERROR";
     };
+
+export interface TanStackManifestEntry {
+  readonly id: string;
+  readonly fullPath: string;
+  readonly specifier: string;
+  readonly origin: SourceSpan;
+}
+
+export type TanStackManifestAnalysis =
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_FORMAT_UNSUPPORTED" | "SOURCE_SYNTAX_ERROR";
+    }
+  | {
+      readonly ok: true;
+      readonly entries: readonly TanStackManifestEntry[];
+      readonly limitations: readonly {
+        readonly code: "ROUTE_MANIFEST_ENTRY_UNRESOLVED";
+        readonly origin: SourceSpan;
+      }[];
+    };
+
+export interface RouteManifestLink {
+  readonly fullPath: string;
+  readonly origin: SourceSpan;
+}
+export type ReconciledTanStackRoute = TanStackSourceRoute & {
+  readonly manifest: RouteManifestLink | null;
+};
+export interface RouteReconciliationLimitation {
+  readonly code:
+    | "ROUTE_MANIFEST_UNMATCHED"
+    | "SOURCE_ROUTE_UNMATCHED"
+    | "ROUTE_MANIFEST_AMBIGUOUS";
+  readonly id: string;
+  readonly origin: SourceSpan;
+}
+export interface RouteReconciliation {
+  readonly routes: readonly ReconciledTanStackRoute[];
+  readonly limitations: readonly RouteReconciliationLimitation[];
+}

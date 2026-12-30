@@ -205,3 +205,25 @@ describe("grafo de módulos baseado em fontes", () => {
     expect(result.limitations.length).toBeGreaterThan(0);
   });
 });
+
+test("observador recebe a análise da mesma fonte processada pelo grafo", () => {
+  const inputs = fixture();
+  const observed = [];
+  const result = buildSourceModuleGraph(["/project/app.tsx"], {
+    ...inputs,
+    onSource(file, source, analysis) {
+      observed.push({ file, source, analysis });
+    },
+  });
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("Expected graph");
+  expect(observed.map((item) => item.file).sort()).toEqual(
+    result.modules.map((item) => item.file),
+  );
+  for (const item of observed) {
+    expect(item.analysis).toEqual(
+      result.modules.find((module) => module.file === item.file).analysis,
+    );
+    expect(item.source).toBe(inputs.read(item.file).source);
+  }
+});

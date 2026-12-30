@@ -93,3 +93,35 @@ test("inspect inventaria declaração de rota alcançável sem executar a aplica
     ]),
   });
 });
+
+test("inspect associa rota ao manifesto alcançável pelo grafo, sem tomar ID como URL", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./tree";');
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/_shell/about")({ component: Page });
+    function Page() { return <main />; }
+  `,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    `
+    import { Route as AboutRoute } from "./route";
+    declare module "@tanstack/react-router" {
+      interface FileRoutesByPath {
+        "/_shell/about": { id: "/_shell/about"; fullPath: "/about"; preLoaderRoute: typeof AboutRoute }
+      }
+    }
+  `,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout).routes).toEqual([
+    expect.objectContaining({
+      id: "/_shell/about",
+      manifest: expect.objectContaining({ fullPath: "/about" }),
+    }),
+  ]);
+});
