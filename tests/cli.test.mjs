@@ -30,3 +30,17 @@ describe("CLI", () => {
     await expect(main(["build", "--flag-inventada"])).rejects.toThrow();
   });
 });
+
+describe("saida do build", () => {
+  test("nao imprime link de importacao antiga do Figma", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const file of [
+      "src/cli/index.ts",
+      "src/core/contracts.ts",
+      "src/compare/compare.ts",
+      "src/core/graph.ts",
+    ]) {
+      expect(readFileSync(file, "utf8")).not.toContain("figma.com/design/");
+    }
+  });
+});
