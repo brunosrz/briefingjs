@@ -25,6 +25,7 @@ export function createTypeScriptResolver(
   }
   return {
     ok: true,
+    files: [...parsed.fileNames].sort(),
     resolve(from, specifier) {
       const resolved = ts.resolveModuleName(
         specifier,

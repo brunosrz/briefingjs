@@ -76,3 +76,10 @@ export interface RouteReconciliation {
   readonly routes: readonly ReconciledTanStackRoute[];
   readonly limitations: readonly RouteReconciliationLimitation[];
 }
+
+export interface TanStackRouterCandidate {
+  readonly kind: "tanstack-router-candidate";
+  readonly file: string;
+  readonly routeTreeImport: string;
+  readonly origin: SourceSpan;
+}

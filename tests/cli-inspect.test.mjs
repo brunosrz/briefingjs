@@ -125,3 +125,47 @@ test("inspect associa rota ao manifesto alcançável pelo grafo, sem tomar ID co
     }),
   ]);
 });
+
+test("inspect descobre entrada de roteador no projeto sem nomear arquivo ou iniciar servidor", () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, "src", "bootstrap.ts"),
+    `
+    import { createRouter as factory } from "@tanstack/react-router";
+    import { routeTree } from "./tree";
+    export const app = factory({ routeTree });
+  `,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    'import { Route } from "./route"; export const routeTree = Route;',
+  );
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    'import { createFileRoute } from "@tanstack/react-router"; export const Route = createFileRoute("/")({ component: App });',
+  );
+  const result = cli("inspect", root);
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.entry).toMatchObject({
+    kind: "tanstack-router-candidate",
+    file: join(root, "src", "bootstrap.ts"),
+  });
+  expect(output.routes).toEqual([expect.objectContaining({ id: "/" })]);
+  expect(output.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTER_ENTRY_NOT_CONFIRMED" }),
+    ]),
+  );
+});
+
+test("inspect não escolhe silenciosamente entre dois roteadores diferentes", () => {
+  const root = fixture();
+  const source = `import { createRouter } from '@tanstack/react-router'; import { routeTree } from './tree'; export const router = createRouter({ routeTree });`;
+  writeFileSync(join(root, "src", "first.ts"), source);
+  writeFileSync(join(root, "src", "second.ts"), source);
+  writeFileSync(join(root, "src", "tree.ts"), "export const routeTree = {}; ");
+  const result = cli("inspect", root);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("ENTRY_DISCOVERY_AMBIGUOUS");
+});

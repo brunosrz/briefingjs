@@ -27,6 +27,7 @@ export type ModuleResolution = ResolutionOrigin &
 export type TypeScriptResolver =
   | {
       readonly ok: true;
+      readonly files: readonly string[];
       readonly resolve: (from: string, specifier: string) => ModuleResolution;
     }
   | {

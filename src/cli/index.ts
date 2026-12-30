@@ -3,6 +3,7 @@ import {
   analyzeTanStackManifest,
   reconcileTanStackRoutes,
 } from "../frameworks/tanstack-manifest.js";
+import { findTanStackRouterEntry } from "../frameworks/tanstack-router-entry.js";
 import { analyzeTanStackRoutes } from "../frameworks/tanstack-routes.js";
 import { createFileSourceReader } from "../parser/file-reader.js";
 import { buildSourceModuleGraph } from "../parser/module-graph.js";
@@ -11,6 +12,7 @@ import type {
   RouteAnalysisLimitation,
   TanStackManifestAnalysis,
   TanStackManifestEntry,
+  TanStackRouterCandidate,
   TanStackSourceRoute,
 } from "../vtypes/routes.js";
 
@@ -22,25 +24,44 @@ function fail(code: string): number {
 function main(args: readonly string[]): number {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
-    process.stdout.write("briefingjs inspect [projeto] --entry <arquivo>\n");
+    process.stdout.write("briefingjs inspect [projeto] [--entry <arquivo>]\n");
     return 0;
   }
   if (command === "build") return fail("BUILD_NOT_IMPLEMENTED");
   if (command !== "inspect") return fail("COMMAND_UNKNOWN");
   const entryIndex = rest.indexOf("--entry");
-  const entry = entryIndex >= 0 ? rest[entryIndex + 1] : undefined;
-  if (!entry || entry.startsWith("--")) return fail("ENTRY_REQUIRED");
+  const hasEntry = entryIndex >= 0;
+  const entry = hasEntry ? rest[entryIndex + 1] : undefined;
+  if (hasEntry && (!entry || entry.startsWith("--")))
+    return fail("ENTRY_REQUIRED");
   const project =
     rest[0] && !rest[0].startsWith("--") ? rest[0] : process.cwd();
-  const expected = rest[0] === project ? 3 : 2;
-  if (
-    rest.length !== expected ||
-    rest.indexOf("--entry", entryIndex + 1) !== -1
-  )
+  const positional = rest[0] === project ? 1 : 0;
+  const expected = positional + (hasEntry ? 2 : 0);
+  if (rest.length !== expected || (hasEntry && entryIndex !== positional))
     return fail("ARGUMENTS_INVALID");
   const root = resolve(project);
   const resolver = createTypeScriptResolver(resolve(root, "tsconfig.json"));
   if (!resolver.ok) return fail(resolver.code);
+  const reader = createFileSourceReader();
+  let entryFile = entry ? resolve(root, entry) : null;
+  let discovered: ReturnType<typeof findTanStackRouterEntry> = null;
+  if (!entryFile) {
+    const candidates: TanStackRouterCandidate[] = [];
+    for (const file of resolver.files) {
+      if (/\.d\.[cm]?ts$/i.test(file)) continue;
+      const result = reader(file);
+      if (result.kind === "read-error") return fail("ENTRY_SOURCE_READ_FAILED");
+      const candidate = findTanStackRouterEntry(file, result.source);
+      if (candidate) candidates.push(candidate);
+    }
+    if (candidates.length === 0) return fail("ENTRY_REQUIRED");
+    if (candidates.length > 1) return fail("ENTRY_DISCOVERY_AMBIGUOUS");
+    discovered = candidates[0] ?? null;
+    if (!discovered) return fail("ENTRY_REQUIRED");
+    entryFile = discovered.file;
+  }
+  if (!entryFile) return fail("ENTRY_REQUIRED");
   const routes: TanStackSourceRoute[] = [];
   const entries: TanStackManifestEntry[] = [];
   const manifestLimitations: Extract<
@@ -48,8 +69,8 @@ function main(args: readonly string[]): number {
     { readonly ok: true }
   >["limitations"][number][] = [];
   const routeLimitations: RouteAnalysisLimitation[] = [];
-  const graph = buildSourceModuleGraph([resolve(root, entry)], {
-    read: createFileSourceReader(),
+  const graph = buildSourceModuleGraph([entryFile], {
+    read: reader,
     onSource(file, content, analysis) {
       if (
         analysis.imports.some((item) =>
@@ -86,11 +107,13 @@ function main(args: readonly string[]): number {
   process.stdout.write(
     `${JSON.stringify({
       status: "partial",
+      entry: discovered ?? { kind: "explicit", file: entryFile },
       modules: graph.modules.length,
       edges: graph.edges.length,
       routes: reconciled.routes,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
+        ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),
         ...(routes.length ? [{ code: "ROUTE_URLS_NOT_CONFIRMED" }] : []),
         ...routeLimitations,
         ...manifestLimitations,
