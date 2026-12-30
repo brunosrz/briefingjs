@@ -48,3 +48,39 @@ export interface ViteObserver {
   readonly plugin: ViteObserverPlugin;
   readonly snapshot: () => ViteObservationSnapshot;
 }
+
+import type { SourceGraphEdgeKind, SourceSpan } from "./modules.js";
+
+export interface SourceViteLink {
+  readonly from: string;
+  readonly target: string;
+  readonly kind: SourceGraphEdgeKind;
+  readonly origin: SourceSpan;
+  readonly environment: string | null;
+}
+
+export interface SourceViteUnobserved extends SourceViteLink {
+  readonly reason: "SOURCE_MODULE_NOT_OBSERVED" | "TARGET_NOT_OBSERVED";
+}
+
+export interface ViteOnlyLink {
+  readonly from: string;
+  readonly target: string;
+  readonly kind: "static" | "dynamic";
+  readonly environment: string | null;
+}
+
+export type SourceViteCorrelation =
+  | { readonly ok: false; readonly code: "VITE_OBSERVATION_INCOMPLETE" }
+  | {
+      readonly ok: true;
+      readonly coverage: "partial" | "matched";
+      readonly confirmed: readonly SourceViteLink[];
+      readonly unobserved: readonly SourceViteUnobserved[];
+      readonly builderOnly: readonly ViteOnlyLink[];
+      readonly modulesUnobserved: readonly string[];
+      readonly modulesBuilderOnly: readonly {
+        readonly id: string;
+        readonly environment: string | null;
+      }[];
+    };

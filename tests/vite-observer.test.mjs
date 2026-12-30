@@ -10,7 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../labs/tanstack/node_modules/vite/dist/node/index.js";
+import { correlateViteModules } from "../src/builders/vite-correlation.ts";
 import { createViteObserver } from "../src/builders/vite-observer.ts";
+import { createFileSourceReader } from "../src/parser/file-reader.ts";
+import { buildSourceModuleGraph } from "../src/parser/module-graph.ts";
+import { createTypeScriptResolver } from "../src/parser/module-resolution.ts";
 
 const directories = [];
 afterEach(() => {
@@ -94,6 +98,45 @@ describe("observação não invasiva de build Vite", () => {
     observer.plugin.transform("export const a = 1", "/entry.js");
     expect(first.transforms).toHaveLength(0);
     expect(observer.snapshot().transforms).toHaveLength(1);
+  });
+
+  test("correlaciona import da fonte com módulo observado no build real", async () => {
+    const root = project();
+    const main = join(root, "src", "main.js");
+    const child = join(root, "src", "child.js");
+    const config = join(root, "tsconfig.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        compilerOptions: {
+          allowJs: true,
+          module: "ESNext",
+          moduleResolution: "Bundler",
+        },
+        include: ["src"],
+      }),
+    );
+    const resolver = createTypeScriptResolver(config);
+    expect(resolver.ok).toBe(true);
+    if (!resolver.ok) throw new Error("Expected valid config");
+    const source = buildSourceModuleGraph([main], {
+      read: createFileSourceReader(),
+      resolve: resolver.resolve,
+    });
+    expect(source.ok).toBe(true);
+    if (!source.ok) throw new Error("Expected source graph");
+    const observer = createViteObserver();
+    await buildProject(root, join(root, "analyzed"), [observer.plugin]);
+    const result = correlateViteModules(source, observer.snapshot());
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected correlation");
+    expect(result.confirmed).toContainEqual(
+      expect.objectContaining({
+        from: main,
+        target: child,
+        kind: "import",
+      }),
+    );
   });
 
   test("falha de observação é declarada e só interrompe build com failOnError", () => {

@@ -17,7 +17,9 @@ As famílias são combináveis. Handler de biblioteca não importa emissor; núc
 
 O observador inicial em `src/builders/vite-observer.ts` registra hashes do texto recebido em `transform` e relações fornecidas por `moduleParsed`, com o ambiente quando disponível. Ele não altera o código retornado pelo hook. Um teste com Vite 8 compara byte a byte os artefatos de um projeto mínimo com e sem o observador. Falhas da observação são registradas e só interrompem o build com `failOnError`.
 
-O texto recebido em `transform` pode já ter passado por outros plugins. Seu hash identifica aquela entrada do hook, não comprova que ela seja a fonte original. `moduleParsed` é uma evidência do build observado; essa etapa ainda não foi conectada ao resolvedor, ao Nitro nem à CLI global. O teste do projeto mínimo não comprova o build completo do lab.
+O texto recebido em `transform` pode já ter passado por outros plugins. Seu hash identifica aquela entrada do hook, não comprova que ela seja a fonte original. `moduleParsed` é uma evidência do build observado; a correlação ainda não foi integrada automaticamente ao Nitro nem à CLI global. O teste do projeto mínimo não comprova o build completo do lab.
+
+A correlação inicial cruza arestas da fonte e do Vite apenas quando origem, destino e tipo coincidem exatamente. Ela mantém o ambiente observado e informa módulos e arestas presentes em apenas um lado. Imports somente de tipo não são tratados como módulos executáveis. Falhas do observador impedem afirmar uma correlação completa. O teste dessa ligação usa um build Vite mínimo; aliases, módulos virtuais, Nitro, SSR e projeto completo ainda precisam de prova específica.
 
 O utilitário global prepara uma execução de análise e se integra aos pontos comprovados do build. O adaptador colhe os fatos disponíveis sobre módulos, transformações, rotas e assets e os encaminha aos analisadores adequados. O hook exato depende da versão e requer experimento. Um hook final não é prova de acesso ao grafo completo nem de extração de componentes.
 
