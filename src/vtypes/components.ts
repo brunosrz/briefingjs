@@ -31,6 +31,16 @@ export interface ComponentGraphInput {
 export type ComponentGraphFailure =
   | {
       readonly ok: false;
+      readonly code: "COMPONENT_ID_MISMATCH";
+      readonly id: ComponentId;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "USE_ID_MISMATCH";
+      readonly id: ComponentUseId;
+    }
+  | {
+      readonly ok: false;
       readonly code: "DUPLICATE_COMPONENT";
       readonly id: ComponentId;
     }

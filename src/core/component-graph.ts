@@ -5,6 +5,7 @@ import type {
   ComponentUse,
   ComponentUseId,
 } from "../vtypes/components.js";
+import { componentId, useId } from "./identities.js";
 
 function compareIdentityPart(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -16,6 +17,15 @@ export function buildComponentGraph(
 ): ComponentGraphResult {
   const ids = new Set<ComponentId>();
   for (const component of input.components) {
+    const origin = component.origin;
+    if (
+      !origin.file ||
+      !origin.symbol ||
+      !Number.isSafeInteger(origin.start) ||
+      origin.start < 0 ||
+      component.id !== componentId(origin.file, origin.symbol, origin.start)
+    )
+      return { ok: false, code: "COMPONENT_ID_MISMATCH", id: component.id };
     if (ids.has(component.id))
       return { ok: false, code: "DUPLICATE_COMPONENT", id: component.id };
     ids.add(component.id);
@@ -36,6 +46,15 @@ export function buildComponentGraph(
     dependencies.set(id, new Set());
   }
   for (const use of uses) {
+    const origin = use.origin;
+    if (
+      !origin.file ||
+      !origin.symbol ||
+      !Number.isSafeInteger(origin.start) ||
+      origin.start < 0 ||
+      use.id !== useId(origin.file, origin.symbol, origin.start)
+    )
+      return { ok: false, code: "USE_ID_MISMATCH", id: use.id };
     if (useIds.has(use.id))
       return { ok: false, code: "DUPLICATE_USE", id: use.id };
     useIds.add(use.id);

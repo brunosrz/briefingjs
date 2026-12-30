@@ -67,6 +67,26 @@ describe("identidade e composição reconhecidas no código", () => {
     ).toMatchObject({ ok: false, code: "DUPLICATE_USE" });
   });
 
+  test("rejeita identidade de componente ou uso que não corresponde à proveniência", () => {
+    const button = definition("Button");
+    const icon = definition("Icon");
+    const edge = use(button, icon, "icon-use");
+    expect(
+      buildComponentGraph({
+        components: [
+          { ...button, origin: { ...button.origin, symbol: "Forged" } },
+        ],
+        uses: [],
+      }),
+    ).toMatchObject({ ok: false, code: "COMPONENT_ID_MISMATCH" });
+    expect(
+      buildComponentGraph({
+        components: [button, icon],
+        uses: [{ ...edge, origin: { ...edge.origin, start: 42 } }],
+      }),
+    ).toMatchObject({ ok: false, code: "USE_ID_MISMATCH" });
+  });
+
   test("ciclo de composição é falha nomeada, sem apagar componentes", () => {
     const a = definition("A");
     const b = definition("B");
