@@ -361,23 +361,48 @@ export async function inspectFigPaints(
     const valorVariavel = (
       variavel: FigNodeChange,
       mode: string,
+      seen: Set<string> = new Set(),
     ): Cor | null => {
       const valores =
         isObj(variavel.variableDataValues) &&
         Array.isArray(variavel.variableDataValues.entries)
           ? variavel.variableDataValues.entries
           : [];
-      for (const input of valores) {
-        if (
-          !isObj(input) ||
-          modesPorId.get(JSON.stringify(input.modeID)) !== mode
-        )
-          continue;
-        const dado =
+      // Entrada do mode pedido; variavel de outro eixo (locale)
+      // resolve pela entrada inicial e o alias segue no mode.
+      const ordered = [
+        ...valores.filter(
+          (input) =>
+            isObj(input) &&
+            modesPorId.get(JSON.stringify(input.modeID)) === mode,
+        ),
+        ...valores.filter(
+          (input) =>
+            !isObj(input) ||
+            modesPorId.get(JSON.stringify(input.modeID)) !== mode,
+        ),
+      ];
+      for (const input of ordered) {
+        if (!isObj(input)) continue;
+        const value =
           isObj(input.variableData) && isObj(input.variableData.value)
-            ? input.variableData.value.colorValue
+            ? input.variableData.value
             : null;
-        if (ehCor(dado)) return dado;
+        if (ehCor(value?.colorValue)) return value.colorValue;
+        const aliasGuid =
+          isObj(value?.alias) && value.alias.guid ? value.alias.guid : null;
+        if (aliasGuid) {
+          const key = JSON.stringify(aliasGuid);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const target = porGuid.get(key);
+          if (target) {
+            const resolved = valorVariavel(target, mode, seen);
+            if (resolved) return resolved;
+          }
+        }
+        // So a entrada inicial de outro eixo vale como fallback.
+        if (modesPorId.get(JSON.stringify(input.modeID)) !== mode) break;
       }
       return null;
     };

@@ -1877,9 +1877,18 @@ function mergePlanMechanics(
         if (!baseValue.includes("\n")) return false;
         const baseLines = baseValue.split("\n");
         if (baseLines.length < faithfulLines.length) return false;
-        return faithfulLines.every((line, index) =>
-          (baseLines[index] ?? "").startsWith(line),
-        );
+        if (
+          faithfulLines.every((line, index) =>
+            (baseLines[index] ?? "").startsWith(line),
+          )
+        )
+          return true;
+        // Wrap no meio da palavra (terminal mobile): linha fiel
+        // nao e prefixo da linha de mesmo indice, mas o texto
+        // achatado e prefixo do modelo achatado.
+        return baseValue
+          .replaceAll("\n", "")
+          .startsWith(characters.replaceAll("\n", ""));
       });
       if (candidates.length !== 1) return undefined;
       const source = candidates[0] as LocaleVariable;
@@ -1908,13 +1917,27 @@ function mergePlanMechanics(
           entries: localeCollection.modes.map((mode) => {
             const value = source.values[mode] ?? source.values[baseMode] ?? "";
             const lines = value.split("\n");
+            const flattened = value.replaceAll("\n", "");
+            let cursor = 0;
             const cut =
               mode === baseMode
                 ? characters
                 : faithfulLines
-                    .map((line, index) =>
-                      (lines[index] ?? "").slice(0, line.length),
-                    )
+                    .map((line, index) => {
+                      const byLine = (lines[index] ?? "").slice(0, line.length);
+                      const byFlat = flattened.slice(
+                        cursor,
+                        cursor + line.length,
+                      );
+                      cursor += line.length;
+                      // Linha correspondente manda; wrap deslocado
+                      // usa o achatado na mesma posicao.
+                      return (lines[index] ?? "").startsWith(
+                        faithfulLines[index] ?? "",
+                      )
+                        ? byLine
+                        : byFlat;
+                    })
                     .join("\n");
             return {
               modeID: localeModeGuids.get(mode) as Guid,
@@ -2640,6 +2663,21 @@ function mergePlanMechanics(
         const at = absoluteWithin(label, barSymbol);
         const labelTransform = label.transform as FigTransform | undefined;
         const hotspot = cloneNode(label);
+        // Hotspot nao carrega glifo visivel: clone do rotulo
+        // duplicava o texto e, no EN, o rotulo reflui no auto
+        // layout enquanto o hotspot ABSOLUTE fica na posicao PT
+        // (Figma real 2026-12-29). Espacos preservam a caixa;
+        // clique segue prova no Figma real desta emissao.
+        delete hotspot.parameterConsumptionMap;
+        if (hotspot.textData)
+          hotspot.textData = {
+            ...(hotspot.textData as NodeRecord),
+            characters: String(
+              (hotspot.textData as NodeRecord).characters ?? "",
+            ).replace(/[^\n]/g, " "),
+          };
+        hotspot.opacity = 0.01;
+        hotspot.textAutoResize = "NONE";
         delete hotspot.prototypeInteractions;
         delete hotspot.componentPropAssignments;
         delete hotspot.derivedSymbolData;
@@ -2663,7 +2701,7 @@ function mergePlanMechanics(
           name: `tab-hotspot-${to.name}`,
           visible: true,
           locked: false,
-          opacity: 1,
+          opacity: 0.01,
           autoRename: true,
           transform: {
             m00: labelTransform?.m00 ?? 1,
@@ -2796,6 +2834,92 @@ function mergePlanMechanics(
       },
     ],
   });
+  // Estado ativo do seletor de idioma e diff de estilo entre
+  // locales: variavel COLOR na colecao locale aliasando as
+  // variaveis de tema ativa/inativa ja ligadas nos rotulos.
+  // Sem isso clicar EN traduzia e o PT seguia azul/ativo.
+  if (localeSetGuid && internal) {
+    const selectorNodes = (marker: string): NodeRecord[] =>
+      nodes.filter(
+        (node) => node.type === "TEXT" && String(node.name).includes(marker),
+      );
+    const aliasOf = (node: NodeRecord | undefined): Guid | null => {
+      const paints = node?.fillPaints as NodeRecord[] | undefined;
+      const guid = (
+        (paints?.[0]?.colorVar as NodeRecord | undefined)?.value as
+          | NodeRecord
+          | undefined
+      )?.alias as NodeRecord | undefined;
+      return (guid?.guid as Guid | undefined) ?? null;
+    };
+    const ptNodes = selectorNodes("idioma-pt");
+    const enNodes = selectorNodes("idioma-en");
+    const activeGuid = aliasOf(ptNodes[0]);
+    const inactiveGuid = aliasOf(enNodes[0]);
+    const ptMode = localeModeGuids.get("pt-BR");
+    const enMode = localeModeGuids.get("en");
+    if (activeGuid && inactiveGuid && ptMode && enMode) {
+      const makeSelectorVar = (
+        name: string,
+        ptAlias: Guid,
+        enAlias: Guid,
+        targets: NodeRecord[],
+      ): void => {
+        const variableGuid = alloc();
+        nodes.push({
+          guid: variableGuid,
+          phase: "CREATED",
+          parentIndex: {
+            guid: internal.guid as Guid,
+            position: position(30000 + nodes.length),
+          },
+          type: "VARIABLE",
+          name,
+          isPublishable: true,
+          version: "1:1",
+          userFacingVersion: "1:1",
+          sortPosition: position(30000 + nodes.length),
+          variableSetID: { guid: localeSetGuid as Guid },
+          variableResolvedType: "COLOR",
+          variableDataValues: {
+            entries: [
+              {
+                modeID: ptMode,
+                variableData: {
+                  value: { alias: { guid: ptAlias } },
+                  dataType: "ALIAS",
+                  resolvedDataType: "COLOR",
+                },
+              },
+              {
+                modeID: enMode,
+                variableData: {
+                  value: { alias: { guid: enAlias } },
+                  dataType: "ALIAS",
+                  resolvedDataType: "COLOR",
+                },
+              },
+            ],
+          },
+          variableScopes: ["ALL_SCOPES"],
+        });
+        for (const target of targets) {
+          const paints = target.fillPaints as NodeRecord[] | undefined;
+          if (paints?.[0])
+            paints[0].colorVar = {
+              value: { alias: { guid: variableGuid } },
+              dataType: "ALIAS",
+              resolvedDataType: "COLOR",
+            };
+        }
+      };
+      makeSelectorVar("locale/selector-pt", activeGuid, inactiveGuid, ptNodes);
+      makeSelectorVar("locale/selector-en", inactiveGuid, activeGuid, enNodes);
+      limitations.push(
+        "idioma: estado ativo do seletor PT/EN por variavel COLOR da colecao locale aliasando tema; clique segue prova no Figma real",
+      );
+    }
+  }
   let themeReactions = 0;
   let localeReactions = 0;
   for (const node of nodes) {

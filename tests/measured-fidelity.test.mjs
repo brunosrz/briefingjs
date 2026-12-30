@@ -332,9 +332,15 @@ describe("defeitos reimportacao hero", () => {
     );
     expect(radial.stops[0].color.a).toBeCloseTo(0.14, 2);
     // colorVar pro token opaco --blue resolvia o stop solido no
-    // Figma real: circulo azul marcado sob o terminal.
+    // Figma real: circulo azul marcado sob o terminal. Agora
+    // liga variavel derivada token+alfa (blue/14), nunca a opaca.
+    const alphaVar = nodes.find(
+      (e) => e.type === "VARIABLE" && e.name === "blue/14",
+    );
+    expect(alphaVar).toBeDefined();
     for (const stop of radial.stopsVar ?? [])
-      if (stop.color.a < 1) expect(stop.colorVar).toBeUndefined();
+      if (stop.color.a > 0 && stop.color.a < 1)
+        expect(stop.colorVar?.value?.alias?.guid).toEqual(alphaVar.guid);
   });
 
   test("pontinhos terminal: tres centros radiais medidos", async () => {

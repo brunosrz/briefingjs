@@ -69,20 +69,37 @@ export const monacoHandler: LibHandler<MonacoState> = {
     // emitter applies to a recognized editor node (21px lines,
     // 13px mono chars), gutter included.
     const allLines = state.code.split("\n");
+    // Geometria do viewport numa representacao so: gutter pela
+    // quantidade de digitos, gap, respiro direito; orcamento de
+    // caracteres e da area de codigo, nao da largura inteira.
+    // Filho sintetico nasce com rect (como pdf/canvas): sem rect
+    // o emissor empilhava gutter e codigo na origem do pai.
+    const lineHeight = 18;
     const maxLines =
       node.rect?.height && node.rect?.width
-        ? Math.max(1, Math.floor(node.rect.height / 21))
+        ? Math.max(1, Math.floor(node.rect.height / lineHeight))
         : node.rect
           ? 0
           : allLines.length;
+    const digits = String(
+      Math.max(1, Math.min(maxLines, allLines.length)),
+    ).length;
+    const gutterWidth = Math.ceil(digits * 12 * 0.62) + 16;
+    const gap = 12;
+    const codeWidth = node.rect?.width
+      ? Math.max(0, node.rect.width - gutterWidth - gap - 8)
+      : 0;
     const maxChars = node.rect?.width
-      ? Math.max(8, Math.floor((node.rect.width - 16) / (13 * 0.62)))
+      ? Math.max(8, Math.floor(codeWidth / (13 * 0.62)))
       : node.rect
         ? 0
         : Number.POSITIVE_INFINITY;
     const lines = allLines
       .slice(0, maxLines)
-      .map((line) => line.slice(0, maxChars));
+      .map((line) => [...line].slice(0, maxChars).join(""));
+    const textHeight = lines.length * lineHeight;
+    const originX = node.rect?.x ?? 0;
+    const originY = node.rect?.y ?? 0;
     const gutter: CaptureNode = {
       tag: "div",
       classes: ["lib-monaco-gutter"],
@@ -95,6 +112,16 @@ export const monacoHandler: LibHandler<MonacoState> = {
         "white-space": "pre",
       },
       text: lines.map((_, index) => String(index + 1)).join("\n"),
+      ...(node.rect
+        ? {
+            rect: {
+              x: originX,
+              y: originY,
+              width: gutterWidth,
+              height: textHeight,
+            },
+          }
+        : {}),
       children: [],
     };
     const code: CaptureNode = {
@@ -109,6 +136,16 @@ export const monacoHandler: LibHandler<MonacoState> = {
         overflow: "hidden",
       },
       text: lines.join("\n"),
+      ...(node.rect
+        ? {
+            rect: {
+              x: originX + gutterWidth + gap,
+              y: originY,
+              width: codeWidth,
+              height: textHeight,
+            },
+          }
+        : {}),
       children: [],
     };
     return {

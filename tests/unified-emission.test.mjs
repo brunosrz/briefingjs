@@ -1256,11 +1256,15 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
       // posicao exata, senao vira item de fluxo e o relayout
       // da instancia tira a reaction de cima do rotulo.
       expect(owner.stackPositioning).toBe("ABSOLUTE");
-      // Mesmo tipo do alvo nativo: TEXT do rotulo da aba alvo,
-      // fill visivel com opacidade > 0 (nada de quadro 0%).
+      // Mesmo tipo do alvo nativo: TEXT sobre o rotulo da aba
+      // alvo, sem glifo visivel duplicando o rotulo (EN reflui
+      // o rotulo e o clone ABSOLUTE duplicava deslocado).
       expect(owner.type).toBe("TEXT");
-      expect(owner.textData?.characters).toBe(
-        owner.name.slice("tab-hotspot-".length),
+      expect(owner.opacity).toBeLessThan(0.05);
+      expect(owner.parameterConsumptionMap).toBeUndefined();
+      expect(owner.textData?.characters.trim()).toBe("");
+      expect(owner.textData?.characters.length).toBe(
+        owner.name.slice("tab-hotspot-".length).length,
       );
       expect(
         (owner.fillPaints ?? []).some(
@@ -1631,12 +1635,12 @@ describe("emissao unificada fiel + mecanica num caminho so", () => {
     const code = nodes.find(
       (n) =>
         n.type === "TEXT" &&
-        n.textData?.characters?.startsWith("// codigo em portugues"),
+        n.textData?.characters?.startsWith("// codigo em portug"),
     );
     expect(code).toBeDefined();
     const values = boundValues(code.textData.characters);
     expect(values?.[0]).toBe(code.textData.characters);
-    expect(values?.[1]).toContain("// code in english");
+    expect(values?.[1]).toContain("// code in englis");
     expect(values?.[1]).not.toContain("portugues");
   });
 
