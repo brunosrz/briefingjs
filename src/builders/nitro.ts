@@ -4610,6 +4610,18 @@ export async function buildFigmaArtifacts(
     `[briefingjs] etapa 2 (Chromium reference+polimento): ${polish.gabaritoScreens} screen(s), ` +
       `${polish.corrections.length} correção(ões) nomeadas`,
   );
+  // Capturas salvas já, antes da emissão: se os gates do plano
+  // recusarem o .fig, os PNGs de cada screen continuam no export
+  // pra inspeção — captura não some junto com a emissão que falhou.
+  for (const shot of screenshotArtifacts) {
+    const destino = join(outDir, shot.path);
+    mkdirSync(dirname(destino), { recursive: true });
+    writeFileSync(destino, shot.png);
+  }
+  if (screenshotArtifacts.length)
+    console.log(
+      `[briefingjs] ${screenshotArtifacts.length} captura(s) salvas em ${join(outDir, "screenshots")}`,
+    );
   const cssSources = collectCssSources(site);
   enrichThemeFromCss(graph, cssSources);
 

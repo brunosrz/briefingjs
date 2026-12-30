@@ -1226,7 +1226,26 @@ function bundleNodes(
         const ratio = color.a / tokenColor.a;
         return ratio <= 1.001 ? Math.round(ratio * 1000) / 1000 : null;
       };
-      const matches = projectTokens.flatMap((token) => {
+      // Casamento pelo NOME primeiro: a classe utilitaria do no
+      // (bg-background, text-foreground, com ou sem /alfa) nomeia
+      // a variavel — e pra isso que variavel existe. O valor so
+      // confere (RGB e razao de alfa nos dois temas); token com
+      // mesmo valor nao compete. Valor so casa quando nenhuma
+      // classe nomeia token da paleta (cor herdada, estilo inline).
+      const prefixes =
+        property === "background-color"
+          ? ["bg-", "from-", "to-", "via-"]
+          : ["text-", "fill-", "stroke-", "caret-", "decoration-"];
+      const named = projectTokens.flatMap((token) => {
+        const bare = token.name.replace(/^--/, "");
+        const declared = node.classes.some((name) =>
+          prefixes.some(
+            (prefix) =>
+              name === `${prefix}${bare}` ||
+              name.startsWith(`${prefix}${bare}/`),
+          ),
+        );
+        if (!declared) return [];
         const lightRatio = alphaRatio(light, token.light);
         if (lightRatio === null) return [];
         if (peer !== undefined) {
@@ -1237,6 +1256,23 @@ function bundleNodes(
         }
         return [{ name: token.name, opacity: lightRatio }];
       });
+      const matches =
+        named.length > 0
+          ? named
+          : projectTokens.flatMap((token) => {
+              const lightRatio = alphaRatio(light, token.light);
+              if (lightRatio === null) return [];
+              if (peer !== undefined) {
+                const darkRatio = alphaRatio(dark, token.dark);
+                if (
+                  darkRatio === null ||
+                  Math.abs(darkRatio - lightRatio) > 0.01
+                ) {
+                  return [];
+                }
+              }
+              return [{ name: token.name, opacity: lightRatio }];
+            });
       // Token exato (razao 1, alfa ja declarado nele) vence token
       // opaco escalado pelo alfa do no; ambiguidade so entre
       // candidatos da mesma razao vencedora.
@@ -1244,7 +1280,22 @@ function bundleNodes(
       const winners = matches.filter(
         (entry) => Math.abs(entry.opacity - bestRatio) <= 0.001,
       );
-      const match = winners.length === 1 ? winners[0] : undefined;
+      // Sem nome e com empate de valor: semantica do tema —
+      // texto herdado e foreground, fundo e background.
+      const semantic =
+        named.length === 0 && winners.length > 1
+          ? winners.filter(
+              (entry) =>
+                entry.name.replace(/^--/, "") ===
+                (property === "background-color" ? "background" : "foreground"),
+            )
+          : [];
+      const match =
+        winners.length === 1
+          ? winners[0]
+          : semantic.length === 1
+            ? semantic[0]
+            : undefined;
       if (match !== undefined) {
         fills.push({
           property,
