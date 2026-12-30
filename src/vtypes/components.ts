@@ -7,6 +7,7 @@ export type ComponentUseId = string & { readonly [useBrand]: "use" };
 export interface SourceSymbol {
   readonly file: string;
   readonly symbol: string;
+  readonly start: number;
 }
 
 export interface ComponentDefinition {
@@ -19,7 +20,7 @@ export interface ComponentUse {
   readonly id: ComponentUseId;
   readonly owner: ComponentId;
   readonly target: ComponentId;
-  readonly origin: SourceSymbol & { readonly start: number };
+  readonly origin: SourceSymbol;
 }
 
 export interface ComponentGraphInput {

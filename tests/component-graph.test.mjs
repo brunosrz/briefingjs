@@ -3,9 +3,9 @@ import { buildComponentGraph } from "../src/core/component-graph.ts";
 import { componentId, useId } from "../src/core/identities.ts";
 
 const definition = (name) => ({
-  id: componentId("src/example.tsx", name),
+  id: componentId("src/example.tsx", name, 0),
   name,
-  origin: { file: "src/example.tsx", symbol: name },
+  origin: { file: "src/example.tsx", symbol: name, start: 0 },
 });
 const use = (owner, target, label) => ({
   id: useId("src/example.tsx", label, 0),
@@ -93,8 +93,8 @@ describe("identidade e composição reconhecidas no código", () => {
   });
 
   test("identidades respeitam fronteiras entre caminho e símbolo", () => {
-    expect(componentId("a:b", "c")).not.toBe(componentId("a", "b:c"));
-    expect(componentId("a", "b")).toBe(componentId("a", "b"));
+    expect(componentId("a:b", "c", 0)).not.toBe(componentId("a", "b:c", 0));
+    expect(componentId("a", "b", 0)).toBe(componentId("a", "b", 0));
   });
 
   test("usos do mesmo símbolo no mesmo arquivo possuem identidades distintas por posição", () => {
@@ -105,6 +105,15 @@ describe("identidade e composição reconhecidas no código", () => {
       useId("src/page.tsx", "Button", 12),
     );
     expect(() => useId("src/page.tsx", "Button", -1)).toThrow(
+      "IDENTITY_SOURCE_POSITION_INVALID",
+    );
+  });
+
+  test("definições homônimas em escopos distintos preservam posições de origem", () => {
+    expect(componentId("src/page.tsx", "Button", 10)).not.toBe(
+      componentId("src/page.tsx", "Button", 50),
+    );
+    expect(() => componentId("src/page.tsx", "Button", -1)).toThrow(
       "IDENTITY_SOURCE_POSITION_INVALID",
     );
   });

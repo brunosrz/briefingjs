@@ -6,6 +6,8 @@ Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior
 
 O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de imports lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais e imports dinâmicos literais ou não resolvidos. Isso ainda não resolve módulos nem prova uso de componentes.
 
+As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
+
 O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck. O instalador global ainda precisa incluir essa dependência ao reconstruir a CLI.
 
 ## Entrada e descoberta

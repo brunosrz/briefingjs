@@ -5,15 +5,23 @@ function digestIdentity(
   kind: "component" | "use",
   file: string,
   symbol: string,
+  start: number,
 ): string {
   if (!file || !symbol) throw new Error("IDENTITY_SOURCE_EMPTY");
+  if (!Number.isSafeInteger(start) || start < 0) {
+    throw new Error("IDENTITY_SOURCE_POSITION_INVALID");
+  }
   return createHash("sha256")
-    .update(JSON.stringify([kind, file, symbol]))
+    .update(JSON.stringify([kind, file, symbol, start]))
     .digest("hex");
 }
 
-export function componentId(file: string, symbol: string): ComponentId {
-  return digestIdentity("component", file, symbol) as ComponentId;
+export function componentId(
+  file: string,
+  symbol: string,
+  start: number,
+): ComponentId {
+  return digestIdentity("component", file, symbol, start) as ComponentId;
 }
 
 export function useId(
@@ -21,11 +29,5 @@ export function useId(
   symbol: string,
   start: number,
 ): ComponentUseId {
-  if (!Number.isSafeInteger(start) || start < 0) {
-    throw new Error("IDENTITY_SOURCE_POSITION_INVALID");
-  }
-  if (!file || !symbol) throw new Error("IDENTITY_SOURCE_EMPTY");
-  return createHash("sha256")
-    .update(JSON.stringify(["use", file, symbol, start]))
-    .digest("hex") as ComponentUseId;
+  return digestIdentity("use", file, symbol, start) as ComponentUseId;
 }
