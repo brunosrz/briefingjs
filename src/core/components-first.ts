@@ -4,6 +4,7 @@
 // 2026-12-28). O validador reprova o modelo antigo replantado (cor
 // solta, pagina/frame por tema/idioma/estado, camada renomeada).
 
+import { applyLibHandlers } from "../libs/index.js";
 import type {
   BundleSiteInput,
   CaptureComparison,
@@ -1388,6 +1389,29 @@ export function siteInputFromBundle(
 
   const tokens = bundleTokens(bundle);
   const { strings, keysByPath } = bundleStrings(screens, locales, limitations);
+  // Handler de lib fragmenta/sintetiza texto depois da derivacao
+  // (controles do PDF, meta do canvas): derivar tambem da arvore
+  // ja tratada, senao fragmento nasce sem variavel e fica no
+  // idioma base. Identidade de caminho segue a da captura crua.
+  const handledScreens = screens.map((screen) => ({
+    ...screen,
+    root: applyLibHandlers(screen.root),
+  }));
+  const handled = bundleStrings(handledScreens, locales, []);
+  const known = new Set(
+    strings.map((entry) =>
+      locales.map((locale) => entry.values[locale] ?? "").join("\0"),
+    ),
+  );
+  for (const entry of handled.strings) {
+    const signature = locales
+      .map((locale) => entry.values[locale] ?? "")
+      .join("\0");
+    if (!known.has(signature)) {
+      known.add(signature);
+      strings.push(entry);
+    }
+  }
   return {
     site: {
       route: targetRoute,

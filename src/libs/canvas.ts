@@ -25,12 +25,15 @@ export const canvasHandler: LibHandler<CanvasState> = {
     hasBitmap: Boolean(node.image?.data),
   }),
   emit: (node, state) => {
+    // Rotulo capturado e no proprio (liga no locale); meta
+    // sintetizada nunca inventa palavra natural ("pontos:")
+    // colada no rotulo traduzivel — so numero e dimensao.
     const meta = [
-      ...(state.label ? [state.label] : []),
-      ...(state.score !== null ? [`pontos: ${state.score}`] : []),
+      ...(state.score !== null ? [String(state.score)] : []),
       ...(state.phase ? [state.phase] : []),
       `${state.width}×${state.height}`,
     ].join(" · ");
+    const labelText = state.label ?? "";
     const children: CaptureNode[] = [];
     if (node.image) {
       children.push({
@@ -63,20 +66,28 @@ export const canvasHandler: LibHandler<CanvasState> = {
     // meta longa quebra dentro, nunca vaza a direita.
     const metaWidth = Math.max(
       0,
-      Math.min(state.width - 16, Math.ceil(meta.length * 7.2) + 12),
+      Math.min(
+        state.width - 16,
+        Math.ceil((labelText.length + meta.length + 3) * 7.2) + 12,
+      ),
     );
     const metaNode: CaptureNode = {
       constantColors: ["background-color", "color"],
-      ...textNode("p", "lib-canvas-meta", meta, {
-        position: "absolute",
-        left: "8px",
-        top: `${Math.max(0, state.height - 24)}px`,
-        "font-size": "12px",
-        "line-height": "16px",
-        color: "#ffffff",
-        "background-color": "rgba(0, 0, 0, 0.55)",
-        padding: "2px 6px",
-      }),
+      ...textNode(
+        "p",
+        "lib-canvas-meta",
+        labelText ? `${labelText} · ${meta}` : meta,
+        {
+          position: "absolute",
+          left: "8px",
+          top: `${Math.max(0, state.height - 24)}px`,
+          "font-size": "12px",
+          "line-height": "16px",
+          color: "#ffffff",
+          "background-color": "rgba(0, 0, 0, 0.55)",
+          padding: "2px 6px",
+        },
+      ),
       ...(node.rect
         ? {
             rect: {

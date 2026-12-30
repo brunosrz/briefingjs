@@ -326,9 +326,7 @@ export function bundleToGraph(
       "captureMode via fetch+parse: geometria estimada, sem retângulos reais",
     );
   }
-  limitations.push(
-    "Figma real provado no lab html em 2026-12-26; esta emissão não foi reimportada nesta rodada",
-  );
+  limitations.push("esta emissão não foi reimportada nesta rodada");
 
   return {
     version: 1,

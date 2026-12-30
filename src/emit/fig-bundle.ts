@@ -993,7 +993,7 @@ function gradientPaint(
       // Figma real (circulo azul marcado). Alfa mora no stop.
       const ref =
         stop.color.a < 1 && !/^var\(/.test(stop.raw.trim())
-          ? null
+          ? alphaVariableForPaint(ctx, stop.color)
           : variableForPaint(ctx, stop.raw, stop.color, "background");
       return {
         color: stop.color,
@@ -3148,8 +3148,18 @@ function intrinsicWidth(
     return node.styles["box-sizing"] === "content-box"
       ? cssWidth + horizontalExtras
       : cssWidth;
-  if (isTextLeaf(node))
-    return estimatedTextWidth(node, node.text ?? "") + horizontalExtras;
+  if (isTextLeaf(node)) {
+    // Multilinha mede a maior linha, nunca a soma: gutter de
+    // numeros "1\n2\n...\n15" virava caixa fantasma de 252px
+    // e os numeros caiam sobre o codigo (Figma real 2026-12-29).
+    const widest = Math.max(
+      0,
+      ...(node.text ?? "")
+        .split("\n")
+        .map((line) => estimatedTextWidth(node, line)),
+    );
+    return widest + horizontalExtras;
+  }
   if (node.tag === "img")
     return Math.min(node.image?.width ?? 300, Math.max(ceiling, 0)) || 300;
   if (node.tag === "svg") {
@@ -4151,6 +4161,14 @@ interface EmitContext {
   themeValues: Record<ThemeName, Map<string, string>>;
   themeTokens: ThemeToken[];
   currentTheme: ThemeName;
+  // Variavel derivada token+alfa (parada de gradiente/pattern):
+  // colorVar pro token opaco resolvia o alfa como cor solida.
+  alphaVariables: Map<
+    string,
+    { ref: VariableRef; token: ThemeToken; alpha: number }
+  >;
+  themeCollectionLocal: number;
+  internalGuid: FigGuidParts | null;
 }
 
 function registerBlob(ctx: EmitContext, bytes: Uint8Array): number {
@@ -4419,6 +4437,50 @@ function variableForPaint(
     candidates.map((token) => `${token.light}|${token.dark}`),
   );
   return pairs.size === 1 ? (candidates[0]?.ref ?? null) : null;
+}
+
+// Variavel do paint translucido: token cujo RGB casa no tema
+// atual (par claro/escuro unico, papel compativel) com o alfa
+// embutido no valor de cada mode. Sem candidato unico, literal.
+function alphaVariableForPaint(
+  ctx: EmitContext,
+  color: Rgba,
+  role: PaintRole = "svg",
+): VariableRef | null {
+  if (color.a <= 0) return null;
+  const rgb = colorKey(color).split(",").slice(0, 3).join(",");
+  const rgbOf = (key: string | null): string =>
+    (key ?? "").split(",").slice(0, 3).join(",");
+  const alphaOf = (key: string | null): number =>
+    Number((key ?? "").split(",")[3] ?? 255);
+  let candidates = ctx.themeTokens.filter(
+    (token) =>
+      rgbOf(token[ctx.currentTheme]) === rgb &&
+      alphaOf(token[ctx.currentTheme]) >= 255 &&
+      COMPATIBLE_TOKEN_ROLES[role].includes(tokenRole(token.name)),
+  );
+  if (!candidates.length)
+    candidates = ctx.themeTokens.filter(
+      (token) =>
+        (rgbOf(token.light) === rgb || rgbOf(token.dark) === rgb) &&
+        alphaOf(token.light) >= 255 &&
+        alphaOf(token.dark) >= 255 &&
+        COMPATIBLE_TOKEN_ROLES[role].includes(tokenRole(token.name)),
+    );
+  const pairs = new Set(
+    candidates.map((token) => `${token.light}|${token.dark}`),
+  );
+  if (pairs.size !== 1) return null;
+  const token = candidates[0];
+  if (!token) return null;
+  if (color.a >= 1) return token.ref;
+  const alpha = Math.round(color.a * 1000) / 1000;
+  const key = `${token.name}|${alpha}`;
+  const existing = ctx.alphaVariables.get(key);
+  if (existing) return existing.ref;
+  const ref = { guid: guidOf(1, ctx.nextLocal++) };
+  ctx.alphaVariables.set(key, { ref, token, alpha });
+  return ref;
 }
 
 // Tema do modelo de componente quando o bundle não traz temaModelo:
@@ -6302,17 +6364,29 @@ function emitBackgroundPattern(
             },
             position: stop.position,
           })),
-          stopsVar: pattern.maskFade.stops.map((stop) => ({
-            color: {
+          stopsVar: pattern.maskFade.stops.map((stop) => {
+            const color = {
               ...pattern.color,
               a: pattern.color.a * stop.alpha,
-            },
-            position: stop.position,
-          })),
+            };
+            const ref = alphaVariableForPaint(ctx, color);
+            return {
+              color,
+              ...(ref ? { colorVar: variableBinding(ref) } : {}),
+              position: stop.position,
+            };
+          }),
           transform: linearGradientTransform(pattern.maskFade.angle),
         },
       ]
-    : [solidPaint(pattern.color)];
+    : [
+        solidPaint(
+          pattern.color,
+          pattern.color.a < 1
+            ? alphaVariableForPaint(ctx, { ...pattern.color, a: 1 })
+            : variableForPaint(ctx, undefined, pattern.color, "svg"),
+        ),
+      ];
   fields.strokePaints = [];
   const dotCommands = centers.flatMap((center) =>
     ellipseCommands(center.x, center.y, pattern.dotRadius, pattern.dotRadius),
@@ -7285,6 +7359,9 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     themeValues: { light: new Map(), dark: new Map() },
     themeTokens: [],
     currentTheme: defaultTheme(bundle),
+    alphaVariables: new Map(),
+    themeCollectionLocal: 0,
+    internalGuid: null,
   };
   lastContext = ctx;
 
@@ -7293,6 +7370,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   // depois com o mesmo guid.
   const variableNames = themeVariableNames(bundle);
   const collectionLocal = variableNames.length ? ctx.nextLocal++ : 0;
+  ctx.themeCollectionLocal = collectionLocal;
   for (const name of variableNames)
     ctx.variables.set(name, { guid: guidOf(1, ctx.nextLocal++) });
   for (const theme of ["light", "dark"] as const) {
@@ -7387,6 +7465,7 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
   // preto com Theme=Claro.
   if (variableNames.length) {
     const internalGuid = guidOf(1, ctx.nextLocal++);
+    ctx.internalGuid = internalGuid;
     ctx.nodes.push({
       ...rootFields("Internal Only Canvas", "CANVAS"),
       guid: internalGuid,
@@ -7686,6 +7765,67 @@ export function bundleToMessage(rawBundle: CaptureBundle): FigMessage {
     screenX += screen.size.width + 120;
   });
 
+  // Variaveis derivadas token+alfa nascem sob demanda durante a
+  // emissao; o no VARIABLE entra logo apos as do tema, antes de
+  // simbolo/tela que usa o paint ligado.
+  if (ctx.alphaVariables.size && ctx.internalGuid) {
+    const themeVarCount = ctx.nodes.filter(
+      (node) => node.type === "VARIABLE",
+    ).length;
+    const insertAt =
+      ctx.nodes.findIndex((node) => node.type === "VARIABLE_SET") +
+      1 +
+      themeVarCount;
+    const alphaNodes: FigNodeChange[] = [...ctx.alphaVariables.values()].map(
+      (entry, index) => {
+        const colorFor = (theme: ThemeName): Rgba => {
+          const raw = ctx.themeValues[theme].get(entry.token.name);
+          const parsed = raw ? parseCssColor(raw) : null;
+          return parsed
+            ? { ...parsed, a: entry.alpha }
+            : { r: 0, g: 0, b: 0, a: entry.alpha };
+        };
+        return {
+          guid: entry.ref.guid,
+          phase: "CREATED",
+          parentIndex: {
+            guid: ctx.internalGuid as FigGuidParts,
+            position: siblingPosition(1000 + index),
+          },
+          type: "VARIABLE",
+          name: `${entry.token.name.replace(/^--/, "")}/${Math.round(entry.alpha * 100)}`,
+          isPublishable: true,
+          version: "1:1",
+          userFacingVersion: "1:1",
+          sortPosition: siblingPosition(1000 + index),
+          variableSetID: { guid: guidOf(1, ctx.themeCollectionLocal) },
+          variableResolvedType: "COLOR",
+          variableDataValues: {
+            entries: [
+              {
+                modeID: guidOf(2, 1),
+                variableData: {
+                  value: { colorValue: colorFor("light") },
+                  dataType: "COLOR",
+                  resolvedDataType: "COLOR",
+                },
+              },
+              {
+                modeID: guidOf(2, 2),
+                variableData: {
+                  value: { colorValue: colorFor("dark") },
+                  dataType: "COLOR",
+                  resolvedDataType: "COLOR",
+                },
+              },
+            ],
+          },
+          variableScopes: ["ALL_SCOPES"],
+        };
+      },
+    );
+    ctx.nodes.splice(insertAt, 0, ...alphaNodes);
+  }
   stripOrphanStackFields(ctx.nodes);
   return {
     type: "NODE_CHANGES",

@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeJsonFileSync } from "../src/core/json-stream.ts";
+import {
+  readJsonFileSync,
+  writeJsonFileSync,
+} from "../src/core/json-stream.ts";
 import { scanArtifacts } from "../src/core/security.ts";
 
 describe("memoria: json grande sem string gigante retida", () => {
@@ -24,6 +27,21 @@ describe("memoria: json grande sem string gigante retida", () => {
     expect(result.sha256).toBe(
       createHash("sha256").update(expected).digest("hex"),
     );
+  });
+
+  test("leitura sem string gigante equivale ao JSON.parse", () => {
+    const dir = mkdtempSync(join(tmpdir(), "briefingjs-json-"));
+    const path = join(dir, "reference.json");
+    const value = {
+      texto: 'ação "x"\\nlinha \\u00e7',
+      lista: [1, -2.5e3, null, true, { aninhado: ["fim"] }],
+      vazio: {},
+      vazia: [],
+    };
+    writeFileSync(path, JSON.stringify(value, null, 2));
+    expect(readJsonFileSync(path)).toEqual(value);
+    writeFileSync(path, "{quebrado");
+    expect(() => readJsonFileSync(path)).toThrow(SyntaxError);
   });
 
   test("toJSON undefined omite em objeto, null em array e recebe a chave", () => {

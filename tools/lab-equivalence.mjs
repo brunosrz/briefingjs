@@ -15,7 +15,7 @@
 // pasta do relatório (padrão: ao lado dos outputs).
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -63,13 +63,14 @@ function buildLab(lab, output) {
   }
 }
 
+let readJsonFileSync;
 function reference(output, lab) {
   const path = join(output, "reference.json");
   if (!existsSync(path))
     throw new Error(
       `reference do lab ${lab} ausente em ${path} — rode sem --skip-build`,
     );
-  return JSON.parse(readFileSync(path, "utf8"));
+  return readJsonFileSync(path);
 }
 
 function agrupar(findings, chave) {
@@ -90,6 +91,9 @@ async function main() {
   const { compareStacks, renderStackEquivalenceMarkdown } = await import(
     pathToFileURL(join(ROOT, "dist/src/compare/compare.js")).href
   );
+  ({ readJsonFileSync } = await import(
+    pathToFileURL(join(ROOT, "dist/src/core/json-stream.js")).href
+  ));
   const report = compareStacks(
     reference(htmlOutput, "html"),
     reference(tanstackOutput, "tanstack"),

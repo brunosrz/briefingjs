@@ -437,17 +437,12 @@ export interface CompareGate {
 }
 
 /**
- * Evidência histórica de importação no Figma real: o lab html foi
- * importado e conferido em 2026-12-26 (quinta rodada, checklist da
- * issue #4). Isso prova que o formato emitido importa — não prova
- * que ESTA emissão foi reimportada. Manifesto/compare registram os
- * dois fatos separados; histórico não vira carimbo da rodada.
+ * Estado desta emissão no Figma real. Link de importação antiga é
+ * histórico de docs, nunca saída de build novo: imprimi-lo a cada
+ * rodada manda o usuário abrir arquivo velho achando que é o atual.
  */
 export const FIGMA_REAL_EVIDENCE = {
-  provedAt: "2026-12-26",
-  scope: "lab html (labs/html), quinta rodada de importação",
-  url: "https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html",
-  note: "Figma real provado em 2026-12-26 no lab html; esta emissão não foi reimportada nesta rodada",
+  note: "esta emissão não foi reimportada nesta rodada",
 } as const;
 
 export interface CompareReport {
@@ -455,7 +450,7 @@ export interface CompareReport {
   generatedAt: string;
   figmaReal: "not-proved";
   figmaRealNote: string;
-  /** Evidência histórica (lab html, 2026-12-26) ≠ reimportação desta emissão. */
+  /** Reimportação desta emissão, sem link histórico de outra rodada. */
   figmaRealEvidence?: typeof FIGMA_REAL_EVIDENCE;
   thisEmissionReimported?: false;
   gates: CompareGate[];

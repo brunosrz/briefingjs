@@ -294,6 +294,7 @@ function breakpointOf(screen: Screen): string {
 
 interface ScreenGroup {
   key: string;
+  breakpoint: string;
   base: Screen;
   states: Screen[];
   width: number;
@@ -320,6 +321,7 @@ function screenGroups(screens: Screen[]): ScreenGroup[] {
     if (!base || states.length === 0) continue;
     out.push({
       key,
+      breakpoint: breakpointOf(base),
       base,
       states,
       width: base.size.width,
@@ -345,7 +347,13 @@ export function detectStateComponents(
   // diferentes (tema/breakpoint) podem revelar eixos diferentes
   // (aninhado so visivel num estado/tema); fica o par com mais
   // variantes observadas, modelo do grupo representativo.
-  const draftsByAxis = new Map<string, StateComponentDraft[]>();
+  interface AxisCandidate {
+    pair: StateComponentDraft[];
+    baseKey: string;
+    breakpoint: string;
+    width: number;
+  }
+  const draftsByAxis = new Map<string, AxisCandidate>();
 
   for (const group of screenGroups(screens)) {
     const groupScreens = [group.base, ...group.states];
@@ -439,7 +447,8 @@ export function detectStateComponents(
         .join(">");
       const axisKey = `${group.base.route}|${barPath}|${allValues.join(",")}`;
       const axisTaken = [...draftsByAxis.entries()].some(
-        ([key, pair]) => key !== axisKey && pair[0]?.stateAxis === axisBase,
+        ([key, candidate]) =>
+          key !== axisKey && candidate.pair[0]?.stateAxis === axisBase,
       );
       const axis = axisTaken ? `${axisBase}-${barIndex + 1}` : axisBase;
       const baseName = pascal(label) || "Tabs";
@@ -518,6 +527,14 @@ export function detectStateComponents(
       const barNodes: CaptureNode[] = [];
       const panelNodes: CaptureNode[] = [];
       for (const screen of screens) {
+        // Nos do draft sao os do breakpoint do modelo: simbolo de
+        // um tamanho nao instancia em outro (geometria difere) e
+        // o painel nascia inline sem clique naquele frame.
+        if (
+          screen.route !== group.base.route ||
+          breakpointOf(screen) !== group.breakpoint
+        )
+          continue;
         const bars = findAll(screen.root, (node) => roleOf(node) === "tablist");
         const bar =
           bars.find(
@@ -560,12 +577,71 @@ export function detectStateComponents(
           modelTheme: group.dark ? "dark" : "light",
         },
       ];
-      const existing = draftsByAxis.get(axisKey);
-      if (!existing || values.length > (existing[0]?.variantModels.length ?? 0))
-        draftsByAxis.set(axisKey, pair);
+      const candidateKey = `${axisKey}|${group.breakpoint}`;
+      const existing = draftsByAxis.get(candidateKey);
+      if (
+        !existing ||
+        values.length > (existing.pair[0]?.variantModels.length ?? 0)
+      )
+        draftsByAxis.set(candidateKey, {
+          pair,
+          baseKey: axisKey,
+          breakpoint: group.breakpoint,
+          width: group.width,
+        });
     });
   }
-  return [...draftsByAxis.values()].flat();
+  // Mesmo eixo em varios breakpoints: representante (maior) fica
+  // com nome/eixo base; breakpoint cuja geometria difere ganha
+  // set proprio sufixado (instancia fiel por tamanho, composto
+  // clicavel em cada frame); geometria igual funde os nos no
+  // representante, sem set duplicado.
+  const byBase = new Map<string, AxisCandidate[]>();
+  for (const candidate of draftsByAxis.values()) {
+    const group = byBase.get(candidate.baseKey) ?? [];
+    group.push(candidate);
+    byBase.set(candidate.baseKey, group);
+  }
+  const geometryDiffers = (
+    a: StateComponentDraft[],
+    b: StateComponentDraft[],
+  ): boolean =>
+    a.some((draft, draftIndex) =>
+      draft.variantModels.some((variant, variantIndex) => {
+        const other = b[draftIndex]?.variantModels[variantIndex]?.model.rect;
+        const rect = variant.model.rect;
+        if (!rect || !other) return false;
+        return (
+          Math.abs(rect.width - other.width) > 8 ||
+          Math.abs(rect.height - other.height) > 8
+        );
+      }),
+    );
+  const out: StateComponentDraft[] = [];
+  for (const candidates of byBase.values()) {
+    const sorted = [...candidates].sort((a, b) => b.width - a.width);
+    const representative = sorted[0] as AxisCandidate;
+    out.push(...representative.pair);
+    for (const candidate of sorted.slice(1)) {
+      if (!geometryDiffers(candidate.pair, representative.pair)) {
+        candidate.pair.forEach((draft, index) => {
+          const target = representative.pair[index] as StateComponentDraft;
+          for (const node of draft.nodes)
+            if (!target.nodes.includes(node)) target.nodes.push(node);
+          target.occurrences = target.nodes.length;
+        });
+        continue;
+      }
+      const suffix = pascal(candidate.breakpoint);
+      for (const draft of candidate.pair) {
+        draft.name = draft.name.replace(/(Tabs|Panels)$/, `${suffix}$1`);
+        draft.stateAxis = `${draft.stateAxis}-${slug(candidate.breakpoint)}`;
+        draft.nameProvenance = `${draft.nameProvenance}; set proprio do breakpoint ${candidate.breakpoint} (geometria difere do representante)`;
+      }
+      out.push(...candidate.pair);
+    }
+  }
+  return out;
 }
 
 export type { ComponentModel };

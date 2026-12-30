@@ -16,6 +16,9 @@ function widgetScreen({
   language = "en",
   state,
   active = "one",
+  sizeName = "wide",
+  width = 800,
+  panelWidth = 320,
 } = {}) {
   const tab = (value, label) =>
     node("button", {
@@ -33,7 +36,7 @@ function widgetScreen({
     node("div", {
       attributes: { role: "tabpanel", "data-value": value },
       hidden: active !== value,
-      rect: rect(0, 80, 320, 120),
+      rect: rect(0, 80, panelWidth, 120),
       children: [
         node("h3", { text: body }),
         node("p", { text: `${body} body` }),
@@ -43,7 +46,7 @@ function widgetScreen({
   return {
     route: "/",
     title: "generic",
-    size: { name: "wide", width: 800, height: 600 },
+    size: { name: sizeName, width, height: 600 },
     themeName,
     language,
     ...(state ? { state } : {}),
@@ -115,6 +118,26 @@ describe("issue 55 bloco 1: sinal de estado generico", () => {
     expect(
       detectComponents([widgetScreen(), narrow]).filter((c) => c.stateAxis),
     ).toHaveLength(0);
+  });
+
+  test("breakpoints com geometria diferente geram sets proprios clicaveis", () => {
+    const narrow = { sizeName: "mobile", width: 390, panelWidth: 200 };
+    const components = detectComponents([
+      widgetScreen(),
+      widgetScreen({ state: "two", active: "two" }),
+      widgetScreen(narrow),
+      widgetScreen({ ...narrow, state: "two", active: "two" }),
+    ]).filter((c) => c.stateAxis);
+    // Barra+painel por breakpoint: simbolo pc nao instancia no
+    // mobile (tamanho difere) e o painel nascia inline morto.
+    expect(components).toHaveLength(4);
+    expect(new Set(components.map((c) => c.stateAxis)).size).toBe(2);
+    expect(new Set(components.map((c) => c.name)).size).toBe(4);
+    const widths = components
+      .filter((c) => c.componentKind === "tab-panels")
+      .map((c) => c.variantModels[0].model.rect.width)
+      .sort((a, b) => a - b);
+    expect(widths).toEqual([200, 320]);
   });
 
   test("sem diff nao inventa variante", () => {

@@ -126,19 +126,63 @@ export const pdfHandler: LibHandler<PdfState> = {
             width: Math.min(estimatedWidth, Math.max(0, bodyWidth - 24)),
             height: 38,
           };
-      // Itens repartem a largura real da pill proporcionalmente
-      // a estimativa, sem vazar da caixa medida.
-      const innerWidth = Math.max(
-        0,
-        controlsRect.width - padX * 2 - gap * (lines.length - 1),
-      );
+      // Toolbar estreita (mobile) quebra em linhas como o
+      // flex-wrap do site: item mantem largura estimada e desce
+      // de linha, em vez de espremer todos numa linha so ate o
+      // rotulo virar caixa de 3px. Larga: reparte proporcional.
+      const innerWidth = Math.max(0, controlsRect.width - padX * 2);
       const estimatedInner = itemWidths.reduce((sum, w) => sum + w, 0);
-      let cursorX = controlsRect.x + padX;
+      const wraps = estimatedInner + gap * (lines.length - 1) > innerWidth;
+      const rows: number[][] = [[]];
+      if (wraps) {
+        let rowWidth = 0;
+        lines.forEach((_, index) => {
+          const width = Math.min(itemWidths[index] as number, innerWidth);
+          const needed = (rows[rows.length - 1]?.length ? gap : 0) + width;
+          if (rowWidth + needed > innerWidth && rows[rows.length - 1]?.length) {
+            rows.push([]);
+            rowWidth = 0;
+          }
+          (rows[rows.length - 1] as number[]).push(index);
+          rowWidth += (rowWidth > 0 ? gap : 0) + width;
+        });
+      } else rows[0] = lines.map((_, index) => index);
+      const rowHeight = Math.max(
+        16,
+        (controlsRect.height - 12 - gap * (rows.length - 1)) / rows.length,
+      );
+      const placement = new Map<
+        number,
+        { x: number; y: number; width: number }
+      >();
+      rows.forEach((row, rowIndex) => {
+        const rowEstimated = row.reduce(
+          (sum, index) => sum + (itemWidths[index] as number),
+          0,
+        );
+        const available = innerWidth - gap * Math.max(0, row.length - 1);
+        let cursorX = controlsRect.x + padX;
+        for (const index of row) {
+          const width = wraps
+            ? Math.min(itemWidths[index] as number, innerWidth)
+            : rowEstimated > 0
+              ? (available * (itemWidths[index] as number)) / rowEstimated
+              : available / row.length;
+          placement.set(index, {
+            x: cursorX,
+            y: controlsRect.y + 6 + rowIndex * (rowHeight + gap),
+            width,
+          });
+          cursorX += width + gap;
+        }
+      });
       const items: CaptureNode[] = lines.map((line, index) => {
-        const width =
-          estimatedInner > 0
-            ? (innerWidth * (itemWidths[index] as number)) / estimatedInner
-            : innerWidth / lines.length;
+        const placed = placement.get(index) as {
+          x: number;
+          y: number;
+          width: number;
+        };
+        const width = placed.width;
         const item: CaptureNode = {
           tag: index % 2 === 1 && lines.length > 2 ? "span" : "button",
           classes: ["lib-pdf-control"],
@@ -158,15 +202,14 @@ export const pdfHandler: LibHandler<PdfState> = {
           },
           constantColors: ["background-color", "color"],
           rect: {
-            x: cursorX,
-            y: controlsRect.y + 6,
+            x: placed.x,
+            y: placed.y,
             width,
-            height: Math.max(16, controlsRect.height - 12),
+            height: rowHeight,
           },
           text: line,
           children: [],
         };
-        cursorX += width + gap;
         return item;
       });
       children.push({
@@ -175,6 +218,7 @@ export const pdfHandler: LibHandler<PdfState> = {
         styles: {
           position: "absolute",
           display: "flex",
+          "flex-wrap": "wrap",
           "background-color": "rgba(17, 17, 19, 0.92)",
           border: "1px solid rgba(255, 255, 255, 0.16)",
           "border-radius": "12px",

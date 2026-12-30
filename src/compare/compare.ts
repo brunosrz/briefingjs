@@ -1871,7 +1871,7 @@ export async function compareAll(
       "figmaReal",
       "reimportação desta emissão no Figma real com artefato salvo",
       "não rodou nesta rodada",
-      `${FIGMA_REAL_NOT_PROVED} — ${FIGMA_REAL_EVIDENCE.note} (${FIGMA_REAL_EVIDENCE.url})`,
+      `${FIGMA_REAL_NOT_PROVED} — ${FIGMA_REAL_EVIDENCE.note}`,
       "abrir no Figma real / plugin e register",
     ),
   );

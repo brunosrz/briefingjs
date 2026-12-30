@@ -564,7 +564,20 @@ def fazer_build_check(target, source, env):
         and "tanstack" in escolhidos
         and not {"html", "tanstack"} & failed_labs
     ):
-        codigo = rodar(["node", "tools/lab-equivalence.mjs"])
+        # Reusa os gabaritos que o validate-proof acabou de gerar
+        # em export/<lab>: rebuildar os dois labs aqui duplicava
+        # as 164 capturas e estourava o timeout de 30min do CI.
+        codigo = rodar(
+            [
+                "node",
+                "tools/lab-equivalence.mjs",
+                "--skip-build",
+                "--output-html",
+                "export/html",
+                "--output-tanstack",
+                "export/tanstack",
+            ]
+        )
         if codigo:
             print("build-check: equivalência html×tanstack FALHOU")
             failures.append(("equivalencia", codigo))

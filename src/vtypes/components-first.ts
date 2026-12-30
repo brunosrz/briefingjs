@@ -316,6 +316,8 @@ export interface UniformVariantHeightDelta {
 export interface ComposedStateDelta {
   kind: "composed-state";
   componentName: string;
+  /** Barra consumida pelo composto: expected dela nao casa solto. */
+  barComponentName?: string;
   stateName: string;
   breakpoint: PageBreakpoint;
   deltaPx: number;

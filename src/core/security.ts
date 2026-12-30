@@ -6,7 +6,7 @@
 // bloqueante configurável: imagem/SVG/fonte sem procedência não
 // entra no Figma como se fosse do projeto.
 
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { brotliDecompressSync, inflateRawSync, inflateSync } from "node:zlib";
 
 export type SecretKind =
@@ -1995,11 +1995,18 @@ export function redactSecrets(text: string): string {
   return output;
 }
 
+interface ScanTextOptions {
+  baseLine?: number;
+  skipFirstLine?: boolean;
+  skipLastLine?: boolean;
+}
+
 function scanText(
   artifact: ArtifactInput,
   text: string,
   via: NonNullable<SecurityFinding["via"]>,
   findings: SecurityFinding[],
+  options: ScanTextOptions = {},
 ): void {
   const vistos = new Set(
     findings.map((f) => `${f.kind}|${f.redacted}|${f.path}`),
@@ -2015,7 +2022,7 @@ function scanText(
     for (const m of text.matchAll(pattern.regex)) {
       const captured = m[1] ?? m[0];
       if (pattern.kind !== "private-key" && isPlaceholder(captured)) continue;
-      const linha = lineOf(text, m.index ?? 0);
+      const linha = (options.baseLine ?? 1) + lineOf(text, m.index ?? 0) - 1;
       adicionar({
         kind: pattern.kind,
         severity: "blocking",
@@ -2039,10 +2046,19 @@ function scanText(
   // Iteração por índice, sem split: texto de centenas de MB não
   // vira array de milhões de linhas retido.
   let inicio = 0;
-  let idx = 0;
+  let idx = (options.baseLine ?? 1) - 1;
   while (inicio <= text.length) {
     const fim = text.indexOf("\n", inicio);
     const linha = fim === -1 ? text.slice(inicio) : text.slice(inicio, fim);
+    const parcial =
+      (options.skipFirstLine && inicio === 0) ||
+      (options.skipLastLine && fim === -1);
+    if (parcial) {
+      if (fim === -1) break;
+      inicio = fim + 1;
+      idx += 1;
+      continue;
+    }
     const m = linha.match(ENV_KEY);
     if (m?.[1] && m[2] && !isPlaceholder(m[2])) {
       if (
@@ -2072,8 +2088,76 @@ function scanText(
  * ASCII), texto decodificado do formato e fonte pré-rasterização.
  * O valor nunca volta no achado.
  */
+const LARGE_ARTIFACT_BYTES = 8 * 1024 * 1024;
+const SCAN_CHUNK_BYTES = 4 * 1024 * 1024;
+const SCAN_OVERLAP_BYTES = 256 * 1024;
+
+/**
+ * Artefato grande (bundle/reference com dezenas de telas passa de
+ * 512 MB): ler inteiro como string estoura o limite de string do
+ * Node e a emissao morre. Varre em chunks com overlap maior que
+ * qualquer token dos padroes; linha base acompanha o chunk.
+ */
+function scanLargeFile(
+  artifact: ArtifactInput,
+  findings: SecurityFinding[],
+): void {
+  const fd = openSync(artifact.filePath as string, "r");
+  try {
+    const size = statSync(artifact.filePath as string).size;
+    const buffer = Buffer.alloc(SCAN_CHUNK_BYTES);
+    let offset = 0;
+    let carry = "";
+    let baseLine = 1;
+    while (offset < size) {
+      const read = readSync(fd, buffer, 0, SCAN_CHUNK_BYTES, offset);
+      if (read === 0) break;
+      const last = offset + read >= size;
+      const text = carry + buffer.toString("latin1", 0, read);
+      scanText(artifact, text, "raw", findings, {
+        baseLine,
+        skipFirstLine: offset > 0,
+        skipLastLine: !last,
+      });
+      if (last) break;
+      const consumed = text.slice(0, text.length - SCAN_OVERLAP_BYTES);
+      baseLine += consumed.split("\n").length - 1;
+      carry = text.slice(text.length - SCAN_OVERLAP_BYTES);
+      offset += read;
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function scanArtifact(artifact: ArtifactInput): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
+  if (
+    artifact.content === undefined &&
+    artifact.filePath !== undefined &&
+    statSync(artifact.filePath).size > LARGE_ARTIFACT_BYTES
+  ) {
+    const base = artifact.path.replace(/\\/g, "/").split("/").pop() ?? "";
+    if (
+      /^\.env(\..+)?$/.test(base) &&
+      !/\.example$|\.sample$|\.template$/.test(base)
+    )
+      findings.push({
+        kind: "env-leak",
+        severity: "blocking",
+        path: artifact.path,
+        line: 1,
+        message: `file ${base} dentro dos artifacts emitidos: .env não vai junto do Figma`,
+        redacted: ".env vazado (conteúdo omitido)",
+        via: "raw",
+      });
+    scanLargeFile(artifact, findings);
+    for (const decodificado of artifact.decodedTexts ?? [])
+      scanText(artifact, decodificado, "decoded", findings);
+    if (artifact.sourceText)
+      scanText(artifact, artifact.sourceText, "source", findings);
+    return findings;
+  }
   const content = artifactContent(artifact);
   const text =
     typeof content === "string"

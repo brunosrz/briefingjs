@@ -345,9 +345,8 @@ async function comandoBuild(options: Opcoes): Promise<number> {
         console.log("[briefingjs] comparador: sem divergência de erro");
       }
       console.log(
-        "[briefingjs] Figma real: provado no lab html em 2026-12-26 " +
-          "(https://www.figma.com/design/STRtMQtaskvWPmCr0Ul3Km/briefingjs-lab-html); " +
-          "esta emissão não foi reimportada nesta rodada",
+        `[briefingjs] Figma real: esta emissão não foi reimportada nesta rodada; ` +
+          `importe ${join(resultado.outDir, "briefingjs.fig")}`,
       );
     } finally {
       await servidor.close();
@@ -546,6 +545,10 @@ async function comandoValidate(options: Opcoes): Promise<number> {
                   {
                     kind: "composed-state",
                     componentName: record.componentName,
+                    ...(typeof record.barComponentName === "string" &&
+                    record.barComponentName !== ""
+                      ? { barComponentName: record.barComponentName }
+                      : {}),
                     stateName: record.stateName,
                     breakpoint: breakpoint as PageBreakpoint,
                     deltaPx: record.deltaPx,
@@ -674,8 +677,8 @@ async function comandoValidate(options: Opcoes): Promise<number> {
     for (const achado of security.findings.slice(0, 20))
       console.log(`  [${achado.severity}] ${achado.kind}: ${achado.message}`);
     console.log(
-      "[briefingjs] Figma real: provado no lab html em 2026-12-26; " +
-        "esta emissão não foi reimportada nesta rodada",
+      "[briefingjs] Figma real: esta emissão não foi reimportada nesta rodada; " +
+        `importe ${join(site.outputDir, "briefingjs.fig")}`,
     );
     if (!report.ok || !security.ok) falhou = true;
   }
