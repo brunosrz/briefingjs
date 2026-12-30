@@ -11,6 +11,9 @@ import type {
 } from "../vtypes/modules.js";
 
 export function analyzeSource(file: string, content: string): SourceAnalysis {
+  if (!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file)) {
+    return { ok: false, code: "SOURCE_FORMAT_UNSUPPORTED", file };
+  }
   const source = ts.createSourceFile(
     file,
     content,

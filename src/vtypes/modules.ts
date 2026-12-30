@@ -81,6 +81,11 @@ export type SourceExport =
 
 export type SourceAnalysis =
   | {
+      readonly ok: false;
+      readonly code: "SOURCE_FORMAT_UNSUPPORTED";
+      readonly file: string;
+    }
+  | {
       readonly ok: true;
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];

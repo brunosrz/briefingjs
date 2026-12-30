@@ -210,4 +210,10 @@ describe("descoberta de imports na fonte", () => {
     if (!result.ok) throw new Error("Unexpected syntax error");
     expect(result.exports[0]).toMatchObject({ exported: "run", ambient: true });
   });
+
+  test("não interpreta arquivo Vue como se fosse fonte TypeScript", () => {
+    expect(
+      analyzeSource("src/View.vue", "<template><div /></template>"),
+    ).toMatchObject({ ok: false, code: "SOURCE_FORMAT_UNSUPPORTED" });
+  });
 });
