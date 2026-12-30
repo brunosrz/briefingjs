@@ -19,7 +19,7 @@ export interface ComponentUse {
   readonly id: ComponentUseId;
   readonly owner: ComponentId;
   readonly target: ComponentId;
-  readonly origin: SourceSymbol;
+  readonly origin: SourceSymbol & { readonly start: number };
 }
 
 export interface ComponentGraphInput {

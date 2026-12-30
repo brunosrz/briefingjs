@@ -8,10 +8,10 @@ const definition = (name) => ({
   origin: { file: "src/example.tsx", symbol: name },
 });
 const use = (owner, target, label) => ({
-  id: useId("src/example.tsx", label),
+  id: useId("src/example.tsx", label, 0),
   owner: owner.id,
   target: target.id,
-  origin: { file: "src/example.tsx", symbol: label },
+  origin: { file: "src/example.tsx", symbol: label, start: 0 },
 });
 
 describe("identidade e composição reconhecidas no código", () => {
@@ -80,5 +80,17 @@ describe("identidade e composição reconhecidas no código", () => {
   test("identidades respeitam fronteiras entre caminho e símbolo", () => {
     expect(componentId("a:b", "c")).not.toBe(componentId("a", "b:c"));
     expect(componentId("a", "b")).toBe(componentId("a", "b"));
+  });
+
+  test("usos do mesmo símbolo no mesmo arquivo possuem identidades distintas por posição", () => {
+    expect(useId("src/page.tsx", "Button", 12)).not.toBe(
+      useId("src/page.tsx", "Button", 98),
+    );
+    expect(useId("src/page.tsx", "Button", 12)).toBe(
+      useId("src/page.tsx", "Button", 12),
+    );
+    expect(() => useId("src/page.tsx", "Button", -1)).toThrow(
+      "IDENTITY_SOURCE_POSITION_INVALID",
+    );
   });
 });

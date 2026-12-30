@@ -26,6 +26,7 @@ export function buildComponentGraph(
     (a, b) =>
       compareIdentityPart(a.origin.file, b.origin.file) ||
       compareIdentityPart(a.origin.symbol, b.origin.symbol) ||
+      a.origin.start - b.origin.start ||
       compareIdentityPart(a.id, b.id),
   );
   const usesByComponent = new Map<ComponentId, ComponentUse[]>();
