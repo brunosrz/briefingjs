@@ -6,6 +6,10 @@ Estado: desenho aprovado, ainda sem prova na reconstrução baseada no PR #57.
 
 O plano percorre o grafo de composição em ordem de dependência. Cada primitivo visual utilizado recebe componente individual. Componentes maiores usam instâncias dos menores e os frames usam instâncias dos componentes. Definição, uso, propriedade aplicada e ocorrência mantêm identidades próprias.
 
+Cada componente tem definições mobile, tablet e wide; usos preservam conteúdo e modificações por contexto e breakpoint. Componentes base reconhecidos são exportados como definições; fontes, pesos e cores preservam recursos e vínculos editáveis sem exigir que cada recurso vire componente. Modificações podem ser expressas por propriedade, variante, variável ou override quando o mecanismo for comprovado, com limitação explícita onde não for.
+
+Um conjunto de variantes pode conter múltiplas propriedades e ramificações de estado do mesmo componente: por exemplo, tamanho, workbench selecionada, aberta/fechada e subestado Git, mantendo a composição dos componentes menores. Não duplicar páginas nem frames para esses estados.
+
 Variantes representam estados ou aparências comprovados. Não gerar combinações inventadas. O plano identifica o dono do estado e garante que o controle real altera o alvo correto. Dependências recursivas ou não resolvidas devem ser diagnosticadas antes da emissão.
 
 ## Variáveis e interações
@@ -18,7 +22,7 @@ Ações com backend não executam o serviço no Figma. Seus estados visuais conh
 
 ## Rotas e frames
 
-Uma página Figma por rota, com componentes organizados e três frames montados com instâncias: mobile 390, tablet 834 e desktop 1440. Fundo da página `#1d1d1d`; o fundo da tela é fill do próprio frame ligado à variável. A organização de definições compartilhadas entre páginas ainda requer prova nativa, mantendo uma identidade e referências corretas.
+Uma página Figma por rota, com componentes organizados e três frames montados com instâncias: mobile 390, tablet 834 e desktop 1440. Fundo da página `#1d1d1d`; o fundo da tela é fill do próprio frame ligado à variável. Os componentes pertencem ao sistema do projeto, não a uma rota proprietária. A vinculação entre páginas e a atualização das instâncias devem ser provadas na emissão atual no Figma real.
 
 ## Layout
 

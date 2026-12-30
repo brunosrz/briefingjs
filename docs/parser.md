@@ -39,6 +39,8 @@ A ligação definição → uso → ocorrência → plano → nó deve ser rastr
 
 Cada primitivo visual utilizado é preservado como definição própria. O grafo registra dependências e usos para gerar componentes do menor para o maior. Estados montados somente após uma ação são vinculados à mesma identidade; uma casca não inicializada não substitui conteúdo observado mais completo.
 
+O modelo rastreia base visual → componentes compostos → usos concretos, inclusive propriedades, conteúdo e modificações CSS/Tailwind em cada breakpoint, preservando a origem de cada valor. Componentes têm definições mobile, tablet e wide; páginas também têm seus frames, e elementos que não são componentes podem mudar por breakpoint. Fontes, pesos e cores são recursos editáveis com vínculos; não se presume que todo recurso ou nó HTML seja componente.
+
 Componentes que retornam fragmentos, nenhum nó, vários irmãos ou portais não devem receber um wrapper artificial no site. A ausência observada em um estado é distinta de uma saída cuja correlação não foi resolvida.
 
 ## Interações
