@@ -4,6 +4,7 @@ import type {
   ImportBinding,
   JsxUse,
   SourceAnalysis,
+  SourceFunction,
   SourceSpan,
   StaticImport,
 } from "../vtypes/modules.js";
@@ -38,14 +39,45 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const jsx: JsxUse[] = [];
+  const functions: SourceFunction[] = [];
   const span = (node: ts.Node): SourceSpan => ({
     file,
     start: node.getStart(source),
     end: node.getEnd(),
   });
-  function visit(node: ts.Node): void {
+  function visit(node: ts.Node, parentFunction: number | null): void {
+    let functionStart = parentFunction;
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node)
+    ) {
+      const origin = span(node);
+      functionStart = origin.start;
+      const name =
+        node.name && ts.isIdentifier(node.name)
+          ? node.name.text
+          : ts.isVariableDeclaration(node.parent) &&
+              ts.isIdentifier(node.parent.name)
+            ? node.parent.name.text
+            : null;
+      functions.push({
+        name,
+        kind: ts.isArrowFunction(node)
+          ? "arrow"
+          : ts.isMethodDeclaration(node)
+            ? "method"
+            : "function",
+        origin,
+      });
+    }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      jsx.push({ tag: node.tagName.getText(source), origin: span(node) });
+      jsx.push({
+        tag: node.tagName.getText(source),
+        origin: span(node),
+        functionStart,
+      });
     }
     if (
       ts.isImportDeclaration(node) &&
@@ -94,8 +126,8 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
           : { kind: "unresolved", origin: span(node) },
       );
     }
-    ts.forEachChild(node, visit);
+    ts.forEachChild(node, (child) => visit(child, functionStart));
   }
-  visit(source);
-  return { ok: true, imports, dynamic, jsx };
+  visit(source, null);
+  return { ok: true, imports, dynamic, jsx, functions };
 }

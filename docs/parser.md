@@ -6,6 +6,8 @@ Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior
 
 O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de fonte lê sintaxe JavaScript/TypeScript, identifica aliases, importações somente de tipo, efeitos colaterais, imports dinâmicos literais ou não resolvidos e marcações JSX com suas posições. Isso ainda não resolve módulos nem identifica quais marcações correspondem a componentes.
 
+O analisador também registra declarações, expressões de função, arrows e métodos, associando cada marcação JSX ao escopo léxico de função mais próximo quando reconhecido. Essa associação é sintática e não prova propriedade de componente ou comportamento em execução.
+
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
 
 O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck. O instalador global ainda precisa incluir essa dependência ao reconstruir a CLI.

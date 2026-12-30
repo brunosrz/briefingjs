@@ -40,6 +40,13 @@ export type DynamicImport =
 export interface JsxUse {
   readonly tag: string;
   readonly origin: SourceSpan;
+  readonly functionStart: number | null;
+}
+
+export interface SourceFunction {
+  readonly name: string | null;
+  readonly kind: "function" | "arrow" | "method";
+  readonly origin: SourceSpan;
 }
 
 export type SourceAnalysis =
@@ -48,6 +55,7 @@ export type SourceAnalysis =
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];
       readonly jsx: readonly JsxUse[];
+      readonly functions: readonly SourceFunction[];
     }
   | {
       readonly ok: false;

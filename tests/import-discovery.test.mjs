@@ -94,4 +94,30 @@ describe("descoberta de imports na fonte", () => {
       expect(entry.origin.file).toBe("src/panel.tsx");
     }
   });
+
+  test("associa marcação JSX ao escopo da função mais próxima", () => {
+    const source = [
+      "function Panel() {",
+      "  const render = () => <span />;",
+      "  return <main>{render()}<Button /></main>;",
+      "}",
+      "const outside = <section />;",
+    ].join("\n");
+    const result = analyzeSource("src/panel.tsx", source);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    const panel = result.functions.find((entry) => entry.name === "Panel");
+    const render = result.functions.find((entry) => entry.name === "render");
+    expect(panel).toBeDefined();
+    expect(render).toBeDefined();
+    expect(result.jsx.find((entry) => entry.tag === "span").functionStart).toBe(
+      render.origin.start,
+    );
+    expect(
+      result.jsx.find((entry) => entry.tag === "Button").functionStart,
+    ).toBe(panel.origin.start);
+    expect(
+      result.jsx.find((entry) => entry.tag === "section").functionStart,
+    ).toBeNull();
+  });
 });
