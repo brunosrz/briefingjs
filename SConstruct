@@ -453,24 +453,46 @@ def fazer_install(target, source, env):
     for extra in ("package.json", "briefingjs.schema.json"):
         if os.path.isfile(extra):
             shutil.copy2(extra, os.path.join(destino, extra))
-    # Dependência de runtime: sem o playwright junto, o binário
-    # instalado só funciona dentro do repo (doctor acusa
-    # "playwright não resolvível" em qualquer outro projeto).
-    # Copia desreferenciado (bun linka via symlink em .bun/);
-    # playwright-core é dependência do playwright, vai ao lado.
-    origem_playwright = os.path.realpath(os.path.join("node_modules", "playwright"))
-    origem_core = os.path.realpath(
-        os.path.join(os.path.dirname(origem_playwright), "playwright-core")
-    )
-    if not os.path.isdir(origem_playwright) or not os.path.isdir(origem_core):
-        print("playwright/playwright-core ausentes — bun install não trouxe")
-        return 1
-    shutil.copytree(
-        origem_playwright, os.path.join(destino, "node_modules", "playwright")
-    )
-    shutil.copytree(
-        origem_core, os.path.join(destino, "node_modules", "playwright-core")
-    )
+    # Dependências de runtime: sem elas junto, o binário instalado só
+    # funciona dentro do repo. Copia TODAS as dependencies do
+    # package.json e as transitivas delas, desreferenciado (bun linka
+    # via symlink em .bun/) — lista fixa apodrece a cada dep nova.
+    import json as _json
+
+    with open("package.json", encoding="utf-8") as arquivo:
+        fila = list(_json.load(arquivo).get("dependencies", {}))
+    copiadas = set()
+    while fila:
+        nome = fila.pop()
+        if nome in copiadas:
+            continue
+        origem = os.path.realpath(os.path.join("node_modules", nome))
+        if not os.path.isdir(origem):
+            # Transitiva pode morar ao lado da mãe no layout do bun.
+            print(f"dependência de runtime ausente: {nome} — bun install não trouxe")
+            return 1
+        copiadas.add(nome)
+        shutil.copytree(origem, os.path.join(destino, "node_modules", nome))
+        manifesto = os.path.join(origem, "package.json")
+        if os.path.isfile(manifesto):
+            with open(manifesto, encoding="utf-8") as arquivo:
+                transitivas = _json.load(arquivo).get("dependencies", {})
+            for transitiva in transitivas:
+                if transitiva not in copiadas:
+                    # Resolve como o node resolveria a partir da mãe.
+                    candidata = os.path.realpath(
+                        os.path.join(os.path.dirname(origem), transitiva)
+                    )
+                    if os.path.isdir(candidata) and not os.path.isdir(
+                        os.path.join("node_modules", transitiva)
+                    ):
+                        copiadas.add(transitiva)
+                        shutil.copytree(
+                            candidata,
+                            os.path.join(destino, "node_modules", transitiva),
+                        )
+                    else:
+                        fila.append(transitiva)
     os.makedirs(os.path.dirname(binario), exist_ok=True)
     with open(binario, "w", encoding="utf-8") as arquivo:
         arquivo.write(
