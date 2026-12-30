@@ -114,3 +114,66 @@ test("duas definições memo da mesma função mantêm componentes e usos distin
   expect(result.uses).toHaveLength(4);
   expect(new Set(result.uses.map((x) => x.id)).size).toBe(4);
 });
+
+test("referência Radix e alias do projeto são inventariados como limite explícito", () => {
+  const files = {
+    "/app/route.tsx": `import { createFileRoute } from '@tanstack/react-router'; import { Sheet } from './sheet'; export const Route = createFileRoute('/')({component:Page}); function Page(){return <Sheet/>}`,
+    "/app/sheet.tsx": `import * as Dialog from '@radix-ui/react-dialog'; export const Sheet = Dialog.Root;`,
+  };
+  const graph = buildSourceModuleGraph(["/app/route.tsx"], {
+    read(file) {
+      return files[file] === undefined
+        ? { kind: "read-error", file, reason: "missing" }
+        : { kind: "source", file, source: files[file] };
+    },
+    resolve(from, specifier) {
+      const external = specifier === "@radix-ui/react-dialog";
+      const path = external
+        ? "/deps/radix/index.d.ts"
+        : specifier === "./sheet"
+          ? "/app/sheet.tsx"
+          : null;
+      return path
+        ? {
+            kind: "resolved",
+            from,
+            specifier,
+            path,
+            external,
+            engine: "builder",
+            builder: "test",
+          }
+        : {
+            kind: "unresolved",
+            from,
+            specifier,
+            engine: "builder",
+            builder: "test",
+          };
+    },
+  });
+  if (!graph.ok) throw new Error("graph");
+  const route = analyzeTanStackRoutes(
+    "/app/route.tsx",
+    files["/app/route.tsx"],
+  );
+  if (!route.ok) throw new Error("route");
+  const result = buildSourceComposition(
+    bindRouteSources(route.routes, graph),
+    graph,
+  );
+  expect(result.externalReferences).toEqual([
+    expect.objectContaining({
+      tag: "Sheet",
+      specifier: "@radix-ui/react-dialog",
+      exported: "Root",
+      aliases: [expect.objectContaining({ symbol: "Sheet" })],
+    }),
+  ]);
+  expect(result.limitations).toEqual([
+    expect.objectContaining({
+      code: "COMPONENT_LIBRARY_UNSUPPORTED",
+      tag: "Sheet",
+    }),
+  ]);
+});

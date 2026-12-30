@@ -4,6 +4,7 @@ import type {
   ComponentUse,
   SourceComposition,
   SourceCompositionLimitation,
+  SourceExternalReference,
   SourceSymbol,
 } from "../vtypes/components.js";
 import type {
@@ -34,6 +35,7 @@ export function buildSourceComposition(
   const pending: Pending[] = [];
   const components = new Map<ComponentId, ComponentDefinition>();
   const uses: ComponentUse[] = [];
+  const externalReferences: SourceExternalReference[] = [];
   const limitations: SourceCompositionLimitation[] = [];
   const childIndexes = new Map<
     string,
@@ -102,6 +104,23 @@ export function buildSourceComposition(
       if (node.kind !== "element") continue;
       if (!node.tag.includes(".") && /^[a-z]/.test(node.tag)) continue;
       const resolved = resolve(item.file, node.tag, node.functionStart);
+      if (resolved.kind === "external") {
+        externalReferences.push({
+          owner: id,
+          tag: node.tag,
+          origin: node.origin,
+          specifier: resolved.specifier,
+          exported: resolved.exported,
+          aliases: resolved.aliases,
+          wrappers: resolved.wrappers,
+        });
+        limitations.push({
+          code: "COMPONENT_LIBRARY_UNSUPPORTED",
+          tag: node.tag,
+          origin: node.origin,
+        });
+        continue;
+      }
       if (resolved.kind !== "resolved") {
         limitations.push({
           code:
@@ -145,6 +164,7 @@ export function buildSourceComposition(
   return {
     components: definitions,
     uses,
+    externalReferences,
     order: checked.ok ? checked.order : null,
     limitations,
   };

@@ -360,11 +360,20 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         direct && enclosing && ts.isSourceFile(enclosing) && value
           ? wrappedFunction(value)
           : null;
+      let reference = wrapped?.reference ?? null;
+      if (direct && !wrapped && value) {
+        if (ts.isIdentifier(value)) reference = value.text;
+        else if (
+          ts.isPropertyAccessExpression(value) &&
+          ts.isIdentifier(value.expression)
+        )
+          reference = `${value.expression.text}.${value.name.text}`;
+      }
       registerBinding(
         node.name,
         parentFunction,
         wrapped?.functionStart ?? functionStart,
-        wrapped?.reference ?? null,
+        reference,
         wrapped?.wrappers ?? [],
       );
     }

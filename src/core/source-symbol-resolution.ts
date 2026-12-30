@@ -2,34 +2,52 @@ import type {
   SourceFunctionResolution,
   SourceFunctionResolver,
   SourceModuleGraph,
+  SourceSpan,
 } from "../vtypes/modules.js";
 
 type Graph = Extract<SourceModuleGraph, { readonly ok: true }>;
 type Module = Graph["modules"][number];
-type Candidate = Omit<
-  Extract<SourceFunctionResolution, { readonly kind: "resolved" }>,
-  "kind"
+type Candidate = Extract<
+  SourceFunctionResolution,
+  { readonly kind: "resolved" | "external" }
 >;
 
-/** Resolve explicit source bindings and reexports; never infer by display name. */
+/** Resolve source bindings and reexports; external package symbols remain explicit evidence. */
 export function createSourceFunctionResolver(
   graph: Graph,
 ): SourceFunctionResolver {
   const modules = new Map(graph.modules.map((module) => [module.file, module]));
-  function target(module: Module, specifier: string): Module | null {
-    const targets = new Set(
-      graph.edges
-        .filter(
-          (edge) =>
-            edge.from === module.file &&
-            edge.specifier === specifier &&
-            (edge.kind === "import" || edge.kind === "reexport"),
-        )
-        .map((edge) => edge.target),
+  function target(
+    module: Module,
+    specifier: string,
+    name: string,
+    origin: SourceSpan,
+    visited: ReadonlySet<string>,
+  ): Candidate[] {
+    const edges = graph.edges.filter(
+      (edge) =>
+        edge.from === module.file &&
+        edge.specifier === specifier &&
+        (edge.kind === "import" || edge.kind === "reexport"),
     );
-    if (targets.size !== 1) return null;
+    const targets = new Set(edges.map((edge) => edge.target));
+    if (targets.size !== 1) return [];
     const path = targets.values().next().value;
-    return path ? (modules.get(path) ?? null) : null;
+    if (!path) return [];
+    const imported = modules.get(path);
+    if (imported) return exported(imported, name, visited);
+    if (edges.every((edge) => edge.resolution.external))
+      return [
+        {
+          kind: "external",
+          specifier,
+          exported: name,
+          origin,
+          aliases: [],
+          wrappers: [],
+        },
+      ];
+    return [];
   }
   function local(
     module: Module,
@@ -62,6 +80,7 @@ export function createSourceFunctionResolver(
           );
           if (!definition) return [];
           candidates.push({
+            kind: "resolved",
             file: module.file,
             definition,
             identity,
@@ -71,15 +90,21 @@ export function createSourceFunctionResolver(
           const referenced = local(module, binding.reference, scope, next);
           if (!referenced.length) return [];
           candidates.push(
-            ...referenced.map((item) =>
-              binding.wrappers.length
+            ...referenced.map((item): Candidate => {
+              if (item.kind === "external")
+                return {
+                  ...item,
+                  aliases: [identity, ...item.aliases],
+                  wrappers: [...binding.wrappers, ...item.wrappers],
+                };
+              return binding.wrappers.length
                 ? {
                     ...item,
                     identity,
                     wrappers: [...binding.wrappers, ...item.wrappers],
                   }
-                : item,
-            ),
+                : item;
+            }),
           );
         } else return [];
       }
@@ -96,20 +121,22 @@ export function createSourceFunctionResolver(
       scope = parent.parentFunctionStart;
     }
     const top = scopedBindings(null);
-    const candidates = top === null ? [] : [...top];
-    if (top !== null) return candidates;
+    if (top !== null) return [...top];
+    const candidates: Candidate[] = [];
     for (const item of module.analysis.imports) {
       for (const binding of item.bindings) {
-        if (binding.local !== pieces[0] || binding.typeOnly) continue;
-        const imported = target(module, item.specifier);
-        if (!imported) continue;
+        if (binding.local !== base || binding.typeOnly) continue;
         if (binding.kind === "namespace" && pieces.length === 2 && pieces[1])
-          candidates.push(...exported(imported, pieces[1], next));
+          candidates.push(
+            ...target(module, item.specifier, pieces[1], item.origin, next),
+          );
         else if (binding.kind !== "namespace" && pieces.length === 1)
           candidates.push(
-            ...exported(
-              imported,
+            ...target(
+              module,
+              item.specifier,
               binding.kind === "default" ? "default" : binding.imported,
+              item.origin,
               next,
             ),
           );
@@ -144,16 +171,19 @@ export function createSourceFunctionResolver(
                   fn.parentFunctionStart === null &&
                   fn.origin.start === item.origin.start,
               )
-              .map((definition) => ({
-                file: module.file,
-                definition,
-                identity: {
+              .map(
+                (definition): Candidate => ({
+                  kind: "resolved",
                   file: module.file,
-                  symbol: "<default>",
-                  start: item.origin.start,
-                },
-                wrappers: [],
-              })),
+                  definition,
+                  identity: {
+                    file: module.file,
+                    symbol: "<default>",
+                    start: item.origin.start,
+                  },
+                  wrappers: [],
+                }),
+              ),
           );
       } else if (
         item.kind === "named" &&
@@ -163,19 +193,34 @@ export function createSourceFunctionResolver(
         if (item.from === null)
           candidates.push(...local(module, item.local, null, next));
         else {
-          const imported = target(module, item.from);
-          if (imported)
-            candidates.push(...exported(imported, item.local, next));
+          const referenced = target(
+            module,
+            item.from,
+            item.local,
+            item.origin,
+            next,
+          );
+          const alias = {
+            file: module.file,
+            symbol: item.exported,
+            start: item.origin.start,
+          };
+          candidates.push(
+            ...referenced.map(
+              (entry): Candidate =>
+                entry.kind === "external"
+                  ? { ...entry, aliases: [alias, ...entry.aliases] }
+                  : entry,
+            ),
+          );
         }
       } else if (
         item.kind === "all" &&
         item.alias === null &&
         !item.typeOnly &&
         name !== "default"
-      ) {
-        const imported = target(module, item.from);
-        if (imported) candidates.push(...exported(imported, name, next));
-      }
+      )
+        candidates.push(...target(module, item.from, name, item.origin, next));
     }
     return candidates;
   }
@@ -184,18 +229,20 @@ export function createSourceFunctionResolver(
     if (!module) return { kind: "unresolved" };
     const unique = new Map(
       local(module, name, scopeStart, new Set()).map((item) => [
-        JSON.stringify([
-          item.identity.file,
-          item.identity.symbol,
-          item.identity.start,
-        ]),
+        JSON.stringify(
+          item.kind === "resolved"
+            ? [
+                item.kind,
+                item.identity.file,
+                item.identity.symbol,
+                item.identity.start,
+              ]
+            : [item.kind, item.specifier, item.exported, item.aliases],
+        ),
         item,
       ]),
     );
     if (unique.size > 1) return { kind: "ambiguous" };
-    const candidate = unique.values().next().value;
-    return candidate
-      ? { kind: "resolved", ...candidate }
-      : { kind: "unresolved" };
+    return unique.values().next().value ?? { kind: "unresolved" };
   };
 }

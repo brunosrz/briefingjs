@@ -309,6 +309,14 @@ export type SourceFunctionResolution =
       readonly identity: SourceSymbol;
       readonly wrappers: readonly ReactWrapper[];
     }
+  | {
+      readonly kind: "external";
+      readonly specifier: string;
+      readonly exported: string;
+      readonly origin: SourceSpan;
+      readonly aliases: readonly SourceSymbol[];
+      readonly wrappers: readonly ReactWrapper[];
+    }
   | { readonly kind: "ambiguous" }
   | { readonly kind: "unresolved" };
 export type SourceFunctionResolver = (

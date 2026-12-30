@@ -1,4 +1,4 @@
-import type { SourceSpan } from "./modules.js";
+import type { ReactWrapper, SourceSpan } from "./modules.js";
 
 declare const componentBrand: unique symbol;
 declare const useBrand: unique symbol;
@@ -80,15 +80,26 @@ export interface SourceCompositionLimitation {
   readonly code:
     | "COMPONENT_REFERENCE_UNRESOLVED"
     | "COMPONENT_REFERENCE_AMBIGUOUS"
+    | "COMPONENT_LIBRARY_UNSUPPORTED"
     | "COMPONENT_MARKUP_UNAVAILABLE"
     | "COMPONENT_COMPOSITION_CYCLE"
     | "COMPONENT_GRAPH_INVALID";
   readonly tag: string | null;
   readonly origin: SourceSpan | null;
 }
+export interface SourceExternalReference {
+  readonly owner: ComponentId;
+  readonly tag: string;
+  readonly origin: SourceSpan;
+  readonly specifier: string;
+  readonly exported: string;
+  readonly aliases: readonly SourceSymbol[];
+  readonly wrappers: readonly ReactWrapper[];
+}
 export interface SourceComposition {
   readonly components: readonly ComponentDefinition[];
   readonly uses: readonly ComponentUse[];
+  readonly externalReferences: readonly SourceExternalReference[];
   readonly order: readonly ComponentId[] | null;
   readonly limitations: readonly SourceCompositionLimitation[];
 }
