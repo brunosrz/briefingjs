@@ -66,3 +66,30 @@ test("build ausente falha sem emitir e inspect sem entrada não inventa rota", (
   expect(inspect.status).not.toBe(0);
   expect(inspect.stderr).toContain("ENTRY_REQUIRED");
 });
+
+test("inspect inventaria declaração de rota alcançável sem executar a aplicação", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./route";');
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/session/$threadId")({ component: Session, beforeLoad: guard });
+    function Session() { return <main />; }
+  `,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    routes: [
+      expect.objectContaining({
+        id: "/session/$threadId",
+        availability: "parameterized",
+        hooks: ["beforeLoad"],
+      }),
+    ],
+    limitations: expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_URLS_NOT_CONFIRMED" }),
+    ]),
+  });
+});

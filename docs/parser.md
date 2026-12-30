@@ -20,6 +20,8 @@ As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são det
 
 O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck.
 
+O `inspect` também analisa declarações `createFileRoute` alcançáveis quando a função é importada de `@tanstack/react-router`. Registra o identificador declarado, parâmetros, referência ou expressão de componente e presença dos hooks `beforeLoad` e `loader`, com origem; opções ou identificadores dinâmicos ficam como limitações. O identificador é evidência de fonte, não URL final comprovada. Na inspeção do `src/router.tsx` do Vectora, foram observadas sete declarações e 403 módulos; parâmetros de sessão e compartilhamento não foram enumerados. A confirmação das URLs, descoberta automática de todas as rotas, autenticação e emissão permanecem pendentes.
+
 ## Entrada e descoberta
 
 A descoberta identifica projeto, linguagem, framework, builder, bibliotecas, rotas, tema e idioma por evidências tipadas. Dependência instalada, importada, usada e alcançável por rota são fatos distintos. Pasta ou nome isolado não prova identidade nem uso.

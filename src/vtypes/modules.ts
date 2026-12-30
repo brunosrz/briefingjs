@@ -153,6 +153,7 @@ export type SourceReadResult =
     };
 
 export interface SourceGraphServices {
+  readonly onSource?: (file: string, source: string) => void;
   readonly read: (file: string) => SourceReadResult;
   readonly resolve: (from: string, specifier: string) => ModuleResolution;
 }
