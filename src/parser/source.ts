@@ -8,6 +8,7 @@ import type {
   SourceFunction,
   SourceSpan,
   StaticImport,
+  TypeImport,
 } from "../vtypes/modules.js";
 
 export function analyzeSource(file: string, content: string): SourceAnalysis {
@@ -42,6 +43,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     };
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
+  const typeImports: TypeImport[] = [];
   const jsx: JsxUse[] = [];
   const functions: SourceFunction[] = [];
   const exports: SourceExport[] = [];
@@ -67,6 +69,19 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     }
   }
   function visit(node: ts.Node, parentFunction: number | null): void {
+    if (ts.isImportTypeNode(node)) {
+      const argument = node.argument;
+      typeImports.push(
+        ts.isLiteralTypeNode(argument) && ts.isStringLiteral(argument.literal)
+          ? {
+              kind: "literal",
+              specifier: argument.literal.text,
+              typeOf: node.isTypeOf,
+              origin: span(node),
+            }
+          : { kind: "unresolved", typeOf: node.isTypeOf, origin: span(node) },
+      );
+    }
     if (ts.isExportDeclaration(node)) {
       const from =
         node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
@@ -224,5 +239,5 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     ts.forEachChild(node, (child) => visit(child, functionStart));
   }
   visit(source, null);
-  return { ok: true, imports, dynamic, jsx, functions, exports };
+  return { ok: true, imports, dynamic, typeImports, jsx, functions, exports };
 }

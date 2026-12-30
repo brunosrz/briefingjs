@@ -8,6 +8,8 @@ O grafo de composição valida referências, duplicatas e ciclos e ordena depend
 
 O analisador também registra declarações, expressões de função, arrows e métodos, associando cada marcação JSX ao escopo léxico de função mais próximo quando reconhecido. Essa associação é sintática e não prova propriedade de componente ou comportamento em execução.
 
+Referências de tipo como `typeof import("mathjs")` são registradas separadamente de imports dinâmicos executáveis. Há regressão com o arquivo do terminal do lab TanStack. A resolução de módulos e o grafo de uso permanecem pendentes.
+
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
 
 O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck. O instalador global ainda precisa incluir essa dependência ao reconstruir a CLI.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { analyzeSource } from "../src/parser/source.ts";
 
 describe("descoberta de imports na fonte", () => {
@@ -215,5 +216,25 @@ describe("descoberta de imports na fonte", () => {
     expect(
       analyzeSource("src/View.vue", "<template><div /></template>"),
     ).toMatchObject({ ok: false, code: "SOURCE_FORMAT_UNSUPPORTED" });
+  });
+
+  test("separa import de tipo do import dinâmico executável no terminal TanStack", () => {
+    const file = "labs/tanstack/src/components/terminal.tsx";
+    const result = analyzeSource(file, readFileSync(file, "utf8"));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Unexpected syntax error");
+    expect(result.typeImports).toContainEqual(
+      expect.objectContaining({
+        specifier: "mathjs",
+        typeOf: true,
+        origin: expect.objectContaining({ file }),
+      }),
+    );
+    expect(result.dynamic).toContainEqual(
+      expect.objectContaining({
+        kind: "literal",
+        specifier: "mathjs",
+      }),
+    );
   });
 });
