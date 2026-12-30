@@ -62,7 +62,7 @@ export function buildComponentGraph(
       return {
         ok: false,
         code: "COMPOSITION_CYCLE",
-        components: [...remaining].sort(),
+        blockedComponents: [...remaining].sort(),
       };
     for (const id of ready) {
       remaining.delete(id);

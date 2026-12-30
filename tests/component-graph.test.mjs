@@ -77,6 +77,21 @@ describe("identidade e composição reconhecidas no código", () => {
     expect(result).toMatchObject({ ok: false, code: "COMPOSITION_CYCLE" });
   });
 
+  test("lista também as definições bloqueadas por um ciclo sem chamá-las de participantes", () => {
+    const a = definition("A");
+    const b = definition("B");
+    const parent = definition("Parent");
+    const result = buildComponentGraph({
+      components: [parent, a, b],
+      uses: [use(a, b, "ab"), use(b, a, "ba"), use(parent, a, "parent-a")],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "COMPOSITION_CYCLE",
+      blockedComponents: expect.arrayContaining([a.id, b.id, parent.id]),
+    });
+  });
+
   test("identidades respeitam fronteiras entre caminho e símbolo", () => {
     expect(componentId("a:b", "c")).not.toBe(componentId("a", "b:c"));
     expect(componentId("a", "b")).toBe(componentId("a", "b"));
