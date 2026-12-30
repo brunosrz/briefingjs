@@ -94,3 +94,23 @@ test("componente recursivo deixa ciclo explícito sem ordem falsa", () => {
     ]),
   );
 });
+
+test("duas definições memo da mesma função mantêm componentes e usos distintos", () => {
+  const files = {
+    "/app/route.tsx": `import { createFileRoute } from '@tanstack/react-router'; import { memo } from 'react';
+    function Icon(){return <i/>} function Render(){return <Icon/>}
+    const One=memo(Render); const Two=memo(Render);
+    export const Route=createFileRoute('/')({component:Page}); function Page(){return <><One/><Two/></>}`,
+  };
+  const { graph, roots } = fixture(files, {});
+  const result = buildSourceComposition(roots, graph);
+  expect(result.order).not.toBeNull();
+  expect(result.components.map((x) => x.name).sort()).toEqual([
+    "Icon",
+    "One",
+    "Page",
+    "Two",
+  ]);
+  expect(result.uses).toHaveLength(4);
+  expect(new Set(result.uses.map((x) => x.id)).size).toBe(4);
+});

@@ -29,8 +29,15 @@ export function useId(
   file: string,
   symbol: string,
   start: number,
+  owner: ComponentId,
 ): ComponentUseId {
-  return digestIdentity("use", file, symbol, start) as ComponentUseId;
+  if (!owner) throw new Error("IDENTITY_OWNER_EMPTY");
+  return digestIdentity(
+    "use",
+    file,
+    JSON.stringify([owner, symbol]),
+    start,
+  ) as ComponentUseId;
 }
 
 export function markupId(file: string, start: number): MarkupNodeId {

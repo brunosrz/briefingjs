@@ -4,6 +4,7 @@ import type {
   ComponentUse,
   SourceComposition,
   SourceCompositionLimitation,
+  SourceSymbol,
 } from "../vtypes/components.js";
 import type {
   MarkupNode,
@@ -17,7 +18,11 @@ import { componentId, useId } from "./identities.js";
 import { createSourceFunctionResolver } from "./source-symbol-resolution.js";
 
 type Graph = Extract<SourceModuleGraph, { readonly ok: true }>;
-type Pending = { readonly file: string; readonly definition: SourceFunction };
+type Pending = {
+  readonly file: string;
+  readonly definition: SourceFunction;
+  readonly identity: SourceSymbol;
+};
 
 /** Inventory source composition from returned route roots, without treating syntax as runtime proof. */
 export function buildSourceComposition(
@@ -42,7 +47,12 @@ export function buildSourceComposition(
       ?.analysis.functions.find(
         (fn) => fn.origin.start === visual.origin.start,
       );
-    if (definition) pending.push({ file: visual.file, definition });
+    if (definition)
+      pending.push({
+        file: visual.file,
+        definition,
+        identity: visual.identity,
+      });
   }
   function children(file: string): Map<MarkupNodeId | null, MarkupNode[]> {
     const existing = childIndexes.get(file);
@@ -59,13 +69,13 @@ export function buildSourceComposition(
   while (pending.length) {
     const item = pending.shift();
     if (!item) continue;
-    const symbol = item.definition.name ?? "<anonymous>";
-    const id = componentId(item.file, symbol, item.definition.origin.start);
+    const symbol = item.identity.symbol;
+    const id = componentId(item.identity.file, symbol, item.identity.start);
     if (components.has(id)) continue;
     components.set(id, {
       id,
       name: symbol,
-      origin: { file: item.file, symbol, start: item.definition.origin.start },
+      origin: item.identity,
     });
     const module = modules.get(item.file);
     const roots =
@@ -103,19 +113,22 @@ export function buildSourceComposition(
         });
         continue;
       }
-      const targetSymbol = resolved.definition.name ?? "<anonymous>";
       const target = componentId(
-        resolved.file,
-        targetSymbol,
-        resolved.definition.origin.start,
+        resolved.identity.file,
+        resolved.identity.symbol,
+        resolved.identity.start,
       );
       uses.push({
-        id: useId(item.file, node.tag, node.origin.start),
+        id: useId(item.file, node.tag, node.origin.start, id),
         owner: id,
         target,
         origin: { file: item.file, symbol: node.tag, start: node.origin.start },
       });
-      pending.push({ file: resolved.file, definition: resolved.definition });
+      pending.push({
+        file: resolved.file,
+        definition: resolved.definition,
+        identity: resolved.identity,
+      });
     }
   }
   const definitions = [...components.values()];

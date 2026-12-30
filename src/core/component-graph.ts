@@ -52,7 +52,7 @@ export function buildComponentGraph(
       !origin.symbol ||
       !Number.isSafeInteger(origin.start) ||
       origin.start < 0 ||
-      use.id !== useId(origin.file, origin.symbol, origin.start)
+      use.id !== useId(origin.file, origin.symbol, origin.start, use.owner)
     )
       return { ok: false, code: "USE_ID_MISMATCH", id: use.id };
     if (useIds.has(use.id))

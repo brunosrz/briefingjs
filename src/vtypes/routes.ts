@@ -1,4 +1,5 @@
-import type { MarkupNodeId, SourceSpan } from "./modules.js";
+import type { SourceSymbol } from "./components.js";
+import type { MarkupNodeId, ReactWrapper, SourceSpan } from "./modules.js";
 
 export type RouteComponent =
   | {
@@ -105,6 +106,8 @@ export type RouteVisualSource =
       readonly name: string | null;
       readonly origin: SourceSpan;
       readonly roots: readonly MarkupNodeId[];
+      readonly identity: SourceSymbol;
+      readonly wrappers: readonly ReactWrapper[];
     }
   | {
       readonly kind: "unresolved";

@@ -8,7 +8,7 @@ const definition = (name) => ({
   origin: { file: "src/example.tsx", symbol: name, start: 0 },
 });
 const use = (owner, target, label) => ({
-  id: useId("src/example.tsx", label, 0),
+  id: useId("src/example.tsx", label, 0, owner.id),
   owner: owner.id,
   target: target.id,
   origin: { file: "src/example.tsx", symbol: label, start: 0 },
@@ -118,15 +118,44 @@ describe("identidade e composição reconhecidas no código", () => {
   });
 
   test("usos do mesmo símbolo no mesmo arquivo possuem identidades distintas por posição", () => {
-    expect(useId("src/page.tsx", "Button", 12)).not.toBe(
-      useId("src/page.tsx", "Button", 98),
+    expect(
+      useId(
+        "src/page.tsx",
+        "Button",
+        12,
+        componentId("src/page.tsx", "Page", 0),
+      ),
+    ).not.toBe(
+      useId(
+        "src/page.tsx",
+        "Button",
+        98,
+        componentId("src/page.tsx", "Page", 0),
+      ),
     );
-    expect(useId("src/page.tsx", "Button", 12)).toBe(
-      useId("src/page.tsx", "Button", 12),
+    expect(
+      useId(
+        "src/page.tsx",
+        "Button",
+        12,
+        componentId("src/page.tsx", "Page", 0),
+      ),
+    ).toBe(
+      useId(
+        "src/page.tsx",
+        "Button",
+        12,
+        componentId("src/page.tsx", "Page", 0),
+      ),
     );
-    expect(() => useId("src/page.tsx", "Button", -1)).toThrow(
-      "IDENTITY_SOURCE_POSITION_INVALID",
-    );
+    expect(() =>
+      useId(
+        "src/page.tsx",
+        "Button",
+        -1,
+        componentId("src/page.tsx", "Page", 0),
+      ),
+    ).toThrow("IDENTITY_SOURCE_POSITION_INVALID");
   });
 
   test("definições homônimas em escopos distintos preservam posições de origem", () => {
@@ -137,4 +166,27 @@ describe("identidade e composição reconhecidas no código", () => {
       "IDENTITY_SOURCE_POSITION_INVALID",
     );
   });
+});
+
+test("mesma origem JSX usada por componentes distintos tem identidades de uso distintas", () => {
+  const a = definition("A");
+  const b = definition("B");
+  const target = definition("Child");
+  const first = {
+    id: useId("src/shared.tsx", "Child", 42, a.id),
+    owner: a.id,
+    target: target.id,
+    origin: { file: "src/shared.tsx", symbol: "Child", start: 42 },
+  };
+  const second = {
+    id: useId("src/shared.tsx", "Child", 42, b.id),
+    owner: b.id,
+    target: target.id,
+    origin: { file: "src/shared.tsx", symbol: "Child", start: 42 },
+  };
+  expect(first.id).not.toBe(second.id);
+  expect(
+    buildComponentGraph({ components: [a, b, target], uses: [first, second] })
+      .ok,
+  ).toBe(true);
 });

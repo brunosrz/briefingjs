@@ -1,5 +1,4 @@
 import type {
-  SourceFunction,
   SourceFunctionResolution,
   SourceFunctionResolver,
   SourceModuleGraph,
@@ -7,7 +6,10 @@ import type {
 
 type Graph = Extract<SourceModuleGraph, { readonly ok: true }>;
 type Module = Graph["modules"][number];
-type Candidate = { readonly file: string; readonly definition: SourceFunction };
+type Candidate = Omit<
+  Extract<SourceFunctionResolution, { readonly kind: "resolved" }>,
+  "kind"
+>;
 
 /** Resolve explicit source bindings and reexports; never infer by display name. */
 export function createSourceFunctionResolver(
@@ -46,16 +48,42 @@ export function createSourceFunctionResolver(
         (binding) => binding.name === base && binding.scopeStart === scope,
       );
       if (!bindings.length) return null;
-      if (
-        pieces.length !== 1 ||
-        bindings.some((binding) => binding.functionStart === null)
-      )
-        return [];
-      return bindings.flatMap((binding) =>
-        module.analysis.functions
-          .filter((fn) => fn.origin.start === binding.functionStart)
-          .map((definition) => ({ file: module.file, definition })),
-      );
+      if (pieces.length !== 1) return [];
+      const candidates: Candidate[] = [];
+      for (const binding of bindings) {
+        const identity = {
+          file: module.file,
+          symbol: binding.name,
+          start: binding.origin.start,
+        };
+        if (binding.functionStart !== null) {
+          const definition = module.analysis.functions.find(
+            (fn) => fn.origin.start === binding.functionStart,
+          );
+          if (!definition) return [];
+          candidates.push({
+            file: module.file,
+            definition,
+            identity,
+            wrappers: binding.wrappers,
+          });
+        } else if (binding.reference !== null) {
+          const referenced = local(module, binding.reference, scope, next);
+          if (!referenced.length) return [];
+          candidates.push(
+            ...referenced.map((item) =>
+              binding.wrappers.length
+                ? {
+                    ...item,
+                    identity,
+                    wrappers: [...binding.wrappers, ...item.wrappers],
+                  }
+                : item,
+            ),
+          );
+        } else return [];
+      }
+      return candidates;
     }
     let scope = scopeStart;
     while (scope !== null) {
@@ -116,7 +144,16 @@ export function createSourceFunctionResolver(
                   fn.parentFunctionStart === null &&
                   fn.origin.start === item.origin.start,
               )
-              .map((definition) => ({ file: module.file, definition })),
+              .map((definition) => ({
+                file: module.file,
+                definition,
+                identity: {
+                  file: module.file,
+                  symbol: "<default>",
+                  start: item.origin.start,
+                },
+                wrappers: [],
+              })),
           );
       } else if (
         item.kind === "named" &&
@@ -147,7 +184,11 @@ export function createSourceFunctionResolver(
     if (!module) return { kind: "unresolved" };
     const unique = new Map(
       local(module, name, scopeStart, new Set()).map((item) => [
-        JSON.stringify([item.file, item.definition.origin.start]),
+        JSON.stringify([
+          item.identity.file,
+          item.identity.symbol,
+          item.identity.start,
+        ]),
         item,
       ]),
     );

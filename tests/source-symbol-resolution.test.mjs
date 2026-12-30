@@ -131,3 +131,43 @@ test("declaração em bloco não vira componente acessível fora do bloco", () =
     createSourceFunctionResolver(graph)("/app/page.tsx", "Button", scope),
   ).toEqual({ kind: "unresolved" });
 });
+
+test("memo importado preserva identidade declarada e função interna", () => {
+  const source = `import { memo as wrap } from 'react'; export const Sidebar = wrap(function Internal(){ return <aside/> });`;
+  const graph = graphFor({ "/app/page.tsx": source }, {});
+  if (!graph.ok) throw new Error("graph");
+  const resolved = createSourceFunctionResolver(graph)(
+    "/app/page.tsx",
+    "Sidebar",
+    null,
+  );
+  expect(resolved).toMatchObject({
+    kind: "resolved",
+    definition: { name: "Internal" },
+    identity: { file: "/app/page.tsx", symbol: "Sidebar" },
+    wrappers: ["react.memo"],
+  });
+});
+
+test("função homônima não importada de React não é tratada como memo", () => {
+  const source = `function memo(value){ return value } export const Sidebar = memo(function Internal(){ return <aside/> });`;
+  const graph = graphFor({ "/app/page.tsx": source }, {});
+  if (!graph.ok) throw new Error("graph");
+  expect(
+    createSourceFunctionResolver(graph)("/app/page.tsx", "Sidebar", null),
+  ).toEqual({ kind: "unresolved" });
+});
+
+test("reconhece memo e forwardRef encadeados por namespace React", () => {
+  const source = `import * as React from 'react'; export const Field = React.memo(React.forwardRef(function Inner(){ return <input/> }));`;
+  const graph = graphFor({ "/app/page.tsx": source }, {});
+  if (!graph.ok) throw new Error("graph");
+  expect(
+    createSourceFunctionResolver(graph)("/app/page.tsx", "Field", null),
+  ).toMatchObject({
+    kind: "resolved",
+    identity: { symbol: "Field" },
+    definition: { name: "Inner" },
+    wrappers: ["react.memo", "react.forwardRef"],
+  });
+});

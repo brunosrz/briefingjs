@@ -6,6 +6,7 @@ import type {
   MarkupAttribute,
   MarkupNode,
   MarkupNodeId,
+  ReactWrapper,
   SourceAnalysis,
   SourceBinding,
   SourceExport,
@@ -45,6 +46,30 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         ts.flattenDiagnosticMessageText(item.messageText, "\n"),
       ),
     };
+  const reactFactories = new Map<string, ReactWrapper>();
+  const reactNamespaces = new Set<string>();
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== "react" ||
+      !statement.importClause ||
+      statement.importClause.isTypeOnly
+    )
+      continue;
+    if (statement.importClause.name)
+      reactNamespaces.add(statement.importClause.name.text);
+    const named = statement.importClause.namedBindings;
+    if (named && ts.isNamespaceImport(named))
+      reactNamespaces.add(named.name.text);
+    if (named && ts.isNamedImports(named))
+      for (const item of named.elements) {
+        if (item.isTypeOnly) continue;
+        const imported = (item.propertyName ?? item.name).text;
+        if (imported === "memo" || imported === "forwardRef")
+          reactFactories.set(item.name.text, `react.${imported}`);
+      }
+  }
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const typeImports: TypeImport[] = [];
@@ -158,12 +183,16 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     name: ts.BindingName,
     scopeStart: number | null,
     functionStart: number | null,
+    reference: string | null = null,
+    wrappers: readonly ReactWrapper[] = [],
   ): void {
     if (ts.isIdentifier(name)) {
       bindings.push({
         name: name.text,
         scopeStart,
         functionStart,
+        reference,
+        wrappers,
         origin: span(name),
       });
     } else {
@@ -171,6 +200,40 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         if (ts.isBindingElement(element))
           registerBinding(element.name, scopeStart, null);
     }
+  }
+  function wrappedFunction(value: ts.Expression): {
+    readonly functionStart: number | null;
+    readonly reference: string | null;
+    readonly wrappers: readonly ReactWrapper[];
+  } | null {
+    let expression: ts.Expression = value;
+    const wrappers: ReactWrapper[] = [];
+    while (ts.isCallExpression(expression)) {
+      const factory = expression.expression;
+      let wrapper: ReactWrapper | undefined;
+      if (ts.isIdentifier(factory)) wrapper = reactFactories.get(factory.text);
+      else if (
+        ts.isPropertyAccessExpression(factory) &&
+        ts.isIdentifier(factory.expression) &&
+        reactNamespaces.has(factory.expression.text) &&
+        (factory.name.text === "memo" || factory.name.text === "forwardRef")
+      )
+        wrapper = `react.${factory.name.text}`;
+      const argument = expression.arguments[0];
+      if (!wrapper || !argument) return null;
+      wrappers.push(wrapper);
+      expression = argument;
+    }
+    if (!wrappers.length) return null;
+    if (ts.isFunctionExpression(expression) || ts.isArrowFunction(expression))
+      return {
+        functionStart: expression.getStart(source),
+        reference: null,
+        wrappers,
+      };
+    if (ts.isIdentifier(expression))
+      return { functionStart: null, reference: expression.text, wrappers };
+    return null;
   }
   function visit(
     node: ts.Node,
@@ -293,7 +356,17 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
           ? value.getStart(source)
           : null;
-      registerBinding(node.name, parentFunction, functionStart);
+      const wrapped =
+        direct && enclosing && ts.isSourceFile(enclosing) && value
+          ? wrappedFunction(value)
+          : null;
+      registerBinding(
+        node.name,
+        parentFunction,
+        wrapped?.functionStart ?? functionStart,
+        wrapped?.reference ?? null,
+        wrapped?.wrappers ?? [],
+      );
     }
     if (ts.isParameter(node)) registerBinding(node.name, parentFunction, null);
     let functionStart = parentFunction;

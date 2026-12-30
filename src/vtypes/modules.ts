@@ -1,3 +1,5 @@
+import type { SourceSymbol } from "./components.js";
+
 export interface SourceSpan {
   readonly file: string;
   readonly start: number;
@@ -130,8 +132,12 @@ export interface SourceBinding {
   readonly name: string;
   readonly scopeStart: number | null;
   readonly functionStart: number | null;
+  readonly reference: string | null;
+  readonly wrappers: readonly ReactWrapper[];
   readonly origin: SourceSpan;
 }
+
+export type ReactWrapper = "react.memo" | "react.forwardRef";
 
 export interface SourceFunction {
   readonly name: string | null;
@@ -300,6 +306,8 @@ export type SourceFunctionResolution =
       readonly kind: "resolved";
       readonly file: string;
       readonly definition: SourceFunction;
+      readonly identity: SourceSymbol;
+      readonly wrappers: readonly ReactWrapper[];
     }
   | { readonly kind: "ambiguous" }
   | { readonly kind: "unresolved" };

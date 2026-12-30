@@ -182,3 +182,18 @@ test("imports repetidos do mesmo módulo mantêm resolução única do component
     bindRouteSources([route(file, content)], graph)[0].visual,
   ).toMatchObject({ kind: "source-function", file: "/app/view.tsx" });
 });
+
+test("componente de rota com memo preserva a identidade exportada", () => {
+  const file = "/app/route.tsx";
+  const content = `import { createFileRoute } from '@tanstack/react-router'; import { memo } from 'react'; export const Route = createFileRoute('/')({ component: Page }); const Page = memo(function Inner(){ return <main/> });`;
+  const graph = graphFor({ [file]: content }, {});
+  if (!graph.ok) throw new Error("invalid graph");
+  expect(
+    bindRouteSources([route(file, content)], graph)[0].visual,
+  ).toMatchObject({
+    kind: "source-function",
+    identity: { symbol: "Page" },
+    name: "Inner",
+    wrappers: ["react.memo"],
+  });
+});

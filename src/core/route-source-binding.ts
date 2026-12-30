@@ -53,6 +53,8 @@ export function bindRouteSources<
               file: match.file,
               name: match.definition.name,
               origin: match.definition.origin,
+              identity: match.identity,
+              wrappers: match.wrappers,
               roots,
             }
           : { kind: "unresolved", code: "ROUTE_COMPONENT_MARKUP_UNAVAILABLE" };
