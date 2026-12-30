@@ -12,6 +12,8 @@ Referências de tipo como `typeof import("mathjs")` são registradas separadamen
 
 Um resolvedor inicial consulta a configuração TypeScript, identifica o arquivo e o motor usados e retorna destinos ausentes como não resolvidos. O grafo de fontes o usa para ligar imports, reexports e dependências dinâmicas ou de tipo. Ciclos entre módulos não apagam referências. Dependências externas e formatos não analisados ficam como limitações. O grafo recebe serviços tipados para aceitar evidências de builder sem tratá-las como resolução TypeScript.
 
+A CLI em reconstrução oferece `inspect [projeto] --entry <arquivo>` para exercitar esse grafo sem escrever no projeto. Ela exige entrada explícita enquanto a descoberta de rotas não existe, retorna status parcial e declara que o builder não foi observado. O comando `build` falha com `BUILD_NOT_IMPLEMENTED` e não emite Figma. O instalador global ainda precisa ser atualizado para incluir a dependência de parser e evitar artefatos antigos.
+
 Há teste com a rota real do lab TanStack e com aliases em fixture. A resolução TypeScript não prova a resolução do builder, que pode aplicar plugins e regras próprias. O grafo de fontes ainda não resolve a identidade dos componentes nem substitui a integração com Vite ou Nitro.
 
 As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
