@@ -1448,18 +1448,25 @@ export const ESPERAR_FONTES = `(async () => {
   const amostra = "AaBbCcDdEeFfGgHh0123456789 çãõéàüÇÃÕÉÀÜ";
   const combos = new Set();
   for (const face of faces) {
-    const combo =
-      (face.style || "normal") + " " + (face.weight || "400") +
-      " 16px " + face.family;
-    if (combos.has(combo)) continue;
-    combos.add(combo);
-    if (typeof document.fonts.load !== "function") continue;
-    cargas.push(
-      document.fonts.load(combo, amostra).then(
-        () => {},
-        () => {},
-      ),
-    );
+    // Pesos intermediários também: canvas pede 600 numa família
+    // 400/500/700 e o navegador resolve pra face vizinha — se
+    // essa resolução acontece com a fonte ainda fria (primeira
+    // tela do estado) e quente na repetida, o raster diverge
+    // (playground-jogo mobile, CI do PR #56). Carregar todos os
+    // pesos da família antes do clique fecha a corrida.
+    for (const peso of [100, 200, 300, 400, 500, 600, 700, 800, 900]) {
+      const combo =
+        (face.style || "normal") + " " + peso + " 16px " + face.family;
+      if (combos.has(combo)) continue;
+      combos.add(combo);
+      if (typeof document.fonts.load !== "function") continue;
+      cargas.push(
+        document.fonts.load(combo, amostra).then(
+          () => {},
+          () => {},
+        ),
+      );
+    }
   }
   const cargasOk = await Promise.race([
     Promise.allSettled(cargas).then(() => true),
