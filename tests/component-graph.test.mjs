@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+import { buildComponentGraph } from "../src/core/component-graph.ts";
+import { componentId, useId } from "../src/core/identities.ts";
+
+const definition = (name) => ({
+  id: componentId("src/example.tsx", name),
+  name,
+  origin: { file: "src/example.tsx", symbol: name },
+});
+const use = (owner, target, label) => ({
+  id: useId("src/example.tsx", label),
+  owner: owner.id,
+  target: target.id,
+  origin: { file: "src/example.tsx", symbol: label },
+});
+
+describe("identidade e composição reconhecidas no código", () => {
+  test("primitivos precedem componentes maiores, com usos separados", () => {
+    const icon = definition("Icon");
+    const button = definition("Button");
+    const panel = definition("Panel");
+    const first = use(button, icon, "button-icon");
+    const second = use(panel, button, "panel-button");
+    const third = use(panel, button, "panel-button-2");
+    const input = {
+      components: [panel, button, icon],
+      uses: [third, first, second],
+    };
+    const result = buildComponentGraph(input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("Expected valid graph");
+    expect(result.order).toEqual([icon.id, button.id, panel.id]);
+    expect(result.usesByComponent.get(button.id)).toEqual([second, third]);
+    const reordered = buildComponentGraph({
+      components: [...input.components].reverse(),
+      uses: [...input.uses].reverse(),
+    });
+    expect(reordered).toEqual(result);
+  });
+
+  test("não permite uso de componente inventado", () => {
+    const button = definition("Button");
+    const absent = definition("InventedHeader");
+    expect(
+      buildComponentGraph({
+        components: [button],
+        uses: [use(button, absent, "missing")],
+      }),
+    ).toMatchObject({ ok: false, code: "UNKNOWN_TARGET" });
+  });
+
+  test("não permite proprietário ausente ou identificadores duplicados", () => {
+    const button = definition("Button");
+    const absent = definition("Absent");
+    expect(
+      buildComponentGraph({
+        components: [button],
+        uses: [use(absent, button, "u")],
+      }),
+    ).toMatchObject({ ok: false, code: "UNKNOWN_OWNER" });
+    expect(
+      buildComponentGraph({ components: [button, button], uses: [] }),
+    ).toMatchObject({ ok: false, code: "DUPLICATE_COMPONENT" });
+    const edge = use(button, button, "duplicate");
+    expect(
+      buildComponentGraph({ components: [button], uses: [edge, edge] }),
+    ).toMatchObject({ ok: false, code: "DUPLICATE_USE" });
+  });
+
+  test("ciclo de composição é falha nomeada, sem apagar componentes", () => {
+    const a = definition("A");
+    const b = definition("B");
+    const result = buildComponentGraph({
+      components: [a, b],
+      uses: [use(a, b, "ab"), use(b, a, "ba")],
+    });
+    expect(result).toMatchObject({ ok: false, code: "COMPOSITION_CYCLE" });
+  });
+
+  test("identidades respeitam fronteiras entre caminho e símbolo", () => {
+    expect(componentId("a:b", "c")).not.toBe(componentId("a", "b:c"));
+    expect(componentId("a", "b")).toBe(componentId("a", "b"));
+  });
+});

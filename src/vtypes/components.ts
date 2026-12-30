@@ -1,0 +1,64 @@
+declare const componentBrand: unique symbol;
+declare const useBrand: unique symbol;
+
+export type ComponentId = string & { readonly [componentBrand]: "component" };
+export type ComponentUseId = string & { readonly [useBrand]: "use" };
+
+export interface SourceSymbol {
+  readonly file: string;
+  readonly symbol: string;
+}
+
+export interface ComponentDefinition {
+  readonly id: ComponentId;
+  readonly name: string;
+  readonly origin: SourceSymbol;
+}
+
+export interface ComponentUse {
+  readonly id: ComponentUseId;
+  readonly owner: ComponentId;
+  readonly target: ComponentId;
+  readonly origin: SourceSymbol;
+}
+
+export interface ComponentGraphInput {
+  readonly components: readonly ComponentDefinition[];
+  readonly uses: readonly ComponentUse[];
+}
+
+export type ComponentGraphFailure =
+  | {
+      readonly ok: false;
+      readonly code: "DUPLICATE_COMPONENT";
+      readonly id: ComponentId;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "DUPLICATE_USE";
+      readonly id: ComponentUseId;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "UNKNOWN_OWNER";
+      readonly id: ComponentUseId;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "UNKNOWN_TARGET";
+      readonly id: ComponentUseId;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "COMPOSITION_CYCLE";
+      readonly components: readonly ComponentId[];
+    };
+
+export interface ComponentGraphSuccess {
+  readonly ok: true;
+  readonly order: readonly ComponentId[];
+  readonly usesByComponent: ReadonlyMap<ComponentId, readonly ComponentUse[]>;
+}
+
+export type ComponentGraphResult =
+  ComponentGraphSuccess | ComponentGraphFailure;
