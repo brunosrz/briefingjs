@@ -3,11 +3,13 @@
 Esta pasta separa o desenho aprovado das evidências de execução. A base do PR #57 removeu `src/` e `tests/` versionados. Nesta base, a implementação está sendo reconstruída. Resultados de versões anteriores são históricos, inclusive quando um documento mencionar caminhos ou comandos que existiam à época.
 
 - [Produto e objetivo](briefingjs.md)
+- [Plano de desenvolvimento e decisões](plano-desenvolvimento.md)
 - [Arquitetura e estrutura proposta](arquitetura.md)
 - [Parser e modelo do projeto](parser.md)
 - [Integrações e instrumentação](integracoes.md)
 - [Plano Figma e componentes](figma-plano.md)
 - [Gates, testes e provas](gates.md)
+- [Parser, sessão e fluxo natural](plano-parser-sessao.md)
 - [Compatibilidade e cobertura](COMPATIBILIDADE.md)
 - [Referência e labs](SITE-DE-REFERENCIA.md)
 - [Stacks de teste](STACKS-DE-TESTE.md)

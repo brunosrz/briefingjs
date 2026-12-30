@@ -22,7 +22,7 @@ Uma página Figma por rota, com componentes organizados e três frames montados 
 
 ## Layout
 
-Aplicar auto layout quando a simulação do relayout reproduzir a geometria capturada na tolerância. Preservar direção, padding, gap, alinhamento, wrap e sizing. Elementos posicionados e flutuantes saem do fluxo quando apropriado. Hug só onde o conteúdo realmente preenche o tamanho; não usar hug para mascarar folga ou tamanho fixo.
+Com medição disponível, aplicar auto layout quando a simulação do relayout reproduzir a geometria capturada na tolerância. Sem medição, representar apenas o que for sustentado pelo código e declarar layout e geometria como não medidos; não alegar que a simulação foi validada. Preservar direção, padding, gap, alinhamento, wrap e sizing. Elementos posicionados e flutuantes saem do fluxo quando apropriado. Hug só onde o conteúdo realmente preenche o tamanho; não usar hug para mascarar folga ou tamanho fixo.
 
 ## Emissão
 

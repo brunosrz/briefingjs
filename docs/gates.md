@@ -20,7 +20,7 @@ O `scons build-check` compila o head em um diretório temporário isolado e o fo
 
 A emissão pode ser parcial quando o plano é consistente e registra origem, localização, impacto e cobertura da limitação. Exemplos: rota com dados externos indisponíveis; ação de backend; interação não resolvida; timing não comprovado com troca simples; biblioteca parcialmente suportada; fonte ausente; jogo não jogável; estado dinâmico não observado.
 
-O controle preservado visualmente não pode ser descrito como funcional quando sua ação não foi comprovada. Se a medição visual ausente for essencial à integridade de um frame prometido, o gate bloqueia a emissão correspondente. A política exata de emissão por escopo ainda precisa de implementação e testes.
+O controle preservado visualmente não pode ser descrito como funcional quando sua ação não foi comprovada. A ausência de medição não bloqueia, por si só, uma emissão estrutural válida: o frame fica explicitamente não medido, sem alegação de fidelidade. Dados estruturais indispensáveis ausentes ou contraditórios continuam bloqueando o escopo que não pode ser representado honestamente. A política de publicação por escopo precisa de implementação e testes.
 
 ## Relatório por camada
 
