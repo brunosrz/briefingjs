@@ -10,7 +10,10 @@ export interface SourceSpan {
 export type ResolutionOrigin =
   | { readonly engine: "typescript"; readonly config: string }
   | { readonly engine: "builder"; readonly builder: string }
-  | { readonly engine: "source"; readonly format: "css-relative" };
+  | {
+      readonly engine: "source";
+      readonly format: "css-relative" | "html-relative";
+    };
 
 export type ModuleResolution = ResolutionOrigin &
   (

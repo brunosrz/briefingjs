@@ -433,8 +433,9 @@ test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
   directories.push(root);
   writeFileSync(
     join(root, "index.html"),
-    '<!doctype html><main><h1>Oi &amp; olá</h1><script>throw new Error("não executar")</script></main>',
+    '<!doctype html><link rel="stylesheet" href="site.css?v=1"><main><h1>Oi &amp; olá</h1><script>throw new Error("não executar")</script></main>',
   );
+  writeFileSync(join(root, "site.css"), ":root { --brand: blue; }");
   const result = cli("inspect", root);
   expect(result.status).toBe(0);
   const output = JSON.parse(result.stdout);
@@ -451,6 +452,12 @@ test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
       expect.objectContaining({ kind: "text", value: "Oi & olá" }),
     ]),
   );
+  expect(output.htmlStyles.links).toEqual([
+    expect.objectContaining({
+      href: "site.css?v=1",
+      file: join(root, "site.css"),
+    }),
+  ]);
 });
 
 test("inspect não segue index HTML fora da raiz do projeto", () => {

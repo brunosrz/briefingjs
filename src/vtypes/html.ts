@@ -35,3 +35,26 @@ export interface HtmlAnalysis {
   readonly nodes: readonly HtmlSourceNode[];
   readonly errors: readonly HtmlParseError[];
 }
+
+export interface HtmlStylesheetLink {
+  readonly node: HtmlNodeId;
+  readonly href: string;
+  readonly file: string;
+  readonly origin: SourceSpan | null;
+}
+export interface HtmlStylesheetLimitation {
+  readonly code:
+    | "HTML_STYLESHEET_EXTERNAL"
+    | "HTML_STYLESHEET_OUTSIDE_PROJECT"
+    | "HTML_STYLESHEET_NOT_FOUND"
+    | "HTML_STYLESHEET_URL_UNSUPPORTED"
+    | "HTML_STYLESHEET_FORMAT_UNSUPPORTED"
+    | "HTML_BASE_URL_UNRESOLVED"
+    | "HTML_INLINE_STYLE_NOT_ANALYZED";
+  readonly origin: SourceSpan | null;
+}
+export interface HtmlStyleAnalysis {
+  readonly links: readonly HtmlStylesheetLink[];
+  readonly limitations: readonly HtmlStylesheetLimitation[];
+  readonly graph: import("./modules.js").SourceModuleGraph | null;
+}
