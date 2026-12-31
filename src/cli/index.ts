@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
 import {
@@ -47,9 +48,20 @@ function main(args: readonly string[]): number {
   const resolver = createTypeScriptResolver(resolve(root, "tsconfig.json"));
   if (!resolver.ok) return fail(resolver.code);
   const reader = createFileSourceReader();
-  let entryFile = entry ? resolve(root, entry) : null;
+  let entryFiles = entry ? [resolve(root, entry)] : [];
   let discovered: ReturnType<typeof findTanStackRouterEntry> = null;
-  if (!entryFile) {
+  const viteEntry = entry
+    ? ({ kind: "not-found" } as const)
+    : discoverViteHtmlEntry(root);
+  if (viteEntry.kind === "error") return fail(viteEntry.code);
+  if (viteEntry.kind === "unsupported") {
+    process.stderr.write(
+      `${JSON.stringify({ code: "VITE_HTML_ENTRY_UNSUPPORTED", limitations: viteEntry.limitations })}\n`,
+    );
+    return 1;
+  }
+  if (viteEntry.kind === "found") entryFiles = [...viteEntry.scripts];
+  if (!entryFiles.length) {
     const candidates: TanStackRouterCandidate[] = [];
     for (const file of resolver.files) {
       if (/\.d\.[cm]?ts$/i.test(file)) continue;
@@ -62,9 +74,9 @@ function main(args: readonly string[]): number {
     if (candidates.length > 1) return fail("ENTRY_DISCOVERY_AMBIGUOUS");
     discovered = candidates[0] ?? null;
     if (!discovered) return fail("ENTRY_REQUIRED");
-    entryFile = discovered.file;
+    entryFiles = [discovered.file];
   }
-  if (!entryFile) return fail("ENTRY_REQUIRED");
+  if (!entryFiles.length) return fail("ENTRY_REQUIRED");
   const routes: TanStackSourceRoute[] = [];
   const layouts: TanStackSourceLayout[] = [];
   const entries: TanStackManifestEntry[] = [];
@@ -73,7 +85,7 @@ function main(args: readonly string[]): number {
     { readonly ok: true }
   >["limitations"][number][] = [];
   const routeLimitations: RouteAnalysisLimitation[] = [];
-  const graph = buildSourceModuleGraph([entryFile], {
+  const graph = buildSourceModuleGraph(entryFiles, {
     read: reader,
     onSource(file, content, analysis) {
       if (
@@ -137,7 +149,14 @@ function main(args: readonly string[]): number {
   process.stdout.write(
     `${JSON.stringify({
       status: "partial",
-      entry: discovered ?? { kind: "explicit", file: entryFile },
+      entry:
+        viteEntry.kind === "found"
+          ? {
+              kind: "vite-html-candidate",
+              file: viteEntry.file,
+              scripts: viteEntry.scripts,
+            }
+          : (discovered ?? { kind: "explicit", file: entryFiles[0] }),
       modules: graph.modules.length,
       edges: graph.edges.length,
       markupNodes: graph.modules.reduce(
@@ -150,6 +169,9 @@ function main(args: readonly string[]): number {
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
         ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),
+        ...(viteEntry.kind === "found"
+          ? [{ code: "VITE_ENTRY_NOT_CONFIRMED" }, ...viteEntry.limitations]
+          : []),
         ...(routes.length ? [{ code: "ROUTE_URLS_NOT_CONFIRMED" }] : []),
         ...routeLimitations,
         ...manifestLimitations,

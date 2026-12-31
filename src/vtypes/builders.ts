@@ -118,3 +118,38 @@ export type SourceViteCorrelation =
         readonly environment: string | null;
       }[];
     };
+
+export interface ViteHtmlLimitation {
+  readonly code:
+    | "EXTERNAL_SCRIPT_NOT_ANALYZED"
+    | "INLINE_MODULE_SCRIPT_UNSUPPORTED"
+    | "ENTRY_QUERY_UNSUPPORTED"
+    | "ENTRY_OUTSIDE_PROJECT"
+    | "ENTRY_FILE_MISSING"
+    | "ENTRY_FORMAT_UNSUPPORTED"
+    | "BASE_URL_UNRESOLVED"
+    | "CLASSIC_SCRIPT_NOT_ANALYZED"
+    | "NO_MODULE_ENTRY";
+  readonly origin: {
+    readonly file: string;
+    readonly start: number;
+    readonly end: number;
+  };
+}
+
+export type ViteHtmlEntry =
+  | { readonly kind: "not-found" }
+  | {
+      readonly kind: "error";
+      readonly code: "VITE_MANIFEST_INVALID" | "VITE_HTML_READ_FAILED";
+    }
+  | {
+      readonly kind: "unsupported";
+      readonly limitations: readonly ViteHtmlLimitation[];
+    }
+  | {
+      readonly kind: "found";
+      readonly file: string;
+      readonly scripts: readonly string[];
+      readonly limitations: readonly ViteHtmlLimitation[];
+    };

@@ -307,3 +307,50 @@ test("inspect inclui a composição alcançável das páginas em ordem menor-pri
   ).toEqual(["Button", "Page"]);
   expect(composition.uses).toHaveLength(1);
 });
+
+test("inspect encontra entrada HTML do Vite e inclui importações anteriores ao roteador", () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ devDependencies: { vite: "^8.0.0" } }),
+  );
+  writeFileSync(
+    join(root, "index.html"),
+    `<!doctype html><html><body><!-- <script type="module" src="/missing.ts"></script> --><script type="module" src="/src/main.tsx"></script></body></html>`,
+  );
+  writeFileSync(
+    join(root, "src", "main.tsx"),
+    `import './global'; import './router';`,
+  );
+  writeFileSync(
+    join(root, "src", "global.ts"),
+    `export const globalStyle = 'present';`,
+  );
+  writeFileSync(
+    join(root, "src", "router.tsx"),
+    `import { createRouter } from '@tanstack/react-router'; import { routeTree } from './tree'; export const router = createRouter({routeTree});`,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    `import { Route } from './route'; export const routeTree = Route;`,
+  );
+  writeFileSync(
+    join(root, "src", "route.tsx"),
+    `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/')({component:Page}); function Page(){return <main/>}`,
+  );
+  const result = cli("inspect", root);
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.entry).toMatchObject({
+    kind: "vite-html-candidate",
+    file: join(root, "index.html"),
+    scripts: [join(root, "src", "main.tsx")],
+  });
+  expect(output.modules).toBe(5);
+  expect(output.routes).toEqual([expect.objectContaining({ id: "/" })]);
+  expect(output.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "VITE_ENTRY_NOT_CONFIRMED" }),
+    ]),
+  );
+});
