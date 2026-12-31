@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
@@ -10,6 +11,7 @@ import {
 import { findTanStackRouterEntry } from "../frameworks/tanstack-router-entry.js";
 import { analyzeTanStackRoutes } from "../frameworks/tanstack-routes.js";
 import { createFileSourceReader } from "../parser/file-reader.js";
+import { analyzeHtml } from "../parser/html.js";
 import { buildSourceModuleGraph } from "../parser/module-graph.js";
 import { createTypeScriptResolver } from "../parser/module-resolution.js";
 import type {
@@ -24,6 +26,39 @@ import type {
 function fail(code: string): number {
   process.stderr.write(`${code}\n`);
   return 1;
+}
+
+function inspectHtmlCandidate(root: string): number | null {
+  const path = resolve(root, "index.html");
+  if (!existsSync(path)) return null;
+  try {
+    const physicalRoot = realpathSync(root);
+    const file = realpathSync(path);
+    const within = relative(physicalRoot, file);
+    if (within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within))
+      return fail("HTML_ENTRY_OUTSIDE_PROJECT");
+    if (!statSync(file).isFile()) return fail("HTML_ENTRY_NOT_FILE");
+    const html = analyzeHtml(file, readFileSync(file, "utf8"));
+    const elements = html.nodes.filter((node) => node.kind === "element");
+    const scripts = elements.some((node) => node.tag === "script");
+    const styles = elements.some(
+      (node) =>
+        node.tag === "style" ||
+        node.attributes.some((attr) => attr.name === "style") ||
+        (node.tag === "link" &&
+          node.attributes.some(
+            (attr) =>
+              attr.name === "rel" &&
+              attr.value.toLowerCase().split(/\s+/).includes("stylesheet"),
+          )),
+    );
+    process.stdout.write(
+      `${JSON.stringify({ status: "partial", entry: { kind: "html-source-candidate", file }, html, limitations: [{ code: "HTML_ROUTES_UNCONFIRMED" }, ...(scripts ? [{ code: "HTML_SCRIPTS_NOT_ANALYZED" }] : []), ...(styles ? [{ code: "HTML_STYLES_NOT_ANALYZED" }] : []), { code: "HTML_EMISSION_NOT_IMPLEMENTED" }] })}\n`,
+    );
+    return 0;
+  } catch {
+    return fail("HTML_ENTRY_READ_FAILED");
+  }
 }
 
 function main(args: readonly string[]): number {
@@ -46,11 +81,6 @@ function main(args: readonly string[]): number {
   if (rest.length !== expected || (hasEntry && entryIndex !== positional))
     return fail("ARGUMENTS_INVALID");
   const root = resolve(project);
-  const resolver = createTypeScriptResolver(resolve(root, "tsconfig.json"));
-  if (!resolver.ok) return fail(resolver.code);
-  const reader = createFileSourceReader();
-  let entryFiles = entry ? [resolve(root, entry)] : [];
-  let discovered: ReturnType<typeof findTanStackRouterEntry> = null;
   const viteEntry = entry
     ? ({ kind: "not-found" } as const)
     : discoverViteHtmlEntry(root);
@@ -61,6 +91,19 @@ function main(args: readonly string[]): number {
     );
     return 1;
   }
+  if (
+    !entry &&
+    viteEntry.kind === "not-found" &&
+    !existsSync(resolve(root, "tsconfig.json"))
+  ) {
+    const inspected = inspectHtmlCandidate(root);
+    if (inspected !== null) return inspected;
+  }
+  const resolver = createTypeScriptResolver(resolve(root, "tsconfig.json"));
+  if (!resolver.ok) return fail(resolver.code);
+  const reader = createFileSourceReader();
+  let entryFiles = entry ? [resolve(root, entry)] : [];
+  let discovered: ReturnType<typeof findTanStackRouterEntry> = null;
   if (viteEntry.kind === "found") entryFiles = [...viteEntry.scripts];
   if (!entryFiles.length) {
     const candidates: TanStackRouterCandidate[] = [];
@@ -71,7 +114,13 @@ function main(args: readonly string[]): number {
       const candidate = findTanStackRouterEntry(file, result.source);
       if (candidate) candidates.push(candidate);
     }
-    if (candidates.length === 0) return fail("ENTRY_REQUIRED");
+    if (candidates.length === 0) {
+      if (!entry && viteEntry.kind === "not-found") {
+        const inspected = inspectHtmlCandidate(root);
+        if (inspected !== null) return inspected;
+      }
+      return fail("ENTRY_REQUIRED");
+    }
     if (candidates.length > 1) return fail("ENTRY_DISCOVERY_AMBIGUOUS");
     discovered = candidates[0] ?? null;
     if (!discovered) return fail("ENTRY_REQUIRED");

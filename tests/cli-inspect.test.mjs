@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -425,4 +426,41 @@ test("inspect oferece plano estrutural único e bloqueia todas as páginas quand
     ]),
   });
   expect(broken.pages).toBeUndefined();
+});
+
+test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
+  const root = mkdtempSync(join(tmpdir(), "briefingjs-html-"));
+  directories.push(root);
+  writeFileSync(
+    join(root, "index.html"),
+    '<!doctype html><main><h1>Oi &amp; olá</h1><script>throw new Error("não executar")</script></main>',
+  );
+  const result = cli("inspect", root);
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output).toMatchObject({
+    status: "partial",
+    entry: { kind: "html-source-candidate", file: join(root, "index.html") },
+    limitations: expect.arrayContaining([
+      expect.objectContaining({ code: "HTML_ROUTES_UNCONFIRMED" }),
+      expect.objectContaining({ code: "HTML_SCRIPTS_NOT_ANALYZED" }),
+    ]),
+  });
+  expect(output.html.nodes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "text", value: "Oi & olá" }),
+    ]),
+  );
+});
+
+test("inspect não segue index HTML fora da raiz do projeto", () => {
+  const root = mkdtempSync(join(tmpdir(), "briefingjs-html-"));
+  const outside = mkdtempSync(join(tmpdir(), "briefingjs-other-"));
+  directories.push(root, outside);
+  writeFileSync(join(outside, "index.html"), "<main>fora</main>");
+  symlinkSync(join(outside, "index.html"), join(root, "index.html"));
+  const result = cli("inspect", root);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("HTML_ENTRY_OUTSIDE_PROJECT");
+  expect(result.stdout).not.toContain("fora");
 });

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { ComponentId, ComponentUseId } from "../vtypes/components.js";
+import type { HtmlNodeId } from "../vtypes/html.js";
 import type { MarkupNodeId } from "../vtypes/modules.js";
 
 function digestIdentity(
-  kind: "component" | "use" | "markup",
+  kind: "component" | "use" | "markup" | "html",
   file: string,
   symbol: string,
   start: number,
@@ -42,4 +43,8 @@ export function useId(
 
 export function markupId(file: string, start: number): MarkupNodeId {
   return digestIdentity("markup", file, "markup", start) as MarkupNodeId;
+}
+
+export function htmlNodeId(file: string, path: string): HtmlNodeId {
+  return digestIdentity("html", file, path, 0) as HtmlNodeId;
 }
