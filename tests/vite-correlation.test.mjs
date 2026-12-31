@@ -34,6 +34,7 @@ describe("correlação explícita entre fontes e build Vite", () => {
     const source = {
       ok: true,
       modules: [],
+      stylesheets: [],
       limitations: [],
       edges: [
         edge("/app/Button.tsx"),
@@ -98,7 +99,7 @@ describe("correlação explícita entre fontes e build Vite", () => {
 
   test("observação com falhas não é apresentada como correlação completa", () => {
     const result = correlateViteModules(
-      { ok: true, modules: [], edges: [], limitations: [] },
+      { ok: true, modules: [], stylesheets: [], edges: [], limitations: [] },
       {
         ok: false,
         transforms: [],
@@ -123,6 +124,7 @@ describe("correlação explícita entre fontes e build Vite", () => {
     const source = {
       ok: true,
       modules: [{ file: "/app/lone.tsx", analysis: { ok: true } }],
+      stylesheets: [],
       edges: [],
       limitations: [],
     };
@@ -136,7 +138,13 @@ describe("correlação explícita entre fontes e build Vite", () => {
   });
 
   test("módulo adicional do builder sem arestas não desaparece do relatório", () => {
-    const source = { ok: true, modules: [], edges: [], limitations: [] };
+    const source = {
+      ok: true,
+      modules: [],
+      stylesheets: [],
+      edges: [],
+      limitations: [],
+    };
     const vite = {
       ok: true,
       transforms: [],
@@ -153,5 +161,53 @@ describe("correlação explícita entre fontes e build Vite", () => {
         }),
       ],
     });
+  });
+});
+
+test("correlação inclui folhas CSS e imports quando Vite os observa", () => {
+  const cssEdge = {
+    kind: "stylesheet-import",
+    from: "/app/main.css",
+    target: "/app/base.css",
+    specifier: "./base.css",
+    origin: { file: "/app/main.css", start: 0, end: 20 },
+    resolution: {
+      kind: "resolved",
+      engine: "builder",
+      builder: "fixture",
+      from: "/app/main.css",
+      specifier: "./base.css",
+      path: "/app/base.css",
+      external: false,
+    },
+  };
+  const source = {
+    ok: true,
+    modules: [],
+    stylesheets: [{ file: "/app/main.css" }, { file: "/app/base.css" }],
+    edges: [cssEdge],
+    limitations: [],
+  };
+  const vite = {
+    ok: true,
+    failures: [],
+    transforms: [],
+    modules: [
+      observation("/app/main.css", ["/app/base.css"], []),
+      observation("/app/base.css", [], []),
+    ],
+  };
+  const result = correlateViteModules(source, vite);
+  expect(result).toMatchObject({
+    ok: true,
+    coverage: "matched",
+    confirmed: [
+      expect.objectContaining({
+        kind: "stylesheet-import",
+        target: "/app/base.css",
+      }),
+    ],
+    modulesBuilderOnly: [],
+    modulesUnobserved: [],
   });
 });

@@ -183,3 +183,45 @@ describe("observação não invasiva de build Vite", () => {
     });
   });
 });
+
+test("CSS observado não altera build Vite e grafo de fonte mantém seus tokens", async () => {
+  const root = project();
+  const main = join(root, "src", "main.js");
+  const sheet = join(root, "src", "theme.css");
+  const tokens = join(root, "src", "tokens.css");
+  writeFileSync(main, `import './theme.css'; console.log('ok');`);
+  writeFileSync(sheet, `@import './tokens.css'; .item { color: var(--fg); }`);
+  writeFileSync(tokens, `:root { --fg: #123456; }`);
+  const config = join(root, "tsconfig.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      compilerOptions: {
+        allowJs: true,
+        module: "ESNext",
+        moduleResolution: "Bundler",
+      },
+      include: ["src"],
+    }),
+  );
+  const resolver = createTypeScriptResolver(config);
+  if (!resolver.ok) throw new Error("config");
+  const graph = buildSourceModuleGraph([main], {
+    read: createFileSourceReader(),
+    resolve: resolver.resolve,
+  });
+  expect(graph.ok).toBe(true);
+  if (!graph.ok) throw new Error("graph");
+  expect(graph.stylesheets.map((x) => x.file)).toEqual([sheet, tokens]);
+  const normal = join(root, "normal");
+  const observed = join(root, "observed");
+  await buildProject(root, normal);
+  const observer = createViteObserver();
+  await buildProject(root, observed, [observer.plugin]);
+  expect(list(observed)).toEqual(list(normal));
+  expect(observer.snapshot().transforms).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: sheet })]),
+  );
+  const correlation = correlateViteModules(graph, observer.snapshot());
+  expect(correlation.ok).toBe(true);
+});

@@ -227,3 +227,129 @@ test("observador recebe a análise da mesma fonte processada pelo grafo", () => 
     expect(item.source).toBe(inputs.read(item.file).source);
   }
 });
+
+test("grafo acompanha CSS importado e seus @imports sem executar builder", () => {
+  const files = new Map([
+    ["/app/main.ts", `import './theme.css';`],
+    [
+      "/app/theme.css",
+      `@import './tokens.css' screen; .card { color: var(--fg); }`,
+    ],
+    ["/app/tokens.css", `:root { --fg: #fff; }`],
+  ]);
+  const targets = new Map([
+    ["/app/main.ts|./theme.css", "/app/theme.css"],
+    ["/app/theme.css|./tokens.css", "/app/tokens.css"],
+  ]);
+  const graph = buildSourceModuleGraph(["/app/main.ts"], {
+    read(file) {
+      const source = files.get(file);
+      return source === undefined
+        ? { kind: "read-error", file, reason: "missing" }
+        : { kind: "source", file, source };
+    },
+    resolve(from, specifier) {
+      const path = targets.get(`${from}|${specifier}`);
+      return path
+        ? {
+            kind: "resolved",
+            from,
+            specifier,
+            path,
+            external: false,
+            engine: "builder",
+            builder: "fixture",
+          }
+        : {
+            kind: "unresolved",
+            from,
+            specifier,
+            engine: "builder",
+            builder: "fixture",
+          };
+    },
+  });
+  expect(graph.ok).toBe(true);
+  if (!graph.ok) throw new Error("graph");
+  expect(graph.stylesheets.map((x) => x.file)).toEqual([
+    "/app/theme.css",
+    "/app/tokens.css",
+  ]);
+  expect(graph.edges).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: "stylesheet-import",
+        from: "/app/theme.css",
+        target: "/app/tokens.css",
+      }),
+    ]),
+  );
+  expect(graph.stylesheets[1].analysis.declarations).toEqual([
+    expect.objectContaining({ property: "--fg", value: "#fff" }),
+  ]);
+});
+
+test("CSS inválido alcançável falha sem inventário visual parcial", () => {
+  const files = new Map([
+    ["/app/main.ts", `import './bad.css'`],
+    ["/app/bad.css", "a { color: red;"],
+  ]);
+  const graph = buildSourceModuleGraph(["/app/main.ts"], {
+    read(file) {
+      const source = files.get(file);
+      return source === undefined
+        ? { kind: "read-error", file, reason: "missing" }
+        : { kind: "source", file, source };
+    },
+    resolve(from, specifier) {
+      return {
+        kind: "resolved",
+        from,
+        specifier,
+        path: "/app/bad.css",
+        external: false,
+        engine: "builder",
+        builder: "fixture",
+      };
+    },
+  });
+  expect(graph).toMatchObject({
+    ok: false,
+    code: "STYLESHEET_SYNTAX_ERROR",
+    file: "/app/bad.css",
+  });
+});
+
+test("import CSS com escape não interpretado vira limitação por origem", () => {
+  const files = new Map([
+    ["/app/main.ts", `import './theme.css'`],
+    ["/app/theme.css", String.raw`@import "./f\6f.css";`],
+  ]);
+  const graph = buildSourceModuleGraph(["/app/main.ts"], {
+    read(file) {
+      const source = files.get(file);
+      return source === undefined
+        ? { kind: "read-error", file, reason: "missing" }
+        : { kind: "source", file, source };
+    },
+    resolve(from, specifier) {
+      return {
+        kind: "resolved",
+        from,
+        specifier,
+        path: "/app/theme.css",
+        external: false,
+        engine: "builder",
+        builder: "fixture",
+      };
+    },
+  });
+  expect(graph.ok).toBe(true);
+  if (!graph.ok) throw new Error("graph");
+  expect(graph.limitations).toEqual([
+    expect.objectContaining({
+      code: "STYLESHEET_IMPORT_UNRESOLVED",
+      from: "/app/theme.css",
+    }),
+  ]);
+});

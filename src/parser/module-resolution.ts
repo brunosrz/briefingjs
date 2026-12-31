@@ -27,6 +27,23 @@ export function createTypeScriptResolver(
     ok: true,
     files: [...parsed.fileNames].sort(),
     resolve(from, specifier) {
+      if (
+        (specifier.startsWith("./") || specifier.startsWith("../")) &&
+        /\.css$/i.test(specifier) &&
+        !/[?#%\\]/.test(specifier)
+      ) {
+        const path = resolve(dirname(from), specifier);
+        if (ts.sys.fileExists(path))
+          return {
+            kind: "resolved",
+            engine: "source",
+            format: "css-relative",
+            path,
+            from,
+            specifier,
+            external: false,
+          };
+      }
       const resolved = ts.resolveModuleName(
         specifier,
         from,

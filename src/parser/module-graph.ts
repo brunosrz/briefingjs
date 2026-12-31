@@ -7,7 +7,9 @@ import type {
   SourceSpan,
 } from "../vtypes/modules.js";
 import { analyzeSource } from "./source.js";
+import { analyzeStylesheet } from "./stylesheet.js";
 
+const STYLESHEET_FORMAT = /\.css$/i;
 const SOURCE_FORMAT = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
 export function buildSourceModuleGraph(
@@ -23,6 +25,10 @@ export function buildSourceModuleGraph(
     SourceModuleGraph,
     { readonly ok: true }
   >["modules"][number][] = [];
+  const stylesheets: Extract<
+    SourceModuleGraph,
+    { readonly ok: true }
+  >["stylesheets"][number][] = [];
   const edges: SourceGraphEdge[] = [];
   const limitations: SourceGraphLimitation[] = [];
 
@@ -62,7 +68,7 @@ export function buildSourceModuleGraph(
         target,
         origin,
       });
-    } else if (!SOURCE_FORMAT.test(target)) {
+    } else if (!SOURCE_FORMAT.test(target) && !STYLESHEET_FORMAT.test(target)) {
       limitations.push({
         code: "SOURCE_FORMAT_UNSUPPORTED",
         from,
@@ -97,6 +103,29 @@ export function buildSourceModuleGraph(
         file,
         reason: read.reason,
       };
+    if (STYLESHEET_FORMAT.test(file)) {
+      const analysis = analyzeStylesheet(file, read.source);
+      if (!analysis.ok) return analysis;
+      stylesheets.push({ file, analysis });
+      for (const item of analysis.imports) {
+        if (item.specifier === null) {
+          limitations.push({
+            code: "STYLESHEET_IMPORT_UNRESOLVED",
+            from: file,
+            origin: item.origin,
+          });
+          continue;
+        }
+        const failure = link(
+          file,
+          item.specifier,
+          "stylesheet-import",
+          item.origin,
+        );
+        if (failure) return failure;
+      }
+      continue;
+    }
     const analysis = analyzeSource(file, read.source);
     if (!analysis.ok) {
       return analysis.code === "SOURCE_SYNTAX_ERROR"
@@ -162,5 +191,6 @@ export function buildSourceModuleGraph(
     }
   }
   modules.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  return { ok: true, modules, edges, limitations };
+  stylesheets.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  return { ok: true, modules, stylesheets, edges, limitations };
 }

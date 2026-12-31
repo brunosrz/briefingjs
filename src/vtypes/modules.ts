@@ -1,4 +1,5 @@
 import type { SourceSymbol } from "./components.js";
+import type { StylesheetAnalysis } from "./styles.js";
 
 export interface SourceSpan {
   readonly file: string;
@@ -8,7 +9,8 @@ export interface SourceSpan {
 
 export type ResolutionOrigin =
   | { readonly engine: "typescript"; readonly config: string }
-  | { readonly engine: "builder"; readonly builder: string };
+  | { readonly engine: "builder"; readonly builder: string }
+  | { readonly engine: "source"; readonly format: "css-relative" };
 
 export type ModuleResolution = ResolutionOrigin &
   (
@@ -217,7 +219,12 @@ export interface SourceGraphServices {
 }
 
 export type SourceGraphEdgeKind =
-  "import" | "type-import" | "dynamic-import" | "reexport" | "type-reexport";
+  | "import"
+  | "type-import"
+  | "dynamic-import"
+  | "reexport"
+  | "type-reexport"
+  | "stylesheet-import";
 
 export interface SourceGraphEdge {
   readonly kind: SourceGraphEdgeKind;
@@ -233,6 +240,11 @@ export type SourceGraphLimitation =
       readonly code: "MODULE_UNRESOLVED";
       readonly from: string;
       readonly specifier: string;
+      readonly origin: SourceSpan;
+    }
+  | {
+      readonly code: "STYLESHEET_IMPORT_UNRESOLVED";
+      readonly from: string;
       readonly origin: SourceSpan;
     }
   | {
@@ -280,8 +292,18 @@ export type SourceModuleGraph =
         readonly file: string;
         readonly analysis: Extract<SourceAnalysis, { readonly ok: true }>;
       }[];
+      readonly stylesheets: readonly {
+        readonly file: string;
+        readonly analysis: Extract<StylesheetAnalysis, { readonly ok: true }>;
+      }[];
       readonly edges: readonly SourceGraphEdge[];
       readonly limitations: readonly SourceGraphLimitation[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: "STYLESHEET_SYNTAX_ERROR" | "STYLESHEET_ANALYSIS_FAILED";
+      readonly file: string;
+      readonly reason: string;
     }
   | {
       readonly ok: false;

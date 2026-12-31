@@ -85,3 +85,29 @@ describe("resolução TypeScript com proveniência", () => {
     });
   });
 });
+
+test("resolve CSS relativo exato sem depender da resolução de tipos", () => {
+  const root = project(
+    JSON.stringify({
+      compilerOptions: { module: "ESNext", moduleResolution: "Bundler" },
+    }),
+  );
+  writeFileSync(join(root, "src", "theme.css"), ":root { --fg: #fff; }");
+  const resolver = createTypeScriptResolver(join(root, "tsconfig.json"));
+  if (!resolver.ok) throw new Error("config");
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./theme.css"),
+  ).toMatchObject({
+    kind: "resolved",
+    engine: "source",
+    format: "css-relative",
+    path: join(root, "src", "theme.css"),
+    external: false,
+  });
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./missing.css"),
+  ).toMatchObject({ kind: "unresolved" });
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./theme.css?inline"),
+  ).toMatchObject({ kind: "unresolved" });
+});

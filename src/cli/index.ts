@@ -163,6 +163,17 @@ function main(args: readonly string[]): number {
         (total, module) => total + module.analysis.markup.length,
         0,
       ),
+      stylesheets: graph.stylesheets.map((sheet) => ({
+        file: sheet.file,
+        declarations: sheet.analysis.declarations.length,
+        customProperties: sheet.analysis.declarations
+          .filter((item) => item.property.startsWith("--"))
+          .map((item) => ({
+            name: item.property,
+            origin: item.origin,
+            context: item.context,
+          })),
+      })),
       routes: routeSources,
       layouts: layoutSources,
       composition,

@@ -354,3 +354,29 @@ test("inspect encontra entrada HTML do Vite e inclui importações anteriores ao
     ]),
   );
 });
+
+test("inspect alcança CSS relativo e inventaria tokens com origem", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), `import './theme.css';`);
+  writeFileSync(
+    join(root, "src", "theme.css"),
+    `:root { --surface: #fff; } .card { color: var(--surface); }`,
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.stylesheets).toEqual([
+    expect.objectContaining({
+      file: join(root, "src", "theme.css"),
+      declarations: 2,
+      customProperties: [
+        expect.objectContaining({
+          name: "--surface",
+          origin: expect.objectContaining({
+            file: join(root, "src", "theme.css"),
+          }),
+        }),
+      ],
+    }),
+  ]);
+});

@@ -63,6 +63,8 @@ Exportar todas as rotas concretas disponíveis ao build. O padrão dinâmico e a
 
 ## Estilos, tema e animações
 
+O grafo acompanha folhas CSS alcançadas por imports relativos exatos e `@import` local. O parser registra declarações, seletores, condições de at-rule, valores e nomes em `var()` com posições; não deduz o resultado da cascata, nem vincula variáveis Figma. Resoluções relativas são evidência de fonte e continuam sujeitas à confirmação do builder. No Vectora, a análise alcançou `src/styles.css` e o CSS do Kanban; dependências externas como Tailwind e CSS do xterm seguem sem tradução.
+
 Analisar regras, tokens, modos, fontes, assets, declarações de animação e vínculos ao código. O tempo de animação não é inventado. CSS e valores medidos mantêm suas proveniências distintas.
 
 ## Tipagem e armazenamento

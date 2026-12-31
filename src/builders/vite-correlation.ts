@@ -9,7 +9,12 @@ import type {
 import type { SourceGraphEdge, SourceModuleGraph } from "../vtypes/modules.js";
 
 function runtimeKind(edge: SourceGraphEdge): "static" | "dynamic" | null {
-  if (edge.kind === "import" || edge.kind === "reexport") return "static";
+  if (
+    edge.kind === "import" ||
+    edge.kind === "reexport" ||
+    edge.kind === "stylesheet-import"
+  )
+    return "static";
   if (edge.kind === "dynamic-import") return "dynamic";
   return null;
 }
@@ -24,7 +29,9 @@ export function correlateViteModules(
   const unobserved: SourceViteUnobserved[] = [];
   const builderOnly: ViteOnlyLink[] = [];
   const sourceEdges = source.edges.filter((edge) => runtimeKind(edge) !== null);
-  const sourceFiles = new Set(source.modules.map((entry) => entry.file));
+  const sourceFiles = new Set(
+    [...source.modules, ...source.stylesheets].map((entry) => entry.file),
+  );
   const modulesById = new Map<string, ViteModuleObservation[]>();
   const targetsByModule = new Map<
     ViteModuleObservation,
@@ -47,7 +54,7 @@ export function correlateViteModules(
       return kind ? [edgeKey(edge.from, edge.target, kind)] : [];
     }),
   );
-  const modulesUnobserved = source.modules
+  const modulesUnobserved = [...source.modules, ...source.stylesheets]
     .filter((entry) => !modulesById.has(entry.file))
     .map((entry) => entry.file)
     .sort();
