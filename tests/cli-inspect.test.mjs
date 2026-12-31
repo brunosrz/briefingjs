@@ -380,3 +380,49 @@ test("inspect alcança CSS relativo e inventaria tokens com origem", () => {
     }),
   ]);
 });
+
+test("inspect oferece plano estrutural único e bloqueia todas as páginas quando uma rota falha", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), 'import "./tree";');
+  writeFileSync(
+    join(root, "src", "root.tsx"),
+    `import { createRootRoute } from '@tanstack/react-router'; export const Route = createRootRoute({ component: Root }); function Root() { return <div/>; }`,
+  );
+  writeFileSync(
+    join(root, "src", "page.tsx"),
+    `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/')({ component: Page }); function Page() { return <main/>; }`,
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    `import { Route as Root } from './root'; import { Route as Page } from './page'; declare module '@tanstack/react-router' { interface FileRoutesByPath { '/': { id: '/'; fullPath: '/'; preLoaderRoute: typeof Page; parentRoute: typeof Root; } } }`,
+  );
+  const initial = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(initial.status).toBe(0);
+  expect(JSON.parse(initial.stdout).sourcePlan).toMatchObject({
+    ok: true,
+    pages: [
+      {
+        path: "/",
+        frames: [
+          { measurement: "unmeasured" },
+          { measurement: "unmeasured" },
+          { measurement: "unmeasured" },
+        ],
+      },
+    ],
+  });
+  writeFileSync(
+    join(root, "src", "page.tsx"),
+    `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/')({ component: Missing });`,
+  );
+  const broken = JSON.parse(
+    cli("inspect", root, "--entry", "src/entry.ts").stdout,
+  ).sourcePlan;
+  expect(broken).toMatchObject({
+    ok: false,
+    diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_COMPONENT_UNRESOLVED" }),
+    ]),
+  });
+  expect(broken.pages).toBeUndefined();
+});
