@@ -279,3 +279,48 @@ test("não aceita omitir os componentes extraídos da fonte", () => {
     ]),
   });
 });
+
+test("informa a origem e o símbolo de cada limitação estrutural", () => {
+  const brokenSources = new Map(sources);
+  brokenSources.set(
+    "/app/page.tsx",
+    "function Page(){ return <UnknownControl/>; }",
+  );
+  const brokenModules = [...brokenSources].map(([file, source]) => ({
+    file,
+    analysis: analyzeSource(file, source),
+  }));
+  const brokenGraph = { ...graph, modules: brokenModules };
+  const pageAnalysis = brokenModules.find(
+    (item) => item.file === "/app/page.tsx",
+  ).analysis;
+  const fn = pageAnalysis.functions.find((item) => item.name === "Page");
+  const pageVisual = {
+    ...visual("/app/page.tsx", "Page"),
+    origin: fn.origin,
+    roots: pageAnalysis.markup
+      .filter(
+        (item) =>
+          item.functionStart === fn.origin.start &&
+          item.parent === null &&
+          item.returnOrigin !== null,
+      )
+      .map((item) => item.id),
+  };
+  const result = planSourcePages({
+    graph: brokenGraph,
+    routes: [route("/", "/", pageVisual)],
+    layouts: [layout],
+    composition: composition(),
+  });
+  expect(result).toMatchObject({
+    ok: false,
+    diagnostics: expect.arrayContaining([
+      expect.objectContaining({
+        code: "COMPONENT_REFERENCE_UNRESOLVED",
+        subject: "UnknownControl",
+        origin: expect.objectContaining({ file: "/app/page.tsx" }),
+      }),
+    ]),
+  });
+});

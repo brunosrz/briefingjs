@@ -56,6 +56,14 @@ export function planSourcePages(
     [...input.routes, ...input.layouts],
     input.graph,
   );
+  for (const limitation of expected.limitations) {
+    diagnostics.push({
+      code: limitation.code,
+      route: null,
+      origin: limitation.origin,
+      subject: limitation.tag,
+    });
+  }
   const same = (left: readonly string[], right: readonly string[]): boolean =>
     left.length === right.length &&
     new Set(left).size === left.length &&

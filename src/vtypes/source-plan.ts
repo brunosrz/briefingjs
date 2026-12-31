@@ -1,4 +1,8 @@
-import type { ComponentId, SourceComposition } from "./components.js";
+import type {
+  ComponentId,
+  SourceComposition,
+  SourceCompositionLimitation,
+} from "./components.js";
 import type { SourceModuleGraph, SourceSpan } from "./modules.js";
 import type {
   RouteVisualSource,
@@ -27,9 +31,11 @@ export interface SourcePlanDiagnostic {
     | "COMPONENT_GRAPH_INCOMPLETE"
     | "COMPONENT_SOURCE_MISMATCH"
     | "COMPONENT_USE_SOURCE_MISMATCH"
-    | "NO_CONCRETE_ROUTES";
+    | "NO_CONCRETE_ROUTES"
+    | SourceCompositionLimitation["code"];
   readonly route: string | null;
   readonly origin: SourceSpan | null;
+  readonly subject?: string | null;
 }
 export interface SourceFramePlan {
   readonly breakpoint: "mobile" | "tablet" | "wide";
