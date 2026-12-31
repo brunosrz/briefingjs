@@ -94,6 +94,7 @@ export interface SourceExternalReference {
   readonly specifier: string;
   readonly exported: string;
   readonly aliases: readonly SourceSymbol[];
+  readonly members: readonly string[];
   readonly wrappers: readonly ReactWrapper[];
 }
 export interface SourceComposition {

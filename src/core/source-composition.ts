@@ -112,6 +112,7 @@ export function buildSourceComposition(
           specifier: resolved.specifier,
           exported: resolved.exported,
           aliases: resolved.aliases,
+          members: resolved.members,
           wrappers: resolved.wrappers,
         });
         limitations.push({

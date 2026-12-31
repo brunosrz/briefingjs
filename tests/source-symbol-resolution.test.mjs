@@ -271,3 +271,34 @@ test("reexport de primitivo externo mantém nome público do projeto", () => {
     ],
   });
 });
+
+test("preserva acesso a membro de import nomeado externo sem inventar implementação", () => {
+  const source = `import { motion } from 'motion/react'; export function Page(){ return <motion.div/>; }`;
+  const graph = buildSourceModuleGraph(["/app/page.tsx"], {
+    read(file) {
+      return file === "/app/page.tsx"
+        ? { kind: "source", file, source }
+        : { kind: "read-error", file, reason: "missing" };
+    },
+    resolve(from, specifier) {
+      return {
+        kind: "resolved",
+        from,
+        specifier,
+        path: "/deps/motion/index.js",
+        external: true,
+        engine: "builder",
+        builder: "test",
+      };
+    },
+  });
+  if (!graph.ok) throw new Error("graph");
+  expect(
+    createSourceFunctionResolver(graph)("/app/page.tsx", "motion.div", null),
+  ).toMatchObject({
+    kind: "external",
+    specifier: "motion/react",
+    exported: "motion",
+    members: ["div"],
+  });
+});

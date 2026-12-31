@@ -337,6 +337,7 @@ export type SourceFunctionResolution =
       readonly exported: string;
       readonly origin: SourceSpan;
       readonly aliases: readonly SourceSymbol[];
+      readonly members: readonly string[];
       readonly wrappers: readonly ReactWrapper[];
     }
   | { readonly kind: "ambiguous" }

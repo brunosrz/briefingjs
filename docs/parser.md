@@ -30,6 +30,8 @@ A composição alcançável das raízes de rota e layout percorre usos JSX e res
 
 O `inspect` apresenta um plano **estrutural** para as rotas TanStack reconhecidas: os layouts e componentes mantêm suas identidades de origem, cada rota concreta prevê frames mobile, tablet e wide ainda não medidos, e padrões dinâmicos ficam declarados. O plano é reprovado por inteiro se uma rota concreta ou sua composição estiver estruturalmente inválida; componentes ou usos inventados e omitidos também são rejeitados. Isso não é um gate de emissão já integrado ao `build`, nem comprova variantes, bindings, aparência ou funcionamento no Figma. Bibliotecas não traduzidas continuam bloqueando esse plano em vez de desaparecerem silenciosamente.
 
+Usos como `motion.div` preservam a biblioteca, o símbolo importado e o caminho do membro como evidência de fonte. Isso não prova a implementação do membro nem sua tradução para o Figma. Na inspeção estática posterior do Vectora, dez usos de membros Motion foram classificados como referências externas; restaram 31 referências não resolvidas e as bibliotecas continuam sem tradução.
+
 ## Entrada e descoberta
 
 A descoberta identifica projeto, linguagem, framework, builder, bibliotecas, rotas, tema e idioma por evidências tipadas. Dependência instalada, importada, usada e alcançável por rota são fatos distintos. Pasta ou nome isolado não prova identidade nem uso.

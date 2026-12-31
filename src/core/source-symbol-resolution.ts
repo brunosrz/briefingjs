@@ -44,6 +44,7 @@ export function createSourceFunctionResolver(
           exported: name,
           origin,
           aliases: [],
+          members: [],
           wrappers: [],
         },
       ];
@@ -140,6 +141,23 @@ export function createSourceFunctionResolver(
               next,
             ),
           );
+        else if (binding.kind !== "namespace" && pieces.length > 1) {
+          const root =
+            binding.kind === "default" ? "default" : binding.imported;
+          for (const candidate of target(
+            module,
+            item.specifier,
+            root,
+            item.origin,
+            next,
+          )) {
+            if (candidate.kind === "external")
+              candidates.push({
+                ...candidate,
+                members: [...candidate.members, ...pieces.slice(1)],
+              });
+          }
+        }
       }
     }
     return candidates;
@@ -237,7 +255,13 @@ export function createSourceFunctionResolver(
                 item.identity.symbol,
                 item.identity.start,
               ]
-            : [item.kind, item.specifier, item.exported, item.aliases],
+            : [
+                item.kind,
+                item.specifier,
+                item.exported,
+                item.aliases,
+                item.members,
+              ],
         ),
         item,
       ]),
