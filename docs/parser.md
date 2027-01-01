@@ -34,6 +34,8 @@ O `inspect` apresenta um plano **estrutural** para as rotas TanStack reconhecida
 
 Quando esse plano passa, o `inspect` materializa também `sourceDocument`: cada definição traz raízes e nós JSX com atributos, textos, contexto e referências aos usos concretos, na ordem do grafo do menor para o maior. Uma inconsistência entre usos e nós bloqueia o documento inteiro. Isso preserva evidências sintáticas para uma futura emissão; não resolve expressões, aplica CSS, avalia estados ou garante um documento Figma válido. O `build` ainda não consome essa representação.
 
+Para referências externas de `lucide-react`, o `inspect` tenta ler a entrada `module` do pacote instalado e seus reexports explícitos; um adaptador extrai nós e atributos vetoriais literais sem executar a biblioteca, preservando os usos e a origem. Caminhos que escapam da raiz física do pacote são rejeitados. A entrada efetiva do builder, props, estilos e emissão vetorial ainda não foram comprovados, e o gate de biblioteca não traduzida permanece ativo. No frontend local do Vectora, foram lidos 91 exports de ícones em 312 usos, sem limitações do adaptador nesta execução.
+
 Usos como `motion.div` preservam a biblioteca, o símbolo importado e o caminho do membro como evidência de fonte. Isso não prova a implementação do membro nem sua tradução para o Figma. Na inspeção estática posterior do Vectora, dez usos de membros Motion foram classificados como referências externas; restaram 31 referências não resolvidas e as bibliotecas continuam sem tradução.
 
 ## Entrada e descoberta

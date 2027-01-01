@@ -553,3 +553,54 @@ test("inspect liga atualização direta de useState React ao handler", () => {
     ]),
   );
 });
+
+test("inspect lê geometria Lucide instalada sem declarar tradução Figma", () => {
+  const root = fixture();
+  const pkg = join(root, "node_modules", "lucide-react");
+  mkdirSync(join(pkg, "dist", "esm", "icons"), { recursive: true });
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({
+      name: "lucide-react",
+      version: "1.0.0",
+      main: "dist/index.cjs",
+      module: "dist/esm/index.mjs",
+      types: "dist/index.d.ts",
+    }),
+  );
+  writeFileSync(join(pkg, "dist", "index.cjs"), "module.exports = {}; ");
+  writeFileSync(
+    join(pkg, "dist", "index.d.ts"),
+    "export declare const Search: () => unknown;",
+  );
+  writeFileSync(
+    join(pkg, "dist", "esm", "index.mjs"),
+    "export { default as Search } from './icons/search.mjs';",
+  );
+  writeFileSync(
+    join(pkg, "dist", "esm", "icons", "search.mjs"),
+    "import createLucideIcon from '../createLucideIcon.mjs'; const data={name:'search',size:24,node:[['path',{d:'M1 2',key:'x'}]]}; const Search=createLucideIcon(data); export {Search as default};",
+  );
+  // A composição é alcançada a partir de uma rota declarada.
+  writeFileSync(join(root, "src", "entry.ts"), "import './view';");
+  writeFileSync(
+    join(root, "src", "view.tsx"),
+    "import {Search} from 'lucide-react'; import {createFileRoute} from '@tanstack/react-router'; export const Route=createFileRoute('/')({component:View}); function View(){return <Search/>}",
+  );
+  const result = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.lucide.icons).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        exported: "Search",
+        icon: expect.objectContaining({ name: "search" }),
+      }),
+    ]),
+  );
+  expect(output.composition.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "COMPONENT_LIBRARY_UNSUPPORTED" }),
+    ]),
+  );
+});

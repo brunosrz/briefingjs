@@ -15,6 +15,7 @@ import {
 } from "../frameworks/tanstack-manifest.js";
 import { findTanStackRouterEntry } from "../frameworks/tanstack-router-entry.js";
 import { analyzeTanStackRoutes } from "../frameworks/tanstack-routes.js";
+import { inspectLucidePackages } from "../libs/lucide-package.js";
 import { createFileSourceReader } from "../parser/file-reader.js";
 import { analyzeHtml } from "../parser/html.js";
 import { analyzeHtmlScripts } from "../parser/html-scripts.js";
@@ -293,6 +294,7 @@ async function main(args: readonly string[]): Promise<number> {
       routes: routeSources,
       layouts: layoutSources,
       composition,
+      lucide: inspectLucidePackages(composition.externalReferences),
       eventBindings,
       interactions,
       reactState,
