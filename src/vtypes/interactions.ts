@@ -66,4 +66,33 @@ export type EventHandlerResolution =
 export interface ResolvedSourceInteraction {
   readonly binding: SourceEventBinding;
   readonly handler: EventHandlerResolution;
+  readonly calls: readonly SourceCall[] | null;
+  readonly writes: readonly SourceWrite[] | null;
+}
+
+export interface SourceExpressionRef {
+  readonly text: string;
+  readonly origin: SourceSpan;
+}
+export type SourceCallArgument =
+  | {
+      readonly kind: "literal";
+      readonly value: string;
+      readonly origin: SourceSpan;
+    }
+  | { readonly kind: "expression"; readonly origin: SourceSpan };
+export interface SourceCall {
+  readonly callee: SourceExpressionRef;
+  readonly arguments: readonly SourceCallArgument[];
+  readonly origin: SourceSpan;
+  readonly scopeStart: number | null;
+  readonly context: readonly SourceSpan[];
+}
+export interface SourceWrite {
+  readonly target: SourceExpressionRef;
+  readonly operator: string;
+  readonly value: SourceSpan;
+  readonly origin: SourceSpan;
+  readonly scopeStart: number | null;
+  readonly context: readonly SourceSpan[];
 }

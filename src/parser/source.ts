@@ -1,9 +1,11 @@
 import ts from "typescript-ast";
 import { markupId } from "../core/identities.js";
 import type {
+  SourceCall,
   SourceEventBinding,
   SourceEventName,
   SourceHandler,
+  SourceWrite,
 } from "../vtypes/interactions.js";
 import type {
   DynamicImport,
@@ -76,6 +78,8 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
       }
   }
   const eventBindings: SourceEventBinding[] = [];
+  const calls: SourceCall[] = [];
+  const writes: SourceWrite[] = [];
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const typeImports: TypeImport[] = [];
@@ -88,6 +92,31 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     start: node.getStart(source),
     end: node.getEnd(),
   });
+  function controlContext(node: ts.Node): SourceSpan[] {
+    const result: SourceSpan[] = [];
+    let current = node.parent;
+    while (current && !ts.isFunctionLike(current)) {
+      if (
+        ts.isIfStatement(current) ||
+        ts.isConditionalExpression(current) ||
+        ts.isSwitchStatement(current) ||
+        ts.isForStatement(current) ||
+        ts.isForOfStatement(current) ||
+        ts.isForInStatement(current) ||
+        ts.isWhileStatement(current) ||
+        ts.isDoStatement(current) ||
+        (ts.isBinaryExpression(current) &&
+          [
+            ts.SyntaxKind.AmpersandAmpersandToken,
+            ts.SyntaxKind.BarBarToken,
+            ts.SyntaxKind.QuestionQuestionToken,
+          ].includes(current.operatorToken.kind))
+      )
+        result.unshift(span(current));
+      current = current.parent;
+    }
+    return result;
+  }
   function handler(node: ts.Expression | undefined): SourceHandler {
     if (!node) return { kind: "missing" };
     if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
@@ -553,6 +582,37 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         origin: span(node),
       });
     }
+    if (ts.isCallExpression(node)) {
+      calls.push({
+        callee: {
+          text: node.expression.getText(source),
+          origin: span(node.expression),
+        },
+        arguments: node.arguments.map((argument) =>
+          ts.isStringLiteral(argument) ||
+          ts.isNoSubstitutionTemplateLiteral(argument)
+            ? { kind: "literal", value: argument.text, origin: span(argument) }
+            : { kind: "expression", origin: span(argument) },
+        ),
+        origin: span(node),
+        scopeStart: functionStart,
+        context: controlContext(node),
+      });
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      writes.push({
+        target: { text: node.left.getText(source), origin: span(node.left) },
+        operator: node.operatorToken.getText(source),
+        value: span(node.right),
+        origin: span(node),
+        scopeStart: functionStart,
+        context: controlContext(node),
+      });
+    }
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
@@ -588,6 +648,8 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   return {
     ok: true,
     eventBindings,
+    calls,
+    writes,
     imports,
     dynamic,
     typeImports,

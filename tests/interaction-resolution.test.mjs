@@ -68,4 +68,44 @@ test("parâmetro sombreado não vira import; chamada dinâmica não vira funçã
   expect(
     resolveSourceInteractions(sourceGraph).map((item) => item.handler.kind),
   ).toEqual(["unresolved", "dynamic"]);
+  expect(
+    resolveSourceInteractions(sourceGraph).map((item) => item.calls),
+  ).toEqual([null, null]);
+});
+
+test("expõe chamadas e atribuições do handler com proveniência sem classificá-las por nome", () => {
+  const sourceGraph = graph({
+    "/app/page.tsx": `export function Page(){const [theme,setTheme]=useState('dark'); return <button onClick={() => { if (theme === 'dark') setTheme('light'); else document.documentElement.dataset.theme='dark'; }}>Trocar</button>}`,
+  });
+  const result = resolveSourceInteractions(sourceGraph);
+  expect(result).toHaveLength(1);
+  expect(result[0].calls).toEqual([
+    expect.objectContaining({
+      callee: expect.objectContaining({ text: "setTheme" }),
+      arguments: [expect.objectContaining({ kind: "literal", value: "light" })],
+      context: expect.any(Array),
+    }),
+  ]);
+  expect(result[0].writes).toEqual([
+    expect.objectContaining({
+      target: expect.objectContaining({
+        text: "document.documentElement.dataset.theme",
+      }),
+      operator: "=",
+      context: expect.any(Array),
+    }),
+  ]);
+  expect(result[0].action).toBeUndefined();
+  expect(result[0].calls[0].context.length).toBeGreaterThan(0);
+  expect(result[0].writes[0].context.length).toBeGreaterThan(0);
+});
+
+test("não atribui ao handler chamadas de callback aninhado que não foi executado", () => {
+  const sourceGraph = graph({
+    "/app/page.tsx": `export function Page(){return <button onClick={() => { const later=()=>save(); schedule(later); }}>OK</button>}`,
+  });
+  const [interaction] = resolveSourceInteractions(sourceGraph);
+  expect(interaction.calls.map((call) => call.callee.text)).toEqual([
+    "schedule",
+  ]);
 });

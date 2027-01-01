@@ -58,9 +58,32 @@ export function resolveSourceInteractions(
     return { kind: resolved.kind };
   }
   return graph.modules.flatMap((module) =>
-    module.analysis.eventBindings.map((binding) => ({
-      binding,
-      handler: handler(binding),
-    })),
+    module.analysis.eventBindings.map((binding) => {
+      const resolved = handler(binding);
+      const target =
+        resolved.kind === "source-function" ||
+        resolved.kind === "inline-function"
+          ? graph.modules.find((item) => item.file === resolved.file)
+          : undefined;
+      const start =
+        resolved.kind === "source-function" ||
+        resolved.kind === "inline-function"
+          ? resolved.origin.start
+          : null;
+      return {
+        binding,
+        handler: resolved,
+        calls:
+          target && start !== null
+            ? target.analysis.calls.filter((call) => call.scopeStart === start)
+            : null,
+        writes:
+          target && start !== null
+            ? target.analysis.writes.filter(
+                (write) => write.scopeStart === start,
+              )
+            : null,
+      };
+    }),
   );
 }

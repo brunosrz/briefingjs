@@ -1,5 +1,9 @@
 import type { SourceSymbol } from "./components.js";
-import type { SourceEventBinding } from "./interactions.js";
+import type {
+  SourceCall,
+  SourceEventBinding,
+  SourceWrite,
+} from "./interactions.js";
 import type { StylesheetAnalysis } from "./styles.js";
 
 export interface SourceSpan {
@@ -191,6 +195,8 @@ export type SourceAnalysis =
   | {
       readonly ok: true;
       readonly eventBindings: readonly SourceEventBinding[];
+      readonly calls: readonly SourceCall[];
+      readonly writes: readonly SourceWrite[];
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];
       readonly typeImports: readonly TypeImport[];
