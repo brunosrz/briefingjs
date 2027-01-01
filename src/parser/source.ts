@@ -1,6 +1,11 @@
 import ts from "typescript-ast";
 import { markupId } from "../core/identities.js";
 import type {
+  SourceEventBinding,
+  SourceEventName,
+  SourceHandler,
+} from "../vtypes/interactions.js";
+import type {
   DynamicImport,
   ImportBinding,
   MarkupAttribute,
@@ -70,6 +75,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
           reactFactories.set(item.name.text, `react.${imported}`);
       }
   }
+  const eventBindings: SourceEventBinding[] = [];
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
   const typeImports: TypeImport[] = [];
@@ -82,6 +88,28 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     start: node.getStart(source),
     end: node.getEnd(),
   });
+  function handler(node: ts.Expression | undefined): SourceHandler {
+    if (!node) return { kind: "missing" };
+    if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node))
+      return {
+        kind: "reference",
+        name: node.getText(source),
+        origin: span(node),
+      };
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node))
+      return {
+        kind: "inline",
+        functionStart: node.getStart(source),
+        origin: span(node),
+      };
+    return { kind: "dynamic", origin: span(node) };
+  }
+  function eventName(node: ts.Expression | undefined): SourceEventName {
+    if (!node) return { kind: "missing" };
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+      return { kind: "literal", value: node.text, origin: span(node) };
+    return { kind: "dynamic", origin: span(node) };
+  }
   function exportBinding(name: ts.BindingName, ambient: boolean): void {
     if (ts.isIdentifier(name)) {
       exports.push({
@@ -421,6 +449,29 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
         tag: opening.tagName.getText(source),
         attributes: attributes(opening.attributes),
       });
+      for (const prop of opening.attributes.properties) {
+        if (!ts.isJsxAttribute(prop)) continue;
+        const name = prop.name.getText(source);
+        if (!/^on[A-Z]/.test(name)) continue;
+        const initializer = prop.initializer;
+        const value =
+          initializer && ts.isJsxExpression(initializer)
+            ? initializer.expression
+            : undefined;
+        const classified = value
+          ? handler(value)
+          : initializer
+            ? { kind: "dynamic" as const, origin: span(initializer) }
+            : { kind: "missing" as const };
+        eventBindings.push({
+          kind: "jsx-prop",
+          name,
+          element: id,
+          handler: classified,
+          origin: span(prop),
+          scopeStart: functionStart,
+        });
+      }
       nextMarkup = id;
     } else if (ts.isJsxFragment(node)) {
       const origin = span(node);
@@ -504,6 +555,24 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     }
     if (
       ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "addEventListener"
+    ) {
+      eventBindings.push({
+        kind: "listener-call",
+        receiver: {
+          text: node.expression.expression.getText(source),
+          origin: span(node.expression.expression),
+        },
+        event: eventName(node.arguments[0]),
+        handler: handler(node.arguments[1]),
+        options: node.arguments[2] ? span(node.arguments[2]) : null,
+        origin: span(node),
+        scopeStart: functionStart,
+      });
+    }
+    if (
+      ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword
     ) {
       const argument = node.arguments[0];
@@ -518,6 +587,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   visit(source, null, null);
   return {
     ok: true,
+    eventBindings,
     imports,
     dynamic,
     typeImports,

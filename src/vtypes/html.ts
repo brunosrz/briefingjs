@@ -96,4 +96,5 @@ export interface HtmlScriptAnalysis {
   readonly scripts: readonly HtmlScriptSource[];
   readonly limitations: readonly HtmlScriptLimitation[];
   readonly graph: import("./modules.js").SourceModuleGraph | null;
+  readonly interactions: readonly import("./interactions.js").ResolvedSourceInteraction[];
 }

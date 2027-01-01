@@ -478,3 +478,35 @@ test("inspect não segue index HTML fora da raiz do projeto", () => {
   expect(result.stderr).toContain("HTML_ENTRY_OUTSIDE_PROJECT");
   expect(result.stdout).not.toContain("fora");
 });
+
+test("inspect liga JSX ao handler declarado e não infere a ação pelo rótulo", () => {
+  const root = fixture();
+  writeFileSync(join(root, "src", "entry.ts"), `import './view';`);
+  writeFileSync(
+    join(root, "src", "view.tsx"),
+    `function toggle(){ return 1 } export function View(){return <button onClick={toggle}>Tema</button>}`,
+  );
+  const output = JSON.parse(
+    cli("inspect", root, "--entry", "src/entry.ts").stdout,
+  );
+  expect(output.eventBindings).toEqual([
+    expect.objectContaining({
+      kind: "jsx-prop",
+      name: "onClick",
+      handler: expect.objectContaining({ kind: "reference", name: "toggle" }),
+    }),
+  ]);
+  expect(output.interactions).toEqual([
+    expect.objectContaining({
+      handler: expect.objectContaining({
+        kind: "source-function",
+        identity: expect.objectContaining({ symbol: "toggle" }),
+      }),
+    }),
+  ]);
+  expect(output.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "INTERACTION_EFFECTS_UNRESOLVED" }),
+    ]),
+  );
+});

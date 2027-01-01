@@ -1,3 +1,4 @@
+import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import type {
   HtmlAnalysis,
   HtmlScriptAnalysis,
@@ -161,5 +162,20 @@ export function analyzeHtmlScripts(
         },
       })
     : null;
-  return { scripts, limitations, graph };
+  const inlineModules = scripts.flatMap((script) =>
+    script.kind === "inline" && script.analysis.ok
+      ? [{ file: script.virtualFile, analysis: script.analysis }]
+      : [],
+  );
+  const interactionGraph = graph?.ok
+    ? { ...graph, modules: [...graph.modules, ...inlineModules] }
+    : {
+        ok: true as const,
+        modules: inlineModules,
+        stylesheets: [],
+        edges: [],
+        limitations: [],
+      };
+  const interactions = resolveSourceInteractions(interactionGraph);
+  return { scripts, limitations, graph, interactions };
 }

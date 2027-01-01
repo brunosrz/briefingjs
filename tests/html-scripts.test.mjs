@@ -127,3 +127,19 @@ test("erro sintático no script inline fica explícito na análise", () => {
     }),
   ]);
 });
+
+test("conecta callback inline à origem virtual sem fingir vínculo com nó HTML", () => {
+  const root = fixture();
+  const html = analyzeHtml(
+    join(root, "index.html"),
+    '<!doctype html><button id="b">OK</button><script>document.querySelector("#b").addEventListener("click", () => save());</script>',
+  );
+  const result = analyzeHtmlScripts(root, html);
+  expect(result.interactions).toEqual([
+    expect.objectContaining({
+      binding: expect.objectContaining({ kind: "listener-call" }),
+      handler: expect.objectContaining({ kind: "inline-function" }),
+    }),
+  ]);
+  expect(result.interactions[0].element).toBeUndefined();
+});

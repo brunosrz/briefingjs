@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
+import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
 import { planSourcePages } from "../core/source-page-plan.js";
@@ -191,6 +192,10 @@ function main(args: readonly string[]): number {
     layouts: layoutSources,
     composition,
   });
+  const eventBindings = graph.modules.flatMap(
+    (module) => module.analysis.eventBindings,
+  );
+  const interactions = resolveSourceInteractions(graph);
   const knownParents = new Set(
     [...routes, ...layouts].map((item) => item.origin.file),
   );
@@ -237,9 +242,14 @@ function main(args: readonly string[]): number {
       routes: routeSources,
       layouts: layoutSources,
       composition,
+      eventBindings,
+      interactions,
       sourcePlan,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
+        ...(eventBindings.length
+          ? [{ code: "INTERACTION_EFFECTS_UNRESOLVED" }]
+          : []),
         ...(discovered ? [{ code: "ROUTER_ENTRY_NOT_CONFIRMED" }] : []),
         ...(viteEntry.kind === "found"
           ? [{ code: "VITE_ENTRY_NOT_CONFIRMED" }, ...viteEntry.limitations]
