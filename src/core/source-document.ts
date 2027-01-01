@@ -2,6 +2,7 @@ import type {
   ComponentId,
   ComponentUse,
   SourceComposition,
+  SourceExternalReference,
 } from "../vtypes/components.js";
 import type {
   MarkupNode,
@@ -60,6 +61,18 @@ export function buildSourceComponentInventory(
     if (uses.has(key)) return { ok: false, code: "SOURCE_USE_MISMATCH" };
     uses.set(key, use);
   }
+  const externalReferences = new Map<string, SourceExternalReference>();
+  for (const reference of composition.externalReferences) {
+    const key = useKey(
+      reference.owner,
+      reference.origin.file,
+      reference.origin.start,
+      reference.tag,
+    );
+    if (externalReferences.has(key))
+      return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+    externalReferences.set(key, reference);
+  }
   function childIndex(file: string): Map<MarkupNodeId | null, MarkupNode[]> {
     const previous = indexes.get(file);
     if (previous) return previous;
@@ -77,6 +90,7 @@ export function buildSourceComponentInventory(
     { readonly ok: true }
   >["components"][number][] = [];
   let used = 0;
+  let externalUsed = 0;
   for (const id of order ?? [...definitions.keys()].sort()) {
     const definition = definitions.get(id);
     if (!definition) return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
@@ -151,6 +165,12 @@ export function buildSourceComponentInventory(
           ? (uses.get(useKey(id, module.file, node.origin.start, node.tag)) ??
             null)
           : null;
+      const external =
+        node.kind === "element"
+          ? (externalReferences.get(
+              useKey(id, module.file, node.origin.start, node.tag),
+            ) ?? null)
+          : null;
       if (
         node.kind === "element" &&
         (node.tag.includes(".") || !/^[a-z]/.test(node.tag))
@@ -165,9 +185,34 @@ export function buildSourceComponentInventory(
           if (!use || use.target !== expected)
             return { ok: false, code: "SOURCE_USE_MISMATCH" };
         } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
-      } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+        if (target.kind === "external") {
+          if (
+            !external ||
+            JSON.stringify([
+              external.origin,
+              external.specifier,
+              external.exported,
+              external.aliases,
+              external.members,
+              external.wrappers,
+            ]) !==
+              JSON.stringify([
+                node.origin,
+                target.specifier,
+                target.exported,
+                target.aliases,
+                target.members,
+                target.wrappers,
+              ])
+          )
+            return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+        } else if (external)
+          return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+      } else if (use || external)
+        return { ok: false, code: "SOURCE_USE_MISMATCH" };
       if (use) used++;
-      nodes.push({ source: node, use });
+      if (external) externalUsed++;
+      nodes.push({ source: node, use, external });
     }
     components.push({
       kind: "source",
@@ -177,6 +222,8 @@ export function buildSourceComponentInventory(
     });
   }
   if (used !== uses.size) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+  if (externalUsed !== externalReferences.size)
+    return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
   return {
     ok: true,
     coverage: "source-syntax-only",

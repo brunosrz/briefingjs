@@ -4,6 +4,7 @@ import type {
   ComponentId,
   ComponentUse,
   SourceCompositionLimitation,
+  SourceExternalReference,
 } from "./components.js";
 import type { MarkupNode, MarkupNodeId } from "./modules.js";
 import type { SourcePagePlanResult } from "./source-plan.js";
@@ -11,6 +12,7 @@ import type { SourcePagePlanResult } from "./source-plan.js";
 export interface SourceDocumentNode {
   readonly source: MarkupNode;
   readonly use: ComponentUse | null;
+  readonly external: SourceExternalReference | null;
 }
 export interface SourceDocumentComponent {
   readonly definition: ComponentDefinition;
@@ -28,7 +30,10 @@ export type SourceComponentInventoryResult =
     }
   | {
       readonly ok: false;
-      readonly code: "SOURCE_MARKUP_MISMATCH" | "SOURCE_USE_MISMATCH";
+      readonly code:
+        | "SOURCE_MARKUP_MISMATCH"
+        | "SOURCE_USE_MISMATCH"
+        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH";
     }
   | {
       readonly ok: true;
@@ -61,7 +66,8 @@ export type SourceDocumentResult =
       readonly code:
         | "SOURCE_COMPONENT_UNRESOLVED"
         | "SOURCE_MARKUP_MISMATCH"
-        | "SOURCE_USE_MISMATCH";
+        | "SOURCE_USE_MISMATCH"
+        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH";
     }
   | {
       readonly ok: true;
