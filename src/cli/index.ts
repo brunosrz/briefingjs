@@ -5,7 +5,9 @@ import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
 import { planSourcePages } from "../core/source-page-plan.js";
+import { attachStateUpdates } from "../core/state-interactions.js";
 import { inspectFigArchive } from "../emit/fig-archive.js";
+import { discoverReactState } from "../frameworks/react-state.js";
 import {
   analyzeTanStackManifest,
   reconcileTanStackRoutes,
@@ -234,7 +236,11 @@ async function main(args: readonly string[]): Promise<number> {
   const eventBindings = graph.modules.flatMap(
     (module) => module.analysis.eventBindings,
   );
-  const interactions = resolveSourceInteractions(graph);
+  const reactState = discoverReactState(graph);
+  const interactions = attachStateUpdates(
+    resolveSourceInteractions(graph),
+    reactState,
+  );
   const knownParents = new Set(
     [...routes, ...layouts].map((item) => item.origin.file),
   );
@@ -283,9 +289,13 @@ async function main(args: readonly string[]): Promise<number> {
       composition,
       eventBindings,
       interactions,
+      reactState,
       sourcePlan,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
+        ...(reactState.states.length
+          ? [{ code: "REACT_STATE_EFFECTS_UNRESOLVED" }]
+          : []),
         ...(eventBindings.length
           ? [{ code: "INTERACTION_EFFECTS_UNRESOLVED" }]
           : []),

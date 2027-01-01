@@ -4,6 +4,7 @@ import type {
   SourceEventBinding,
   SourceWrite,
 } from "./interactions.js";
+import type { SourcePairCall } from "./states.js";
 import type { StylesheetAnalysis } from "./styles.js";
 
 export interface SourceSpan {
@@ -196,6 +197,7 @@ export type SourceAnalysis =
       readonly ok: true;
       readonly eventBindings: readonly SourceEventBinding[];
       readonly calls: readonly SourceCall[];
+      readonly pairCalls: readonly SourcePairCall[];
       readonly writes: readonly SourceWrite[];
       readonly imports: readonly StaticImport[];
       readonly dynamic: readonly DynamicImport[];

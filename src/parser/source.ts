@@ -22,6 +22,7 @@ import type {
   StaticImport,
   TypeImport,
 } from "../vtypes/modules.js";
+import type { SourcePairCall } from "../vtypes/states.js";
 
 export function analyzeSource(file: string, content: string): SourceAnalysis {
   if (!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file)) {
@@ -79,6 +80,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
   }
   const eventBindings: SourceEventBinding[] = [];
   const calls: SourceCall[] = [];
+  const pairCalls: SourcePairCall[] = [];
   const writes: SourceWrite[] = [];
   const imports: StaticImport[] = [];
   const dynamic: DynamicImport[] = [];
@@ -399,6 +401,47 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
       registerBinding(node.name, parentFunction, null);
     if (ts.isVariableDeclaration(node)) {
       const value = node.initializer;
+      if (
+        ts.isArrayBindingPattern(node.name) &&
+        node.name.elements.length === 2 &&
+        value &&
+        ts.isCallExpression(value)
+      ) {
+        const [first, second] = node.name.elements;
+        if (
+          first &&
+          second &&
+          ts.isBindingElement(first) &&
+          ts.isBindingElement(second) &&
+          ts.isIdentifier(first.name) &&
+          ts.isIdentifier(second.name) &&
+          !first.initializer &&
+          !second.initializer &&
+          !first.dotDotDotToken &&
+          !second.dotDotDotToken
+        ) {
+          const argument = value.arguments[0];
+          pairCalls.push({
+            value: { name: first.name.text, origin: span(first.name) },
+            setter: { name: second.name.text, origin: span(second.name) },
+            callee: {
+              text: value.expression.getText(source),
+              origin: span(value.expression),
+            },
+            scopeStart: parentFunction,
+            initial: !argument
+              ? { kind: "missing" }
+              : ts.isStringLiteral(argument) ||
+                  ts.isNoSubstitutionTemplateLiteral(argument)
+                ? {
+                    kind: "string",
+                    value: argument.text,
+                    origin: span(argument),
+                  }
+                : { kind: "expression", origin: span(argument) },
+          });
+        }
+      }
       const statement = node.parent.parent;
       const enclosing = ts.isVariableStatement(statement)
         ? statement.parent
@@ -649,6 +692,7 @@ export function analyzeSource(file: string, content: string): SourceAnalysis {
     ok: true,
     eventBindings,
     calls,
+    pairCalls,
     writes,
     imports,
     dynamic,

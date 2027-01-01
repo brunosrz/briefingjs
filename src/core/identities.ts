@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import type { ComponentId, ComponentUseId } from "../vtypes/components.js";
 import type { HtmlNodeId } from "../vtypes/html.js";
 import type { MarkupNodeId } from "../vtypes/modules.js";
+import type { StateId } from "../vtypes/states.js";
 
 function digestIdentity(
-  kind: "component" | "use" | "markup" | "html",
+  kind: "component" | "use" | "markup" | "html" | "state",
   file: string,
   symbol: string,
   start: number,
@@ -16,6 +17,10 @@ function digestIdentity(
   return createHash("sha256")
     .update(JSON.stringify([kind, file, symbol, start]))
     .digest("hex");
+}
+
+export function stateId(file: string, symbol: string, start: number): StateId {
+  return digestIdentity("state", file, symbol, start) as StateId;
 }
 
 export function componentId(

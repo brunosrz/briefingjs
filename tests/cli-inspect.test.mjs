@@ -510,3 +510,33 @@ test("inspect liga JSX ao handler declarado e não infere a ação pelo rótulo"
     ]),
   );
 });
+
+test("inspect liga atualização direta de useState React ao handler", () => {
+  const root = fixture();
+  const react = join(root, "node_modules", "react");
+  mkdirSync(react, { recursive: true });
+  writeFileSync(
+    join(react, "package.json"),
+    '{"name":"react","types":"index.d.ts"}',
+  );
+  writeFileSync(
+    join(react, "index.d.ts"),
+    "export declare function useState<T>(v: T): [T, (v:T)=>void];",
+  );
+  writeFileSync(
+    join(root, "src", "view.tsx"),
+    `import {useState} from 'react'; export function View(){const [value,setValue]=useState('a');return <button onClick={()=>setValue('b')}/>}`,
+  );
+  const result = cli("inspect", root, "--entry", "src/view.tsx");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.reactState.states).toHaveLength(1);
+  expect(output.interactions[0].stateUpdates[0].state).toBe(
+    output.reactState.states[0].id,
+  );
+  expect(output.limitations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ code: "REACT_STATE_EFFECTS_UNRESOLVED" }),
+    ]),
+  );
+});
