@@ -73,12 +73,7 @@ export function analyzeLucideEntry(
     if (matches.length !== 1)
       return { ok: false, code: "LUCIDE_EXPORT_AMBIGUOUS" };
     const item = matches[0];
-    if (
-      !item ||
-      item.kind !== "named" ||
-      !item.from ||
-      !item.from.startsWith("./")
-    )
+    if (item?.kind !== "named" || !item.from || !item.from.startsWith("./"))
       return { ok: false, code: "LUCIDE_EXPORT_UNRESOLVED" };
     found.push({ name, specifier: item.from, origin: item.origin });
   }
@@ -105,6 +100,7 @@ export function analyzeLucideIcon(
   });
   const factories = new Set<string>();
   const declarations = new Map<string, ts.Expression>();
+  const declarationOrigins = new Map<string, SourceSpan>();
   const exports = new Set<string>();
   for (const statement of source.statements) {
     if (
@@ -124,6 +120,7 @@ export function analyzeLucideIcon(
           if (declarations.has(item.name.text))
             return { ok: false, code: "LUCIDE_ICON_UNSUPPORTED" };
           declarations.set(item.name.text, item.initializer);
+          declarationOrigins.set(item.name.text, span(item.name));
         }
       }
     if (
@@ -139,10 +136,15 @@ export function analyzeLucideIcon(
   if (factories.size !== 1 || exports.size !== 1)
     return { ok: false, code: "LUCIDE_ICON_UNSUPPORTED" };
   const exported = [...exports][0];
+  const componentOrigin = exported
+    ? declarationOrigins.get(exported)
+    : undefined;
   const factory = [...factories][0];
   const call = exported ? declarations.get(exported) : undefined;
   if (
     !call ||
+    !exported ||
+    !componentOrigin ||
     !ts.isCallExpression(call) ||
     !ts.isIdentifier(call.expression) ||
     call.expression.text !== factory ||
@@ -223,6 +225,7 @@ export function analyzeLucideIcon(
   return {
     ok: true,
     icon: {
+      component: { file, symbol: exported, start: componentOrigin.start },
       name: name.text,
       size: Number(size.text),
       nodes,

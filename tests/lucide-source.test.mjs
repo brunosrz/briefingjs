@@ -25,6 +25,11 @@ test("resolve aliases pelo export real e extrai geometria literal sem executar c
     "/pkg/dist/esm/icons/loader-circle.mjs",
     icon,
   );
+  expect(result.icon.component).toEqual({
+    file: "/pkg/dist/esm/icons/loader-circle.mjs",
+    symbol: "LoaderCircle",
+    start: icon.indexOf("LoaderCircle=createLucideIcon"),
+  });
   expect(result).toMatchObject({
     ok: true,
     icon: {

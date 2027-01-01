@@ -156,9 +156,7 @@ export function inspectLucidePackages(
         version: pkg.version,
         entry: entry.file,
         icon: result.icon,
-        uses: refs
-          .filter((ref) => ref.exported === item.name)
-          .map((ref) => ref.origin),
+        uses: refs.filter((ref) => ref.exported === item.name),
       });
     }
   }

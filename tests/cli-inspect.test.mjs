@@ -598,6 +598,31 @@ test("inspect lê geometria Lucide instalada sem declarar tradução Figma", () 
       }),
     ]),
   );
+  expect(output.lucideComponents).toMatchObject({
+    ok: true,
+    components: [
+      expect.objectContaining({
+        definition: expect.objectContaining({ name: "search" }),
+      }),
+    ],
+    uses: [
+      expect.objectContaining({
+        origin: expect.objectContaining({ symbol: "Search" }),
+      }),
+    ],
+    unresolved: [],
+  });
+  expect(output.lucideGraph).toMatchObject({
+    ok: true,
+    components: expect.arrayContaining([
+      expect.objectContaining({ name: "search" }),
+    ]),
+    uses: [
+      expect.objectContaining({
+        origin: expect.objectContaining({ symbol: "Search" }),
+      }),
+    ],
+  });
   expect(output.composition.limitations).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ code: "COMPONENT_LIBRARY_UNSUPPORTED" }),

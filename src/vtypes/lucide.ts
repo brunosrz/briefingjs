@@ -1,3 +1,11 @@
+import type {
+  ComponentDefinition,
+  ComponentGraphFailure,
+  ComponentId,
+  ComponentUse,
+  SourceExternalReference,
+  SourceSymbol,
+} from "./components.js";
 import type { SourceSpan } from "./modules.js";
 export type LucideShape =
   "path" | "circle" | "rect" | "line" | "ellipse" | "polyline" | "polygon";
@@ -12,6 +20,7 @@ export interface LucideNode {
   readonly origin: SourceSpan;
 }
 export interface LucideIconSource {
+  readonly component: SourceSymbol;
   readonly name: string;
   readonly size: number;
   readonly nodes: readonly LucideNode[];
@@ -45,8 +54,39 @@ export interface LucideSourceEvidence {
   readonly version: string;
   readonly entry: string;
   readonly icon: LucideIconSource;
-  readonly uses: readonly SourceSpan[];
+  readonly uses: readonly SourceExternalReference[];
 }
+export type LucideComponentsResult =
+  | {
+      readonly ok: false;
+      readonly code: "LUCIDE_REFERENCE_MISMATCH" | "LUCIDE_DEFINITION_MISMATCH";
+    }
+  | {
+      readonly ok: true;
+      readonly components: readonly {
+        readonly definition: ComponentDefinition;
+        readonly icon: LucideIconSource;
+        readonly exports: readonly string[];
+      }[];
+      readonly uses: readonly ComponentUse[];
+      readonly unresolved: readonly SourceExternalReference[];
+    };
+export type LucideGraphResult =
+  | Extract<LucideComponentsResult, { readonly ok: false }>
+  | {
+      readonly ok: false;
+      readonly code: "LUCIDE_GRAPH_INVALID";
+      readonly graph: ComponentGraphFailure;
+    }
+  | {
+      readonly ok: true;
+      readonly coverage: "library-inventory-only";
+      readonly components: readonly ComponentDefinition[];
+      readonly uses: readonly ComponentUse[];
+      readonly order: readonly ComponentId[];
+      readonly unresolved: readonly SourceExternalReference[];
+      readonly remainingExternalReferences: readonly SourceExternalReference[];
+    };
 export interface LucideSourceLimitation {
   readonly code:
     | "LUCIDE_PACKAGE_UNAVAILABLE"
