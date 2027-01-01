@@ -2,7 +2,7 @@
 
 Estado: desenho aprovado, ainda sem prova na reconstrução baseada no PR #57.
 
-Na reconstrução atual, `briefingjs inspect-fig arquivo.fig` inspeciona o envelope ZIP/`fig-kiwi` com limites de tamanho e declara que CRC e schema Kiwi não foram validados. O codec ainda não emite um projeto; Zstandard, validação do schema e prova no Figma real seguem pendentes. Veja [emissão e inspeção](../src/emit/README.md).
+Na reconstrução atual, `briefingjs inspect-fig arquivo.fig` inspeciona o envelope ZIP/`fig-kiwi`, verifica o CRC de `canvas.fig` e lê definições e IDs do schema Kiwi com limites de tamanho. A semântica do schema, as demais entradas do ZIP e a mensagem ainda não são validadas. O codec não emite um projeto; Zstandard e prova no Figma real seguem pendentes. Veja [emissão e inspeção](../src/emit/README.md).
 
 ## Componentes e instâncias
 

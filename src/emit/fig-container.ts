@@ -14,6 +14,7 @@ function validLimits(limits: FigContainerLimits): boolean {
     limits.maxContainerBytes,
     limits.maxChunkBytes,
     limits.maxInflatedBytes,
+    limits.maxSchemaBytes,
     limits.maxChunks,
   ].every((value) => Number.isSafeInteger(value) && value > 0);
 }
@@ -94,8 +95,15 @@ export function decodeFigContainer(
     Buffer.from(messageChunk.subarray(0, 4)).equals(ZSTD_MAGIC)
   )
     return { ok: false, code: "FIG_ZSTD_UNSUPPORTED" };
-  const schema = decompress(schemaChunk, limits.maxInflatedBytes);
-  if (!schema.ok) return schema;
+  const schema = decompress(
+    schemaChunk,
+    Math.min(limits.maxSchemaBytes, limits.maxInflatedBytes),
+  );
+  if (!schema.ok)
+    return schema.code === "FIG_INFLATED_LIMIT" &&
+      limits.maxSchemaBytes < limits.maxInflatedBytes
+      ? { ok: false, code: "FIG_SCHEMA_BYTES_LIMIT" }
+      : schema;
   const message = decompress(
     messageChunk,
     limits.maxInflatedBytes - schema.bytes.byteLength,

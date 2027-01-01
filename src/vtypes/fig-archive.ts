@@ -1,9 +1,11 @@
 import type { FigContainerError, FigContainerLimits } from "./fig-container.js";
+import type { FigSchemaLimits, FigSchemaResult } from "./fig-schema.js";
 export interface FigArchiveLimits {
   readonly maxArchiveBytes: number;
   readonly maxEntries: number;
   readonly maxCanvasBytes: number;
   readonly container: FigContainerLimits;
+  readonly schema: FigSchemaLimits;
 }
 export type FigArchiveError =
   | "FIG_ARCHIVE_LIMITS_INVALID"
@@ -14,7 +16,9 @@ export type FigArchiveError =
   | "FIG_ARCHIVE_CANVAS_DUPLICATE"
   | "FIG_ARCHIVE_CANVAS_LIMIT"
   | "FIG_ARCHIVE_CANVAS_UNSUPPORTED"
-  | FigContainerError;
+  | "FIG_ARCHIVE_CRC_MISMATCH"
+  | FigContainerError
+  | Extract<FigSchemaResult, { readonly ok: false }>["code"];
 export type FigArchiveInspection =
   | { readonly ok: false; readonly code: FigArchiveError }
   | {
@@ -23,8 +27,9 @@ export type FigArchiveInspection =
       readonly schemaBytes: number;
       readonly messageBytes: number;
       readonly extraChunks: number;
+      readonly schema: Extract<FigSchemaResult, { readonly ok: true }>;
       readonly limitations: readonly [
-        "FIG_ARCHIVE_CRC_UNCHECKED",
-        "FIG_SCHEMA_NOT_DECODED",
+        "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
+        "FIG_MESSAGE_NOT_DECODED",
       ];
     };

@@ -6,6 +6,7 @@ const limits = {
   maxContainerBytes: 1024,
   maxChunkBytes: 512,
   maxInflatedBytes: 512,
+  maxSchemaBytes: 512,
   maxChunks: 4,
 };
 const data = {

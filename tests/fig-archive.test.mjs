@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { encodeBinarySchema } from "kiwi-schema";
 import { inspectFigArchive } from "../src/emit/fig-archive.ts";
 import { makeFigContainer } from "./fig-test-support.mjs";
 
@@ -15,10 +16,12 @@ const limits = {
   maxArchiveBytes: 10000,
   maxEntries: 10,
   maxCanvasBytes: 1024,
+  schema: { maxBytes: 256, maxDefinitions: 32, maxFields: 64 },
   container: {
     maxContainerBytes: 1024,
     maxChunkBytes: 512,
     maxInflatedBytes: 512,
+    maxSchemaBytes: 256,
     maxChunks: 4,
   },
 };
@@ -41,7 +44,12 @@ function zip(entries) {
 function canvas() {
   return makeFigContainer({
     version: 101,
-    schema: new Uint8Array([1, 2, 3]),
+    schema: encodeBinarySchema({
+      package: null,
+      definitions: [
+        { name: "Message", kind: "MESSAGE", line: 0, column: 0, fields: [] },
+      ],
+    }),
     message: new Uint8Array([4, 5]),
     extraChunks: [],
   });
@@ -52,16 +60,26 @@ test("inspeciona canvas.fig dentro de ZIP sem extrair imagens", async () => {
     ["canvas.fig", canvas()],
     ["images/other", Buffer.from("image")],
   ]);
-  expect(await inspectFigArchive(path, limits)).toEqual({
+  expect(await inspectFigArchive(path, limits)).toMatchObject({
     ok: true,
     version: 101,
-    schemaBytes: 3,
+    schemaBytes: expect.any(Number),
+    schema: {
+      fieldCount: 0,
+      definitions: [{ name: "Message", kind: "MESSAGE", fields: [] }],
+    },
     messageBytes: 2,
     extraChunks: 0,
-    limitations: ["FIG_ARCHIVE_CRC_UNCHECKED", "FIG_SCHEMA_NOT_DECODED"],
+    limitations: ["FIG_SCHEMA_SEMANTICS_UNVERIFIED", "FIG_MESSAGE_NOT_DECODED"],
   });
 });
 test("rejeita arquivo sem canvas, com canvas duplicado ou acima do limite", async () => {
+  expect(
+    await inspectFigArchive("/não-precisa-existir", {
+      ...limits,
+      schema: { ...limits.schema, maxBytes: 0 },
+    }),
+  ).toMatchObject({ ok: false, code: "FIG_SCHEMA_LIMITS_INVALID" });
   expect(
     await inspectFigArchive(zip([["other", Buffer.from("x")]]), limits),
   ).toMatchObject({ ok: false, code: "FIG_ARCHIVE_CANVAS_MISSING" });
@@ -80,6 +98,12 @@ test("rejeita arquivo sem canvas, com canvas duplicado ou acima do limite", asyn
       maxCanvasBytes: 4,
     }),
   ).toMatchObject({ ok: false, code: "FIG_ARCHIVE_CANVAS_LIMIT" });
+  expect(
+    await inspectFigArchive(zip([["canvas.fig", canvas()]]), {
+      ...limits,
+      schema: { ...limits.schema, maxBytes: 4 },
+    }),
+  ).toMatchObject({ ok: false, code: "FIG_SCHEMA_BYTES_LIMIT" });
   expect(
     await inspectFigArchive(
       zip([
@@ -107,6 +131,19 @@ test("arquivos ZIP inválidos e caminhos inseguros falham sem gerar saída", asy
   ).toMatchObject({ ok: false, code: "FIG_ARCHIVE_INVALID" });
 });
 
+test("rejeita canvas com CRC incorreto mesmo que a descompressão funcione", async () => {
+  const path = zip([["canvas.fig", canvas()]]);
+  const archive = readFileSync(path);
+  const central = archive.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  expect(central).toBeGreaterThanOrEqual(0);
+  archive[central + 16] ^= 1;
+  writeFileSync(path, archive);
+  expect(await inspectFigArchive(path, limits)).toMatchObject({
+    ok: false,
+    code: "FIG_ARCHIVE_CRC_MISMATCH",
+  });
+});
+
 test("CLI inspeciona arquivo .fig sem afirmar que schema ou Figma foram validados", () => {
   const path = zip([["canvas.fig", canvas()]]);
   const result = spawnSync(
@@ -118,6 +155,6 @@ test("CLI inspeciona arquivo .fig sem afirmar que schema ou Figma foram validado
   expect(JSON.parse(result.stdout)).toMatchObject({
     ok: true,
     version: 101,
-    limitations: ["FIG_ARCHIVE_CRC_UNCHECKED", "FIG_SCHEMA_NOT_DECODED"],
+    limitations: ["FIG_SCHEMA_SEMANTICS_UNVERIFIED", "FIG_MESSAGE_NOT_DECODED"],
   });
 });

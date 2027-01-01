@@ -2,6 +2,7 @@ export interface FigContainerLimits {
   readonly maxContainerBytes: number;
   readonly maxChunkBytes: number;
   readonly maxInflatedBytes: number;
+  readonly maxSchemaBytes: number;
   readonly maxChunks: number;
 }
 export interface FigContainerData {
@@ -15,6 +16,7 @@ export type FigContainerError =
   | "FIG_CONTAINER_LIMIT"
   | "FIG_CHUNK_LIMIT"
   | "FIG_INFLATED_LIMIT"
+  | "FIG_SCHEMA_BYTES_LIMIT"
   | "FIG_TOO_MANY_CHUNKS"
   | "FIG_TRUNCATED_HEADER"
   | "FIG_INVALID_MAGIC"

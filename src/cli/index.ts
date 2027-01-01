@@ -32,10 +32,12 @@ const FIG_INSPECTION_LIMITS: FigArchiveLimits = {
   maxArchiveBytes: 64 * 1024 * 1024,
   maxEntries: 2048,
   maxCanvasBytes: 32 * 1024 * 1024,
+  schema: { maxBytes: 256 * 1024, maxDefinitions: 4096, maxFields: 30000 },
   container: {
     maxContainerBytes: 32 * 1024 * 1024,
     maxChunkBytes: 32 * 1024 * 1024,
     maxInflatedBytes: 96 * 1024 * 1024,
+    maxSchemaBytes: 256 * 1024,
     maxChunks: 16,
   },
 };

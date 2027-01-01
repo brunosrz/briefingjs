@@ -1,9 +1,11 @@
+import CRC32 from "crc-32";
 import { type Entry, openPromise } from "yauzl";
 import type {
   FigArchiveInspection,
   FigArchiveLimits,
 } from "../vtypes/fig-archive.js";
 import { decodeFigContainer } from "./fig-container.js";
+import { readFigSchema } from "./fig-schema.js";
 
 /** Inspect only the canvas envelope; never extract assets or assert Figma compatibility. */
 export async function inspectFigArchive(
@@ -16,6 +18,14 @@ export async function inspectFigArchive(
     )
   )
     return { ok: false, code: "FIG_ARCHIVE_LIMITS_INVALID" };
+  if (
+    ![
+      limits.schema.maxBytes,
+      limits.schema.maxDefinitions,
+      limits.schema.maxFields,
+    ].every((value) => Number.isSafeInteger(value) && value > 0)
+  )
+    return { ok: false, code: "FIG_SCHEMA_LIMITS_INVALID" };
   let zip: Awaited<ReturnType<typeof openPromise>>;
   try {
     zip = await openPromise(path, {
@@ -50,6 +60,7 @@ export async function inspectFigArchive(
     const stream = await zip.openReadStreamPromise(canvas);
     const chunks: Buffer[] = [];
     let size = 0;
+    let crc = 0;
     for await (const part of stream) {
       const chunk: unknown = part;
       if (!Buffer.isBuffer(chunk)) {
@@ -64,20 +75,32 @@ export async function inspectFigArchive(
         stream.destroy();
         return { ok: false, code: "FIG_ARCHIVE_CANVAS_LIMIT" };
       }
+      crc = CRC32.buf(chunk, crc);
       chunks.push(chunk);
     }
-    const decoded = decodeFigContainer(
-      Buffer.concat(chunks, size),
-      limits.container,
-    );
+    if (crc >>> 0 !== canvas.crc32)
+      return { ok: false, code: "FIG_ARCHIVE_CRC_MISMATCH" };
+    const decoded = decodeFigContainer(Buffer.concat(chunks, size), {
+      ...limits.container,
+      maxSchemaBytes: Math.min(
+        limits.container.maxSchemaBytes,
+        limits.schema.maxBytes,
+      ),
+    });
     if (!decoded.ok) return decoded;
+    const schema = readFigSchema(decoded.schema, limits.schema);
+    if (!schema.ok) return schema;
     return {
       ok: true,
       version: decoded.version,
       schemaBytes: decoded.schema.byteLength,
       messageBytes: decoded.message.byteLength,
       extraChunks: decoded.extraChunks.length,
-      limitations: ["FIG_ARCHIVE_CRC_UNCHECKED", "FIG_SCHEMA_NOT_DECODED"],
+      schema,
+      limitations: [
+        "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
+        "FIG_MESSAGE_NOT_DECODED",
+      ],
     };
   } catch {
     return { ok: false, code: "FIG_ARCHIVE_INVALID" };
