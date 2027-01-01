@@ -15,6 +15,7 @@ export interface SourceSpan {
 
 export type ResolutionOrigin =
   | { readonly engine: "typescript"; readonly config: string }
+  | { readonly engine: "typescript-inferred"; readonly root: string }
   | { readonly engine: "builder"; readonly builder: string }
   | {
       readonly engine: "source";

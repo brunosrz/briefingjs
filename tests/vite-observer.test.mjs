@@ -182,6 +182,26 @@ describe("observação não invasiva de build Vite", () => {
       ],
     });
   });
+  test("erro com propriedade name que lança não derruba o build isolado", () => {
+    const observer = createViteObserver();
+    const error = new Error("private");
+    Object.defineProperty(error, "name", {
+      get() {
+        throw new Error("secret");
+      },
+    });
+    const context = {
+      get environment() {
+        throw error;
+      },
+    };
+    expect(() =>
+      observer.plugin.transform.call(context, "source", "/module.js"),
+    ).not.toThrow();
+    expect(observer.snapshot().failures).toEqual([
+      expect.objectContaining({ cause: "OtherError" }),
+    ]);
+  });
 });
 
 test("CSS observado não altera build Vite e grafo de fonte mantém seus tokens", async () => {

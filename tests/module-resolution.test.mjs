@@ -2,12 +2,32 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createTypeScriptResolver } from "../src/parser/module-resolution.ts";
+import {
+  createInferredTypeScriptResolver,
+  createTypeScriptResolver,
+} from "../src/parser/module-resolution.ts";
 
 const directories = [];
 afterEach(() => {
   for (const path of directories.splice(0))
     rmSync(path, { recursive: true, force: true });
+});
+
+test("resolução inferida acompanha import relativo sem inventar alias", () => {
+  const root = project("{}");
+  const resolver = createInferredTypeScriptResolver(root);
+  expect(resolver.ok).toBe(true);
+  const from = join(root, "src", "page.tsx");
+  expect(resolver.resolve(from, "./ui/button")).toMatchObject({
+    kind: "resolved",
+    engine: "typescript-inferred",
+    root,
+    path: join(root, "src", "ui", "button.tsx"),
+  });
+  expect(resolver.resolve(from, "@/ui/button")).toMatchObject({
+    kind: "unresolved",
+    engine: "typescript-inferred",
+  });
 });
 
 function project(config) {

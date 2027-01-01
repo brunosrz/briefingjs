@@ -96,6 +96,8 @@ O comando preserva as regras existentes e falha se houver arquivos da pasta já 
 
 Para verificar se um servidor já iniciado responde, use `bun src/cli/index.ts probe-app http://127.0.0.1:3000/`. A resposta não comprova a identidade do aplicativo nem a sessão do navegador; o comando não inicia ou encerra o servidor.
 
+Para observar explicitamente o build Vite de um projeto, use `bun src/cli/index.ts inspect /caminho/do/projeto --observe-vite-build` e, quando necessário, `--entry <arquivo>`. Essa opção executa o build Vite original e pode substituir sua saída configurada. Ela não executa etapas adicionais do script de pacote nem gera um arquivo Figma.
+
 ## Estrutura
 
 - `src/`: CLI, parser, modelo e observadores em reconstrução; veja a estrutura proposta na arquitetura.

@@ -1,0 +1,7 @@
+# Builders
+
+`vite-build-runner.ts` inicia um worker no diretório do projeto e procura o Vite instalado em `node_modules` na cadeia de diretórios do projeto. O worker carrega a configuração Vite original, injeta somente o observador e executa `createBuilder().buildApp()`. Não altera `package.json` ou a configuração. O build Vite grava normalmente os diretórios definidos pelo projeto; portanto, executar essa etapa pode substituir os artefatos normais do próprio build.
+
+O resultado passa por um canal separado dos logs, com limite de bytes e validação dos registros. A saída padrão do worker é encaminhada à saída de erro para preservar o JSON da CLI, portanto a condição de terminal do processo pode diferir da execução direta. Uma falha de observação é reportada sem interromper o build por padrão; `failOnError` permite interrompê-lo explicitamente. Cancelamento tenta encerrar o grupo do worker iniciado pelo briefingjs, mas não comprova o encerramento de processos que se desassociem nem toda a árvore no Windows. Nomes arbitrários de erro não são copiados para o resultado.
+
+O runner observa a API de build Vite que suporta `createBuilder`; versões sem essa API ficam declaradas como não suportadas. Não executa ou comprova outras etapas que o projeto possa definir no script de pacote e não garante que o runtime escolhido seja igual ao do script. Os resultados são dados internos de análise, não um relatório público sanitizado nem uma prova de emissão Figma.

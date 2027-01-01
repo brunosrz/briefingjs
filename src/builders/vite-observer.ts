@@ -9,6 +9,21 @@ import type {
   ViteTransformObservation,
 } from "../vtypes/builders.js";
 
+function safeErrorName(error: Error): ViteObservationFailure["cause"] {
+  try {
+    const name = error.name;
+    return name === "Error" ||
+      name === "TypeError" ||
+      name === "RangeError" ||
+      name === "SyntaxError" ||
+      name === "ReferenceError"
+      ? name
+      : "OtherError";
+  } catch {
+    return "OtherError";
+  }
+}
+
 // A fresh observer belongs to one analysis execution. Hooks never change code.
 export function createViteObserver(
   options: ViteObserverOptions = {},
@@ -30,7 +45,7 @@ export function createViteObserver(
           : "VITE_OBSERVATION_FAILED",
       stage,
       id,
-      cause: error.name,
+      cause: safeErrorName(error),
     });
     if (options.failOnError) throw error;
   };

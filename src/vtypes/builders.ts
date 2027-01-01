@@ -35,7 +35,13 @@ export interface ViteObservationFailure {
     | "nitro-setup"
     | "nitro-build-before";
   readonly id: string;
-  readonly cause: string;
+  readonly cause:
+    | "Error"
+    | "TypeError"
+    | "RangeError"
+    | "SyntaxError"
+    | "ReferenceError"
+    | "OtherError";
 }
 
 export interface NitroHandlerReference {

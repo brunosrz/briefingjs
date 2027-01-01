@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { runObservedViteBuild } from "../builders/vite-build-runner.js";
+import { correlateViteModules } from "../builders/vite-correlation.js";
 import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
 import { openAppServer } from "../capture/app-server.js";
 import { resolveSourceInteractions } from "../core/interaction-resolution.js";
@@ -30,7 +33,10 @@ import { analyzeHtml } from "../parser/html.js";
 import { analyzeHtmlScripts } from "../parser/html-scripts.js";
 import { analyzeHtmlStyles } from "../parser/html-styles.js";
 import { buildSourceModuleGraph } from "../parser/module-graph.js";
-import { createTypeScriptResolver } from "../parser/module-resolution.js";
+import {
+  createInferredTypeScriptResolver,
+  createTypeScriptResolver,
+} from "../parser/module-resolution.js";
 import type { FigArchiveLimits } from "../vtypes/fig-archive.js";
 import type {
   RouteAnalysisLimitation,
@@ -69,6 +75,24 @@ const FIG_INSPECTION_LIMITS: FigArchiveLimits = {
 function fail(code: string): number {
   process.stderr.write(`${code}\n`);
   return 1;
+}
+
+async function observeViteInCli(root: string, failOnError: boolean) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.on("SIGINT", cancel);
+  process.on("SIGTERM", cancel);
+  try {
+    return await runObservedViteBuild({
+      root,
+      maxReportBytes: 32 * 1024 * 1024,
+      failOnError,
+      signal: controller.signal,
+    });
+  } finally {
+    process.removeListener("SIGINT", cancel);
+    process.removeListener("SIGTERM", cancel);
+  }
 }
 
 function inspectHtmlCandidate(root: string): number | null {
@@ -110,7 +134,7 @@ async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(
-      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\nbriefingjs probe-app <url>\n",
+      "briefingjs inspect [projeto] [--entry <arquivo>] [--observe-vite-build] [--fail-on-error]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\nbriefingjs probe-app <url>\n",
     );
     return 0;
   }
@@ -151,18 +175,29 @@ async function main(args: readonly string[]): Promise<number> {
   }
   if (command === "build") return fail("BUILD_NOT_IMPLEMENTED");
   if (command !== "inspect") return fail("COMMAND_UNKNOWN");
-  const entryIndex = rest.indexOf("--entry");
-  const hasEntry = entryIndex >= 0;
-  const entry = hasEntry ? rest[entryIndex + 1] : undefined;
-  if (hasEntry && (!entry || entry.startsWith("--")))
-    return fail("ENTRY_REQUIRED");
-  const project =
-    rest[0] && !rest[0].startsWith("--") ? rest[0] : process.cwd();
-  const positional = rest[0] === project ? 1 : 0;
-  const expected = positional + (hasEntry ? 2 : 0);
-  if (rest.length !== expected || (hasEntry && entryIndex !== positional))
-    return fail("ARGUMENTS_INVALID");
-  const root = resolve(project);
+  let project: string | undefined,
+    entry: string | undefined,
+    observeVite = false,
+    failOnError = false;
+  for (let index = 0; index < rest.length; index++) {
+    const argument = rest[index];
+    if (argument === "--entry") {
+      const next = rest[++index];
+      if (entry !== undefined || !next || next.startsWith("--"))
+        return fail("ENTRY_REQUIRED");
+      entry = next;
+    } else if (argument === "--observe-vite-build") {
+      if (observeVite) return fail("ARGUMENTS_INVALID");
+      observeVite = true;
+    } else if (argument === "--fail-on-error") {
+      if (failOnError) return fail("ARGUMENTS_INVALID");
+      failOnError = true;
+    } else if (!argument || argument.startsWith("--") || project !== undefined)
+      return fail("ARGUMENTS_INVALID");
+    else project = argument;
+  }
+  if (failOnError && !observeVite) return fail("ARGUMENTS_INVALID");
+  const root = resolve(project ?? process.cwd());
   const viteEntry = entry
     ? ({ kind: "not-found" } as const)
     : discoverViteHtmlEntry(root);
@@ -176,12 +211,25 @@ async function main(args: readonly string[]): Promise<number> {
   if (
     !entry &&
     viteEntry.kind === "not-found" &&
-    !existsSync(resolve(root, "tsconfig.json"))
+    !existsSync(resolve(root, "tsconfig.json")) &&
+    !existsSync(resolve(root, "jsconfig.json"))
   ) {
+    if (observeVite) return fail("VITE_SOURCE_GRAPH_REQUIRED");
     const inspected = inspectHtmlCandidate(root);
     if (inspected !== null) return inspected;
   }
-  const resolver = createTypeScriptResolver(resolve(root, "tsconfig.json"));
+  const tsConfig = resolve(root, "tsconfig.json");
+  const jsConfig = resolve(root, "jsconfig.json");
+  const config = existsSync(tsConfig)
+    ? tsConfig
+    : existsSync(jsConfig)
+      ? jsConfig
+      : null;
+  const inferred =
+    config === null && (entry !== undefined || viteEntry.kind === "found");
+  const resolver = inferred
+    ? createInferredTypeScriptResolver(root)
+    : createTypeScriptResolver(config ?? tsConfig);
   if (!resolver.ok) return fail(resolver.code);
   const reader = createFileSourceReader();
   let entryFiles = entry ? [resolve(root, entry)] : [];
@@ -198,6 +246,7 @@ async function main(args: readonly string[]): Promise<number> {
     }
     if (candidates.length === 0) {
       if (!entry && viteEntry.kind === "not-found") {
+        if (observeVite) return fail("VITE_SOURCE_GRAPH_REQUIRED");
         const inspected = inspectHtmlCandidate(root);
         if (inspected !== null) return inspected;
       }
@@ -217,8 +266,17 @@ async function main(args: readonly string[]): Promise<number> {
     { readonly ok: true }
   >["limitations"][number][] = [];
   const routeLimitations: RouteAnalysisLimitation[] = [];
+  const sourceHashes = new Map<string, string>();
   const graph = buildSourceModuleGraph(entryFiles, {
-    read: reader,
+    read(file) {
+      const result = reader(file);
+      if (observeVite && result.kind === "source")
+        sourceHashes.set(
+          file,
+          createHash("sha256").update(result.source).digest("hex"),
+        );
+      return result;
+    },
     onSource(file, content, analysis) {
       if (
         analysis.imports.some((item) =>
@@ -252,6 +310,55 @@ async function main(args: readonly string[]): Promise<number> {
     resolve: resolver.resolve,
   });
   if (!graph.ok) return fail(graph.code);
+  const viteBuild = observeVite
+    ? await observeViteInCli(root, failOnError)
+    : null;
+  let changed = false;
+  if (viteBuild)
+    for (const [file, hash] of sourceHashes) {
+      const latest = reader(file);
+      if (
+        latest.kind !== "source" ||
+        createHash("sha256").update(latest.source).digest("hex") !== hash
+      ) {
+        changed = true;
+        break;
+      }
+    }
+  const correlated =
+    viteBuild?.observation?.ok && !changed
+      ? correlateViteModules(graph, viteBuild.observation)
+      : null;
+  const viteSummary = viteBuild
+    ? viteBuild.ok
+      ? {
+          ok: true,
+          build: viteBuild.build,
+          viteVersion: viteBuild.viteVersion,
+          runtime: viteBuild.runtime,
+          transforms: viteBuild.observation.transforms.length,
+          modules: viteBuild.observation.modules.length,
+          nitro: viteBuild.observation.nitro.length,
+          limitations: [
+            ...viteBuild.limitations,
+            "VITE_SOURCE_CONTENT_NOT_PROVEN",
+          ],
+        }
+      : { ok: false, code: viteBuild.code, build: viteBuild.build }
+    : null;
+  const correlationSummary = changed
+    ? { ok: false, code: "SOURCE_CHANGED_DURING_BUILD" }
+    : correlated?.ok
+      ? {
+          ok: true,
+          coverage: correlated.coverage,
+          confirmed: correlated.confirmed.length,
+          unobserved: correlated.unobserved.length,
+          builderOnly: correlated.builderOnly.length,
+          modulesUnobserved: correlated.modulesUnobserved.length,
+          modulesBuilderOnly: correlated.modulesBuilderOnly.length,
+        }
+      : correlated;
   const reconciled = reconcileTanStackRoutes(routes, entries, graph.edges);
   const routeSources = bindRouteSources(
     reconciled.routes,
@@ -319,6 +426,9 @@ async function main(args: readonly string[]): Promise<number> {
             }
           : (discovered ?? { kind: "explicit", file: entryFiles[0] }),
       modules: graph.modules.length,
+      ...(viteBuild
+        ? { viteBuild: viteSummary, viteCorrelation: correlationSummary }
+        : {}),
       edges: graph.edges.length,
       markupNodes: graph.modules.reduce(
         (total, module) => total + module.analysis.markup.length,
@@ -348,7 +458,8 @@ async function main(args: readonly string[]): Promise<number> {
       sourceDocument,
       sourceComponentInventory,
       limitations: [
-        { code: "BUILDER_NOT_OBSERVED" },
+        ...(viteBuild?.ok ? [] : [{ code: "BUILDER_NOT_OBSERVED" }]),
+        ...(inferred ? [{ code: "SOURCE_RESOLUTION_INFERRED" }] : []),
         ...(reactState.states.length
           ? [{ code: "REACT_STATE_EFFECTS_UNRESOLVED" }]
           : []),
@@ -368,7 +479,7 @@ async function main(args: readonly string[]): Promise<number> {
       ],
     })}\n`,
   );
-  return 0;
+  return viteBuild && !viteBuild.ok && viteBuild.build !== "succeeded" ? 1 : 0;
 }
 
 process.exitCode = await main(process.argv.slice(2));
