@@ -1,4 +1,5 @@
 import { Decompress } from "fzstd";
+import XXH from "xxhashjs";
 import type {
   FigZstdError,
   FigZstdLimits,
@@ -9,7 +10,11 @@ const MAX_SUPPORTED_WINDOW = 32 * 1024 * 1024;
 const MAX_BLOCK_BYTES = 128 * 1024;
 class OutputLimit extends Error {}
 type FrameInspection =
-  | { readonly ok: true; readonly contentSize: number | null }
+  | {
+      readonly ok: true;
+      readonly contentSize: number | null;
+      readonly checksum: number | null;
+    }
   | { readonly ok: false; readonly code: FigZstdError };
 
 /** Validate a single frame before the decoder can allocate its window. */
@@ -28,8 +33,7 @@ function inspectFrame(
   const descriptor = data[4];
   if (descriptor === undefined || (descriptor & 8) !== 0)
     return { ok: false, code: "FIG_ZSTD_FRAME_INVALID" };
-  if ((descriptor & 4) !== 0)
-    return { ok: false, code: "FIG_ZSTD_CHECKSUM_UNSUPPORTED" };
+  const hasChecksum = (descriptor & 4) !== 0;
   if ((descriptor & 3) !== 0)
     return { ok: false, code: "FIG_ZSTD_DICTIONARY_UNSUPPORTED" };
   const single = (descriptor & 0x20) !== 0;
@@ -94,9 +98,31 @@ function inspectFrame(
       return { ok: false, code: "FIG_ZSTD_FRAME_INVALID" };
     offset += stored;
   }
+  let checksum: number | null = null;
+  if (hasChecksum) {
+    if (offset + 4 > data.length)
+      return { ok: false, code: "FIG_ZSTD_FRAME_INVALID" };
+    const a = data[offset],
+      b = data[offset + 1],
+      c = data[offset + 2],
+      d = data[offset + 3];
+    if (
+      a === undefined ||
+      b === undefined ||
+      c === undefined ||
+      d === undefined
+    )
+      return { ok: false, code: "FIG_ZSTD_FRAME_INVALID" };
+    checksum = (a | (b << 8) | (c << 16) | (d << 24)) >>> 0;
+    offset += 4;
+  }
   if (offset !== data.length)
     return { ok: false, code: "FIG_ZSTD_TRAILING_DATA" };
-  return { ok: true, contentSize: content === null ? null : Number(content) };
+  return {
+    ok: true,
+    contentSize: content === null ? null : Number(content),
+    checksum,
+  };
 }
 
 /** Decode bounded single-frame Zstandard without invoking a native process. */
@@ -116,18 +142,30 @@ export function decompressFigZstd(
     const chunks: Uint8Array[] = [];
     const expected =
       frame.contentSize === null ? null : new Uint8Array(frame.contentSize);
+    const hash = frame.checksum === null ? null : XXH.h64(0);
     let total = 0;
     const decoder = new Decompress((chunk) => {
       total += chunk.length;
       if (total > limits.maxOutputBytes) throw new OutputLimit();
       if (frame.contentSize !== null && total > frame.contentSize)
         throw new Error("FIG_ZSTD_CONTENT_SIZE_MISMATCH");
+      if (hash && chunk.length)
+        hash.update(
+          Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength),
+        );
       if (expected) expected.set(chunk, total - chunk.length);
       else if (chunk.length) chunks.push(Uint8Array.from(chunk));
     });
     decoder.push(data, true);
     if (frame.contentSize !== null && total !== frame.contentSize)
       return { ok: false, code: "FIG_COMPRESSION_INVALID" };
+    if (
+      hash &&
+      frame.checksum !== null &&
+      Number.parseInt(hash.digest().toString(16).slice(-8), 16) >>> 0 !==
+        frame.checksum
+    )
+      return { ok: false, code: "FIG_ZSTD_CHECKSUM_MISMATCH" };
     if (expected) return { ok: true, bytes: expected };
     const bytes = new Uint8Array(total);
     let offset = 0;

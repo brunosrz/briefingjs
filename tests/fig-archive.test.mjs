@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { constants, zstdCompressSync } from "node:zlib";
 import { encodeBinarySchema } from "kiwi-schema";
 import { inspectFigArchive } from "../src/emit/fig-archive.ts";
 import { makeFigContainer, rawZstdFrame } from "./fig-test-support.mjs";
@@ -232,4 +233,39 @@ test("CLI percorre mensagem Zstandard em arquivo .fig", () => {
       nodeChangesCoverage: "absent-in-schema",
     },
   });
+});
+
+test("arquivo com checksum Zstandard inválido falha mesmo com CRC ZIP válido", async () => {
+  const schema = encodeBinarySchema({
+    package: null,
+    definitions: [
+      { name: "Message", kind: "MESSAGE", line: 0, column: 0, fields: [] },
+    ],
+  });
+  const message = new Uint8Array([0]);
+  const compressed = zstdCompressSync(message, {
+    params: { [constants.ZSTD_c_checksumFlag]: 1 },
+  });
+  const valid = makeFigContainer({
+    version: 101,
+    schema,
+    message,
+    messageChunk: compressed,
+    extraChunks: [],
+  });
+  expect(
+    await inspectFigArchive(zip([["canvas.fig", valid]]), limits),
+  ).toMatchObject({ ok: true });
+  const broken = Uint8Array.from(compressed);
+  broken[broken.length - 1] ^= 1;
+  const invalid = makeFigContainer({
+    version: 101,
+    schema,
+    message,
+    messageChunk: broken,
+    extraChunks: [],
+  });
+  expect(
+    await inspectFigArchive(zip([["canvas.fig", invalid]]), limits),
+  ).toMatchObject({ ok: false, code: "FIG_ZSTD_CHECKSUM_MISMATCH" });
 });

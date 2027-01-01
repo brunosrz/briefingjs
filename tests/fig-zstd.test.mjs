@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { zstdCompressSync } from "node:zlib";
+import { constants, zstdCompressSync } from "node:zlib";
 import { decompressFigZstd } from "../src/emit/fig-zstd.ts";
 
 function rawFrame(payload) {
@@ -49,7 +49,7 @@ test("rejeita janela, saída e quantidade de bytes acima dos limites", () => {
     code: "FIG_ZSTD_WINDOW_LIMIT",
   });
 });
-test("rejeita dados extras, checksum não verificado, dicionário e frames truncados", () => {
+test("rejeita dados extras, checksum truncado, dicionário e frames truncados", () => {
   const frame = rawFrame(new Uint8Array([1, 2]));
   expect(
     decompressFigZstd(new Uint8Array([...frame, 1]), limits),
@@ -58,7 +58,7 @@ test("rejeita dados extras, checksum não verificado, dicionário e frames trunc
   checksum[4] |= 4;
   expect(decompressFigZstd(checksum, limits)).toMatchObject({
     ok: false,
-    code: "FIG_ZSTD_CHECKSUM_UNSUPPORTED",
+    code: "FIG_ZSTD_FRAME_INVALID",
   });
   const dictionary = frame.slice();
   dictionary[4] |= 1;
@@ -102,5 +102,47 @@ test("limita quantidade de blocos mesmo quando não há saída", () => {
   expect(decompressFigZstd(frame, { ...limits, maxBlocks: 2 })).toMatchObject({
     ok: false,
     code: "FIG_ZSTD_BLOCK_LIMIT",
+  });
+});
+
+test("valida checksum XXH64 de conteúdo e rejeita alteração no checksum", () => {
+  const bytes = new TextEncoder().encode("hello");
+  const raw = rawFrame(bytes);
+  raw[4] |= 4;
+  const valid = new Uint8Array([...raw, 0xa3, 0x6d, 0x9f, 0x88]);
+  expect(decompressFigZstd(valid, limits)).toEqual({ ok: true, bytes });
+  const corrupted = valid.slice();
+  corrupted[corrupted.length - 1] ^= 1;
+  expect(decompressFigZstd(corrupted, limits)).toMatchObject({
+    ok: false,
+    code: "FIG_ZSTD_CHECKSUM_MISMATCH",
+  });
+});
+
+test("checksum incremental funciona em múltiplos blocos de outra implementação", () => {
+  let state = 197;
+  const bytes = Uint8Array.from({ length: 300000 }, () => {
+    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+    return state >>> 24;
+  });
+  const encoded = zstdCompressSync(bytes, {
+    params: { [constants.ZSTD_c_checksumFlag]: 1 },
+  });
+  expect(
+    decompressFigZstd(encoded, {
+      maxOutputBytes: 400000,
+      maxWindowBytes: 400000,
+      maxBlocks: 100,
+    }),
+  ).toEqual({ ok: true, bytes });
+});
+
+test("valida checksum de mensagem vazia sem inventar byte", () => {
+  const raw = rawFrame(new Uint8Array());
+  raw[4] |= 4;
+  const encoded = new Uint8Array([...raw, 0x99, 0xe9, 0xd8, 0x51]);
+  expect(decompressFigZstd(encoded, limits)).toEqual({
+    ok: true,
+    bytes: new Uint8Array(),
   });
 });
