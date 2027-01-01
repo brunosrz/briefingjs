@@ -44,7 +44,7 @@ REPOS = [
     {
         "id": "vectora",
         "nome": "Vectora",
-        "link": "https://github.com/vectora-company/vectora",
+        "link": "https://github.com/vectora-workspace-ai/vectora",
         "caminhos": ["vectora/vectora", "vectora"],
         "pt": "Produto principal: runtimes de agentes e workbench de desenvolvimento.",
         "en": "Main product: agent runtimes and a development workbench.",
@@ -52,7 +52,7 @@ REPOS = [
     {
         "id": "vectora-bot",
         "nome": "Vectora Bot",
-        "link": "https://github.com/vectora-company/vectora-bot",
+        "link": "https://github.com/vectora-workspace-ai/vectora-bot",
         "caminhos": ["vectora/vectora-bot", "vectora-bot"],
         "pt": "Agente self-hosted pra GitHub, WhatsApp, Slack, Discord e Telegram.",
         "en": "Self-hosted agent for GitHub, WhatsApp, Slack, Discord and Telegram.",
@@ -60,7 +60,7 @@ REPOS = [
     {
         "id": "engine",
         "nome": "engine",
-        "link": "https://github.com/vectora-company/engine",
+        "link": "https://github.com/vectora-workspace-ai/engine",
         "caminhos": ["vectora/engine", "engine"],
         "pt": "Motor do Vectora: núcleo Rust compartilhado, com bindings Python e TypeScript.",
         "en": "Vectora's engine: a shared Rust core with Python and TypeScript bindings.",

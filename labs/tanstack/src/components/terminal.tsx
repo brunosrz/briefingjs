@@ -3041,7 +3041,7 @@ export function Terminal(props: HTMLAttributes<HTMLDivElement>) {
         site: "https://brunosrz.com",
         bau: "https://github.com/brunosrz/bau-de-berries",
         ability: "https://github.com/brunosrz/AbilitySystem",
-        bot: "https://github.com/vectora-company/vectora-bot",
+        bot: "https://github.com/vectora-workspace-ai/vectora-bot",
       };
       for (const p of projetos) links[normalizar(p.nome)] = p.href;
 
