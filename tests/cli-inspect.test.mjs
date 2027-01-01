@@ -444,7 +444,7 @@ test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
     entry: { kind: "html-source-candidate", file: join(root, "index.html") },
     limitations: expect.arrayContaining([
       expect.objectContaining({ code: "HTML_ROUTES_UNCONFIRMED" }),
-      expect.objectContaining({ code: "HTML_SCRIPTS_NOT_ANALYZED" }),
+      expect.objectContaining({ code: "HTML_SCRIPT_BEHAVIOR_UNRESOLVED" }),
     ]),
   });
   expect(output.html.nodes).toEqual(
@@ -456,6 +456,13 @@ test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
     expect.objectContaining({
       href: "site.css?v=1",
       file: join(root, "site.css"),
+    }),
+  ]);
+  expect(output.htmlScripts.scripts).toEqual([
+    expect.objectContaining({
+      kind: "inline",
+      mode: "classic",
+      analysis: expect.objectContaining({ ok: true }),
     }),
   ]);
 });

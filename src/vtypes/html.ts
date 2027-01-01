@@ -58,3 +58,42 @@ export interface HtmlStyleAnalysis {
   readonly limitations: readonly HtmlStylesheetLimitation[];
   readonly graph: import("./modules.js").SourceModuleGraph | null;
 }
+
+export type HtmlScriptMode = "classic" | "module";
+export type HtmlScriptSource =
+  | {
+      readonly kind: "external";
+      readonly node: HtmlNodeId;
+      readonly mode: HtmlScriptMode;
+      readonly src: string;
+      readonly file: string;
+      readonly origin: SourceSpan | null;
+    }
+  | {
+      readonly kind: "inline";
+      readonly node: HtmlNodeId;
+      readonly mode: HtmlScriptMode;
+      readonly contentOrigin: SourceSpan;
+      readonly virtualFile: string;
+      readonly analysis: import("./modules.js").SourceAnalysis;
+    };
+export interface HtmlScriptLimitation {
+  readonly code:
+    | "HTML_SCRIPT_EXTERNAL"
+    | "HTML_SCRIPT_URL_UNSUPPORTED"
+    | "HTML_SCRIPT_OUTSIDE_PROJECT"
+    | "HTML_SCRIPT_NOT_FOUND"
+    | "HTML_SCRIPT_FORMAT_UNSUPPORTED"
+    | "HTML_SCRIPT_BASE_UNRESOLVED"
+    | "HTML_IMPORT_MAP_UNRESOLVED"
+    | "HTML_CLASSIC_SCRIPT_SCOPE_UNRESOLVED"
+    | "HTML_INLINE_SCRIPT_ORIGIN_UNAVAILABLE"
+    | "HTML_INLINE_SCRIPT_PARSE_FAILED"
+    | "HTML_INLINE_IMPORTS_UNRESOLVED";
+  readonly origin: SourceSpan | null;
+}
+export interface HtmlScriptAnalysis {
+  readonly scripts: readonly HtmlScriptSource[];
+  readonly limitations: readonly HtmlScriptLimitation[];
+  readonly graph: import("./modules.js").SourceModuleGraph | null;
+}

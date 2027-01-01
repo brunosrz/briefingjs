@@ -1,5 +1,3 @@
-import { realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type {
   HtmlAnalysis,
   HtmlStyleAnalysis,
@@ -7,19 +5,27 @@ import type {
   HtmlStylesheetLink,
 } from "../vtypes/html.js";
 import type { ModuleResolution, SourceSpan } from "../vtypes/modules.js";
+import type { LocalResourceReason } from "../vtypes/resources.js";
 import { createFileSourceReader } from "./file-reader.js";
+import { createLocalResourceResolver } from "./local-resource.js";
 import { buildSourceModuleGraph } from "./module-graph.js";
 
-type LocalResult =
-  | { readonly kind: "file"; readonly file: string }
-  | { readonly kind: "error"; readonly code: HtmlStylesheetLimitation["code"] };
+const resourceCodes: Readonly<
+  Record<LocalResourceReason, HtmlStylesheetLimitation["code"]>
+> = {
+  external: "HTML_STYLESHEET_EXTERNAL",
+  "url-unsupported": "HTML_STYLESHEET_URL_UNSUPPORTED",
+  "outside-project": "HTML_STYLESHEET_OUTSIDE_PROJECT",
+  "not-found": "HTML_STYLESHEET_NOT_FOUND",
+  "format-unsupported": "HTML_STYLESHEET_FORMAT_UNSUPPORTED",
+};
 
 /** HTML stylesheet links are source candidates, not proof of a browser's resolved cascade. */
 export function analyzeHtmlStyles(
   project: string,
   html: HtmlAnalysis,
 ): HtmlStyleAnalysis {
-  const root = realpathSync(project);
+  const local = createLocalResourceResolver(project, /\.css$/i);
   const links: HtmlStylesheetLink[] = [];
   const limitations: HtmlStylesheetLimitation[] = [];
   const elements = html.nodes
@@ -30,55 +36,6 @@ export function analyzeHtmlStyles(
       node.tag === "base" &&
       node.attributes.some((attr) => attr.name === "href"),
   );
-  function local(from: string, raw: string): LocalResult {
-    const value = raw.trim();
-    if (/^[a-z][a-z\d+.-]*:/i.test(value) || value.startsWith("//"))
-      return { kind: "error", code: "HTML_STYLESHEET_EXTERNAL" };
-    if (!value || value.startsWith("/") || value.includes("\\"))
-      return { kind: "error", code: "HTML_STYLESHEET_URL_UNSUPPORTED" };
-    const path = value.split(/[?#]/, 1)[0];
-    if (!path)
-      return { kind: "error", code: "HTML_STYLESHEET_URL_UNSUPPORTED" };
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(path);
-    } catch {
-      return { kind: "error", code: "HTML_STYLESHEET_URL_UNSUPPORTED" };
-    }
-    if (
-      !decoded ||
-      decoded.includes("\\") ||
-      decoded.includes("\0") ||
-      isAbsolute(decoded)
-    )
-      return { kind: "error", code: "HTML_STYLESHEET_URL_UNSUPPORTED" };
-    const lexical = resolve(dirname(from), decoded);
-    const lexicalRelative = relative(root, lexical);
-    if (
-      lexicalRelative === ".." ||
-      lexicalRelative.startsWith(`..${sep}`) ||
-      isAbsolute(lexicalRelative)
-    )
-      return { kind: "error", code: "HTML_STYLESHEET_OUTSIDE_PROJECT" };
-    let file: string;
-    try {
-      file = realpathSync(lexical);
-    } catch {
-      return { kind: "error", code: "HTML_STYLESHEET_NOT_FOUND" };
-    }
-    const within = relative(root, file);
-    if (within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within))
-      return { kind: "error", code: "HTML_STYLESHEET_OUTSIDE_PROJECT" };
-    try {
-      if (!statSync(file).isFile())
-        return { kind: "error", code: "HTML_STYLESHEET_NOT_FOUND" };
-    } catch {
-      return { kind: "error", code: "HTML_STYLESHEET_NOT_FOUND" };
-    }
-    if (!/\.css$/i.test(file))
-      return { kind: "error", code: "HTML_STYLESHEET_FORMAT_UNSUPPORTED" };
-    return { kind: "file", file };
-  }
   for (const node of elements) {
     if (
       node.tag === "style" ||
@@ -109,7 +66,7 @@ export function analyzeHtmlStyles(
     }
     const result = local(html.file, href.value);
     if (result.kind === "error")
-      limitations.push({ code: result.code, origin });
+      limitations.push({ code: resourceCodes[result.reason], origin });
     else
       links.push({
         node: node.id,

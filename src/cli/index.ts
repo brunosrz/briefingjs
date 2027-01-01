@@ -12,6 +12,7 @@ import { findTanStackRouterEntry } from "../frameworks/tanstack-router-entry.js"
 import { analyzeTanStackRoutes } from "../frameworks/tanstack-routes.js";
 import { createFileSourceReader } from "../parser/file-reader.js";
 import { analyzeHtml } from "../parser/html.js";
+import { analyzeHtmlScripts } from "../parser/html-scripts.js";
 import { analyzeHtmlStyles } from "../parser/html-styles.js";
 import { buildSourceModuleGraph } from "../parser/module-graph.js";
 import { createTypeScriptResolver } from "../parser/module-resolution.js";
@@ -41,6 +42,7 @@ function inspectHtmlCandidate(root: string): number | null {
     if (!statSync(file).isFile()) return fail("HTML_ENTRY_NOT_FILE");
     const html = analyzeHtml(file, readFileSync(file, "utf8"));
     const htmlStyles = analyzeHtmlStyles(physicalRoot, html);
+    const htmlScripts = analyzeHtmlScripts(physicalRoot, html);
     const elements = html.nodes.filter((node) => node.kind === "element");
     const scripts = elements.some((node) => node.tag === "script");
     const styles = elements.some(
@@ -55,7 +57,7 @@ function inspectHtmlCandidate(root: string): number | null {
           )),
     );
     process.stdout.write(
-      `${JSON.stringify({ status: "partial", entry: { kind: "html-source-candidate", file }, html, htmlStyles, limitations: [{ code: "HTML_ROUTES_UNCONFIRMED" }, ...(scripts ? [{ code: "HTML_SCRIPTS_NOT_ANALYZED" }] : []), ...(styles ? [{ code: "HTML_CSS_CASCADE_NOT_EVALUATED" }] : []), ...htmlStyles.limitations, ...(htmlStyles.graph && !htmlStyles.graph.ok ? [{ code: "HTML_STYLESHEET_GRAPH_FAILED" }] : []), { code: "HTML_EMISSION_NOT_IMPLEMENTED" }] })}\n`,
+      `${JSON.stringify({ status: "partial", entry: { kind: "html-source-candidate", file }, html, htmlStyles, htmlScripts, limitations: [{ code: "HTML_ROUTES_UNCONFIRMED" }, ...(scripts ? [{ code: "HTML_SCRIPT_BEHAVIOR_UNRESOLVED" }] : []), ...(styles ? [{ code: "HTML_CSS_CASCADE_NOT_EVALUATED" }] : []), ...htmlStyles.limitations, ...htmlScripts.limitations, ...(htmlStyles.graph && !htmlStyles.graph.ok ? [{ code: "HTML_STYLESHEET_GRAPH_FAILED" }] : []), ...(htmlScripts.graph && !htmlScripts.graph.ok ? [{ code: "HTML_SCRIPT_GRAPH_FAILED" }] : []), { code: "HTML_EMISSION_NOT_IMPLEMENTED" }] })}\n`,
     );
     return 0;
   } catch {
