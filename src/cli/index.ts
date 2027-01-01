@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
+import { openAppServer } from "../capture/app-server.js";
 import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
@@ -109,7 +110,7 @@ async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(
-      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\n",
+      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\nbriefingjs probe-app <url>\n",
     );
     return 0;
   }
@@ -122,6 +123,23 @@ async function main(args: readonly string[]): Promise<number> {
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return result.ok ? 0 : 1;
+  }
+  if (command === "probe-app") {
+    if (rest.length !== 1 || !rest[0]) return fail("ARGUMENTS_INVALID");
+    const result = await openAppServer({
+      kind: "attach",
+      url: rest[0],
+      statuses: Array.from({ length: 400 }, (_, i) => i + 200),
+      timeoutMs: 1500,
+      requestTimeoutMs: 500,
+      pollMs: 50,
+    });
+    if (!result.ok) return fail(result.code);
+    await result.session.close();
+    process.stdout.write(
+      `${JSON.stringify({ status: "responding", httpStatus: result.session.status, identity: result.session.identity, authentication: result.session.authentication })}\n`,
+    );
+    return 0;
   }
   if (command === "protect-output") {
     if (rest.length !== 3 || !rest[0] || rest[1] !== "--directory" || !rest[2])

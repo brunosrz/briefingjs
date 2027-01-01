@@ -94,6 +94,8 @@ bun src/cli/index.ts protect-output /caminho/do/projeto --directory export/brief
 
 O comando preserva as regras existentes e falha se houver arquivos da pasta já rastreados pelo Git. Fora de um repositório, registra a regra sem afirmar que ela está ativa. O `build` ainda não chama essa proteção automaticamente; ignorar arquivos também não substitui a verificação de segredos.
 
+Para verificar se um servidor já iniciado responde, use `bun src/cli/index.ts probe-app http://127.0.0.1:3000/`. A resposta não comprova a identidade do aplicativo nem a sessão do navegador; o comando não inicia ou encerra o servidor.
+
 ## Estrutura
 
 - `src/`: CLI, parser, modelo e observadores em reconstrução; veja a estrutura proposta na arquitetura.
