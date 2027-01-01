@@ -93,6 +93,16 @@ test("componente recursivo deixa ciclo explícito sem ordem falsa", () => {
       expect.objectContaining({ code: "COMPONENT_COMPOSITION_CYCLE" }),
     ]),
   );
+  expect(composition.limitations).toContainEqual(
+    expect.objectContaining({
+      code: "COMPONENT_COMPOSITION_CYCLE",
+      tag: "Page",
+      origin: expect.objectContaining({
+        file: "/app/route.tsx",
+        start: files["/app/route.tsx"].indexOf("<Page/>"),
+      }),
+    }),
+  );
 });
 
 test("duas definições memo da mesma função mantêm componentes e usos distintos", () => {

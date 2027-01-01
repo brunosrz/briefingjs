@@ -629,3 +629,29 @@ test("inspect lê geometria Lucide instalada sem declarar tradução Figma", () 
     ]),
   );
 });
+
+test("inspect preserva componente recursivo como inventário, com gate fechado", () => {
+  const root = fixture();
+  writeFileSync(
+    join(root, "src", "recursive.tsx"),
+    `import {createFileRoute} from '@tanstack/react-router'; export const Route=createFileRoute('/')({component:Page}); function Page(){return <main>{items.map(item=><Page key={item.id}/>)}</main>}`,
+  );
+  const result = cli("inspect", root, "--entry", "src/recursive.tsx");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.sourceComponentInventory).toMatchObject({
+    ok: true,
+    coverage: "source-syntax-only",
+    order: null,
+    cycles: [
+      expect.objectContaining({
+        components: expect.any(Array),
+        uses: expect.any(Array),
+      }),
+    ],
+  });
+  expect(output.sourceDocument).toMatchObject({
+    ok: false,
+    code: "SOURCE_PLAN_INVALID",
+  });
+});

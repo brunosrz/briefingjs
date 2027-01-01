@@ -1,27 +1,47 @@
-import type { ComponentId, ComponentUse } from "../vtypes/components.js";
-import type { MarkupNode, MarkupNodeId } from "../vtypes/modules.js";
 import type {
+  ComponentId,
+  ComponentUse,
+  SourceComposition,
+} from "../vtypes/components.js";
+import type {
+  MarkupNode,
+  MarkupNodeId,
+  SourceModuleGraph,
+} from "../vtypes/modules.js";
+import type {
+  SourceComponentInventoryResult,
   SourceDocumentComponent,
   SourceDocumentNode,
   SourceDocumentResult,
 } from "../vtypes/source-document.js";
 import type { SourcePagePlanInput } from "../vtypes/source-plan.js";
+import { buildComponentGraph } from "./component-graph.js";
+import { componentId } from "./identities.js";
 import { planSourcePages } from "./source-page-plan.js";
 import { createSourceFunctionResolver } from "./source-symbol-resolution.js";
 
-/** Materialize the checked source plan; the returned syntax is not a rendered or Figma document. */
-export function buildSourceDocument(
-  input: SourcePagePlanInput,
-): SourceDocumentResult {
-  const plan = planSourcePages(input);
-  if (!plan.ok) return { ok: false, code: "SOURCE_PLAN_INVALID", plan };
+/** Inventory source trees without claiming that a recursive graph can be emitted. */
+export function buildSourceComponentInventory(
+  composition: SourceComposition,
+  graph: Extract<SourceModuleGraph, { readonly ok: true }>,
+): SourceComponentInventoryResult {
+  const topology = buildComponentGraph({
+    components: composition.components,
+    uses: composition.uses,
+  });
+  if (!topology.ok && topology.code !== "COMPOSITION_CYCLE")
+    return {
+      ok: false,
+      code: "SOURCE_COMPONENT_GRAPH_INVALID",
+      graph: topology,
+    };
+  const order = topology.ok ? topology.order : null;
+  const cycles = topology.ok ? [] : topology.cycles;
   const definitions = new Map(
-    input.composition.components.map((component) => [component.id, component]),
+    composition.components.map((component) => [component.id, component]),
   );
-  const modules = new Map(
-    input.graph.modules.map((module) => [module.file, module]),
-  );
-  const resolve = createSourceFunctionResolver(input.graph);
+  const modules = new Map(graph.modules.map((module) => [module.file, module]));
+  const resolve = createSourceFunctionResolver(graph);
   const indexes = new Map<string, Map<MarkupNodeId | null, MarkupNode[]>>();
   const useKey = (
     owner: ComponentId,
@@ -30,7 +50,7 @@ export function buildSourceDocument(
     tag: string,
   ): string => JSON.stringify([owner, file, start, tag]);
   const uses = new Map<string, ComponentUse>();
-  for (const use of input.composition.uses) {
+  for (const use of composition.uses) {
     const key = useKey(
       use.owner,
       use.origin.file,
@@ -52,11 +72,14 @@ export function buildSourceDocument(
     indexes.set(file, result);
     return result;
   }
-  const components: SourceDocumentComponent[] = [];
+  const components: Extract<
+    SourceComponentInventoryResult,
+    { readonly ok: true }
+  >["components"][number][] = [];
   let used = 0;
-  for (const id of plan.componentOrder) {
+  for (const id of order ?? [...definitions.keys()].sort()) {
     const definition = definitions.get(id);
-    if (!definition) return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    if (!definition) return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
     const bindingModule = modules.get(definition.origin.file);
     const bindings =
       bindingModule?.analysis.bindings.filter(
@@ -64,8 +87,14 @@ export function buildSourceDocument(
           binding.name === definition.origin.symbol &&
           binding.origin.start === definition.origin.start,
       ) ?? [];
-    if (bindings.length !== 1 || !bindings[0])
-      return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    if (bindings.length !== 1 || !bindings[0]) {
+      components.push({
+        kind: "unresolved",
+        definition,
+        code: "SOURCE_COMPONENT_UNRESOLVED",
+      });
+      continue;
+    }
     const resolved = resolve(
       definition.origin.file,
       definition.origin.symbol,
@@ -76,17 +105,37 @@ export function buildSourceDocument(
       resolved.identity.file !== definition.origin.file ||
       resolved.identity.symbol !== definition.origin.symbol ||
       resolved.identity.start !== definition.origin.start
-    )
-      return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    ) {
+      components.push({
+        kind: "unresolved",
+        definition,
+        code: "SOURCE_COMPONENT_UNRESOLVED",
+      });
+      continue;
+    }
     const module = modules.get(resolved.file);
-    if (!module) return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    if (!module) {
+      components.push({
+        kind: "unresolved",
+        definition,
+        code: "SOURCE_COMPONENT_UNRESOLVED",
+      });
+      continue;
+    }
     const roots = module.analysis.markup.filter(
       (node) =>
         node.functionStart === resolved.definition.origin.start &&
         node.parent === null &&
         node.returnOrigin !== null,
     );
-    if (!roots.length) return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
+    if (!roots.length) {
+      components.push({
+        kind: "unresolved",
+        definition,
+        code: "SOURCE_MARKUP_MISMATCH",
+      });
+      continue;
+    }
     const index = childIndex(module.file);
     const queue = [...roots];
     const seen = new Set<MarkupNodeId>();
@@ -102,11 +151,68 @@ export function buildSourceDocument(
           ? (uses.get(useKey(id, module.file, node.origin.start, node.tag)) ??
             null)
           : null;
+      if (
+        node.kind === "element" &&
+        (node.tag.includes(".") || !/^[a-z]/.test(node.tag))
+      ) {
+        const target = resolve(module.file, node.tag, node.functionStart);
+        if (target.kind === "resolved") {
+          const expected = componentId(
+            target.identity.file,
+            target.identity.symbol,
+            target.identity.start,
+          );
+          if (!use || use.target !== expected)
+            return { ok: false, code: "SOURCE_USE_MISMATCH" };
+        } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+      } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
       if (use) used++;
       nodes.push({ source: node, use });
     }
-    components.push({ definition, roots: roots.map((node) => node.id), nodes });
+    components.push({
+      kind: "source",
+      definition,
+      roots: roots.map((node) => node.id),
+      nodes,
+    });
   }
   if (used !== uses.size) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+  return {
+    ok: true,
+    coverage: "source-syntax-only",
+    components,
+    order,
+    cycles,
+    limitations: composition.limitations,
+  };
+}
+
+/** Materialize the checked source plan; the returned syntax is not a rendered or Figma document. */
+export function buildSourceDocument(
+  input: SourcePagePlanInput,
+): SourceDocumentResult {
+  const plan = planSourcePages(input);
+  if (!plan.ok) return { ok: false, code: "SOURCE_PLAN_INVALID", plan };
+  const inventory = buildSourceComponentInventory(
+    input.composition,
+    input.graph,
+  );
+  if (!inventory.ok)
+    return {
+      ok: false,
+      code:
+        inventory.code === "SOURCE_COMPONENT_GRAPH_INVALID"
+          ? "SOURCE_COMPONENT_UNRESOLVED"
+          : inventory.code,
+    };
+  const components: SourceDocumentComponent[] = [];
+  for (const item of inventory.components) {
+    if (item.kind === "unresolved") return { ok: false, code: item.code };
+    components.push({
+      definition: item.definition,
+      roots: item.roots,
+      nodes: item.nodes,
+    });
+  }
   return { ok: true, plan, components };
 }

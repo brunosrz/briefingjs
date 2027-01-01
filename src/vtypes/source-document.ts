@@ -1,4 +1,10 @@
-import type { ComponentDefinition, ComponentUse } from "./components.js";
+import type {
+  ComponentDefinition,
+  ComponentGraphFailure,
+  ComponentId,
+  ComponentUse,
+  SourceCompositionLimitation,
+} from "./components.js";
 import type { MarkupNode, MarkupNodeId } from "./modules.js";
 import type { SourcePagePlanResult } from "./source-plan.js";
 
@@ -11,6 +17,39 @@ export interface SourceDocumentComponent {
   readonly roots: readonly MarkupNodeId[];
   readonly nodes: readonly SourceDocumentNode[];
 }
+export type SourceComponentInventoryResult =
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_COMPONENT_GRAPH_INVALID";
+      readonly graph: Exclude<
+        ComponentGraphFailure,
+        { readonly code: "COMPOSITION_CYCLE" }
+      >;
+    }
+  | {
+      readonly ok: false;
+      readonly code: "SOURCE_MARKUP_MISMATCH" | "SOURCE_USE_MISMATCH";
+    }
+  | {
+      readonly ok: true;
+      readonly coverage: "source-syntax-only";
+      readonly components: readonly (
+        | ({ readonly kind: "source" } & SourceDocumentComponent)
+        | {
+            readonly kind: "unresolved";
+            readonly definition: ComponentDefinition;
+            readonly code:
+              | "SOURCE_COMPONENT_UNRESOLVED"
+              | "SOURCE_MARKUP_MISMATCH";
+          }
+      )[];
+      readonly order: readonly ComponentId[] | null;
+      readonly cycles: Extract<
+        ComponentGraphFailure,
+        { readonly code: "COMPOSITION_CYCLE" }
+      >["cycles"];
+      readonly limitations: readonly SourceCompositionLimitation[];
+    };
 export type SourceDocumentResult =
   | {
       readonly ok: false;

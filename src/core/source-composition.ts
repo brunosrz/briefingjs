@@ -153,15 +153,31 @@ export function buildSourceComposition(
   }
   const definitions = [...components.values()];
   const checked = buildComponentGraph({ components: definitions, uses });
-  if (!checked.ok)
-    limitations.push({
-      code:
-        checked.code === "COMPOSITION_CYCLE"
-          ? "COMPONENT_COMPOSITION_CYCLE"
-          : "COMPONENT_GRAPH_INVALID",
-      tag: null,
-      origin: null,
-    });
+  if (!checked.ok) {
+    if (checked.code === "COMPOSITION_CYCLE") {
+      for (const cycle of checked.cycles)
+        for (const edge of cycle.uses) {
+          const node = modules
+            .get(edge.origin.file)
+            ?.analysis.markup.find(
+              (item) =>
+                item.kind === "element" &&
+                item.origin.start === edge.origin.start &&
+                item.tag === edge.origin.symbol,
+            );
+          limitations.push({
+            code: "COMPONENT_COMPOSITION_CYCLE",
+            tag: edge.origin.symbol,
+            origin: node?.origin ?? null,
+          });
+        }
+    } else
+      limitations.push({
+        code: "COMPONENT_GRAPH_INVALID",
+        tag: null,
+        origin: null,
+      });
+  }
   return {
     components: definitions,
     uses,

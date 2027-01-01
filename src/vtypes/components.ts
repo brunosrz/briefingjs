@@ -65,6 +65,10 @@ export type ComponentGraphFailure =
       readonly ok: false;
       readonly code: "COMPOSITION_CYCLE";
       readonly blockedComponents: readonly ComponentId[];
+      readonly cycles: readonly {
+        readonly components: readonly ComponentId[];
+        readonly uses: readonly ComponentUse[];
+      }[];
     };
 
 export interface ComponentGraphSuccess {

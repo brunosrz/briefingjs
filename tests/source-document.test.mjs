@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { buildSourceComposition } from "../src/core/source-composition.ts";
-import { buildSourceDocument } from "../src/core/source-document.ts";
+import {
+  buildSourceComponentInventory,
+  buildSourceDocument,
+} from "../src/core/source-document.ts";
 import { analyzeSource } from "../src/parser/source.ts";
 
 function fixture() {
@@ -193,4 +196,146 @@ test("resolve componente declarado dentro do escopo da página", () => {
   expect(result.components.some((x) => x.definition.name === "Leaf")).toBe(
     true,
   );
+});
+
+test("inventário conserva referência recursiva finita sem abrir gate de emissão", () => {
+  const input = fixture();
+  const module = input.graph.modules.find((x) => x.file === "/app/page.tsx");
+  module.analysis = analyzeSource(
+    module.file,
+    "function Page(){return <main>{items.map(item=><Page key={item.id}/>)}</main>}",
+  );
+  const page = module.analysis.functions.find((x) => x.name === "Page"),
+    binding = module.analysis.bindings.find((x) => x.name === "Page");
+  input.routes[0].visual = {
+    kind: "source-function",
+    file: module.file,
+    name: "Page",
+    origin: page.origin,
+    identity: {
+      file: module.file,
+      symbol: "Page",
+      start: binding.origin.start,
+    },
+    wrappers: [],
+    roots: module.analysis.markup
+      .filter(
+        (x) =>
+          x.functionStart === page.origin.start &&
+          x.parent === null &&
+          x.returnOrigin !== null,
+      )
+      .map((x) => x.id),
+  };
+  input.composition = buildSourceComposition(
+    [...input.routes, ...input.layouts],
+    input.graph,
+  );
+  const inventory = buildSourceComponentInventory(
+    input.composition,
+    input.graph,
+  );
+  expect(inventory.ok).toBe(true);
+  expect(inventory.order).toBeNull();
+  const pageTree = inventory.components.find(
+    (x) => x.definition.name === "Page",
+  );
+  expect(pageTree.kind).toBe("source");
+  expect(
+    pageTree.nodes.some(
+      (x) =>
+        x.use?.owner === pageTree.definition.id &&
+        x.use?.target === pageTree.definition.id,
+    ),
+  ).toBe(true);
+  expect(inventory.cycles).toEqual([
+    expect.objectContaining({
+      components: [pageTree.definition.id],
+      uses: [
+        expect.objectContaining({
+          owner: pageTree.definition.id,
+          target: pageTree.definition.id,
+        }),
+      ],
+    }),
+  ]);
+  expect(buildSourceDocument(input)).toMatchObject({
+    ok: false,
+    code: "SOURCE_PLAN_INVALID",
+  });
+});
+
+test("inventário nomeia componente sem JSX sem inventar conteúdo", () => {
+  const input = fixture();
+  const module = input.graph.modules.find((x) => x.file === "/app/page.tsx");
+  module.analysis = analyzeSource(
+    module.file,
+    "function Child(){return null} function Page(){return <main><Child/></main>}",
+  );
+  const page = module.analysis.functions.find((x) => x.name === "Page"),
+    binding = module.analysis.bindings.find((x) => x.name === "Page");
+  input.routes[0].visual = {
+    kind: "source-function",
+    file: module.file,
+    name: "Page",
+    origin: page.origin,
+    identity: {
+      file: module.file,
+      symbol: "Page",
+      start: binding.origin.start,
+    },
+    wrappers: [],
+    roots: module.analysis.markup
+      .filter(
+        (x) =>
+          x.functionStart === page.origin.start &&
+          x.parent === null &&
+          x.returnOrigin !== null,
+      )
+      .map((x) => x.id),
+  };
+  input.composition = buildSourceComposition(
+    [...input.routes, ...input.layouts],
+    input.graph,
+  );
+  const inventory = buildSourceComponentInventory(
+    input.composition,
+    input.graph,
+  );
+  expect(inventory.ok).toBe(true);
+  expect(inventory.components).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: "unresolved",
+        definition: expect.objectContaining({ name: "Child" }),
+        code: "SOURCE_MARKUP_MISMATCH",
+      }),
+    ]),
+  );
+  expect(buildSourceDocument(input)).toMatchObject({
+    ok: false,
+    code: "SOURCE_PLAN_INVALID",
+  });
+});
+
+test("inventário rejeita uso que aponta para componente diferente do JSX real", () => {
+  const input = fixture();
+  const root = input.composition.components.find((x) => x.name === "Root");
+  input.composition = {
+    ...input.composition,
+    uses: input.composition.uses.map((use, index) =>
+      index === 0 ? { ...use, target: root.id } : use,
+    ),
+  };
+  expect(
+    buildSourceComponentInventory(input.composition, input.graph),
+  ).toMatchObject({ ok: false, code: "SOURCE_USE_MISMATCH" });
+});
+
+test("inventário não omite uso local que existe no JSX", () => {
+  const input = fixture();
+  input.composition = { ...input.composition, uses: [] };
+  expect(
+    buildSourceComponentInventory(input.composition, input.graph),
+  ).toMatchObject({ ok: false, code: "SOURCE_USE_MISMATCH" });
 });

@@ -112,6 +112,90 @@ describe("identidade e composição reconhecidas no código", () => {
     });
   });
 
+  test("separa ciclos reais dos componentes bloqueados e preserva usos recursivos", () => {
+    const a = definition("A"),
+      b = definition("B"),
+      parent = definition("Parent"),
+      self = definition("Self"),
+      leaf = definition("Leaf");
+    const ab = use(a, b, "ab"),
+      ba = use(b, a, "ba"),
+      recurse = use(self, self, "self"),
+      parentA = use(parent, a, "parent-a");
+    const input = {
+      components: [parent, b, a, self, leaf],
+      uses: [ba, recurse, parentA, ab],
+    };
+    const result = buildComponentGraph(input);
+    expect(result).toMatchObject({
+      ok: false,
+      code: "COMPOSITION_CYCLE",
+      blockedComponents: expect.arrayContaining([
+        a.id,
+        b.id,
+        parent.id,
+        self.id,
+      ]),
+    });
+    const cycleSets = result.cycles.map((c) => new Set(c.components));
+    expect(cycleSets).toContainEqual(new Set([a.id, b.id]));
+    expect(cycleSets).toContainEqual(new Set([self.id]));
+    expect(
+      result.cycles
+        .flatMap((c) => c.uses)
+        .map((u) => u.id)
+        .sort(),
+    ).toEqual([ab.id, ba.id, recurse.id].sort());
+    expect(result.cycles.flatMap((c) => c.components)).not.toContain(parent.id);
+    expect(result.cycles.flatMap((c) => c.components)).not.toContain(leaf.id);
+    expect(
+      buildComponentGraph({
+        components: [...input.components].reverse(),
+        uses: [...input.uses].reverse(),
+      }),
+    ).toEqual(result);
+  });
+
+  test("grupos cíclicos correspondem ao alcance mútuo em grafos variados", () => {
+    let seed = 12345;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed;
+    };
+    for (let sample = 0; sample < 80; sample++) {
+      const nodes = Array.from({ length: 7 }, (_, i) => definition(`N${i}`));
+      const edges = [];
+      const reach = nodes.map(() => nodes.map(() => false));
+      for (let i = 0; i < nodes.length; i++)
+        for (let j = 0; j < nodes.length; j++)
+          if (random() >>> 24 < 43) {
+            edges.push(use(nodes[i], nodes[j], `edge-${i}-${j}`));
+            reach[i][j] = true;
+          }
+      for (let k = 0; k < nodes.length; k++)
+        for (let i = 0; i < nodes.length; i++)
+          for (let j = 0; j < nodes.length; j++)
+            reach[i][j] ||= reach[i][k] && reach[k][j];
+      const groups = [];
+      const visited = new Set();
+      for (let i = 0; i < nodes.length; i++)
+        if (reach[i][i] && !visited.has(i)) {
+          const group = [];
+          for (let j = 0; j < nodes.length; j++)
+            if (reach[i][j] && reach[j][i]) {
+              group.push(nodes[j].id);
+              visited.add(j);
+            }
+          groups.push(group.sort());
+        }
+      groups.sort((a, b) => a[0].localeCompare(b[0]));
+      const result = buildComponentGraph({ components: nodes, uses: edges });
+      if (groups.length)
+        expect(result.cycles.map((c) => c.components)).toEqual(groups);
+      else expect(result.ok).toBe(true);
+    }
+  });
+
   test("identidades respeitam fronteiras entre caminho e símbolo", () => {
     expect(componentId("a:b", "c", 0)).not.toBe(componentId("a", "b:c", 0));
     expect(componentId("a", "b", 0)).toBe(componentId("a", "b", 0));
