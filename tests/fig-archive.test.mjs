@@ -24,6 +24,7 @@ const limits = {
     maxArrayLength: 100,
     maxStringBytes: 128,
     maxByteArrayBytes: 256,
+    maxNodeRecords: 100,
   },
   container: {
     maxContainerBytes: 1024,

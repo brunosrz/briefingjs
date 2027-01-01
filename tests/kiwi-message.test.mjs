@@ -10,6 +10,7 @@ const limits = {
   maxArrayLength: 100,
   maxStringBytes: 128,
   maxByteArrayBytes: 1024,
+  maxNodeRecords: 100,
 };
 const source = `enum NodeType { FRAME = 0; TEXT = 1; } struct Point { float x; float y; } message NodeChange { NodeType type = 1; string name = 2; Point point = 3; } message Message { NodeChange[] nodeChanges = 1; byte[] blob = 2; }`;
 const schema = parseSchema(source);
@@ -261,5 +262,97 @@ test("conta somente NodeChange da lista principal, separando alterações aninha
     nestedNodeChangeRecords: 2,
     missingNodeType: 0,
     nodeTypes: [{ name: "FRAME", count: 1 }],
+  });
+});
+
+test("audita GUIDs e referências da lista principal sem usar alterações aninhadas como alvos", () => {
+  const source = `enum NodeType { FRAME=0; INSTANCE=1; } struct GUID { uint sessionID; uint localID; } struct ParentIndex { GUID guid; string position; } message SymbolData { GUID symbolID=1; } message NodeChange { GUID guid=1; NodeType type=2; ParentIndex parentIndex=3; SymbolData symbolData=4; NodeChange[] children=5; } message Message { NodeChange[] nodeChanges=1; }`;
+  const custom = parseSchema(source);
+  const read = readFigSchema(encodeBinarySchema(custom), {
+    maxBytes: 65536,
+    maxDefinitions: 100,
+    maxFields: 100,
+  });
+  if (!read.ok) throw new Error(read.code);
+  const g = (id) => ({ sessionID: 0, localID: id });
+  const payload = compileSchema(custom).encodeMessage({
+    nodeChanges: [
+      {
+        guid: g(2),
+        type: "INSTANCE",
+        parentIndex: { guid: g(1), position: "a" },
+        symbolData: { symbolID: g(99) },
+        children: [{ guid: g(99), type: "FRAME" }],
+      },
+      {
+        guid: g(2),
+        type: "FRAME",
+        parentIndex: { guid: g(77), position: "b" },
+      },
+      { type: "FRAME" },
+      { guid: g(1), type: "FRAME" },
+    ],
+  });
+  const result = inspectKiwiMessage(read.definitions, payload, {
+    ...limits,
+    maxNodeRecords: 100,
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 4,
+    nestedNodeChangeRecords: 1,
+    identity: {
+      coverage: "available",
+      recordsWithGuid: 3,
+      uniqueGuids: 2,
+      repeatedGuidRecords: 1,
+      recordsWithoutGuid: 1,
+      parents: { coverage: "available", observed: 2, unmatched: 1 },
+      symbols: { coverage: "available", observed: 1, unmatched: 1 },
+    },
+  });
+  expect(
+    inspectKiwiMessage(read.definitions, payload, {
+      ...limits,
+      maxNodeRecords: 2,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_NODE_LIMIT" });
+});
+
+test("declara cobertura indisponível quando o schema não descreve GUIDs", () => {
+  const data = compiled.encodeMessage({ nodeChanges: [{ type: "FRAME" }] });
+  expect(inspectKiwiMessage(parsed.definitions, data, limits)).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 1,
+    identity: { coverage: "unavailable" },
+  });
+});
+
+test("GUIDs com sessões diferentes não colidem e referências ausentes no schema são declaradas", () => {
+  const custom = parseSchema(
+    "struct GUID { uint sessionID; uint localID; } message NodeChange { GUID guid=1; } message Message { NodeChange[] nodeChanges=1; }",
+  );
+  const read = readFigSchema(encodeBinarySchema(custom), {
+    maxBytes: 65536,
+    maxDefinitions: 100,
+    maxFields: 100,
+  });
+  if (!read.ok) throw new Error(read.code);
+  const payload = compileSchema(custom).encodeMessage({
+    nodeChanges: [
+      { guid: { sessionID: 1, localID: 7 } },
+      { guid: { sessionID: 2, localID: 7 } },
+    ],
+  });
+  expect(inspectKiwiMessage(read.definitions, payload, limits)).toMatchObject({
+    ok: true,
+    identity: {
+      coverage: "available",
+      recordsWithGuid: 2,
+      uniqueGuids: 2,
+      repeatedGuidRecords: 0,
+      parents: { coverage: "unavailable" },
+      symbols: { coverage: "unavailable" },
+    },
   });
 });

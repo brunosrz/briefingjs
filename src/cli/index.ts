@@ -40,6 +40,7 @@ const FIG_INSPECTION_LIMITS: FigArchiveLimits = {
     maxArrayLength: 32 * 1024 * 1024,
     maxStringBytes: 1024 * 1024,
     maxByteArrayBytes: 32 * 1024 * 1024,
+    maxNodeRecords: 200000,
   },
   container: {
     maxContainerBytes: 32 * 1024 * 1024,

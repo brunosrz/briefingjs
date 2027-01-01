@@ -3,11 +3,30 @@ import type {
   FigSchemaField,
 } from "../vtypes/fig-schema.js";
 import type {
+  KiwiIdentityObservation,
   KiwiMessageError,
   KiwiMessageInspection,
   KiwiMessageLimits,
   KiwiNodeTypeCount,
 } from "../vtypes/kiwi-message.js";
+
+type CapturePath =
+  | "node"
+  | "guid"
+  | "parent"
+  | "parent-guid"
+  | "symbol"
+  | "symbol-guid"
+  | "ignored";
+interface GuidParts {
+  session: number | null;
+  local: number | null;
+}
+interface NodeCapture {
+  guid: GuidParts;
+  parent: GuidParts;
+  symbol: GuidParts;
+}
 
 class DecodeFailure extends Error {
   constructor(readonly code: KiwiMessageError) {
@@ -39,6 +58,7 @@ export function inspectKiwiMessage(
       limits.maxArrayLength,
       limits.maxStringBytes,
       limits.maxByteArrayBytes,
+      limits.maxNodeRecords,
     ].every((v) => Number.isSafeInteger(v) && v > 0)
   )
     return { ok: false, code: "KIWI_LIMITS_INVALID" };
@@ -82,6 +102,33 @@ export function inspectKiwiMessage(
     declaredNodeChanges?.isArray === true &&
     declaredNodeChanges.type === "NodeChange" &&
     definitions.get("NodeChange")?.kind === "MESSAGE";
+  function hasField(
+    owner: string,
+    kind: FigSchemaDefinition["kind"],
+    name: string,
+    type: string,
+  ): boolean {
+    const definition = definitions.get(owner);
+    return (
+      definition?.kind === kind &&
+      definition.fields.some(
+        (field) => field.name === name && field.type === type && !field.isArray,
+      )
+    );
+  }
+  const guidAvailable =
+    compatibleNodeChanges &&
+    hasField("NodeChange", "MESSAGE", "guid", "GUID") &&
+    hasField("GUID", "STRUCT", "sessionID", "uint") &&
+    hasField("GUID", "STRUCT", "localID", "uint");
+  const parentsAvailable =
+    guidAvailable &&
+    hasField("NodeChange", "MESSAGE", "parentIndex", "ParentIndex") &&
+    hasField("ParentIndex", "STRUCT", "guid", "GUID");
+  const symbolsAvailable =
+    guidAvailable &&
+    hasField("NodeChange", "MESSAGE", "symbolData", "SymbolData") &&
+    hasField("SymbolData", "MESSAGE", "symbolID", "GUID");
   let nodeChangesCoverage:
     | "absent-in-schema"
     | "incompatible-schema"
@@ -98,6 +145,69 @@ export function inspectKiwiMessage(
     missingNodeType = 0;
   const knownCounts = new Map<string, number>();
   const unknownCounts = new Map<number, number>();
+  function currentCoverage(): Extract<
+    KiwiMessageInspection,
+    { readonly ok: true }
+  >["nodeChangesCoverage"] {
+    return nodeChangesCoverage;
+  }
+  const guids = new Set<string>();
+  const parents: string[] = [];
+  const symbols: string[] = [];
+  let recordsWithGuid = 0,
+    repeatedGuidRecords = 0;
+  function key(parts: GuidParts): string | null {
+    return parts.session !== null && parts.local !== null
+      ? `${parts.session}:${parts.local}`
+      : null;
+  }
+  function unmatched(references: readonly string[]): number {
+    let count = 0;
+    for (const reference of references) if (!guids.has(reference)) count++;
+    return count;
+  }
+  function capturePath(path: CapturePath, field: FigSchemaField): CapturePath {
+    if (field.isArray) return "ignored";
+    if (path === "node" && field.name === "guid" && field.type === "GUID")
+      return "guid";
+    if (
+      path === "node" &&
+      field.name === "parentIndex" &&
+      field.type === "ParentIndex"
+    )
+      return "parent";
+    if (path === "parent" && field.name === "guid" && field.type === "GUID")
+      return "parent-guid";
+    if (
+      path === "node" &&
+      field.name === "symbolData" &&
+      field.type === "SymbolData"
+    )
+      return "symbol";
+    if (path === "symbol" && field.name === "symbolID" && field.type === "GUID")
+      return "symbol-guid";
+    return "ignored";
+  }
+  function capturePart(
+    capture: NodeCapture | null,
+    path: CapturePath,
+    field: FigSchemaField,
+    value: number | null,
+  ): void {
+    if (!capture || value === null || field.type !== "uint" || field.isArray)
+      return;
+    const target =
+      path === "guid"
+        ? capture.guid
+        : path === "parent-guid"
+          ? capture.parent
+          : path === "symbol-guid"
+            ? capture.symbol
+            : null;
+    if (!target) return;
+    if (field.name === "sessionID") target.session = value;
+    if (field.name === "localID") target.local = value;
+  }
   function fail(code: KiwiMessageError): never {
     throw new DecodeFailure(code);
   }
@@ -143,6 +253,8 @@ export function inspectKiwiMessage(
     type: string,
     depth: number,
     primaryNode = false,
+    capture: NodeCapture | null = null,
+    path: CapturePath = "ignored",
   ): number | null {
     if (depth > limits.maxDepth) fail("KIWI_DEPTH_LIMIT");
     account(1);
@@ -152,6 +264,7 @@ export function inspectKiwiMessage(
         byte();
         return null;
       case "uint":
+        return uint();
       case "int":
         uint();
         return null;
@@ -170,12 +283,33 @@ export function inspectKiwiMessage(
     if (!definition) return fail("KIWI_TYPE_UNSUPPORTED");
     if (definition.kind === "ENUM") return uint();
     if (definition.kind === "STRUCT") {
-      for (const field of definition.fields) readField(field, depth + 1);
+      for (const field of definition.fields) {
+        const value = readField(
+          field,
+          depth + 1,
+          false,
+          capture,
+          capturePath(path, field),
+        );
+        capturePart(capture, path, field, value);
+      }
       return null;
     }
     const isNode = definition.name === "NodeChange";
-    if (isNode && primaryNode) nodeChangeRecords++;
-    else if (isNode) nestedNodeChangeRecords++;
+    if (isNode && primaryNode) {
+      nodeChangeRecords++;
+      if (nodeChangeRecords > limits.maxNodeRecords) fail("KIWI_NODE_LIMIT");
+    } else if (isNode) nestedNodeChangeRecords++;
+    const activeCapture: NodeCapture | null = isNode
+      ? primaryNode && guidAvailable
+        ? {
+            guid: { session: null, local: null },
+            parent: { session: null, local: null },
+            symbol: { session: null, local: null },
+          }
+        : null
+      : capture;
+    const activePath: CapturePath = isNode && primaryNode ? "node" : path;
     const seen = new Set<number>();
     let nodeType: number | null = null;
     let enumType: string | null = null;
@@ -194,7 +328,14 @@ export function inspectKiwiMessage(
         field.isArray &&
         field.type === "NodeChange";
       if (rootNodes) nodeChangesCoverage = "present";
-      const value = readField(field, depth + 1, rootNodes);
+      const value = readField(
+        field,
+        depth + 1,
+        rootNodes,
+        activeCapture,
+        capturePath(activePath, field),
+      );
+      capturePart(activeCapture, activePath, field, value);
       if (
         isNode &&
         primaryNode &&
@@ -208,6 +349,18 @@ export function inspectKiwiMessage(
       }
     }
     if (isNode && primaryNode) {
+      if (activeCapture) {
+        const guid = key(activeCapture.guid);
+        if (guid !== null) {
+          recordsWithGuid++;
+          if (guids.has(guid)) repeatedGuidRecords++;
+          else guids.add(guid);
+        }
+        const parent = key(activeCapture.parent);
+        if (parentsAvailable && parent !== null) parents.push(parent);
+        const symbol = key(activeCapture.symbol);
+        if (symbolsAvailable && symbol !== null) symbols.push(symbol);
+      }
       if (nodeType === null || enumType === null) missingNodeType++;
       else {
         const name = enums.get(enumType)?.get(nodeType);
@@ -222,9 +375,12 @@ export function inspectKiwiMessage(
     field: FigSchemaField,
     depth: number,
     primaryNode = false,
+    capture: NodeCapture | null = null,
+    path: CapturePath = "ignored",
   ): number | null {
     if (field.type === null) return fail("KIWI_TYPE_UNSUPPORTED");
-    if (!field.isArray) return scalar(field.type, depth, primaryNode);
+    if (!field.isArray)
+      return scalar(field.type, depth, primaryNode, capture, path);
     account(1);
     const length = uint();
     if (length > limits.maxArrayLength) fail("KIWI_ARRAY_LIMIT");
@@ -234,7 +390,8 @@ export function inspectKiwiMessage(
       return null;
     }
     if (length > limits.maxValues - visited) fail("KIWI_VALUE_LIMIT");
-    for (let i = 0; i < length; i++) scalar(field.type, depth, primaryNode);
+    for (let i = 0; i < length; i++)
+      scalar(field.type, depth, primaryNode, capture, path);
     return null;
   }
   try {
@@ -246,15 +403,41 @@ export function inspectKiwiMessage(
       .map(([name, count]) => ({ name, count }));
     for (const [value, count] of [...unknownCounts].sort(([a], [b]) => a - b))
       nodeTypes.push({ name: null, value, count });
+    const coverage = currentCoverage();
+    const identity: KiwiIdentityObservation =
+      guidAvailable && coverage === "present"
+        ? {
+            coverage: "available",
+            recordsWithGuid,
+            uniqueGuids: guids.size,
+            repeatedGuidRecords,
+            recordsWithoutGuid: nodeChangeRecords - recordsWithGuid,
+            parents: parentsAvailable
+              ? {
+                  coverage: "available",
+                  observed: parents.length,
+                  unmatched: unmatched(parents),
+                }
+              : { coverage: "unavailable" },
+            symbols: symbolsAvailable
+              ? {
+                  coverage: "available",
+                  observed: symbols.length,
+                  unmatched: unmatched(symbols),
+                }
+              : { coverage: "unavailable" },
+          }
+        : { coverage: "unavailable" };
     return {
       ok: true,
       bytesRead: offset,
       valuesVisited: visited,
       nodeChangeRecords,
       nestedNodeChangeRecords,
-      nodeChangesCoverage,
+      nodeChangesCoverage: coverage,
       missingNodeType,
       nodeTypes,
+      identity,
     };
   } catch (error) {
     return {
