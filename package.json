@@ -7,12 +7,14 @@
     "playwright": "^1.66.1",
     "postcss": "8.5.35",
     "postcss-value-parser": "4.2.0",
-    "typescript-ast": "npm:typescript@^5.9.3"
+    "typescript-ast": "npm:typescript@^5.9.3",
+    "yauzl": "3.4.0"
   },
   "description": "Extensão dos sistemas de build: o motor builda o site intacto e, junto, o briefingjs builda Figma.",
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@types/node": "^24.0.0",
+    "@types/yauzl": "3.4.0",
     "prettier": "3.10.3",
     "typescript": "^7.1.2"
   },

@@ -2,6 +2,8 @@
 
 Estado: desenho aprovado, ainda sem prova na reconstrução baseada no PR #57.
 
+Na reconstrução atual, `briefingjs inspect-fig arquivo.fig` inspeciona o envelope ZIP/`fig-kiwi` com limites de tamanho e declara que CRC e schema Kiwi não foram validados. O codec ainda não emite um projeto; Zstandard, validação do schema e prova no Figma real seguem pendentes. Veja [emissão e inspeção](../src/emit/README.md).
+
 ## Componentes e instâncias
 
 O plano percorre o grafo de composição em ordem de dependência. Cada primitivo visual utilizado recebe componente individual. Componentes maiores usam instâncias dos menores e os frames usam instâncias dos componentes. Definição, uso, propriedade aplicada e ocorrência mantêm identidades próprias.

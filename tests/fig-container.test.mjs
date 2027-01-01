@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { decodeFigContainer } from "../src/emit/fig-container.ts";
+import { makeFigContainer } from "./fig-test-support.mjs";
+
+const limits = {
+  maxContainerBytes: 1024,
+  maxChunkBytes: 512,
+  maxInflatedBytes: 512,
+  maxChunks: 4,
+};
+const data = {
+  version: 101,
+  schema: new Uint8Array([1, 2, 3]),
+  message: new Uint8Array([4, 5, 6, 7]),
+  extraChunks: [new Uint8Array([8, 9])],
+};
+test("lê versão, chunks comprimidos e extras de envelope fig-kiwi", () => {
+  expect(decodeFigContainer(makeFigContainer(data), limits)).toEqual({
+    ok: true,
+    ...data,
+  });
+});
+test("rejeita magic, comprimentos truncados e limites", () => {
+  const bytes = makeFigContainer(data);
+  const wrong = bytes.slice();
+  wrong[0] = 0;
+  expect(decodeFigContainer(wrong, limits)).toMatchObject({
+    ok: false,
+    code: "FIG_INVALID_MAGIC",
+  });
+  expect(decodeFigContainer(bytes.slice(0, -1), limits)).toMatchObject({
+    ok: false,
+    code: "FIG_TRUNCATED_CHUNK",
+  });
+  expect(
+    decodeFigContainer(bytes, { ...limits, maxContainerBytes: 8 }),
+  ).toMatchObject({ ok: false, code: "FIG_CONTAINER_LIMIT" });
+  expect(
+    decodeFigContainer(bytes, { ...limits, maxInflatedBytes: 2 }),
+  ).toMatchObject({ ok: false, code: "FIG_INFLATED_LIMIT" });
+});
+test("não descomprime sem limite e declara zstd como não suportado", () => {
+  const large = makeFigContainer({
+    ...data,
+    message: new Uint8Array(400).fill(65),
+  });
+  expect(
+    decodeFigContainer(large, { ...limits, maxInflatedBytes: 100 }),
+  ).toMatchObject({ ok: false, code: "FIG_INFLATED_LIMIT" });
+  const zstd = new Uint8Array([
+    102, 105, 103, 45, 107, 105, 119, 105, 101, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0,
+    4, 0, 0, 0, 0x28, 0xb5, 0x2f, 0xfd,
+  ]);
+  expect(decodeFigContainer(zstd, limits)).toMatchObject({
+    ok: false,
+    code: "FIG_ZSTD_UNSUPPORTED",
+  });
+});
+test("não aceita lixo depois de um stream comprimido dentro do chunk", () => {
+  const original = Buffer.from(makeFigContainer(data));
+  const length = original.readUInt32LE(12);
+  const end = 16 + length;
+  const forged = Buffer.concat([
+    original.subarray(0, end),
+    Buffer.from([0x42]),
+    original.subarray(end),
+  ]);
+  forged.writeUInt32LE(length + 1, 12);
+  expect(decodeFigContainer(forged, limits)).toMatchObject({
+    ok: false,
+    code: "FIG_COMPRESSION_INVALID",
+  });
+});

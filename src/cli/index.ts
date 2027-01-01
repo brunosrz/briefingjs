@@ -5,6 +5,7 @@ import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
 import { planSourcePages } from "../core/source-page-plan.js";
+import { inspectFigArchive } from "../emit/fig-archive.js";
 import {
   analyzeTanStackManifest,
   reconcileTanStackRoutes,
@@ -17,6 +18,7 @@ import { analyzeHtmlScripts } from "../parser/html-scripts.js";
 import { analyzeHtmlStyles } from "../parser/html-styles.js";
 import { buildSourceModuleGraph } from "../parser/module-graph.js";
 import { createTypeScriptResolver } from "../parser/module-resolution.js";
+import type { FigArchiveLimits } from "../vtypes/fig-archive.js";
 import type {
   RouteAnalysisLimitation,
   TanStackManifestAnalysis,
@@ -25,6 +27,18 @@ import type {
   TanStackSourceLayout,
   TanStackSourceRoute,
 } from "../vtypes/routes.js";
+
+const FIG_INSPECTION_LIMITS: FigArchiveLimits = {
+  maxArchiveBytes: 64 * 1024 * 1024,
+  maxEntries: 2048,
+  maxCanvasBytes: 32 * 1024 * 1024,
+  container: {
+    maxContainerBytes: 32 * 1024 * 1024,
+    maxChunkBytes: 32 * 1024 * 1024,
+    maxInflatedBytes: 96 * 1024 * 1024,
+    maxChunks: 16,
+  },
+};
 
 function fail(code: string): number {
   process.stderr.write(`${code}\n`);
@@ -66,11 +80,23 @@ function inspectHtmlCandidate(root: string): number | null {
   }
 }
 
-function main(args: readonly string[]): number {
+async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
-    process.stdout.write("briefingjs inspect [projeto] [--entry <arquivo>]\n");
+    process.stdout.write(
+      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\n",
+    );
     return 0;
+  }
+  if (command === "inspect-fig") {
+    if (rest.length !== 1 || !rest[0] || rest[0].startsWith("--"))
+      return fail("ARGUMENTS_INVALID");
+    const result = await inspectFigArchive(
+      resolve(rest[0]),
+      FIG_INSPECTION_LIMITS,
+    );
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return result.ok ? 0 : 1;
   }
   if (command === "build") return fail("BUILD_NOT_IMPLEMENTED");
   if (command !== "inspect") return fail("COMMAND_UNKNOWN");
@@ -266,4 +292,4 @@ function main(args: readonly string[]): number {
   return 0;
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));
