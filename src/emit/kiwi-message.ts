@@ -75,9 +75,26 @@ export function inspectKiwiMessage(
   const root = definitions.get("Message");
   if (!root || root.kind !== "MESSAGE")
     return { ok: false, code: "KIWI_ROOT_MISSING" };
+  const declaredNodeChanges = root.fields.find(
+    (field) => field.name === "nodeChanges",
+  );
+  const compatibleNodeChanges =
+    declaredNodeChanges?.isArray === true &&
+    declaredNodeChanges.type === "NodeChange" &&
+    definitions.get("NodeChange")?.kind === "MESSAGE";
+  let nodeChangesCoverage:
+    | "absent-in-schema"
+    | "incompatible-schema"
+    | "absent-in-message"
+    | "present" = !declaredNodeChanges
+    ? "absent-in-schema"
+    : compatibleNodeChanges
+      ? "absent-in-message"
+      : "incompatible-schema";
   let offset = 0,
     visited = 0,
     nodeChangeRecords = 0,
+    nestedNodeChangeRecords = 0,
     missingNodeType = 0;
   const knownCounts = new Map<string, number>();
   const unknownCounts = new Map<number, number>();
@@ -122,7 +139,11 @@ export function inspectKiwiMessage(
       if (length > limits.maxStringBytes) fail("KIWI_STRING_LIMIT");
     }
   }
-  function scalar(type: string, depth: number): number | null {
+  function scalar(
+    type: string,
+    depth: number,
+    primaryNode = false,
+  ): number | null {
     if (depth > limits.maxDepth) fail("KIWI_DEPTH_LIMIT");
     account(1);
     switch (type) {
@@ -153,7 +174,8 @@ export function inspectKiwiMessage(
       return null;
     }
     const isNode = definition.name === "NodeChange";
-    if (isNode) nodeChangeRecords++;
+    if (isNode && primaryNode) nodeChangeRecords++;
+    else if (isNode) nestedNodeChangeRecords++;
     const seen = new Set<number>();
     let nodeType: number | null = null;
     let enumType: string | null = null;
@@ -164,9 +186,18 @@ export function inspectKiwiMessage(
       seen.add(tag);
       const field = fields.get(definition.name)?.get(tag);
       if (!field) return fail("KIWI_UNKNOWN_FIELD");
-      const value = readField(field, depth + 1);
+      const rootNodes =
+        depth === 0 &&
+        definition.name === "Message" &&
+        field.name === "nodeChanges" &&
+        compatibleNodeChanges &&
+        field.isArray &&
+        field.type === "NodeChange";
+      if (rootNodes) nodeChangesCoverage = "present";
+      const value = readField(field, depth + 1, rootNodes);
       if (
         isNode &&
+        primaryNode &&
         field.name === "type" &&
         !field.isArray &&
         field.type &&
@@ -176,7 +207,7 @@ export function inspectKiwiMessage(
         enumType = field.type;
       }
     }
-    if (isNode) {
+    if (isNode && primaryNode) {
       if (nodeType === null || enumType === null) missingNodeType++;
       else {
         const name = enums.get(enumType)?.get(nodeType);
@@ -187,9 +218,13 @@ export function inspectKiwiMessage(
     }
     return null;
   }
-  function readField(field: FigSchemaField, depth: number): number | null {
+  function readField(
+    field: FigSchemaField,
+    depth: number,
+    primaryNode = false,
+  ): number | null {
     if (field.type === null) return fail("KIWI_TYPE_UNSUPPORTED");
-    if (!field.isArray) return scalar(field.type, depth);
+    if (!field.isArray) return scalar(field.type, depth, primaryNode);
     account(1);
     const length = uint();
     if (length > limits.maxArrayLength) fail("KIWI_ARRAY_LIMIT");
@@ -199,7 +234,7 @@ export function inspectKiwiMessage(
       return null;
     }
     if (length > limits.maxValues - visited) fail("KIWI_VALUE_LIMIT");
-    for (let i = 0; i < length; i++) scalar(field.type, depth);
+    for (let i = 0; i < length; i++) scalar(field.type, depth, primaryNode);
     return null;
   }
   try {
@@ -216,6 +251,8 @@ export function inspectKiwiMessage(
       bytesRead: offset,
       valuesVisited: visited,
       nodeChangeRecords,
+      nestedNodeChangeRecords,
+      nodeChangesCoverage,
       missingNodeType,
       nodeTypes,
     };

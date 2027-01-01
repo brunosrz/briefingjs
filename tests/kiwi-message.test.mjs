@@ -32,6 +32,7 @@ test("percorre mensagem Kiwi e contabiliza tipos sem guardar conteúdo dos nós"
   const result = inspectKiwiMessage(parsed.definitions, data, limits);
   expect(result).toMatchObject({
     ok: true,
+    nodeChangesCoverage: "present",
     nodeChangeRecords: 2,
     nodeTypes: [
       { name: "FRAME", count: 1 },
@@ -86,8 +87,57 @@ test("schema ambíguo não decide campos por ordem; nomes nunca executam código
   const valid = [{ name: "Message", kind: "MESSAGE", fields: [fields[0]] }];
   expect(
     inspectKiwiMessage(valid, new Uint8Array([1, 5, 0]), limits),
-  ).toMatchObject({ ok: true, nodeChangeRecords: 0 });
+  ).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 0,
+    nodeChangesCoverage: "absent-in-schema",
+  });
   expect({}.polluted).toBeUndefined();
+});
+
+test("distingue lista não enviada de lista vazia", () => {
+  const absent = inspectKiwiMessage(
+    parsed.definitions,
+    compiled.encodeMessage({}),
+    limits,
+  );
+  const empty = inspectKiwiMessage(
+    parsed.definitions,
+    compiled.encodeMessage({ nodeChanges: [] }),
+    limits,
+  );
+  expect(absent).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 0,
+    nodeChangesCoverage: "absent-in-message",
+  });
+  expect(empty).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 0,
+    nodeChangesCoverage: "present",
+  });
+});
+
+test("tipo incompatível no campo nodeChanges não vira lista vazia", () => {
+  const incompatible = [
+    {
+      name: "Message",
+      kind: "MESSAGE",
+      fields: [
+        { name: "nodeChanges", type: "string", isArray: false, value: 1 },
+      ],
+    },
+  ];
+  const result = inspectKiwiMessage(
+    incompatible,
+    new Uint8Array([1, 0, 0]),
+    limits,
+  );
+  expect(result).toMatchObject({
+    ok: true,
+    nodeChangesCoverage: "incompatible-schema",
+    nodeChangeRecords: 0,
+  });
 });
 
 test("limites e inconsistências de mensagem falham de forma nomeada", () => {
@@ -187,5 +237,29 @@ test("tipo ausente ou enum desconhecido não inventa categoria de nó", () => {
     nodeChangeRecords: 1,
     missingNodeType: 1,
     nodeTypes: [],
+  });
+});
+
+test("conta somente NodeChange da lista principal, separando alterações aninhadas", () => {
+  const nestedSchema = parseSchema(
+    "enum NodeType { FRAME=0; TEXT=1; } message NodeChange { NodeType type=1; NodeChange[] children=2; } message Message { NodeChange[] nodeChanges=1; }",
+  );
+  const parsedNested = readFigSchema(encodeBinarySchema(nestedSchema), {
+    maxBytes: 65536,
+    maxDefinitions: 100,
+    maxFields: 100,
+  });
+  if (!parsedNested.ok) throw new Error(parsedNested.code);
+  const payload = compileSchema(nestedSchema).encodeMessage({
+    nodeChanges: [{ type: "FRAME", children: [{ type: "TEXT" }, {}] }],
+  });
+  expect(
+    inspectKiwiMessage(parsedNested.definitions, payload, limits),
+  ).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 1,
+    nestedNodeChangeRecords: 2,
+    missingNodeType: 0,
+    nodeTypes: [{ name: "FRAME", count: 1 }],
   });
 });

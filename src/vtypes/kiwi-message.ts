@@ -33,6 +33,12 @@ export type KiwiMessageInspection =
       readonly bytesRead: number;
       readonly valuesVisited: number;
       readonly nodeChangeRecords: number;
+      readonly nestedNodeChangeRecords: number;
+      readonly nodeChangesCoverage:
+        | "absent-in-schema"
+        | "incompatible-schema"
+        | "absent-in-message"
+        | "present";
       readonly missingNodeType: number;
       readonly nodeTypes: readonly KiwiNodeTypeCount[];
     };
