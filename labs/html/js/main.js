@@ -629,8 +629,8 @@ const traducoes = {
   "Repos e tecnologias": "Repos and technologies",
   "Gráfico de repos públicos por linguagem principal":
     "Chart of public repos by primary language",
-  "Repos públicos por linguagem principal · brunosrz + vectora-company (27 repos)":
-    "Public repos by primary language · brunosrz + vectora-company (27 repos)",
+  "Repos públicos por linguagem principal · brunosrz + vectora-workspace-ai (27 repos)":
+    "Public repos by primary language · brunosrz + vectora-workspace-ai (27 repos)",
   Próximo: "Next",
   "Projetos em destaque": "Featured projects",
   Laboratório: "Lab",
@@ -805,7 +805,7 @@ const projetos = [
       "A space to explore agent runtimes, development workbenches and AI under human control.",
     texto:
       "Espaço para explorar runtimes de agentes, workbenches de desenvolvimento e IA sob controle humano.",
-    link: "https://github.com/vectora-company/vectora",
+    link: "https://github.com/vectora-workspace-ai/vectora",
   },
   {
     nome: "briefingjs",
@@ -855,7 +855,7 @@ const projetos = [
       "Self-hosted AI agent for GitHub, WhatsApp, Slack, Discord and Telegram, running your own model.",
     texto:
       "Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram, rodando o próprio modelo.",
-    link: "https://github.com/vectora-company/vectora-bot",
+    link: "https://github.com/vectora-workspace-ai/vectora-bot",
   },
 ];
 
@@ -894,7 +894,7 @@ const repos = [
 ];
 
 // Contagem real via gh api em 26/12/2026: repos públicos (sem fork)
-// de brunosrz + vectora-company, por linguagem principal do GitHub.
+// de brunosrz + vectora-workspace-ai, por linguagem principal do GitHub.
 // 27 repos, 4 sem linguagem. React e CSS não entram.
 const tecnologias = [
   { nome: "TypeScript", valor: 8 },
@@ -1179,7 +1179,7 @@ const paradas = [
     ],
     tags: ["ai-assistant", "developer-tools"],
     tagsEn: ["ai-assistant", "developer-tools"],
-    link: "https://github.com/vectora-company/vectora",
+    link: "https://github.com/vectora-workspace-ai/vectora",
     linkTexto: ["Ver projeto →", "View project →"],
   },
   {
@@ -6841,7 +6841,7 @@ async function iniciarTerminal(focar = false) {
     site: "https://brunosrz.com",
     bau: "https://github.com/brunosrz/bau-de-berries",
     ability: "https://github.com/brunosrz/AbilitySystem",
-    bot: "https://github.com/vectora-company/vectora-bot",
+    bot: "https://github.com/vectora-workspace-ai/vectora-bot",
   };
   for (const p of projetos) links[normalizar(p.nome)] = p.link;
 

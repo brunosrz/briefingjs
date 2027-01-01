@@ -14,7 +14,7 @@ export const projetos = [
     badges: ["ai-assistant", "developer-tools"],
     texto:
       "Espaço para explorar runtimes de agentes, workbenches de desenvolvimento e IA sob controle humano.",
-    href: "https://github.com/vectora-company/vectora",
+    href: "https://github.com/vectora-workspace-ai/vectora",
     stack: "TanStack + Rust",
   },
   {
@@ -69,7 +69,7 @@ export const projetos = [
     badges: ["ai-agent", "self-hosted"],
     texto:
       "Agente de IA self-hosted para GitHub, WhatsApp, Slack, Discord e Telegram, rodando o próprio modelo.",
-    href: "https://github.com/vectora-company/vectora-bot",
+    href: "https://github.com/vectora-workspace-ai/vectora-bot",
     stack: "TypeScript + Bun",
   },
 ];
@@ -87,7 +87,7 @@ export const frentes = [
     textoEn:
       "Vectora is the main product: an agent runtime and development workbench where every step becomes an observable event and writes only run with human approval. It started as vectora-old (May 2026) and is now an org with an engine and Vectora Bot — still in active development.",
     badges: ["ai-assistant", "developer-tools"],
-    href: "https://github.com/vectora-company/vectora",
+    href: "https://github.com/vectora-workspace-ai/vectora",
   },
   {
     id: "sistemas",
