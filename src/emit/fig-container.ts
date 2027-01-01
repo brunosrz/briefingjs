@@ -1,6 +1,8 @@
-import { inflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import type {
+  FigContainerData,
   FigContainerDecodeResult,
+  FigContainerEncodeResult,
   FigContainerError,
   FigContainerLimits,
 } from "../vtypes/fig-container.js";
@@ -20,6 +22,61 @@ function validLimits(limits: FigContainerLimits): boolean {
     limits.maxZstdBlocks,
     limits.maxChunks,
   ].every((value) => Number.isSafeInteger(value) && value > 0);
+}
+
+/** Encode the raw envelope only; does not validate schema, message, or Figma behavior. */
+export function encodeFigContainer(
+  data: FigContainerData,
+  limits: FigContainerLimits,
+): FigContainerEncodeResult {
+  if (!validLimits(limits)) return { ok: false, code: "FIG_LIMITS_INVALID" };
+  if (
+    !Number.isInteger(data.version) ||
+    data.version < 0 ||
+    data.version > 0xffffffff
+  )
+    return { ok: false, code: "FIG_VERSION_INVALID" };
+  if (!data.schema.byteLength || !data.message.byteLength)
+    return { ok: false, code: "FIG_REQUIRED_DATA_EMPTY" };
+  if (data.schema.byteLength > limits.maxSchemaBytes)
+    return { ok: false, code: "FIG_SCHEMA_BYTES_LIMIT" };
+  if (
+    data.schema.byteLength > limits.maxInflatedBytes ||
+    data.message.byteLength > limits.maxInflatedBytes - data.schema.byteLength
+  )
+    return { ok: false, code: "FIG_INFLATED_LIMIT" };
+  if (data.extraChunks.length + 2 > limits.maxChunks)
+    return { ok: false, code: "FIG_TOO_MANY_CHUNKS" };
+  const chunks: readonly Uint8Array[] = [
+    deflateRawSync(data.schema),
+    deflateRawSync(data.message),
+    ...data.extraChunks,
+  ];
+  let length = HEADER_BYTES;
+  for (const chunk of chunks) {
+    if (
+      chunk.byteLength > limits.maxChunkBytes ||
+      chunk.byteLength > 0xffffffff
+    )
+      return { ok: false, code: "FIG_CHUNK_LIMIT" };
+    if (
+      chunk.byteLength + CHUNK_LENGTH_BYTES >
+      limits.maxContainerBytes - length
+    )
+      return { ok: false, code: "FIG_CONTAINER_LIMIT" };
+    length += chunk.byteLength + CHUNK_LENGTH_BYTES;
+  }
+  const bytes = Buffer.alloc(length);
+  MAGIC.copy(bytes, 0);
+  bytes.writeUInt32LE(data.version, 8);
+  let offset = HEADER_BYTES;
+  for (const chunk of chunks) {
+    bytes.writeUInt32LE(chunk.byteLength, offset);
+    offset += CHUNK_LENGTH_BYTES;
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
 }
 function decompress(
   chunk: Uint8Array,

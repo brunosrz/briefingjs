@@ -23,6 +23,7 @@ export type FigContainerError =
   | "FIG_TOO_MANY_CHUNKS"
   | "FIG_TRUNCATED_HEADER"
   | "FIG_INVALID_MAGIC"
+  | "FIG_VERSION_INVALID"
   | "FIG_TRUNCATED_CHUNK"
   | "FIG_REQUIRED_CHUNKS_MISSING"
   | "FIG_COMPRESSION_INVALID"
@@ -30,4 +31,7 @@ export type FigContainerError =
   | FigZstdError;
 export type FigContainerDecodeResult =
   | ({ readonly ok: true } & FigContainerData)
+  | { readonly ok: false; readonly code: FigContainerError };
+export type FigContainerEncodeResult =
+  | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly code: FigContainerError };

@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { decodeFigContainer } from "../src/emit/fig-container.ts";
+import {
+  decodeFigContainer,
+  encodeFigContainer,
+} from "../src/emit/fig-container.ts";
 import { makeFigContainer, rawZstdFrame } from "./fig-test-support.mjs";
 
 const limits = {
@@ -17,6 +20,29 @@ const data = {
   message: new Uint8Array([4, 5, 6, 7]),
   extraChunks: [new Uint8Array([8, 9])],
 };
+test("escreve envelope determinístico que o leitor independente do contrato aceita", () => {
+  const encoded = encodeFigContainer(data, limits);
+  expect(encoded.ok).toBe(true);
+  expect(decodeFigContainer(encoded.bytes, limits)).toEqual({
+    ok: true,
+    ...data,
+  });
+  expect(encodeFigContainer(data, limits)).toEqual(encoded);
+});
+test("não escreve envelope vazio, versão inválida ou além dos limites", () => {
+  expect(
+    encodeFigContainer({ ...data, version: 4294967296 }, limits),
+  ).toMatchObject({ ok: false, code: "FIG_VERSION_INVALID" });
+  expect(
+    encodeFigContainer({ ...data, schema: new Uint8Array() }, limits),
+  ).toMatchObject({ ok: false, code: "FIG_REQUIRED_DATA_EMPTY" });
+  expect(
+    encodeFigContainer(data, { ...limits, maxContainerBytes: 12 }),
+  ).toMatchObject({ ok: false, code: "FIG_CONTAINER_LIMIT" });
+  expect(
+    encodeFigContainer(data, { ...limits, maxInflatedBytes: 3 }),
+  ).toMatchObject({ ok: false, code: "FIG_INFLATED_LIMIT" });
+});
 test("lê versão, chunks comprimidos e extras de envelope fig-kiwi", () => {
   expect(decodeFigContainer(makeFigContainer(data), limits)).toEqual({
     ok: true,
