@@ -4,6 +4,7 @@ import { discoverViteHtmlEntry } from "../builders/vite-html-entry.js";
 import { resolveSourceInteractions } from "../core/interaction-resolution.js";
 import { bindRouteSources } from "../core/route-source-binding.js";
 import { buildSourceComposition } from "../core/source-composition.js";
+import { buildSourceDocument } from "../core/source-document.js";
 import { planSourcePages } from "../core/source-page-plan.js";
 import { attachStateUpdates } from "../core/state-interactions.js";
 import { inspectFigArchive } from "../emit/fig-archive.js";
@@ -227,12 +228,17 @@ async function main(args: readonly string[]): Promise<number> {
     [...routeSources, ...layoutSources],
     graph,
   );
-  const sourcePlan = planSourcePages({
+  const documentInput = {
     graph,
     routes: routeSources,
     layouts: layoutSources,
     composition,
-  });
+  };
+  const sourceDocument = buildSourceDocument(documentInput);
+  const sourcePlan =
+    sourceDocument.ok || sourceDocument.code === "SOURCE_PLAN_INVALID"
+      ? sourceDocument.plan
+      : planSourcePages(documentInput);
   const eventBindings = graph.modules.flatMap(
     (module) => module.analysis.eventBindings,
   );
@@ -291,6 +297,7 @@ async function main(args: readonly string[]): Promise<number> {
       interactions,
       reactState,
       sourcePlan,
+      sourceDocument,
       limitations: [
         { code: "BUILDER_NOT_OBSERVED" },
         ...(reactState.states.length

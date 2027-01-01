@@ -399,6 +399,19 @@ test("inspect oferece plano estrutural único e bloqueia todas as páginas quand
   );
   const initial = cli("inspect", root, "--entry", "src/entry.ts");
   expect(initial.status).toBe(0);
+  expect(JSON.parse(initial.stdout).sourceDocument).toMatchObject({
+    ok: true,
+    components: expect.arrayContaining([
+      expect.objectContaining({
+        definition: expect.objectContaining({ name: "Page" }),
+        nodes: expect.arrayContaining([
+          expect.objectContaining({
+            source: expect.objectContaining({ kind: "element", tag: "main" }),
+          }),
+        ]),
+      }),
+    ]),
+  });
   expect(JSON.parse(initial.stdout).sourcePlan).toMatchObject({
     ok: true,
     pages: [

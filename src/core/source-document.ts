@@ -1,0 +1,112 @@
+import type { ComponentId, ComponentUse } from "../vtypes/components.js";
+import type { MarkupNode, MarkupNodeId } from "../vtypes/modules.js";
+import type {
+  SourceDocumentComponent,
+  SourceDocumentNode,
+  SourceDocumentResult,
+} from "../vtypes/source-document.js";
+import type { SourcePagePlanInput } from "../vtypes/source-plan.js";
+import { planSourcePages } from "./source-page-plan.js";
+import { createSourceFunctionResolver } from "./source-symbol-resolution.js";
+
+/** Materialize the checked source plan; the returned syntax is not a rendered or Figma document. */
+export function buildSourceDocument(
+  input: SourcePagePlanInput,
+): SourceDocumentResult {
+  const plan = planSourcePages(input);
+  if (!plan.ok) return { ok: false, code: "SOURCE_PLAN_INVALID", plan };
+  const definitions = new Map(
+    input.composition.components.map((component) => [component.id, component]),
+  );
+  const modules = new Map(
+    input.graph.modules.map((module) => [module.file, module]),
+  );
+  const resolve = createSourceFunctionResolver(input.graph);
+  const indexes = new Map<string, Map<MarkupNodeId | null, MarkupNode[]>>();
+  const useKey = (
+    owner: ComponentId,
+    file: string,
+    start: number,
+    tag: string,
+  ): string => JSON.stringify([owner, file, start, tag]);
+  const uses = new Map<string, ComponentUse>();
+  for (const use of input.composition.uses) {
+    const key = useKey(
+      use.owner,
+      use.origin.file,
+      use.origin.start,
+      use.origin.symbol,
+    );
+    if (uses.has(key)) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+    uses.set(key, use);
+  }
+  function childIndex(file: string): Map<MarkupNodeId | null, MarkupNode[]> {
+    const previous = indexes.get(file);
+    if (previous) return previous;
+    const result = new Map<MarkupNodeId | null, MarkupNode[]>();
+    for (const node of modules.get(file)?.analysis.markup ?? []) {
+      const entries = result.get(node.parent) ?? [];
+      entries.push(node);
+      result.set(node.parent, entries);
+    }
+    indexes.set(file, result);
+    return result;
+  }
+  const components: SourceDocumentComponent[] = [];
+  let used = 0;
+  for (const id of plan.componentOrder) {
+    const definition = definitions.get(id);
+    if (!definition) return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    const bindingModule = modules.get(definition.origin.file);
+    const bindings =
+      bindingModule?.analysis.bindings.filter(
+        (binding) =>
+          binding.name === definition.origin.symbol &&
+          binding.origin.start === definition.origin.start,
+      ) ?? [];
+    if (bindings.length !== 1 || !bindings[0])
+      return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    const resolved = resolve(
+      definition.origin.file,
+      definition.origin.symbol,
+      bindings[0].scopeStart,
+    );
+    if (
+      resolved.kind !== "resolved" ||
+      resolved.identity.file !== definition.origin.file ||
+      resolved.identity.symbol !== definition.origin.symbol ||
+      resolved.identity.start !== definition.origin.start
+    )
+      return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    const module = modules.get(resolved.file);
+    if (!module) return { ok: false, code: "SOURCE_COMPONENT_UNRESOLVED" };
+    const roots = module.analysis.markup.filter(
+      (node) =>
+        node.functionStart === resolved.definition.origin.start &&
+        node.parent === null &&
+        node.returnOrigin !== null,
+    );
+    if (!roots.length) return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
+    const index = childIndex(module.file);
+    const queue = [...roots];
+    const seen = new Set<MarkupNodeId>();
+    const nodes: SourceDocumentNode[] = [];
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const node = queue[cursor];
+      if (!node || seen.has(node.id))
+        return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
+      seen.add(node.id);
+      queue.push(...(index.get(node.id) ?? []));
+      const use =
+        node.kind === "element"
+          ? (uses.get(useKey(id, module.file, node.origin.start, node.tag)) ??
+            null)
+          : null;
+      if (use) used++;
+      nodes.push({ source: node, use });
+    }
+    components.push({ definition, roots: roots.map((node) => node.id), nodes });
+  }
+  if (used !== uses.size) return { ok: false, code: "SOURCE_USE_MISMATCH" };
+  return { ok: true, plan, components };
+}
