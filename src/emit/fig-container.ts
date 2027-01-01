@@ -4,6 +4,7 @@ import type {
   FigContainerError,
   FigContainerLimits,
 } from "../vtypes/fig-container.js";
+import { decompressFigZstd } from "./fig-zstd.js";
 
 const MAGIC = Buffer.from("fig-kiwi", "ascii");
 const HEADER_BYTES = 12;
@@ -15,6 +16,8 @@ function validLimits(limits: FigContainerLimits): boolean {
     limits.maxChunkBytes,
     limits.maxInflatedBytes,
     limits.maxSchemaBytes,
+    limits.maxWindowBytes,
+    limits.maxZstdBlocks,
     limits.maxChunks,
   ].every((value) => Number.isSafeInteger(value) && value > 0);
 }
@@ -90,11 +93,6 @@ export function decodeFigContainer(
   const messageChunk = chunks[1];
   if (!schemaChunk || !messageChunk)
     return { ok: false, code: "FIG_REQUIRED_CHUNKS_MISSING" };
-  if (
-    messageChunk.byteLength >= 4 &&
-    Buffer.from(messageChunk.subarray(0, 4)).equals(ZSTD_MAGIC)
-  )
-    return { ok: false, code: "FIG_ZSTD_UNSUPPORTED" };
   const schema = decompress(
     schemaChunk,
     Math.min(limits.maxSchemaBytes, limits.maxInflatedBytes),
@@ -104,10 +102,18 @@ export function decodeFigContainer(
       limits.maxSchemaBytes < limits.maxInflatedBytes
       ? { ok: false, code: "FIG_SCHEMA_BYTES_LIMIT" }
       : schema;
-  const message = decompress(
-    messageChunk,
-    limits.maxInflatedBytes - schema.bytes.byteLength,
-  );
+  const remaining = limits.maxInflatedBytes - schema.bytes.byteLength;
+  if (remaining <= 0) return { ok: false, code: "FIG_INFLATED_LIMIT" };
+  const isZstd =
+    messageChunk.byteLength >= 4 &&
+    Buffer.from(messageChunk.subarray(0, 4)).equals(ZSTD_MAGIC);
+  const message = isZstd
+    ? decompressFigZstd(messageChunk, {
+        maxOutputBytes: remaining,
+        maxWindowBytes: limits.maxWindowBytes,
+        maxBlocks: limits.maxZstdBlocks,
+      })
+    : decompress(messageChunk, remaining);
   if (!message.ok) return message;
   if (!schema.bytes.byteLength || !message.bytes.byteLength)
     return { ok: false, code: "FIG_REQUIRED_DATA_EMPTY" };

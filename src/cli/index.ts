@@ -47,6 +47,8 @@ const FIG_INSPECTION_LIMITS: FigArchiveLimits = {
     maxChunkBytes: 32 * 1024 * 1024,
     maxInflatedBytes: 96 * 1024 * 1024,
     maxSchemaBytes: 256 * 1024,
+    maxWindowBytes: 32 * 1024 * 1024,
+    maxZstdBlocks: 16384,
     maxChunks: 16,
   },
 };

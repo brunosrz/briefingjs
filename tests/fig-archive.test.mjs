@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { encodeBinarySchema } from "kiwi-schema";
 import { inspectFigArchive } from "../src/emit/fig-archive.ts";
-import { makeFigContainer } from "./fig-test-support.mjs";
+import { makeFigContainer, rawZstdFrame } from "./fig-test-support.mjs";
 
 const dirs = [];
 afterEach(() => {
@@ -31,6 +31,8 @@ const limits = {
     maxChunkBytes: 512,
     maxInflatedBytes: 512,
     maxSchemaBytes: 256,
+    maxWindowBytes: 512,
+    maxZstdBlocks: 100,
     maxChunks: 4,
   },
 };
@@ -193,5 +195,41 @@ test("CLI inspeciona arquivo .fig sem afirmar que schema ou Figma foram validado
       "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
       "FIG_MESSAGE_CONTENT_NOT_INTERPRETED",
     ],
+  });
+});
+
+test("CLI percorre mensagem Zstandard em arquivo .fig", () => {
+  const schema = encodeBinarySchema({
+    package: null,
+    definitions: [
+      { name: "Message", kind: "MESSAGE", line: 0, column: 0, fields: [] },
+    ],
+  });
+  const message = new Uint8Array([0]);
+  const archive = zip([
+    [
+      "canvas.fig",
+      makeFigContainer({
+        version: 101,
+        schema,
+        message,
+        messageChunk: rawZstdFrame(message),
+        extraChunks: [],
+      }),
+    ],
+  ]);
+  const run = spawnSync(
+    "bun",
+    [resolve("src/cli/index.ts"), "inspect-fig", archive],
+    { encoding: "utf8" },
+  );
+  expect(run.status).toBe(0);
+  expect(JSON.parse(run.stdout)).toMatchObject({
+    ok: true,
+    message: {
+      ok: true,
+      bytesRead: 1,
+      nodeChangesCoverage: "absent-in-schema",
+    },
   });
 });

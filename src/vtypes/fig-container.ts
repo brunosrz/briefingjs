@@ -1,8 +1,11 @@
+import type { FigZstdError } from "./fig-zstd.js";
 export interface FigContainerLimits {
   readonly maxContainerBytes: number;
   readonly maxChunkBytes: number;
   readonly maxInflatedBytes: number;
   readonly maxSchemaBytes: number;
+  readonly maxWindowBytes: number;
+  readonly maxZstdBlocks: number;
   readonly maxChunks: number;
 }
 export interface FigContainerData {
@@ -23,8 +26,8 @@ export type FigContainerError =
   | "FIG_TRUNCATED_CHUNK"
   | "FIG_REQUIRED_CHUNKS_MISSING"
   | "FIG_COMPRESSION_INVALID"
-  | "FIG_ZSTD_UNSUPPORTED"
-  | "FIG_REQUIRED_DATA_EMPTY";
+  | "FIG_REQUIRED_DATA_EMPTY"
+  | FigZstdError;
 export type FigContainerDecodeResult =
   | ({ readonly ok: true } & FigContainerData)
   | { readonly ok: false; readonly code: FigContainerError };

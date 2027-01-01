@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { decodeFigContainer } from "../src/emit/fig-container.ts";
-import { makeFigContainer } from "./fig-test-support.mjs";
+import { makeFigContainer, rawZstdFrame } from "./fig-test-support.mjs";
 
 const limits = {
   maxContainerBytes: 1024,
   maxChunkBytes: 512,
   maxInflatedBytes: 512,
   maxSchemaBytes: 512,
+  maxWindowBytes: 512,
+  maxZstdBlocks: 100,
   maxChunks: 4,
 };
 const data = {
@@ -40,7 +42,7 @@ test("rejeita magic, comprimentos truncados e limites", () => {
     decodeFigContainer(bytes, { ...limits, maxInflatedBytes: 2 }),
   ).toMatchObject({ ok: false, code: "FIG_INFLATED_LIMIT" });
 });
-test("não descomprime sem limite e declara zstd como não suportado", () => {
+test("não descomprime sem limite e rejeita zstd truncado", () => {
   const large = makeFigContainer({
     ...data,
     message: new Uint8Array(400).fill(65),
@@ -48,14 +50,22 @@ test("não descomprime sem limite e declara zstd como não suportado", () => {
   expect(
     decodeFigContainer(large, { ...limits, maxInflatedBytes: 100 }),
   ).toMatchObject({ ok: false, code: "FIG_INFLATED_LIMIT" });
-  const zstd = new Uint8Array([
-    102, 105, 103, 45, 107, 105, 119, 105, 101, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0,
-    4, 0, 0, 0, 0x28, 0xb5, 0x2f, 0xfd,
-  ]);
+  const zstd = makeFigContainer({
+    ...data,
+    messageChunk: new Uint8Array([0x28, 0xb5, 0x2f, 0xfd]),
+  });
   expect(decodeFigContainer(zstd, limits)).toMatchObject({
     ok: false,
-    code: "FIG_ZSTD_UNSUPPORTED",
+    code: "FIG_ZSTD_FRAME_INVALID",
   });
+});
+
+test("decodifica mensagem Zstandard no envelope fig-kiwi", () => {
+  const encoded = makeFigContainer({
+    ...data,
+    messageChunk: rawZstdFrame(data.message),
+  });
+  expect(decodeFigContainer(encoded, limits)).toEqual({ ok: true, ...data });
 });
 test("não aceita lixo depois de um stream comprimido dentro do chunk", () => {
   const original = Buffer.from(makeFigContainer(data));
