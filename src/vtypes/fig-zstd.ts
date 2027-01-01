@@ -4,6 +4,7 @@ export interface FigZstdLimits {
   readonly maxBlocks: number;
 }
 export type FigZstdError =
+  | "FIG_ZSTD_ENCODED_LIMIT"
   | "FIG_ZSTD_LIMITS_INVALID"
   | "FIG_ZSTD_FRAME_INVALID"
   | "FIG_ZSTD_WINDOW_LIMIT"
@@ -16,3 +17,6 @@ export type FigZstdError =
 export type FigZstdResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly code: FigZstdError };
+export interface FigZstdEncodeLimits extends FigZstdLimits {
+  readonly maxEncodedBytes: number;
+}

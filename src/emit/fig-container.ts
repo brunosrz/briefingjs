@@ -7,6 +7,7 @@ import type {
   FigContainerLimits,
 } from "../vtypes/fig-container.js";
 import { decompressFigZstd } from "./fig-zstd.js";
+import { encodeFigZstdRaw } from "./fig-zstd-encode.js";
 
 const MAGIC = Buffer.from("fig-kiwi", "ascii");
 const HEADER_BYTES = 12;
@@ -47,9 +48,19 @@ export function encodeFigContainer(
     return { ok: false, code: "FIG_INFLATED_LIMIT" };
   if (data.extraChunks.length + 2 > limits.maxChunks)
     return { ok: false, code: "FIG_TOO_MANY_CHUNKS" };
+  const message = encodeFigZstdRaw(data.message, {
+    maxOutputBytes: limits.maxInflatedBytes - data.schema.byteLength,
+    maxWindowBytes: limits.maxWindowBytes,
+    maxBlocks: limits.maxZstdBlocks,
+    maxEncodedBytes: limits.maxChunkBytes,
+  });
+  if (!message.ok)
+    return message.code === "FIG_ZSTD_ENCODED_LIMIT"
+      ? { ok: false, code: "FIG_CHUNK_LIMIT" }
+      : message;
   const chunks: readonly Uint8Array[] = [
     deflateRawSync(data.schema),
-    deflateRawSync(data.message),
+    message.bytes,
     ...data.extraChunks,
   ];
   let length = HEADER_BYTES;

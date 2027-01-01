@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { decompress } from "fzstd";
 import {
   decodeFigContainer,
   encodeFigContainer,
@@ -28,6 +29,41 @@ test("escreve envelope determinístico que o leitor independente do contrato ace
     ...data,
   });
   expect(encodeFigContainer(data, limits)).toEqual(encoded);
+});
+test("mensagem escrita usa frame Zstandard decodificável por outra implementação", () => {
+  const encoded = encodeFigContainer(data, limits);
+  expect(encoded.ok).toBe(true);
+  const bytes = Buffer.from(encoded.bytes);
+  const schemaLength = bytes.readUInt32LE(12);
+  const pos = 16 + schemaLength;
+  const length = bytes.readUInt32LE(pos);
+  const chunk = bytes.subarray(pos + 4, pos + 4 + length);
+  expect([...chunk.subarray(0, 4)]).toEqual([0x28, 0xb5, 0x2f, 0xfd]);
+  expect(decompress(chunk)).toEqual(data.message);
+});
+test("escrita limita janela e blocos Zstandard sem retornar bytes", () => {
+  const large = { ...data, message: new Uint8Array(140000).fill(42) };
+  const roomy = {
+    ...limits,
+    maxContainerBytes: 200000,
+    maxChunkBytes: 200000,
+    maxInflatedBytes: 200000,
+    maxSchemaBytes: 512,
+    maxWindowBytes: 131072,
+    maxZstdBlocks: 3,
+  };
+  const encoded = encodeFigContainer(large, roomy);
+  expect(encoded.ok).toBe(true);
+  expect(decodeFigContainer(encoded.bytes, roomy)).toEqual({
+    ok: true,
+    ...large,
+  });
+  expect(
+    encodeFigContainer(large, { ...roomy, maxZstdBlocks: 1 }),
+  ).toMatchObject({ ok: false, code: "FIG_ZSTD_BLOCK_LIMIT" });
+  expect(
+    encodeFigContainer(large, { ...roomy, maxWindowBytes: 512 }),
+  ).toMatchObject({ ok: false, code: "FIG_ZSTD_WINDOW_LIMIT" });
 });
 test("não escreve envelope vazio, versão inválida ou além dos limites", () => {
   expect(
