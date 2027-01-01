@@ -1,11 +1,16 @@
 import type { FigContainerError, FigContainerLimits } from "./fig-container.js";
 import type { FigSchemaLimits, FigSchemaResult } from "./fig-schema.js";
+import type {
+  KiwiMessageInspection,
+  KiwiMessageLimits,
+} from "./kiwi-message.js";
 export interface FigArchiveLimits {
   readonly maxArchiveBytes: number;
   readonly maxEntries: number;
   readonly maxCanvasBytes: number;
   readonly container: FigContainerLimits;
   readonly schema: FigSchemaLimits;
+  readonly message: KiwiMessageLimits;
 }
 export type FigArchiveError =
   | "FIG_ARCHIVE_LIMITS_INVALID"
@@ -18,6 +23,7 @@ export type FigArchiveError =
   | "FIG_ARCHIVE_CANVAS_UNSUPPORTED"
   | "FIG_ARCHIVE_CRC_MISMATCH"
   | FigContainerError
+  | Extract<KiwiMessageInspection, { readonly ok: false }>["code"]
   | Extract<FigSchemaResult, { readonly ok: false }>["code"];
 export type FigArchiveInspection =
   | { readonly ok: false; readonly code: FigArchiveError }
@@ -28,8 +34,9 @@ export type FigArchiveInspection =
       readonly messageBytes: number;
       readonly extraChunks: number;
       readonly schema: Extract<FigSchemaResult, { readonly ok: true }>;
+      readonly message: Extract<KiwiMessageInspection, { readonly ok: true }>;
       readonly limitations: readonly [
         "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
-        "FIG_MESSAGE_NOT_DECODED",
+        "FIG_MESSAGE_CONTENT_NOT_INTERPRETED",
       ];
     };

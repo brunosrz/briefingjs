@@ -6,6 +6,7 @@ import type {
 } from "../vtypes/fig-archive.js";
 import { decodeFigContainer } from "./fig-container.js";
 import { readFigSchema } from "./fig-schema.js";
+import { inspectKiwiMessage } from "./kiwi-message.js";
 
 /** Inspect only the canvas envelope; never extract assets or assert Figma compatibility. */
 export async function inspectFigArchive(
@@ -90,6 +91,12 @@ export async function inspectFigArchive(
     if (!decoded.ok) return decoded;
     const schema = readFigSchema(decoded.schema, limits.schema);
     if (!schema.ok) return schema;
+    const message = inspectKiwiMessage(
+      schema.definitions,
+      decoded.message,
+      limits.message,
+    );
+    if (!message.ok) return message;
     return {
       ok: true,
       version: decoded.version,
@@ -97,9 +104,10 @@ export async function inspectFigArchive(
       messageBytes: decoded.message.byteLength,
       extraChunks: decoded.extraChunks.length,
       schema,
+      message,
       limitations: [
         "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
-        "FIG_MESSAGE_NOT_DECODED",
+        "FIG_MESSAGE_CONTENT_NOT_INTERPRETED",
       ],
     };
   } catch {

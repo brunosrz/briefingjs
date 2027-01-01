@@ -17,6 +17,14 @@ const limits = {
   maxEntries: 10,
   maxCanvasBytes: 1024,
   schema: { maxBytes: 256, maxDefinitions: 32, maxFields: 64 },
+  message: {
+    maxBytes: 512,
+    maxDepth: 32,
+    maxValues: 1000,
+    maxArrayLength: 100,
+    maxStringBytes: 128,
+    maxByteArrayBytes: 256,
+  },
   container: {
     maxContainerBytes: 1024,
     maxChunkBytes: 512,
@@ -50,7 +58,7 @@ function canvas() {
         { name: "Message", kind: "MESSAGE", line: 0, column: 0, fields: [] },
       ],
     }),
-    message: new Uint8Array([4, 5]),
+    message: new Uint8Array([0]),
     extraChunks: [],
   });
 }
@@ -68,9 +76,17 @@ test("inspeciona canvas.fig dentro de ZIP sem extrair imagens", async () => {
       fieldCount: 0,
       definitions: [{ name: "Message", kind: "MESSAGE", fields: [] }],
     },
-    messageBytes: 2,
+    messageBytes: 1,
+    message: expect.objectContaining({
+      ok: true,
+      nodeChangeRecords: 0,
+      nodeTypes: [],
+    }),
     extraChunks: 0,
-    limitations: ["FIG_SCHEMA_SEMANTICS_UNVERIFIED", "FIG_MESSAGE_NOT_DECODED"],
+    limitations: [
+      "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
+      "FIG_MESSAGE_CONTENT_NOT_INTERPRETED",
+    ],
   });
 });
 test("rejeita arquivo sem canvas, com canvas duplicado ou acima do limite", async () => {
@@ -144,6 +160,23 @@ test("rejeita canvas com CRC incorreto mesmo que a descompressão funcione", asy
   });
 });
 
+test("rejeita mensagem inconsistente com o schema mesmo com CRC correto", async () => {
+  const bad = makeFigContainer({
+    version: 101,
+    schema: encodeBinarySchema({
+      package: null,
+      definitions: [
+        { name: "Message", kind: "MESSAGE", line: 0, column: 0, fields: [] },
+      ],
+    }),
+    message: new Uint8Array([1, 0]),
+    extraChunks: [],
+  });
+  expect(
+    await inspectFigArchive(zip([["canvas.fig", bad]]), limits),
+  ).toMatchObject({ ok: false, code: "KIWI_UNKNOWN_FIELD" });
+});
+
 test("CLI inspeciona arquivo .fig sem afirmar que schema ou Figma foram validados", () => {
   const path = zip([["canvas.fig", canvas()]]);
   const result = spawnSync(
@@ -155,6 +188,9 @@ test("CLI inspeciona arquivo .fig sem afirmar que schema ou Figma foram validado
   expect(JSON.parse(result.stdout)).toMatchObject({
     ok: true,
     version: 101,
-    limitations: ["FIG_SCHEMA_SEMANTICS_UNVERIFIED", "FIG_MESSAGE_NOT_DECODED"],
+    limitations: [
+      "FIG_SCHEMA_SEMANTICS_UNVERIFIED",
+      "FIG_MESSAGE_CONTENT_NOT_INTERPRETED",
+    ],
   });
 });

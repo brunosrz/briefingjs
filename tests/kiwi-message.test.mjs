@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test";
+import { compileSchema, encodeBinarySchema, parseSchema } from "kiwi-schema";
+import { readFigSchema } from "../src/emit/fig-schema.ts";
+import { inspectKiwiMessage } from "../src/emit/kiwi-message.ts";
+
+const limits = {
+  maxBytes: 65536,
+  maxDepth: 32,
+  maxValues: 1000,
+  maxArrayLength: 100,
+  maxStringBytes: 128,
+  maxByteArrayBytes: 1024,
+};
+const source = `enum NodeType { FRAME = 0; TEXT = 1; } struct Point { float x; float y; } message NodeChange { NodeType type = 1; string name = 2; Point point = 3; } message Message { NodeChange[] nodeChanges = 1; byte[] blob = 2; }`;
+const schema = parseSchema(source);
+const parsed = readFigSchema(encodeBinarySchema(schema), {
+  maxBytes: 65536,
+  maxDefinitions: 100,
+  maxFields: 100,
+});
+if (!parsed.ok) throw new Error(parsed.code);
+const compiled = compileSchema(schema);
+
+test("percorre mensagem Kiwi e contabiliza tipos sem guardar conteúdo dos nós", () => {
+  const data = compiled.encodeMessage({
+    nodeChanges: [
+      { type: "FRAME", name: "privado", point: { x: 4, y: 0 } },
+      { type: "TEXT", name: "segredo" },
+    ],
+    blob: new Uint8Array([1, 2, 3]),
+  });
+  const result = inspectKiwiMessage(parsed.definitions, data, limits);
+  expect(result).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 2,
+    nodeTypes: [
+      { name: "FRAME", count: 1 },
+      { name: "TEXT", count: 1 },
+    ],
+    missingNodeType: 0,
+  });
+  expect(JSON.stringify(result)).not.toContain("segredo");
+  expect(result.bytesRead).toBe(data.length);
+});
+
+test("rejeita tags desconhecidas, mensagem truncada, bytes extras e limites", () => {
+  const valid = compiled.encodeMessage({
+    nodeChanges: [{ type: "FRAME", name: "hello" }],
+  });
+  expect(
+    inspectKiwiMessage(parsed.definitions, new Uint8Array([99, 0]), limits),
+  ).toMatchObject({ ok: false, code: "KIWI_UNKNOWN_FIELD" });
+  expect(
+    inspectKiwiMessage(parsed.definitions, valid.slice(0, -1), limits),
+  ).toMatchObject({ ok: false, code: "KIWI_TRUNCATED" });
+  expect(
+    inspectKiwiMessage(
+      parsed.definitions,
+      new Uint8Array([...valid, 1]),
+      limits,
+    ),
+  ).toMatchObject({ ok: false, code: "KIWI_TRAILING_DATA" });
+  expect(
+    inspectKiwiMessage(parsed.definitions, valid, { ...limits, maxValues: 1 }),
+  ).toMatchObject({ ok: false, code: "KIWI_VALUE_LIMIT" });
+  expect(
+    inspectKiwiMessage(parsed.definitions, valid, {
+      ...limits,
+      maxStringBytes: 2,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_STRING_LIMIT" });
+});
+
+test("schema ambíguo não decide campos por ordem; nomes nunca executam código", () => {
+  const fields = [
+    { name: "__proto__", type: "uint", isArray: false, value: 1 },
+    { name: "other", type: "uint", isArray: false, value: 1 },
+  ];
+  expect(
+    inspectKiwiMessage(
+      [{ name: "Message", kind: "MESSAGE", fields }],
+      new Uint8Array([0]),
+      limits,
+    ),
+  ).toMatchObject({ ok: false, code: "KIWI_SCHEMA_AMBIGUOUS" });
+  const valid = [{ name: "Message", kind: "MESSAGE", fields: [fields[0]] }];
+  expect(
+    inspectKiwiMessage(valid, new Uint8Array([1, 5, 0]), limits),
+  ).toMatchObject({ ok: true, nodeChangeRecords: 0 });
+  expect({}.polluted).toBeUndefined();
+});
+
+test("limites e inconsistências de mensagem falham de forma nomeada", () => {
+  const scalar = [
+    {
+      name: "Message",
+      kind: "MESSAGE",
+      fields: [{ name: "n", type: "uint", isArray: false, value: 1 }],
+    },
+  ];
+  const array = [
+    {
+      name: "Message",
+      kind: "MESSAGE",
+      fields: [{ name: "blob", type: "byte", isArray: true, value: 1 }],
+    },
+  ];
+  const recursive = [
+    {
+      name: "Message",
+      kind: "MESSAGE",
+      fields: [{ name: "child", type: "Message", isArray: false, value: 1 }],
+    },
+  ];
+  expect(
+    inspectKiwiMessage(scalar, new Uint8Array([1, 1, 1, 2, 0]), limits),
+  ).toMatchObject({ ok: false, code: "KIWI_DUPLICATE_FIELD" });
+  expect(
+    inspectKiwiMessage(
+      scalar,
+      new Uint8Array([255, 255, 255, 255, 16]),
+      limits,
+    ),
+  ).toMatchObject({ ok: false, code: "KIWI_INVALID_VARINT" });
+  expect(
+    inspectKiwiMessage(array, new Uint8Array([1, 3, 1, 2, 3, 0]), {
+      ...limits,
+      maxArrayLength: 2,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_ARRAY_LIMIT" });
+  expect(
+    inspectKiwiMessage(array, new Uint8Array([1, 3, 1, 2, 3, 0]), {
+      ...limits,
+      maxByteArrayBytes: 2,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_BYTES_LIMIT" });
+  expect(
+    inspectKiwiMessage(recursive, new Uint8Array([1, 1, 0, 0, 0]), {
+      ...limits,
+      maxDepth: 1,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_DEPTH_LIMIT" });
+  expect(
+    inspectKiwiMessage(scalar, new Uint8Array([0]), { ...limits, maxBytes: 0 }),
+  ).toMatchObject({ ok: false, code: "KIWI_LIMITS_INVALID" });
+  expect(
+    inspectKiwiMessage(scalar, new Uint8Array([1, 1, 0]), {
+      ...limits,
+      maxBytes: 2,
+    }),
+  ).toMatchObject({ ok: false, code: "KIWI_INPUT_LIMIT" });
+  expect(inspectKiwiMessage([], new Uint8Array([0]), limits)).toMatchObject({
+    ok: false,
+    code: "KIWI_ROOT_MISSING",
+  });
+  const unsupported = [
+    {
+      name: "Message",
+      kind: "MESSAGE",
+      fields: [{ name: "x", type: "Unknown", isArray: false, value: 1 }],
+    },
+  ];
+  expect(
+    inspectKiwiMessage(unsupported, new Uint8Array([1, 0]), limits),
+  ).toMatchObject({ ok: false, code: "KIWI_TYPE_UNSUPPORTED" });
+});
+
+test("tipo ausente ou enum desconhecido não inventa categoria de nó", () => {
+  const unknown = inspectKiwiMessage(
+    parsed.definitions,
+    new Uint8Array([1, 1, 1, 9, 0, 0]),
+    limits,
+  );
+  expect(unknown).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 1,
+    missingNodeType: 0,
+    nodeTypes: [{ name: null, value: 9, count: 1 }],
+  });
+  const missing = inspectKiwiMessage(
+    parsed.definitions,
+    new Uint8Array([1, 1, 0, 0]),
+    limits,
+  );
+  expect(missing).toMatchObject({
+    ok: true,
+    nodeChangeRecords: 1,
+    missingNodeType: 1,
+    nodeTypes: [],
+  });
+});
