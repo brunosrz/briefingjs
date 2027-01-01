@@ -86,6 +86,14 @@ O comando CLI de desenvolvimento também está disponível como
 modelo novo, descobertos em `tests/`; a suíte antiga foi removida);
 os alvos SCons documentam o fluxo completo em [`SConstruct`](SConstruct).
 
+Para acrescentar explicitamente uma regra de proteção à pasta de saída de outro projeto:
+
+```bash
+bun src/cli/index.ts protect-output /caminho/do/projeto --directory export/briefingjs
+```
+
+O comando preserva as regras existentes e falha se houver arquivos da pasta já rastreados pelo Git. Fora de um repositório, registra a regra sem afirmar que ela está ativa. O `build` ainda não chama essa proteção automaticamente; ignorar arquivos também não substitui a verificação de segredos.
+
 ## Estrutura
 
 - `src/`: CLI, parser, modelo e observadores em reconstrução; veja a estrutura proposta na arquitetura.

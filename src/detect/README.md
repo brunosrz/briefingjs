@@ -1,0 +1,5 @@
+# Detecção e proteção de saída
+
+`output-ignore.ts` verifica uma pasta dentro do projeto e acrescenta uma regra literal ao `.gitignore` aplicável mais próximo. Consulta o Git para identificar arquivos já rastreados, regras efetivas e a origem de exclusões; uma regra global ou em `.git/info/exclude` não é tomada como regra compartilhável. Recusa caminhos externos, symlinks nos componentes do caminho ou no `.gitignore`, regras conflitantes e arquivos já rastreados. O conteúdo existente é preservado e apenas uma nova linha é acrescentada quando necessária.
+
+Fora de um repositório, o comando registra a regra literal ou informa que ela já foi declarada; não prova que uma regra esteja ativa. A detecção requer o executável Git. Se uma exclusão local de um diretório ancestral impedir uma regra específica, retorna erro sem modificar o arquivo. O `build` ainda não integra esta etapa. `.gitignore` não remove arquivos já rastreados nem impede vazamento de segredos fora do Git; a varredura de saída continua necessária.

@@ -10,6 +10,7 @@ import {
 } from "../core/source-document.js";
 import { planSourcePages } from "../core/source-page-plan.js";
 import { attachStateUpdates } from "../core/state-interactions.js";
+import { protectOutputDirectory } from "../detect/output-ignore.js";
 import { inspectFigArchive } from "../emit/fig-archive.js";
 import { discoverReactState } from "../frameworks/react-state.js";
 import {
@@ -108,7 +109,7 @@ async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(
-      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\n",
+      "briefingjs inspect [projeto] [--entry <arquivo>]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\n",
     );
     return 0;
   }
@@ -121,6 +122,14 @@ async function main(args: readonly string[]): Promise<number> {
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return result.ok ? 0 : 1;
+  }
+  if (command === "protect-output") {
+    if (rest.length !== 3 || !rest[0] || rest[1] !== "--directory" || !rest[2])
+      return fail("ARGUMENTS_INVALID");
+    const result = protectOutputDirectory(resolve(rest[0]), rest[2]);
+    if (!result.ok) return fail(result.code);
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return 0;
   }
   if (command === "build") return fail("BUILD_NOT_IMPLEMENTED");
   if (command !== "inspect") return fail("COMMAND_UNKNOWN");
