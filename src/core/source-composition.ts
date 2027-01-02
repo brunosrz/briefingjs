@@ -1,3 +1,4 @@
+import { identifyReactFragment } from "../frameworks/react-fragment.js";
 import type {
   ComponentDefinition,
   ComponentId,
@@ -105,6 +106,7 @@ export function buildSourceComposition(
       if (!node.tag.includes(".") && /^[a-z]/.test(node.tag)) continue;
       const resolved = resolve(item.file, node.tag, node.functionStart);
       if (resolved.kind === "external") {
+        if (identifyReactFragment(node, resolved)) continue;
         externalReferences.push({
           owner: id,
           tag: node.tag,

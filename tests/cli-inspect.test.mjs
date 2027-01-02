@@ -745,3 +745,47 @@ test("inspect liga primitivas Radix instaladas ao grafo sem afirmar emissão", (
     expect.objectContaining({ code: "COMPONENT_LIBRARY_UNSUPPORTED" }),
   );
 });
+
+test("plano preserva Fragment importado do React sem inventar componente visual", () => {
+  const root = fixture();
+  const pkg = join(root, "node_modules", "react");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({ name: "react", version: "19.0.0", types: "index.d.ts" }),
+  );
+  writeFileSync(
+    join(pkg, "index.d.ts"),
+    "export declare const Fragment: unique symbol;",
+  );
+  writeFileSync(join(root, "src", "entry.ts"), "import './tree';");
+  writeFileSync(
+    join(root, "src", "root.tsx"),
+    "import {createRootRoute} from '@tanstack/react-router'; export const Route=createRootRoute({component:Root}); function Root(){return <div/>}",
+  );
+  writeFileSync(
+    join(root, "src", "page.tsx"),
+    "import {createFileRoute} from '@tanstack/react-router'; import {Fragment} from 'react'; export const Route=createFileRoute('/')({component:Page}); function Page(){return <Fragment><h1>A</h1><p>B</p></Fragment>}",
+  );
+  writeFileSync(
+    join(root, "src", "tree.ts"),
+    "import {Route as Root} from './root'; import {Route as Page} from './page'; declare module '@tanstack/react-router' { interface FileRoutesByPath { '/': {id:'/';fullPath:'/';preLoaderRoute:typeof Page;parentRoute:typeof Root;} } }",
+  );
+  const inspected = cli("inspect", root, "--entry", "src/entry.ts");
+  expect(inspected.status).toBe(0);
+  const data = JSON.parse(inspected.stdout);
+  expect(data.sourcePlan.ok).toBe(true);
+  const page = data.sourceDocument.components.find(
+    (x) => x.definition.name === "Page",
+  );
+  expect(page.nodes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        transparent: expect.objectContaining({ kind: "react-fragment" }),
+      }),
+    ]),
+  );
+  expect(cli("build", root, "--entry", "src/entry.ts").stderr).toContain(
+    "FIG_EMISSION_NOT_IMPLEMENTED",
+  );
+});

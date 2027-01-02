@@ -5,14 +5,25 @@ import type {
   ComponentUse,
   SourceCompositionLimitation,
   SourceExternalReference,
+  SourceSymbol,
 } from "./components.js";
-import type { MarkupNode, MarkupNodeId } from "./modules.js";
+import type { MarkupNode, MarkupNodeId, SourceSpan } from "./modules.js";
 import type { SourcePagePlanResult } from "./source-plan.js";
+
+export type SourceTransparentGroup =
+  | { readonly kind: "jsx-fragment" }
+  | {
+      readonly kind: "react-fragment";
+      readonly importOrigin: SourceSpan;
+      readonly aliases: readonly SourceSymbol[];
+      readonly form: "named-or-namespace" | "default-member";
+    };
 
 export interface SourceDocumentNode {
   readonly source: MarkupNode;
   readonly use: ComponentUse | null;
   readonly external: SourceExternalReference | null;
+  readonly transparent: SourceTransparentGroup | null;
 }
 export interface SourceDocumentComponent {
   readonly definition: ComponentDefinition;

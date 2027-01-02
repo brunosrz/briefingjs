@@ -1,3 +1,4 @@
+import { identifyReactFragment } from "../frameworks/react-fragment.js";
 import type {
   ComponentId,
   ComponentUse,
@@ -171,6 +172,8 @@ export function buildSourceComponentInventory(
               useKey(id, module.file, node.origin.start, node.tag),
             ) ?? null)
           : null;
+      let transparent: SourceDocumentNode["transparent"] =
+        node.kind === "fragment" ? { kind: "jsx-fragment" } : null;
       if (
         node.kind === "element" &&
         (node.tag.includes(".") || !/^[a-z]/.test(node.tag))
@@ -186,7 +189,11 @@ export function buildSourceComponentInventory(
             return { ok: false, code: "SOURCE_USE_MISMATCH" };
         } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
         if (target.kind === "external") {
-          if (
+          const fragment = identifyReactFragment(node, target);
+          if (fragment && external)
+            return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+          if (fragment) transparent = fragment;
+          else if (
             !external ||
             JSON.stringify([
               external.origin,
@@ -212,7 +219,7 @@ export function buildSourceComponentInventory(
         return { ok: false, code: "SOURCE_USE_MISMATCH" };
       if (use) used++;
       if (external) externalUsed++;
-      nodes.push({ source: node, use, external });
+      nodes.push({ source: node, use, external, transparent });
     }
     components.push({
       kind: "source",
