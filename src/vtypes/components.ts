@@ -1,3 +1,5 @@
+import type { ReactWrapper, SourceSpan } from "./modules.js";
+
 declare const componentBrand: unique symbol;
 declare const useBrand: unique symbol;
 
@@ -63,6 +65,10 @@ export type ComponentGraphFailure =
       readonly ok: false;
       readonly code: "COMPOSITION_CYCLE";
       readonly blockedComponents: readonly ComponentId[];
+      readonly cycles: readonly {
+        readonly components: readonly ComponentId[];
+        readonly uses: readonly ComponentUse[];
+      }[];
     };
 
 export interface ComponentGraphSuccess {
@@ -73,3 +79,42 @@ export interface ComponentGraphSuccess {
 
 export type ComponentGraphResult =
   ComponentGraphSuccess | ComponentGraphFailure;
+
+export interface SourceCompositionLimitation {
+  readonly code:
+    | "COMPONENT_REFERENCE_UNRESOLVED"
+    | "COMPONENT_REFERENCE_AMBIGUOUS"
+    | "COMPONENT_LIBRARY_UNSUPPORTED"
+    | "COMPONENT_MARKUP_UNAVAILABLE"
+    | "COMPONENT_COMPOSITION_CYCLE"
+    | "COMPONENT_GRAPH_INVALID";
+  readonly tag: string | null;
+  readonly origin: SourceSpan | null;
+}
+export interface SourceExternalReference {
+  readonly owner: ComponentId;
+  readonly tag: string;
+  readonly origin: SourceSpan;
+  readonly specifier: string;
+  readonly exported: string;
+  readonly aliases: readonly SourceSymbol[];
+  readonly members: readonly string[];
+  readonly wrappers: readonly ReactWrapper[];
+}
+export interface SourceRouteSlot {
+  readonly kind: "tanstack-outlet";
+  readonly owner: ComponentId;
+  readonly tag: string;
+  readonly origin: SourceSpan;
+  readonly importOrigin: SourceSpan;
+  readonly aliases: readonly SourceSymbol[];
+  readonly placement: "direct" | "unresolved";
+}
+export interface SourceComposition {
+  readonly components: readonly ComponentDefinition[];
+  readonly uses: readonly ComponentUse[];
+  readonly externalReferences: readonly SourceExternalReference[];
+  readonly routeSlots: readonly SourceRouteSlot[];
+  readonly order: readonly ComponentId[] | null;
+  readonly limitations: readonly SourceCompositionLimitation[];
+}

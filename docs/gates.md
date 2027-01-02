@@ -9,7 +9,7 @@ Estado: requisitos da reconstrução. Aprovação de teste local não prova inte
 - Plano com instância, variante, dependência ou alvo inválido.
 - Interação declarada funcional sem controle, action, estado ou destino necessário.
 - Violação do contrato conhecido do formato ou falha de decodificação do arquivo.
-- Dados essenciais corrompidos que impeçam montar o que o plano afirma conter.
+- Falha estrutural em qualquer rota concreta disponível ou dados essenciais corrompidos que impeçam representá-la; não omitir a rota nem publicar um export parcial como solução.
 - Falha ou timeout de etapa apresentados como execução completa.
 
 Gate obrigatório reprovado não publica `briefingjs.fig`. O relatório identifica o gate e a execução sem expor segredos. Um arquivo de execução anterior não pode ser confundido com o resultado atual.
@@ -18,9 +18,9 @@ O `scons build-check` compila o head em um diretório temporário isolado e o fo
 
 ## Permitem emissão com limitação
 
-A emissão pode ser parcial quando o plano é consistente e registra origem, localização, impacto e cobertura da limitação. Exemplos: rota com dados externos indisponíveis; ação de backend; interação não resolvida; timing não comprovado com troca simples; biblioteca parcialmente suportada; fonte ausente; jogo não jogável; estado dinâmico não observado.
+A emissão completa pode declarar limitações quando todas as rotas concretas disponíveis têm plano estrutural consistente e o relatório registra origem, localização, impacto e cobertura. Exemplos: rota com dados externos indisponíveis; ação de backend; interação não resolvida; timing não comprovado com troca simples; biblioteca parcialmente suportada; fonte ausente; jogo não jogável; estado dinâmico não observado.
 
-O controle preservado visualmente não pode ser descrito como funcional quando sua ação não foi comprovada. Se a medição visual ausente for essencial à integridade de um frame prometido, o gate bloqueia a emissão correspondente. A política exata de emissão por escopo ainda precisa de implementação e testes.
+O controle preservado visualmente não pode ser descrito como funcional quando sua ação não foi comprovada. A ausência de medição não bloqueia, por si só, uma emissão estrutural válida: o frame fica explicitamente não medido, sem alegação de fidelidade. Dados estruturais indispensáveis ausentes ou contraditórios continuam bloqueando o escopo que não pode ser representado honestamente. A validação dessa regra exige implementação e testes; uma rota estruturalmente inválida bloqueia a entrega inteira.
 
 ## Relatório por camada
 

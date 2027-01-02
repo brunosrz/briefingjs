@@ -1,6 +1,6 @@
 # Arquitetura proposta
 
-Este documento descreve o desenho aprovado na conversa de refatoração. O PR #57 removeu `src/` e `tests/` versionados; os nomes de módulos abaixo são uma proposta, não arquivos já implementados.
+Este documento descreve o desenho aprovado na conversa de refatoração. O PR #57 removeu `src/` e `tests/` versionados; a estrutura abaixo é um desenho: partes do parser, grafo e observadores já existem, mas sua presença não prova o pipeline completo. O estado e a ordem das etapas estão no [plano de desenvolvimento](plano-desenvolvimento.md).
 
 ## Princípios
 
@@ -16,8 +16,8 @@ Este documento descreve o desenho aprovado na conversa de refatoração. O PR #5
 
 ```text
 detectar stack → integrar builder → analisar código → modelar
-→ observar execução quando necessário → medir no Chromium
-→ planejar componentes, variáveis, ações e rotas → validar
+→ planejar componentes, variáveis, ações e rotas
+→ observar e medir opcionalmente, reconciliar → validar
 → emitir .fig → decodificar e comparar → provar no Figma real
 ```
 

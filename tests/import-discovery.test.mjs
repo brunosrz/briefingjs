@@ -80,15 +80,18 @@ describe("descoberta de imports na fonte", () => {
     const result = analyzeSource("src/panel.tsx", source);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("Unexpected syntax error");
-    expect(result.jsx.map((entry) => entry.tag)).toEqual([
-      "main",
-      "Tabs.Root",
-      "Button",
-      "Button",
-    ]);
-    const buttons = result.jsx.filter((entry) => entry.tag === "Button");
+    expect(
+      result.markup
+        .filter((node) => node.kind === "element")
+        .map((entry) => entry.tag),
+    ).toEqual(["main", "Tabs.Root", "Button", "Button"]);
+    const buttons = result.markup
+      .filter((node) => node.kind === "element")
+      .filter((entry) => entry.tag === "Button");
     expect(buttons[0].origin.start).not.toBe(buttons[1].origin.start);
-    for (const entry of result.jsx) {
+    for (const entry of result.markup.filter(
+      (node) => node.kind === "element",
+    )) {
       expect(source.slice(entry.origin.start, entry.origin.end)).toContain(
         entry.tag,
       );
@@ -111,14 +114,20 @@ describe("descoberta de imports na fonte", () => {
     const render = result.functions.find((entry) => entry.name === "render");
     expect(panel).toBeDefined();
     expect(render).toBeDefined();
-    expect(result.jsx.find((entry) => entry.tag === "span").functionStart).toBe(
-      render.origin.start,
-    );
     expect(
-      result.jsx.find((entry) => entry.tag === "Button").functionStart,
+      result.markup
+        .filter((node) => node.kind === "element")
+        .find((entry) => entry.tag === "span").functionStart,
+    ).toBe(render.origin.start);
+    expect(
+      result.markup
+        .filter((node) => node.kind === "element")
+        .find((entry) => entry.tag === "Button").functionStart,
     ).toBe(panel.origin.start);
     expect(
-      result.jsx.find((entry) => entry.tag === "section").functionStart,
+      result.markup
+        .filter((node) => node.kind === "element")
+        .find((entry) => entry.tag === "section").functionStart,
     ).toBeNull();
   });
 
@@ -237,4 +246,123 @@ describe("descoberta de imports na fonte", () => {
       }),
     );
   });
+});
+
+test("estrutura JSX preserva composição, texto, propriedades e expressões com proveniência", () => {
+  const source = `function Card({ title, image, active }) {
+    return <article className="p-4" {...props}><h2>{title}</h2><img src={image} />Texto {active && <Badge />}</article>;
+  }`;
+  const result = analyzeSource("src/card.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const nodes = result.markup;
+  const article = nodes.find(
+    (node) => node.kind === "element" && node.tag === "article",
+  );
+  const heading = nodes.find(
+    (node) => node.kind === "element" && node.tag === "h2",
+  );
+  const image = nodes.find(
+    (node) => node.kind === "element" && node.tag === "img",
+  );
+  const badge = nodes.find(
+    (node) => node.kind === "element" && node.tag === "Badge",
+  );
+  expect(article.parent).toBeNull();
+  expect(heading.parent).toBe(article.id);
+  expect(image.parent).toBe(article.id);
+  expect(article.attributes).toEqual([
+    expect.objectContaining({
+      kind: "literal",
+      name: "className",
+      value: "p-4",
+    }),
+    expect.objectContaining({ kind: "spread" }),
+  ]);
+  expect(image.attributes).toEqual([
+    expect.objectContaining({ kind: "expression", name: "src" }),
+  ]);
+  expect(nodes).toContainEqual(
+    expect.objectContaining({
+      kind: "text",
+      raw: "Texto ",
+      parent: article.id,
+    }),
+  );
+  const expression = nodes.find((node) => node.id === badge.parent);
+  expect(expression).toMatchObject({ kind: "expression", parent: article.id });
+  expect(
+    source.slice(expression.origin.start, expression.origin.end),
+  ).toContain("active &&");
+  expect(badge.functionStart).toBe(article.functionStart);
+  expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
+});
+
+test("preserva fragmentos e conteúdo JSX de atributo sem tratá-lo como filho visual", () => {
+  const source = `const render = () => <><Panel slot={<Badge />} /><p>Hello</p></>;`;
+  const result = analyzeSource("src/panel.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const fragment = result.markup.find((node) => node.kind === "fragment");
+  const panel = result.markup.find(
+    (node) => node.kind === "element" && node.tag === "Panel",
+  );
+  const badge = result.markup.find(
+    (node) => node.kind === "element" && node.tag === "Badge",
+  );
+  const expression = result.markup.find((node) => node.id === badge.parent);
+  expect(panel.parent).toBe(fragment.id);
+  expect(expression).toMatchObject({
+    kind: "expression",
+    parent: panel.id,
+    placement: "attribute",
+  });
+  expect(panel.attributes).toEqual([
+    expect.objectContaining({
+      kind: "expression",
+      name: "slot",
+      expression: expression.id,
+    }),
+  ]);
+});
+
+test("ramos condicionais na raiz mantêm contexto sem escolher estado", () => {
+  const source = `function Page() { return ready ? <View /> : <Login />; }`;
+  const result = analyzeSource("src/page.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const roots = result.markup.filter(
+    (node) => node.kind === "element" && node.parent === null,
+  );
+  expect(roots.map((node) => node.tag)).toEqual(["View", "Login"]);
+  for (const root of roots)
+    expect(source.slice(root.context.start, root.context.end)).toContain(
+      "ready ?",
+    );
+});
+
+test("espaços JSX preservam intervalo próprio e não duplicam identidade do próximo elemento", () => {
+  const source = `function Page(){ return <main>\n  <Header />\n  <section />\n</main>; }`;
+  const result = analyzeSource("src/page.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const ids = result.markup.map((node) => node.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  const whitespace = result.markup.filter((node) => node.kind === "text");
+  expect(whitespace.length).toBeGreaterThan(0);
+  for (const node of whitespace) {
+    expect(node.origin.end).toBeGreaterThan(node.origin.start);
+    expect(source.slice(node.origin.start, node.origin.end)).toBe(node.raw);
+  }
+});
+
+test("escopo léxico distingue componente de rota de função homônima aninhada", () => {
+  const source = `function Page() { function Child() { return <span/> } return <Child/> }`;
+  const result = analyzeSource("src/page.tsx", source);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error("invalid fixture");
+  const page = result.functions.find((item) => item.name === "Page");
+  const child = result.functions.find((item) => item.name === "Child");
+  expect(page.parentFunctionStart).toBeNull();
+  expect(child.parentFunctionStart).toBe(page.origin.start);
 });

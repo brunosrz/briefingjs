@@ -2,12 +2,32 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createTypeScriptResolver } from "../src/parser/module-resolution.ts";
+import {
+  createInferredTypeScriptResolver,
+  createTypeScriptResolver,
+} from "../src/parser/module-resolution.ts";
 
 const directories = [];
 afterEach(() => {
   for (const path of directories.splice(0))
     rmSync(path, { recursive: true, force: true });
+});
+
+test("resolução inferida acompanha import relativo sem inventar alias", () => {
+  const root = project("{}");
+  const resolver = createInferredTypeScriptResolver(root);
+  expect(resolver.ok).toBe(true);
+  const from = join(root, "src", "page.tsx");
+  expect(resolver.resolve(from, "./ui/button")).toMatchObject({
+    kind: "resolved",
+    engine: "typescript-inferred",
+    root,
+    path: join(root, "src", "ui", "button.tsx"),
+  });
+  expect(resolver.resolve(from, "@/ui/button")).toMatchObject({
+    kind: "unresolved",
+    engine: "typescript-inferred",
+  });
 });
 
 function project(config) {
@@ -84,4 +104,30 @@ describe("resolução TypeScript com proveniência", () => {
       engine: "typescript",
     });
   });
+});
+
+test("resolve CSS relativo exato sem depender da resolução de tipos", () => {
+  const root = project(
+    JSON.stringify({
+      compilerOptions: { module: "ESNext", moduleResolution: "Bundler" },
+    }),
+  );
+  writeFileSync(join(root, "src", "theme.css"), ":root { --fg: #fff; }");
+  const resolver = createTypeScriptResolver(join(root, "tsconfig.json"));
+  if (!resolver.ok) throw new Error("config");
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./theme.css"),
+  ).toMatchObject({
+    kind: "resolved",
+    engine: "source",
+    format: "css-relative",
+    path: join(root, "src", "theme.css"),
+    external: false,
+  });
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./missing.css"),
+  ).toMatchObject({ kind: "unresolved" });
+  expect(
+    resolver.resolve(join(root, "src", "page.tsx"), "./theme.css?inline"),
+  ).toMatchObject({ kind: "unresolved" });
 });

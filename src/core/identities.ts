@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ComponentId, ComponentUseId } from "../vtypes/components.js";
+import type { HtmlNodeId } from "../vtypes/html.js";
+import type { MarkupNodeId } from "../vtypes/modules.js";
+import type { StateId } from "../vtypes/states.js";
 
 function digestIdentity(
-  kind: "component" | "use",
+  kind: "component" | "use" | "markup" | "html" | "state",
   file: string,
   symbol: string,
   start: number,
@@ -14,6 +17,10 @@ function digestIdentity(
   return createHash("sha256")
     .update(JSON.stringify([kind, file, symbol, start]))
     .digest("hex");
+}
+
+export function stateId(file: string, symbol: string, start: number): StateId {
+  return digestIdentity("state", file, symbol, start) as StateId;
 }
 
 export function componentId(
@@ -28,6 +35,21 @@ export function useId(
   file: string,
   symbol: string,
   start: number,
+  owner: ComponentId,
 ): ComponentUseId {
-  return digestIdentity("use", file, symbol, start) as ComponentUseId;
+  if (!owner) throw new Error("IDENTITY_OWNER_EMPTY");
+  return digestIdentity(
+    "use",
+    file,
+    JSON.stringify([owner, symbol]),
+    start,
+  ) as ComponentUseId;
+}
+
+export function markupId(file: string, start: number): MarkupNodeId {
+  return digestIdentity("markup", file, "markup", start) as MarkupNodeId;
+}
+
+export function htmlNodeId(file: string, path: string): HtmlNodeId {
+  return digestIdentity("html", file, path, 0) as HtmlNodeId;
 }
