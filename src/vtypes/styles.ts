@@ -41,3 +41,22 @@ export type StylesheetAnalysis =
       readonly file: string;
       readonly reason: string;
     };
+
+export interface StyleTokenIndex {
+  readonly coverage: "source-syntax-only";
+  readonly tokens: readonly {
+    readonly name: string;
+    readonly declarations: readonly {
+      readonly origin: SourceSpan;
+      readonly context: readonly StyleContext[];
+    }[];
+  }[];
+  readonly references: readonly {
+    readonly name: string;
+    readonly origin: SourceSpan;
+    readonly context: readonly StyleContext[];
+    readonly index: number;
+    readonly status: "scope-unresolved" | "not-in-source-index";
+    readonly declarations: number;
+  }[];
+}

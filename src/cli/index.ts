@@ -14,6 +14,7 @@ import {
 } from "../core/source-document.js";
 import { planSourcePages } from "../core/source-page-plan.js";
 import { attachStateUpdates } from "../core/state-interactions.js";
+import { buildStyleTokenIndex } from "../core/style-token-index.js";
 import { protectOutputDirectory } from "../detect/output-ignore.js";
 import { inspectFigArchive } from "../emit/fig-archive.js";
 import { discoverReactState } from "../frameworks/react-state.js";
@@ -467,6 +468,7 @@ async function main(args: readonly string[]): Promise<number> {
             context: item.context,
           })),
       })),
+      styleTokens: buildStyleTokenIndex(graph.stylesheets),
       routes: routeSources,
       layouts: layoutSources,
       composition,

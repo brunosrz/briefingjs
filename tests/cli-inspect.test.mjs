@@ -380,6 +380,13 @@ test("inspect alcança CSS relativo e inventaria tokens com origem", () => {
       ],
     }),
   ]);
+  expect(output.styleTokens).toMatchObject({
+    coverage: "source-syntax-only",
+    tokens: [{ name: "--surface", declarations: [expect.anything()] }],
+    references: [
+      { name: "--surface", status: "scope-unresolved", declarations: 1 },
+    ],
+  });
 });
 
 test("inspect oferece plano estrutural único e bloqueia todas as páginas quando uma rota falha", () => {
