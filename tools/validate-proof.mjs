@@ -20,9 +20,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..");
 // Layout atual: pacote único na raiz, CLI e codec .fig compilados
 // de src/ em dist/src/ (tsconfig da raiz, rootDir ".").
-export const CLI_COMPILADA = join(RAIZ, "dist/src/cli/index.js");
-export const CODEC_FIG = join(RAIZ, "dist/src/emit/fig-file.js");
-export const CODEC_FIG_BUNDLE = join(RAIZ, "dist/src/emit/fig-bundle.js");
+const BUILD_DIR = process.env.BRIEFINGJS_BUILD_DIR ?? join(RAIZ, "dist");
+export const CLI_COMPILADA = join(BUILD_DIR, "src/cli/index.js");
+export const CODEC_FIG = join(BUILD_DIR, "src/emit/fig-file.js");
+export const CODEC_FIG_BUNDLE = join(BUILD_DIR, "src/emit/fig-bundle.js");
 
 // Pasta de saída do lab, do mesmo jeito que resolveSites
 // (src/detect/detect.ts) monta: `output` do briefingjs.json

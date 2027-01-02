@@ -1,0 +1,58 @@
+# Parser e modelo do projeto
+
+Estado: desenho para reconstrução. O PR #57 removeu a implementação anterior versionada. Nenhuma capacidade abaixo é considerada provada até existir código e teste no head atual.
+
+## Primeiro bloco implementado
+
+O grafo de composição valida referências, duplicatas e ciclos e ordena dependências. O analisador de fonte lê sintaxe JavaScript/TypeScript, identifica imports, exports e reexports com aliases e origem, declarações ambientais, importações somente de tipo, efeitos colaterais, imports dinâmicos literais ou não resolvidos e marcações JSX com suas posições. Isso ainda não resolve módulos nem identifica quais marcações correspondem a componentes.
+
+O analisador também registra declarações, expressões de função, arrows e métodos, associando cada marcação JSX ao escopo léxico de função mais próximo quando reconhecido. Essa associação é sintática e não prova propriedade de componente ou comportamento em execução.
+
+Referências de tipo como `typeof import("mathjs")` são registradas separadamente de imports dinâmicos executáveis. Há regressão com o arquivo do terminal do lab TanStack. A integração da resolução ao grafo de uso permanece pendente.
+
+Um resolvedor inicial consulta a configuração TypeScript, identifica o arquivo e o motor usados e retorna destinos ausentes como não resolvidos. Ele foi testado com um import relativo real do lab TanStack e com alias em fixture. É evidência da resolução TypeScript, não prova da resolução do builder, que pode aplicar plugins e regras próprias. O grafo entre módulos ainda não está ligado a ele.
+
+As identidades atuais usam arquivo, símbolo e posição na fonte. Elas são determinísticas para a mesma fonte, mas ainda não preservam identidade quando uma edição desloca a declaração. A correlação entre revisões permanece pendente.
+
+O TypeScript 7 da base não fornece a API tradicional de parser na entrada principal. Este bloco usa a API TypeScript 5 por meio de `typescript-ast` como dependência de execução, sem trocar o compilador de typecheck. O instalador global ainda precisa incluir essa dependência ao reconstruir a CLI.
+
+## Entrada e descoberta
+
+A descoberta identifica projeto, linguagem, framework, builder, bibliotecas, rotas, tema e idioma por evidências tipadas. Dependência instalada, importada, usada e alcançável por rota são fatos distintos. Pasta ou nome isolado não prova identidade nem uso.
+
+O grafo de módulos preserva fontes, imports, exports, aliases resolvidos e origem dos dados. Analisadores de linguagem leem os formatos; adaptadores de framework e biblioteca interpretam seus contratos. Nitro não é sinônimo de React, e uma biblioteca não pertence a um builder específico.
+
+## Identidades
+
+- Definição identifica o componente declarado e sua origem.
+- Uso identifica a composição e as propriedades aplicadas em um local.
+- Ocorrência identifica o resultado em rota, estado e contexto de execução.
+- Nó emitido identifica o resultado no arquivo Figma.
+
+A ligação definição → uso → ocorrência → plano → nó deve ser rastreável nos dois sentidos. A mesma definição pode ter vários usos e cada uso várias ocorrências. Identidades são tipadas e estáveis quando a estabilidade for comprovada. Uma associação ambígua não vira fato por semelhança de classe, texto ou posição.
+
+## Composição
+
+Cada primitivo visual utilizado é preservado como definição própria. O grafo registra dependências e usos para gerar componentes do menor para o maior. Estados montados somente após uma ação são vinculados à mesma identidade; uma casca não inicializada não substitui conteúdo observado mais completo.
+
+Componentes que retornam fragmentos, nenhum nó, vários irmãos ou portais não devem receber um wrapper artificial no site. A ausência observada em um estado é distinta de uma saída cuja correlação não foi resolvida.
+
+## Interações
+
+O parser descobre controle, evento, handler, chamadas, estado ou destino afetado e consumidores. Tema, idioma, abas, menus, diálogos e navegação seguem o mesmo contrato. Nome, rótulo e ícone podem ser pistas, mas não provam a ação.
+
+O modelo registra origem, gatilho, efeito, alvo, evidência, cobertura, tradução planejada e limitação. Código dinâmico pode exigir observação em execução. Uma observação prova apenas o contexto exercitado.
+
+## Rotas
+
+Exportar todas as rotas concretas disponíveis ao build. O padrão dinâmico e as rotas que dependem de dados externos indisponíveis são declarados no relatório. Links para destinos não resolvidos não são marcados como funcionais.
+
+## Estilos, tema e animações
+
+Analisar regras, tokens, modos, fontes, assets, declarações de animação e vínculos ao código. O tempo de animação não é inventado. CSS e valores medidos mantêm suas proveniências distintas.
+
+## Tipagem e armazenamento
+
+Tipos por domínio em `src/vtypes/`, IDs branded, uniões discriminadas e fronteiras que validam dados externos. O modelo é uma representação lógica única, não necessariamente um arquivo ou objeto gigante. A organização persistida e o contrato de streaming devem evitar retenção de JSON duplicado e preservar a semântica de serialização.
+
+[Integrações e instrumentação](integracoes.md) · [Plano Figma](figma-plano.md) · [Gates](gates.md)

@@ -1,0 +1,38 @@
+# Integrações e instrumentação
+
+Estado: contrato proposto. As capacidades e pontos concretos de cada versão de Nitro, Vite, framework ou biblioteca precisam ser comprovados em teste antes de serem declarados como suporte.
+
+## Famílias
+
+- Builder acompanha resolução de módulos, transformações e ciclo de build disponível.
+- Framework interpreta definições, composição, propriedades, estado e rotas.
+- Biblioteca traduz seu contrato para o modelo comum, preservando origem e limitações.
+- Linguagem analisa os formatos de fonte.
+- Runtime observa decisões dinâmicas e correlaciona ocorrências.
+- Captura mede geometria, fontes, imagens, estilos e efeitos visuais.
+
+As famílias são combináveis. Handler de biblioteca não importa emissor; núcleo não depende de um framework.
+
+## Nitro e Vite
+
+O utilitário global prepara uma execução de análise e se integra aos pontos comprovados do build. O adaptador colhe os fatos disponíveis sobre módulos, transformações, rotas e assets e os encaminha aos analisadores adequados. O hook exato depende da versão e requer experimento. Um hook final não é prova de acesso ao grafo completo nem de extração de componentes.
+
+Fonte original, módulo transformado e DOM são evidências diferentes. O build normal e seus artefatos permanecem intactos. Falha da análise é isolada e declarada, salvo `failOnError` solicitado.
+
+## Instrumentação isolada
+
+A execução instrumentada liga definição → uso → ocorrência → nós renderizados sem alterar código-fonte, dependências permanentes, acessibilidade, estado, eventos ou temporização. Transformações temporárias e caches são isolados. Nenhum wrapper visual é introduzido apenas para rastrear.
+
+Uma ocorrência pode renderizar zero, um ou vários nós. Nenhuma saída observada é diferente de correlação não resolvida. Identidade não é presumida por ordem, classe ou texto.
+
+## Portais e hidratação
+
+Preservar pai lógico e destino físico como relações distintas. Medir portal nas coordenadas corretas e relacioná-lo ao uso que o criou. Para SSR e hidratação, provar a cadeia entre ocorrência no servidor, HTML e ocorrência hidratada; declarar qualquer elo não resolvido.
+
+## Segurança da observação
+
+Não executar ações que enviem formulários, alterem dados ou acionem serviços externos sem ambiente controlado apropriado. O relatório distingue o que foi lido estaticamente do que foi observado e em qual contexto.
+
+## Provas por adaptador
+
+Cobrir componente com um nó, fragmento, ausência de saída, usos repetidos, portal aberto e fechado, estado montado por ação, SSR/hidratação quando aplicável, correlação ambígua e estabilidade entre execuções equivalentes. Comparar o comportamento e a saída do build normal antes e depois. A presença de um handler não prova integração.

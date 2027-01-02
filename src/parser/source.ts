@@ -1,0 +1,243 @@
+import ts from "typescript-ast";
+import type {
+  DynamicImport,
+  ImportBinding,
+  JsxUse,
+  SourceAnalysis,
+  SourceExport,
+  SourceFunction,
+  SourceSpan,
+  StaticImport,
+  TypeImport,
+} from "../vtypes/modules.js";
+
+export function analyzeSource(file: string, content: string): SourceAnalysis {
+  if (!/\.(?:[cm]?[jt]s|[jt]sx)$/i.test(file)) {
+    return { ok: false, code: "SOURCE_FORMAT_UNSUPPORTED", file };
+  }
+  const source = ts.createSourceFile(
+    file,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const diagnostics =
+    ts.transpileModule(content, {
+      fileName: source.isDeclarationFile ? "briefingjs-analysis.ts" : file,
+      reportDiagnostics: true,
+      compilerOptions: {
+        jsx: ts.JsxEmit.Preserve,
+        module: ts.ModuleKind.ESNext,
+      },
+    }).diagnostics ?? [];
+  const errors = diagnostics.filter(
+    (item) => item.category === ts.DiagnosticCategory.Error,
+  );
+  if (errors.length)
+    return {
+      ok: false,
+      code: "SOURCE_SYNTAX_ERROR",
+      diagnostics: errors.map((item) =>
+        ts.flattenDiagnosticMessageText(item.messageText, "\n"),
+      ),
+    };
+  const imports: StaticImport[] = [];
+  const dynamic: DynamicImport[] = [];
+  const typeImports: TypeImport[] = [];
+  const jsx: JsxUse[] = [];
+  const functions: SourceFunction[] = [];
+  const exports: SourceExport[] = [];
+  const span = (node: ts.Node): SourceSpan => ({
+    file,
+    start: node.getStart(source),
+    end: node.getEnd(),
+  });
+  function exportBinding(name: ts.BindingName, ambient: boolean): void {
+    if (ts.isIdentifier(name)) {
+      exports.push({
+        kind: "declaration",
+        local: name.text,
+        exported: name.text,
+        typeOnly: false,
+        ambient,
+        origin: span(name),
+      });
+      return;
+    }
+    for (const element of name.elements) {
+      if (ts.isBindingElement(element)) exportBinding(element.name, ambient);
+    }
+  }
+  function visit(node: ts.Node, parentFunction: number | null): void {
+    if (ts.isImportTypeNode(node)) {
+      const argument = node.argument;
+      typeImports.push(
+        ts.isLiteralTypeNode(argument) && ts.isStringLiteral(argument.literal)
+          ? {
+              kind: "literal",
+              specifier: argument.literal.text,
+              typeOf: node.isTypeOf,
+              origin: span(node),
+            }
+          : { kind: "unresolved", typeOf: node.isTypeOf, origin: span(node) },
+      );
+    }
+    if (ts.isExportDeclaration(node)) {
+      const from =
+        node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+          ? node.moduleSpecifier.text
+          : null;
+      if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+        for (const item of node.exportClause.elements) {
+          exports.push({
+            kind: "named",
+            local: (item.propertyName ?? item.name).text,
+            exported: item.name.text,
+            from,
+            typeOnly: node.isTypeOnly || item.isTypeOnly,
+            origin: span(item),
+          });
+        }
+      } else if (from !== null) {
+        exports.push({
+          kind: "all",
+          from,
+          alias:
+            node.exportClause && ts.isNamespaceExport(node.exportClause)
+              ? node.exportClause.name.text
+              : null,
+          typeOnly: node.isTypeOnly,
+          origin: span(node),
+        });
+      }
+    } else if (ts.isExportAssignment(node)) {
+      exports.push({
+        kind: "assignment",
+        exported: node.isExportEquals ? "commonjs" : "default",
+        origin: span(node),
+      });
+    }
+    const modifiers = ts.canHaveModifiers(node)
+      ? ts.getModifiers(node)
+      : undefined;
+    const isExported = modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+    );
+    const isDefault = modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword,
+    );
+    const isAmbient =
+      source.isDeclarationFile ||
+      (modifiers?.some(
+        (modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword,
+      ) ??
+        false);
+    if (
+      isExported &&
+      (ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isInterfaceDeclaration(node) ||
+        ts.isTypeAliasDeclaration(node) ||
+        ts.isEnumDeclaration(node))
+    ) {
+      const local = node.name?.text ?? null;
+      if (local !== null || isDefault)
+        exports.push({
+          kind: "declaration",
+          local,
+          exported: isDefault ? "default" : (local ?? "default"),
+          typeOnly:
+            ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node),
+          ambient: isAmbient,
+          origin: span(node),
+        });
+    } else if (isExported && ts.isVariableStatement(node)) {
+      for (const declaration of node.declarationList.declarations) {
+        exportBinding(declaration.name, isAmbient);
+      }
+    }
+    let functionStart = parentFunction;
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node) ||
+      ts.isMethodDeclaration(node)
+    ) {
+      const origin = span(node);
+      functionStart = origin.start;
+      const name =
+        node.name && ts.isIdentifier(node.name)
+          ? node.name.text
+          : ts.isVariableDeclaration(node.parent) &&
+              ts.isIdentifier(node.parent.name)
+            ? node.parent.name.text
+            : null;
+      functions.push({
+        name,
+        kind: ts.isArrowFunction(node)
+          ? "arrow"
+          : ts.isMethodDeclaration(node)
+            ? "method"
+            : "function",
+        origin,
+      });
+    }
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      jsx.push({
+        tag: node.tagName.getText(source),
+        origin: span(node),
+        functionStart,
+      });
+    }
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const clause = node.importClause;
+      const bindings: ImportBinding[] = [];
+      if (clause?.name)
+        bindings.push({
+          kind: "default",
+          local: clause.name.text,
+          typeOnly: clause.isTypeOnly,
+        });
+      const named = clause?.namedBindings;
+      if (named && ts.isNamespaceImport(named)) {
+        bindings.push({
+          kind: "namespace",
+          local: named.name.text,
+          typeOnly: clause.isTypeOnly,
+        });
+      } else if (named && ts.isNamedImports(named)) {
+        for (const entry of named.elements) {
+          bindings.push({
+            kind: "named",
+            imported: entry.propertyName?.text ?? entry.name.text,
+            local: entry.name.text,
+            typeOnly: clause.isTypeOnly || entry.isTypeOnly,
+          });
+        }
+      }
+      imports.push({
+        specifier: node.moduleSpecifier.text,
+        bindings,
+        sideEffect: !clause,
+        origin: span(node),
+      });
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
+      const argument = node.arguments[0];
+      dynamic.push(
+        argument && ts.isStringLiteral(argument)
+          ? { kind: "literal", specifier: argument.text, origin: span(node) }
+          : { kind: "unresolved", origin: span(node) },
+      );
+    }
+    ts.forEachChild(node, (child) => visit(child, functionStart));
+  }
+  visit(source, null);
+  return { ok: true, imports, dynamic, typeImports, jsx, functions, exports };
+}

@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const BUILD_DIR = process.env.BRIEFINGJS_BUILD_DIR ?? join(ROOT, "dist");
 const DEFAULT_DIR = join(ROOT, "..", ".briefing-labs");
 
 function option(name, fallback) {
@@ -39,7 +40,7 @@ const skipBuild =
   process.argv.includes("--skip-build") || process.argv.includes("--sem-build");
 
 function buildLab(lab, output) {
-  const cli = join(ROOT, "dist/src/cli/index.js");
+  const cli = join(BUILD_DIR, "src/cli/index.js");
   if (!existsSync(cli))
     throw new Error(
       `CLI compilada ausente em ${cli} — rode o build do briefingjs antes`,
@@ -89,10 +90,10 @@ async function main() {
     buildsReprovados += buildLab("tanstack", tanstackOutput) ? 1 : 0;
   }
   const { compareStacks, renderStackEquivalenceMarkdown } = await import(
-    pathToFileURL(join(ROOT, "dist/src/compare/compare.js")).href
+    pathToFileURL(join(BUILD_DIR, "src/compare/compare.js")).href
   );
   ({ readJsonFileSync } = await import(
-    pathToFileURL(join(ROOT, "dist/src/core/json-stream.js")).href
+    pathToFileURL(join(BUILD_DIR, "src/core/json-stream.js")).href
   ));
   const report = compareStacks(
     reference(htmlOutput, "html"),
