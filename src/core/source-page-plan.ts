@@ -91,6 +91,17 @@ export function planSourcePages(
       origin: null,
     });
   if (
+    !same(
+      input.composition.routeSlots.map((item) => JSON.stringify(item)),
+      expected.routeSlots.map((item) => JSON.stringify(item)),
+    )
+  )
+    diagnostics.push({
+      code: "ROUTE_OUTLET_SOURCE_MISMATCH",
+      route: null,
+      origin: null,
+    });
+  if (
     expected.limitations.length ||
     expected.externalReferences.length ||
     expected.order === null
@@ -246,6 +257,38 @@ export function planSourcePages(
           });
       } else parent = null;
     }
+    const layoutSlots: SourcePagePlan["layoutSlots"][number][] = [];
+    if (component) {
+      const chain = [...ancestors, component];
+      for (let index = 0; index < chain.length - 1; index++) {
+        const owner = chain[index],
+          target = chain[index + 1];
+        if (!owner || !target) continue;
+        const slots = expected.routeSlots.filter(
+          (slot) => slot.owner === owner,
+        );
+        if (
+          slots.length !== 1 ||
+          !slots[0] ||
+          slots[0].placement !== "direct"
+        ) {
+          diagnostics.push({
+            code: "ROUTE_OUTLET_UNRESOLVED",
+            route: route.id,
+            origin: slots[0]?.origin ?? manifest.origin,
+          });
+        } else layoutSlots.push({ owner, target, origin: slots[0].origin });
+      }
+      const leafSlots = expected.routeSlots.filter(
+        (slot) => slot.owner === component,
+      );
+      if (leafSlots.length)
+        diagnostics.push({
+          code: "ROUTE_OUTLET_UNRESOLVED",
+          route: route.id,
+          origin: leafSlots[0]?.origin ?? route.origin,
+        });
+    }
     if (component)
       pages.push({
         id: route.id,
@@ -253,6 +296,7 @@ export function planSourcePages(
         origin: route.origin,
         component,
         layouts: ancestors,
+        layoutSlots,
         frames: [
           { breakpoint: "mobile", width: 390, measurement: "unmeasured" },
           { breakpoint: "tablet", width: 834, measurement: "unmeasured" },

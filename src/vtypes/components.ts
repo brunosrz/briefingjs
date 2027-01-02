@@ -101,10 +101,20 @@ export interface SourceExternalReference {
   readonly members: readonly string[];
   readonly wrappers: readonly ReactWrapper[];
 }
+export interface SourceRouteSlot {
+  readonly kind: "tanstack-outlet";
+  readonly owner: ComponentId;
+  readonly tag: string;
+  readonly origin: SourceSpan;
+  readonly importOrigin: SourceSpan;
+  readonly aliases: readonly SourceSymbol[];
+  readonly placement: "direct" | "unresolved";
+}
 export interface SourceComposition {
   readonly components: readonly ComponentDefinition[];
   readonly uses: readonly ComponentUse[];
   readonly externalReferences: readonly SourceExternalReference[];
+  readonly routeSlots: readonly SourceRouteSlot[];
   readonly order: readonly ComponentId[] | null;
   readonly limitations: readonly SourceCompositionLimitation[];
 }

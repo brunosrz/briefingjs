@@ -1,9 +1,11 @@
 import { identifyReactFragment } from "../frameworks/react-fragment.js";
+import { identifyTanStackOutlet } from "../frameworks/tanstack-outlet.js";
 import type {
   ComponentId,
   ComponentUse,
   SourceComposition,
   SourceExternalReference,
+  SourceRouteSlot,
 } from "../vtypes/components.js";
 import type {
   MarkupNode,
@@ -45,6 +47,7 @@ export function buildSourceComponentInventory(
   const modules = new Map(graph.modules.map((module) => [module.file, module]));
   const resolve = createSourceFunctionResolver(graph);
   const indexes = new Map<string, Map<MarkupNodeId | null, MarkupNode[]>>();
+  const nodeIndexes = new Map<string, Map<MarkupNodeId, MarkupNode>>();
   const useKey = (
     owner: ComponentId,
     file: string,
@@ -74,6 +77,18 @@ export function buildSourceComponentInventory(
       return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
     externalReferences.set(key, reference);
   }
+  const routeSlots = new Map<string, SourceRouteSlot>();
+  for (const slot of composition.routeSlots) {
+    const key = useKey(
+      slot.owner,
+      slot.origin.file,
+      slot.origin.start,
+      slot.tag,
+    );
+    if (routeSlots.has(key))
+      return { ok: false, code: "SOURCE_ROUTE_SLOT_MISMATCH" };
+    routeSlots.set(key, slot);
+  }
   function childIndex(file: string): Map<MarkupNodeId | null, MarkupNode[]> {
     const previous = indexes.get(file);
     if (previous) return previous;
@@ -92,6 +107,7 @@ export function buildSourceComponentInventory(
   >["components"][number][] = [];
   let used = 0;
   let externalUsed = 0;
+  let slotsUsed = 0;
   for (const id of order ?? [...definitions.keys()].sort()) {
     const definition = definitions.get(id);
     if (!definition) return { ok: false, code: "SOURCE_MARKUP_MISMATCH" };
@@ -152,6 +168,11 @@ export function buildSourceComponentInventory(
       continue;
     }
     const index = childIndex(module.file);
+    let markup = nodeIndexes.get(module.file);
+    if (!markup) {
+      markup = new Map(module.analysis.markup.map((node) => [node.id, node]));
+      nodeIndexes.set(module.file, markup);
+    }
     const queue = [...roots];
     const seen = new Set<MarkupNodeId>();
     const nodes: SourceDocumentNode[] = [];
@@ -174,6 +195,12 @@ export function buildSourceComponentInventory(
           : null;
       let transparent: SourceDocumentNode["transparent"] =
         node.kind === "fragment" ? { kind: "jsx-fragment" } : null;
+      const routeSlot =
+        node.kind === "element"
+          ? (routeSlots.get(
+              useKey(id, module.file, node.origin.start, node.tag),
+            ) ?? null)
+          : null;
       if (
         node.kind === "element" &&
         (node.tag.includes(".") || !/^[a-z]/.test(node.tag))
@@ -190,10 +217,22 @@ export function buildSourceComponentInventory(
         } else if (use) return { ok: false, code: "SOURCE_USE_MISMATCH" };
         if (target.kind === "external") {
           const fragment = identifyReactFragment(node, target);
+          const expectedSlot = identifyTanStackOutlet(
+            id,
+            node,
+            target,
+            markup,
+            index,
+          );
+          if (JSON.stringify(routeSlot) !== JSON.stringify(expectedSlot))
+            return { ok: false, code: "SOURCE_ROUTE_SLOT_MISMATCH" };
           if (fragment && external)
             return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
           if (fragment) transparent = fragment;
-          else if (
+          else if (routeSlot) {
+            if (external)
+              return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+          } else if (
             !external ||
             JSON.stringify([
               external.origin,
@@ -213,13 +252,14 @@ export function buildSourceComponentInventory(
               ])
           )
             return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
-        } else if (external)
+        } else if (external || routeSlot)
           return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
-      } else if (use || external)
+      } else if (use || external || routeSlot)
         return { ok: false, code: "SOURCE_USE_MISMATCH" };
       if (use) used++;
       if (external) externalUsed++;
-      nodes.push({ source: node, use, external, transparent });
+      if (routeSlot) slotsUsed++;
+      nodes.push({ source: node, use, external, transparent, routeSlot });
     }
     components.push({
       kind: "source",
@@ -231,6 +271,8 @@ export function buildSourceComponentInventory(
   if (used !== uses.size) return { ok: false, code: "SOURCE_USE_MISMATCH" };
   if (externalUsed !== externalReferences.size)
     return { ok: false, code: "SOURCE_EXTERNAL_REFERENCE_MISMATCH" };
+  if (slotsUsed !== routeSlots.size)
+    return { ok: false, code: "SOURCE_ROUTE_SLOT_MISMATCH" };
   return {
     ok: true,
     coverage: "source-syntax-only",

@@ -28,6 +28,8 @@ export interface SourcePlanDiagnostic {
     | "ROUTE_PATH_AMBIGUOUS"
     | "ROUTE_PARENT_UNRESOLVED"
     | "ROUTE_PARENT_CYCLE"
+    | "ROUTE_OUTLET_UNRESOLVED"
+    | "ROUTE_OUTLET_SOURCE_MISMATCH"
     | "COMPONENT_GRAPH_INCOMPLETE"
     | "COMPONENT_SOURCE_MISMATCH"
     | "COMPONENT_USE_SOURCE_MISMATCH"
@@ -48,6 +50,11 @@ export interface SourcePagePlan {
   readonly origin: SourceSpan;
   readonly component: ComponentId;
   readonly layouts: readonly ComponentId[];
+  readonly layoutSlots: readonly {
+    readonly owner: ComponentId;
+    readonly target: ComponentId;
+    readonly origin: SourceSpan;
+  }[];
   readonly frames: readonly SourceFramePlan[];
 }
 export interface DynamicRoutePattern {

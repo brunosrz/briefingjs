@@ -1,4 +1,5 @@
 import { identifyReactFragment } from "../frameworks/react-fragment.js";
+import { identifyTanStackOutlet } from "../frameworks/tanstack-outlet.js";
 import type {
   ComponentDefinition,
   ComponentId,
@@ -6,6 +7,7 @@ import type {
   SourceComposition,
   SourceCompositionLimitation,
   SourceExternalReference,
+  SourceRouteSlot,
   SourceSymbol,
 } from "../vtypes/components.js";
 import type {
@@ -37,11 +39,13 @@ export function buildSourceComposition(
   const components = new Map<ComponentId, ComponentDefinition>();
   const uses: ComponentUse[] = [];
   const externalReferences: SourceExternalReference[] = [];
+  const routeSlots: SourceRouteSlot[] = [];
   const limitations: SourceCompositionLimitation[] = [];
   const childIndexes = new Map<
     string,
     Map<MarkupNodeId | null, MarkupNode[]>
   >();
+  const nodeIndexes = new Map<string, Map<MarkupNodeId, MarkupNode>>();
   for (const owner of owners) {
     if (owner.visual.kind !== "source-function") continue;
     const visual = owner.visual;
@@ -97,6 +101,13 @@ export function buildSourceComposition(
       continue;
     }
     const index = children(item.file);
+    let nodes = nodeIndexes.get(item.file);
+    if (!nodes) {
+      nodes = new Map(
+        (module?.analysis.markup ?? []).map((node) => [node.id, node]),
+      );
+      nodeIndexes.set(item.file, nodes);
+    }
     const queue = [...roots];
     while (queue.length) {
       const node = queue.shift();
@@ -107,6 +118,11 @@ export function buildSourceComposition(
       const resolved = resolve(item.file, node.tag, node.functionStart);
       if (resolved.kind === "external") {
         if (identifyReactFragment(node, resolved)) continue;
+        const outlet = identifyTanStackOutlet(id, node, resolved, nodes, index);
+        if (outlet) {
+          routeSlots.push(outlet);
+          continue;
+        }
         externalReferences.push({
           owner: id,
           tag: node.tag,
@@ -184,6 +200,7 @@ export function buildSourceComposition(
     components: definitions,
     uses,
     externalReferences,
+    routeSlots,
     order: checked.ok ? checked.order : null,
     limitations,
   };

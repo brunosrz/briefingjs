@@ -77,9 +77,25 @@ function fixture() {
   const rootFile = "/app/root.tsx";
   const rootAnalysis = analyzeSource(
     rootFile,
-    "export function Root(){return <div/>}",
+    "import {Outlet} from '@tanstack/react-router'; export function Root(){return <div><Outlet/></div>}",
   );
   graph.modules.push({ file: rootFile, analysis: rootAnalysis });
+  graph.edges.push({
+    kind: "import",
+    from: rootFile,
+    target: "/deps/router.d.ts",
+    specifier: "@tanstack/react-router",
+    origin: { file: rootFile, start: 0, end: 1 },
+    resolution: {
+      kind: "resolved",
+      from: rootFile,
+      path: "/deps/router.d.ts",
+      specifier: "@tanstack/react-router",
+      external: true,
+      engine: "typescript-inferred",
+      root: "/app",
+    },
+  });
   const rootFn = rootAnalysis.functions[0],
     rootBinding = rootAnalysis.bindings.find((x) => x.name === "Root");
   root.origin = { file: rootFile, start: 0, end: 1 };

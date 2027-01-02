@@ -286,6 +286,7 @@ test("salva screenshot privado antes dos gates e mantém arquivo após falha nã
         components: [],
         uses: [],
         externalReferences: [],
+        routeSlots: [],
         order: [],
         limitations: [],
       },

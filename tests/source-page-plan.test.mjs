@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 import { componentId, useId } from "../src/core/identities.ts";
+import { buildSourceComposition } from "../src/core/source-composition.ts";
 import { planSourcePages } from "../src/core/source-page-plan.ts";
 import { analyzeSource } from "../src/parser/source.ts";
 
 const span = (file, start = 0) => ({ file, start, end: start + 1 });
 const sources = new Map([
-  ["/app/root.tsx", "function Root(){ return <div/>; }"],
+  [
+    "/app/root.tsx",
+    "import {Outlet} from '@tanstack/react-router'; function Root(){ return <div><Outlet/></div>; }",
+  ],
   ["/app/page.tsx", "function Page(){ return <main/>; }"],
 ]);
 const modules = [...sources].map(([file, source]) => ({
@@ -16,7 +20,25 @@ const graph = {
   ok: true,
   modules,
   stylesheets: [],
-  edges: [],
+  edges: [
+    {
+      kind: "import",
+      from: "/app/root.tsx",
+      target: "/deps/router.d.ts",
+      specifier: "@tanstack/react-router",
+      origin: span("/app/root.tsx"),
+      resolution: {
+        kind: "resolved",
+        from: "/app/root.tsx",
+        target: "/deps/router.d.ts",
+        path: "/deps/router.d.ts",
+        specifier: "@tanstack/react-router",
+        external: true,
+        engine: "typescript-inferred",
+        root: "/app",
+      },
+    },
+  ],
   limitations: [],
 };
 const visual = (file, name) => {
@@ -70,21 +92,10 @@ function route(id, path, view = visual("/app/page.tsx", "Page")) {
   };
 }
 function composition() {
-  const components = [
-    layout.visual.identity,
-    visual("/app/page.tsx", "Page").identity,
-  ].map((origin) => ({
-    id: componentId(origin.file, origin.symbol, origin.start),
-    name: origin.symbol,
-    origin,
-  }));
-  return {
-    components,
-    uses: [],
-    order: components.map((x) => x.id),
-    externalReferences: [],
-    limitations: [],
-  };
+  return buildSourceComposition(
+    [{ visual: layout.visual }, { visual: visual("/app/page.tsx", "Page") }],
+    graph,
+  );
 }
 function plan(input) {
   return planSourcePages({ ...input, graph });
@@ -323,4 +334,122 @@ test("informa a origem e o símbolo de cada limitação estrutural", () => {
       }),
     ]),
   });
+});
+
+test("layout sem ponto de encaixe comprovado não cria composição de rota inventada", () => {
+  const rootFile = "/app/root.tsx",
+    analysis = analyzeSource(rootFile, "function Root(){return <div/>}"),
+    fn = analysis.functions.find((x) => x.name === "Root"),
+    binding = analysis.bindings.find((x) => x.name === "Root");
+  const rootVisual = {
+    ...layout.visual,
+    origin: fn.origin,
+    identity: { file: rootFile, symbol: "Root", start: binding.origin.start },
+    roots: analysis.markup.filter((x) => x.parent === null).map((x) => x.id),
+  };
+  const brokenLayout = { ...layout, visual: rootVisual },
+    brokenGraph = {
+      ...graph,
+      modules: graph.modules.map((x) =>
+        x.file === rootFile ? { file: rootFile, analysis } : x,
+      ),
+      edges: [],
+    };
+  const brokenComposition = buildSourceComposition(
+    [{ visual: rootVisual }, { visual: visual("/app/page.tsx", "Page") }],
+    brokenGraph,
+  );
+  const result = planSourcePages({
+    graph: brokenGraph,
+    routes: [route("/", "/")],
+    layouts: [brokenLayout],
+    composition: brokenComposition,
+  });
+  expect(result).toMatchObject({
+    ok: false,
+    diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_OUTLET_UNRESOLVED", route: "/" }),
+    ]),
+  });
+  expect(result.pages).toBeUndefined();
+});
+
+test("vincula outlet de cada layout ao componente filho com origem", () => {
+  const result = plan({
+    routes: [route("/", "/"), route("/about", "/about")],
+    layouts: [layout],
+    composition: composition(),
+  });
+  expect(result.ok).toBe(true);
+  for (const page of result.pages)
+    expect(page.layoutSlots).toEqual([
+      expect.objectContaining({
+        owner: page.layouts[0],
+        target: page.component,
+        origin: expect.objectContaining({ file: "/app/root.tsx" }),
+      }),
+    ]);
+});
+test("remover ou forjar o outlet comprovado invalida o plano inteiro", () => {
+  const base = composition();
+  for (const slots of [
+    [],
+    base.routeSlots.map((s) => ({ ...s, origin: { ...s.origin, start: 999 } })),
+  ]) {
+    const result = plan({
+      routes: [route("/", "/")],
+      layouts: [layout],
+      composition: { ...base, routeSlots: slots },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({ code: "ROUTE_OUTLET_SOURCE_MISMATCH" }),
+      ]),
+    });
+  }
+});
+
+test("outlets condicionais ou duplicados não viram encaixe único inventado", () => {
+  const rootFile = "/app/root.tsx";
+  for (const source of [
+    `import {Outlet} from '@tanstack/react-router'; function Root(){return <main>{flag && <Outlet/>}</main>}`,
+    `import {Outlet} from '@tanstack/react-router'; function Root(){return <main><Outlet/><Outlet/></main>}`,
+    `import {Outlet} from '@tanstack/react-router'; function Root(){return <x-shell><Outlet/></x-shell>}`,
+  ]) {
+    const analysis = analyzeSource(rootFile, source),
+      fn = analysis.functions.find((x) => x.name === "Root"),
+      binding = analysis.bindings.find((x) => x.name === "Root");
+    const rootVisual = {
+      ...layout.visual,
+      origin: fn.origin,
+      identity: { file: rootFile, symbol: "Root", start: binding.origin.start },
+      roots: analysis.markup.filter((x) => x.parent === null).map((x) => x.id),
+    };
+    const currentGraph = {
+      ...graph,
+      modules: graph.modules.map((x) =>
+        x.file === rootFile ? { file: rootFile, analysis } : x,
+      ),
+    };
+    const currentComposition = buildSourceComposition(
+      [{ visual: rootVisual }, { visual: visual("/app/page.tsx", "Page") }],
+      currentGraph,
+    );
+    const result = planSourcePages({
+      graph: currentGraph,
+      routes: [route("/", "/")],
+      layouts: [{ ...layout, visual: rootVisual }],
+      composition: currentComposition,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          code: "ROUTE_OUTLET_UNRESOLVED",
+          route: "/",
+        }),
+      ]),
+    });
+  }
 });

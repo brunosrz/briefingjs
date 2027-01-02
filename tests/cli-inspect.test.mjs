@@ -37,6 +37,23 @@ function fixture() {
   return root;
 }
 
+function installRouterStub(root) {
+  const pkg = join(root, "node_modules", "@tanstack", "react-router");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({
+      name: "@tanstack/react-router",
+      version: "1.0.0",
+      types: "index.d.ts",
+    }),
+  );
+  writeFileSync(
+    join(pkg, "index.d.ts"),
+    "export declare const Outlet: () => unknown;",
+  );
+}
+
 function cli(...args) {
   return spawnSync("bun", [resolve("src/cli/index.ts"), ...args], {
     encoding: "utf8",
@@ -392,10 +409,11 @@ test("inspect alcança CSS relativo e inventaria tokens com origem", () => {
 
 test("inspect oferece plano estrutural único e bloqueia todas as páginas quando uma rota falha", () => {
   const root = fixture();
+  installRouterStub(root);
   writeFileSync(join(root, "src", "entry.ts"), 'import "./tree";');
   writeFileSync(
     join(root, "src", "root.tsx"),
-    `import { createRootRoute } from '@tanstack/react-router'; export const Route = createRootRoute({ component: Root }); function Root() { return <div/>; }`,
+    `import { createRootRoute, Outlet } from '@tanstack/react-router'; export const Route = createRootRoute({ component: Root }); function Root() { return <div><Outlet/></div>; }`,
   );
   writeFileSync(
     join(root, "src", "page.tsx"),
@@ -748,6 +766,7 @@ test("inspect liga primitivas Radix instaladas ao grafo sem afirmar emissão", (
 
 test("plano preserva Fragment importado do React sem inventar componente visual", () => {
   const root = fixture();
+  installRouterStub(root);
   const pkg = join(root, "node_modules", "react");
   mkdirSync(pkg, { recursive: true });
   writeFileSync(
@@ -761,7 +780,7 @@ test("plano preserva Fragment importado do React sem inventar componente visual"
   writeFileSync(join(root, "src", "entry.ts"), "import './tree';");
   writeFileSync(
     join(root, "src", "root.tsx"),
-    "import {createRootRoute} from '@tanstack/react-router'; export const Route=createRootRoute({component:Root}); function Root(){return <div/>}",
+    "import {createRootRoute, Outlet} from '@tanstack/react-router'; export const Route=createRootRoute({component:Root}); function Root(){return <div><Outlet/></div>}",
   );
   writeFileSync(
     join(root, "src", "page.tsx"),

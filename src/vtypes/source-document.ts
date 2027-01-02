@@ -5,6 +5,7 @@ import type {
   ComponentUse,
   SourceCompositionLimitation,
   SourceExternalReference,
+  SourceRouteSlot,
   SourceSymbol,
 } from "./components.js";
 import type { MarkupNode, MarkupNodeId, SourceSpan } from "./modules.js";
@@ -24,6 +25,7 @@ export interface SourceDocumentNode {
   readonly use: ComponentUse | null;
   readonly external: SourceExternalReference | null;
   readonly transparent: SourceTransparentGroup | null;
+  readonly routeSlot: SourceRouteSlot | null;
 }
 export interface SourceDocumentComponent {
   readonly definition: ComponentDefinition;
@@ -44,7 +46,8 @@ export type SourceComponentInventoryResult =
       readonly code:
         | "SOURCE_MARKUP_MISMATCH"
         | "SOURCE_USE_MISMATCH"
-        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH";
+        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH"
+        | "SOURCE_ROUTE_SLOT_MISMATCH";
     }
   | {
       readonly ok: true;
@@ -78,7 +81,8 @@ export type SourceDocumentResult =
         | "SOURCE_COMPONENT_UNRESOLVED"
         | "SOURCE_MARKUP_MISMATCH"
         | "SOURCE_USE_MISMATCH"
-        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH";
+        | "SOURCE_EXTERNAL_REFERENCE_MISMATCH"
+        | "SOURCE_ROUTE_SLOT_MISMATCH";
     }
   | {
       readonly ok: true;
