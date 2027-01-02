@@ -18,7 +18,9 @@ beforeAll(async () => {
         return;
       }
       res.writeHead(200, { "content-type": "text/html" });
-      res.end('<main data-route="private">Private</main>');
+      res.end(
+        '<main data-route="private" style="height: 1800px">Private</main>',
+      );
       return;
     }
     if (req.url === "/spa") {
@@ -236,5 +238,145 @@ test("falha de limpeza é explícita e não divulga exceção", async () => {
     expect(JSON.stringify(result)).not.toContain("secret");
   } finally {
     await app.session.close();
+  }
+});
+
+test("salva screenshot privado antes dos gates e mantém arquivo após falha não relacionada", async () => {
+  const { readFileSync, statSync, rmSync, existsSync } = await import(
+    "node:fs"
+  );
+  const { dirname } = await import("node:path");
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 600 },
+  });
+  const app = await session();
+  let dir;
+  try {
+    await context.addCookies([{ name: "session", value: "ok", url: origin }]);
+    const observed = await app.session.observeRoute(context, request);
+    expect(observed.ok).toBe(true);
+    const saved = await observed.capturePrivateScreenshot({
+      projectRoot: process.cwd(),
+      maxPixels: 2000000,
+      maxBytes: 4000000,
+      timeoutMs: 3000,
+    });
+    if (saved.ok) dir = dirname(saved.path);
+    expect(saved.ok).toBe(true);
+    expect(saved.visibility).toBe("private-unreviewed");
+    expect(saved.path.startsWith(`${process.cwd()}/`)).toBe(false);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(saved.path).mode & 0o777).toBe(0o600);
+    expect(readFileSync(saved.path).subarray(0, 8)).toEqual(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+    expect(readFileSync(saved.path).readUInt32BE(20)).toBeGreaterThan(600);
+    const { planSourcePages } = await import("../src/core/source-page-plan.ts");
+    const gate = planSourcePages({
+      graph: {
+        ok: true,
+        modules: [],
+        stylesheets: [],
+        edges: [],
+        limitations: [],
+      },
+      routes: [],
+      layouts: [],
+      composition: {
+        components: [],
+        uses: [],
+        externalReferences: [],
+        order: [],
+        limitations: [],
+      },
+    });
+    expect(gate.ok).toBe(false);
+    expect(gate.diagnostics).toContainEqual(
+      expect.objectContaining({ code: "NO_CONCRETE_ROUTES" }),
+    );
+    await observed.page.close();
+    await app.session.close();
+    expect(existsSync(saved.path)).toBe(true);
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    await context.close();
+  }
+});
+test("não captura rota redirecionada após observação e não expõe URL", async () => {
+  const context = await browser.newContext();
+  const app = await session();
+  try {
+    await context.addCookies([{ name: "session", value: "ok", url: origin }]);
+    const observed = await app.session.observeRoute(context, request);
+    await observed.page.goto(`${origin}/login?token=secret`);
+    const result = await observed.capturePrivateScreenshot({
+      projectRoot: process.cwd(),
+      maxPixels: 2000000,
+      maxBytes: 4000000,
+      timeoutMs: 3000,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "SCREENSHOT_ROUTE_CHANGED",
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    await observed.page.close();
+  } finally {
+    await app.session.close();
+    await context.close();
+  }
+});
+test("nega screenshot acima dos limites sem entregar arquivo", async () => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 600 },
+  });
+  const app = await session();
+  try {
+    await context.addCookies([{ name: "session", value: "ok", url: origin }]);
+    const observed = await app.session.observeRoute(context, request);
+    const result = await observed.capturePrivateScreenshot({
+      projectRoot: process.cwd(),
+      maxPixels: 100,
+      maxBytes: 4000000,
+      timeoutMs: 3000,
+    });
+    expect(result).toMatchObject({ ok: false, code: "SCREENSHOT_PIXEL_LIMIT" });
+    expect(result.path).toBeUndefined();
+    await observed.page.close();
+  } finally {
+    await app.session.close();
+    await context.close();
+  }
+});
+test("não grava em pasta temporária dentro do projeto nem entrega PNG acima do limite", async () => {
+  const { tmpdir } = await import("node:os");
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 600 },
+  });
+  const app = await session();
+  try {
+    await context.addCookies([{ name: "session", value: "ok", url: origin }]);
+    const observed = await app.session.observeRoute(context, request);
+    const settings = {
+      projectRoot: tmpdir(),
+      maxPixels: 2000000,
+      maxBytes: 4000000,
+      timeoutMs: 3000,
+    };
+    expect(await observed.capturePrivateScreenshot(settings)).toMatchObject({
+      ok: false,
+      code: "SCREENSHOT_PRIVATE_LOCATION_INVALID",
+    });
+    expect(
+      await observed.capturePrivateScreenshot({
+        ...settings,
+        projectRoot: process.cwd(),
+        maxBytes: 16,
+      }),
+    ).toMatchObject({ ok: false, code: "SCREENSHOT_BYTES_LIMIT" });
+    await observed.page.close();
+  } finally {
+    await app.session.close();
+    await context.close();
   }
 });

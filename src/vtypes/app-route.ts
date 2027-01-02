@@ -1,4 +1,8 @@
 import type { Page } from "playwright";
+import type {
+  PrivateScreenshotRequest,
+  PrivateScreenshotResult,
+} from "./private-screenshot.js";
 
 export interface AppRouteRequest {
   readonly path: string;
@@ -10,6 +14,9 @@ export type AppRouteObservation =
   | {
       readonly ok: true;
       readonly page: Page;
+      readonly capturePrivateScreenshot: (
+        request: PrivateScreenshotRequest,
+      ) => Promise<PrivateScreenshotResult>;
       readonly evidence: {
         readonly httpStatus: number;
         readonly route: "url-and-marker-observed";

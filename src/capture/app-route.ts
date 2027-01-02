@@ -3,6 +3,7 @@ import type {
   AppRouteObservation,
   AppRouteRequest,
 } from "../vtypes/app-route.js";
+import { savePrivateScreenshot } from "./private-screenshot.js";
 
 type Failure = Extract<AppRouteObservation, { readonly ok: false }>;
 /** Observe an explicitly selected route in the caller's browser context, without reading or seeding credentials. */
@@ -96,6 +97,14 @@ export async function observeAppRoute(
       return {
         ok: true,
         page: created,
+        capturePrivateScreenshot: (options) =>
+          savePrivateScreenshot(
+            created,
+            target,
+            request.marker,
+            sessionSignal,
+            options,
+          ),
         evidence: {
           httpStatus: status,
           route: "url-and-marker-observed",
