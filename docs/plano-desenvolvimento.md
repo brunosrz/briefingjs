@@ -1,6 +1,6 @@
 # Plano de desenvolvimento da reconstrução
 
-Este documento organiza as decisões da reconstrução e liga as issues aos contratos especializados. É plano, não prova de implementação. Estado observado na revisão do Codex: #57 → #58 → #60, topo `e908e2fc`; conferir o head e os checks antes de cada bloco. O `build` atual responde `BUILD_NOT_IMPLEMENTED`. O `inspect` e os observadores iniciais exercitam partes do grafo, não uma exportação completa.
+Este documento organiza as decisões da reconstrução e liga as issues aos contratos especializados. É plano, não prova de implementação. Estado observado na revisão do Codex: #57 → #58 → #60, topo `e908e2fc`; conferir o head e os checks antes de cada bloco. O `build` atual analisa a fonte e bloqueia plano inválido; mesmo com plano estrutural aceito, a emissão Figma não está implementada. O `inspect` e os observadores iniciais exercitam partes do grafo, não uma exportação completa.
 
 ## Direção e precedência
 

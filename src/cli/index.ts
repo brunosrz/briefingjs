@@ -73,7 +73,10 @@ async function observeViteInCli(root: string, failOnError: boolean) {
   }
 }
 
-function inspectHtmlCandidate(root: string): number | null {
+function inspectHtmlCandidate(
+  root: string,
+  command: "inspect" | "build",
+): number | null {
   const path = resolve(root, "index.html");
   if (!existsSync(path)) return null;
   try {
@@ -86,6 +89,7 @@ function inspectHtmlCandidate(root: string): number | null {
     const html = analyzeHtml(file, readFileSync(file, "utf8"));
     const htmlStyles = analyzeHtmlStyles(physicalRoot, html);
     const htmlScripts = analyzeHtmlScripts(physicalRoot, html);
+    if (command === "build") return fail("HTML_EMISSION_NOT_IMPLEMENTED");
     const elements = html.nodes.filter((node) => node.kind === "element");
     const scripts = elements.some((node) => node.tag === "script");
     const styles = elements.some(
@@ -112,7 +116,7 @@ async function main(args: readonly string[]): Promise<number> {
   const [command, ...rest] = args;
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(
-      "briefingjs inspect [projeto] [--entry <arquivo>] [--observe-vite-build] [--fail-on-error]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\nbriefingjs probe-app <url>\n",
+      "briefingjs inspect|build [projeto] [--entry <arquivo>] [--observe-vite-build] [--fail-on-error]\nbriefingjs inspect-fig <arquivo.fig>\nbriefingjs protect-output <projeto> --directory <pasta>\nbriefingjs probe-app <url>\n",
     );
     return 0;
   }
@@ -151,12 +155,13 @@ async function main(args: readonly string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return 0;
   }
-  if (command === "build") return fail("BUILD_NOT_IMPLEMENTED");
-  if (command !== "inspect") return fail("COMMAND_UNKNOWN");
+  if (command !== "inspect" && command !== "build")
+    return fail("COMMAND_UNKNOWN");
   let project: string | undefined,
     entry: string | undefined,
     observeVite = false,
-    failOnError = false;
+    failOnError = false,
+    paletteJpg = false;
   for (let index = 0; index < rest.length; index++) {
     const argument = rest[index];
     if (argument === "--entry") {
@@ -170,6 +175,9 @@ async function main(args: readonly string[]): Promise<number> {
     } else if (argument === "--fail-on-error") {
       if (failOnError) return fail("ARGUMENTS_INVALID");
       failOnError = true;
+    } else if (argument === "--palette-jpg" && command === "build") {
+      if (paletteJpg) return fail("ARGUMENTS_INVALID");
+      paletteJpg = true;
     } else if (!argument || argument.startsWith("--") || project !== undefined)
       return fail("ARGUMENTS_INVALID");
     else project = argument;
@@ -193,7 +201,7 @@ async function main(args: readonly string[]): Promise<number> {
     !existsSync(resolve(root, "jsconfig.json"))
   ) {
     if (observeVite) return fail("VITE_SOURCE_GRAPH_REQUIRED");
-    const inspected = inspectHtmlCandidate(root);
+    const inspected = inspectHtmlCandidate(root, command);
     if (inspected !== null) return inspected;
   }
   const tsConfig = resolve(root, "tsconfig.json");
@@ -225,7 +233,7 @@ async function main(args: readonly string[]): Promise<number> {
     if (candidates.length === 0) {
       if (!entry && viteEntry.kind === "not-found") {
         if (observeVite) return fail("VITE_SOURCE_GRAPH_REQUIRED");
-        const inspected = inspectHtmlCandidate(root);
+        const inspected = inspectHtmlCandidate(root, command);
         if (inspected !== null) return inspected;
       }
       return fail("ENTRY_REQUIRED");
@@ -381,6 +389,26 @@ async function main(args: readonly string[]): Promise<number> {
     composition,
   };
   const sourceDocument = buildSourceDocument(documentInput);
+  if (command === "build") {
+    if (viteBuild && !viteBuild.ok && viteBuild.build !== "succeeded")
+      return fail(viteBuild.code);
+    if (!sourceDocument.ok) {
+      if (sourceDocument.code === "SOURCE_PLAN_INVALID") {
+        process.stderr.write(
+          `${JSON.stringify({ code: sourceDocument.code, diagnostics: sourceDocument.plan.diagnostics })}\n`,
+        );
+        return 1;
+      }
+      return fail(sourceDocument.code);
+    }
+    if (paletteJpg) {
+      process.stderr.write(
+        `${JSON.stringify({ code: "FIG_EMISSION_NOT_IMPLEMENTED", limitations: ["PALETTE_JPG_NOT_IMPLEMENTED"] })}\n`,
+      );
+      return 1;
+    }
+    return fail("FIG_EMISSION_NOT_IMPLEMENTED");
+  }
   const sourceComponentInventory = buildSourceComponentInventory(
     composition,
     graph,

@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -57,11 +58,11 @@ test("inspect percorre fonte com limitações declaradas, sem escrever no projet
   expect(existsSync(join(root, "briefingjs.fig"))).toBe(false);
 });
 
-test("build ausente falha sem emitir e inspect sem entrada não inventa rota", () => {
+test("build e inspect sem entrada falham sem emitir ou inventar rota", () => {
   const root = fixture();
   const build = cli("build", root);
   expect(build.status).not.toBe(0);
-  expect(build.stderr).toContain("BUILD_NOT_IMPLEMENTED");
+  expect(build.stderr).toContain("ENTRY_REQUIRED");
   expect(existsSync(join(root, "briefingjs.fig"))).toBe(false);
   const inspect = cli("inspect", root);
   expect(inspect.status).not.toBe(0);
@@ -432,6 +433,23 @@ test("inspect oferece plano estrutural único e bloqueia todas as páginas quand
       },
     ],
   });
+  mkdirSync(join(root, "export"), { recursive: true });
+  const previous = join(root, "export", "briefingjs.fig");
+  writeFileSync(previous, "previous artifact");
+  const validBuild = cli("build", root, "--entry", "src/entry.ts");
+  expect(validBuild.status).toBe(1);
+  expect(validBuild.stderr).toContain("FIG_EMISSION_NOT_IMPLEMENTED");
+  expect(existsSync(join(root, "briefingjs.fig"))).toBe(false);
+  expect(readFileSync(previous, "utf8")).toBe("previous artifact");
+  const paletteBuild = cli(
+    "build",
+    root,
+    "--entry",
+    "src/entry.ts",
+    "--palette-jpg",
+  );
+  expect(paletteBuild.status).toBe(1);
+  expect(paletteBuild.stderr).toContain("PALETTE_JPG_NOT_IMPLEMENTED");
   writeFileSync(
     join(root, "src", "page.tsx"),
     `import { createFileRoute } from '@tanstack/react-router'; export const Route = createFileRoute('/')({ component: Missing });`,
@@ -446,6 +464,16 @@ test("inspect oferece plano estrutural único e bloqueia todas as páginas quand
     ]),
   });
   expect(broken.pages).toBeUndefined();
+  const brokenBuild = cli("build", root, "--entry", "src/entry.ts");
+  expect(brokenBuild.status).toBe(1);
+  expect(JSON.parse(brokenBuild.stderr)).toMatchObject({
+    code: "SOURCE_PLAN_INVALID",
+    diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: "ROUTE_COMPONENT_UNRESOLVED" }),
+    ]),
+  });
+  expect(existsSync(join(root, "briefingjs.fig"))).toBe(false);
+  expect(readFileSync(previous, "utf8")).toBe("previous artifact");
 });
 
 test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
@@ -485,6 +513,11 @@ test("inspect lê index HTML puro sem tsconfig nem executar scripts", () => {
       analysis: expect.objectContaining({ ok: true }),
     }),
   ]);
+  const build = cli("build", root);
+  expect(build.status).toBe(1);
+  expect(build.stderr).toContain("HTML_EMISSION_NOT_IMPLEMENTED");
+  expect(build.stdout).toBe("");
+  expect(existsSync(join(root, "briefingjs.fig"))).toBe(false);
 });
 
 test("inspect não segue index HTML fora da raiz do projeto", () => {
