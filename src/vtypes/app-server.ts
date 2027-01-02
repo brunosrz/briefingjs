@@ -1,3 +1,6 @@
+import type { BrowserContext } from "playwright";
+import type { AppRouteObservation, AppRouteRequest } from "./app-route.js";
+
 interface AppServerCommon {
   readonly url: string;
   readonly statuses: readonly number[];
@@ -34,6 +37,10 @@ export interface AppServerSession {
   readonly status: number;
   readonly identity: "unverified";
   readonly authentication: "unverified";
+  readonly observeRoute: (
+    context: BrowserContext,
+    request: AppRouteRequest,
+  ) => Promise<AppRouteObservation>;
   readonly close: () => Promise<AppServerCloseResult>;
 }
 export type AppServerResult =

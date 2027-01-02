@@ -22,6 +22,8 @@ jobs:
         run: bun run lint
       - name: Typecheck
         run: bun run typecheck
+      - name: Instalar Chromium para testes de navegação
+        run: bunx playwright install --with-deps chromium
       - name: Testes TDD
         run: scons test
 

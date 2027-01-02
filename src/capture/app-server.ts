@@ -6,6 +6,7 @@ import type {
   AppServerRequest,
   AppServerResult,
 } from "../vtypes/app-server.js";
+import { observeAppRoute } from "./app-route.js";
 
 async function probe(
   url: string,
@@ -206,10 +207,14 @@ export async function openAppServer(
     if (spawnFailed) return failure("APP_SERVER_SPAWN_FAILED");
     if (child && exited(child)) return failure("APP_SERVER_EXITED");
     if (status !== null && request.statuses.includes(status)) {
+      const routeController = new AbortController();
+      let closed = false;
       const onAbort = () => {
         void sessionClose();
       };
       const sessionClose = (): Promise<AppServerCloseResult> => {
+        closed = true;
+        routeController.abort();
         request.signal?.removeEventListener("abort", onAbort);
         return close();
       };
@@ -227,6 +232,13 @@ export async function openAppServer(
           status,
           identity: "unverified",
           authentication: "unverified",
+          observeRoute: (context, route) =>
+            closed
+              ? Promise.resolve({
+                  ok: false,
+                  code: "APP_SERVER_SESSION_CLOSED",
+                })
+              : observeAppRoute(context, url, route, routeController.signal),
           close: sessionClose,
         },
       };
