@@ -12,6 +12,8 @@ Além de DEFLATE, a leitura aceita uma mensagem Zstandard de frame único sem di
 
 O comando `briefingjs inspect-fig arquivo.fig` não interpreta o conteúdo completo da mensagem, não valida semanticamente o schema nem verifica as outras entradas do ZIP. CRC e XXH64 detectam corrupção acidental; não são autenticação nem varredura de segredos. Leia o resultado como inspeção parcial, não como prova de segurança, fidelidade ou compatibilidade com Figma.
 
+Para conferir os campos de um schema embutido, use `bun tools/fig-schema.mjs arquivo.fig NodeChange`. O último argumento é opcional; `--compare outro.fig` compara nomes, tipos, arrays e IDs entre os schemas e retorna erro quando há diferenças. A comparação descreve os arquivos fornecidos: ela não valida o emissor atual nem comprova importação ou comportamento no Figma.
+
 Quando o schema expõe os campos necessários, a inspeção conta GUIDs distintos e repetidos e referências de pai e símbolo encontradas nos registros principais. A quantidade de registros é limitada antes de armazenar essas referências; identificadores não são publicados no resultado. Uma referência não encontrada pode apontar para dados externos, e uma correspondência por GUID não prova que o nó ou a instância sejam semanticamente válidos. A inspeção não reconcilia fases, remoções ou atualizações de um mesmo nó.
 
 O formato de envelope foi cotejado com [as notas públicas do OpenFig](https://github.com/OpenFig-org/openfig-core/blob/main/docs/archive.md) e com a estrutura do `export/tanstack/briefingjs.fig` histórico deste repositório. O arquivo histórico é referência de formato, não prova do head atual. A emissão segue bloqueada até que o plano, o schema, os gates e o arquivo produzido estejam integrados e comprovados.
