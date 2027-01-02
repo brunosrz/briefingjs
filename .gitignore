@@ -10,3 +10,4 @@ dist/
 dist-test/
 *.log
 /export
+/*old
