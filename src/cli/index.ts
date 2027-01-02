@@ -28,6 +28,8 @@ import {
   mergeLucideGraph,
 } from "../libs/lucide-components.js";
 import { inspectLucidePackages } from "../libs/lucide-package.js";
+import { mergeRadixGraph } from "../libs/radix-components.js";
+import { inspectRadixPackages } from "../libs/radix-package.js";
 import { createFileSourceReader } from "../parser/file-reader.js";
 import { analyzeHtml } from "../parser/html.js";
 import { analyzeHtmlScripts } from "../parser/html-scripts.js";
@@ -376,6 +378,26 @@ async function main(args: readonly string[]): Promise<number> {
     lucide,
   );
   const lucideGraph = mergeLucideGraph(composition, lucide);
+  const radix = inspectRadixPackages(composition.externalReferences);
+  const radixGraph = lucideComponents.ok
+    ? mergeRadixGraph(
+        {
+          ...composition,
+          components: [
+            ...composition.components,
+            ...lucideComponents.components.map((item) => item.definition),
+          ],
+          uses: [...composition.uses, ...lucideComponents.uses],
+          externalReferences: [
+            ...composition.externalReferences.filter(
+              (item) => item.specifier !== "lucide-react",
+            ),
+            ...lucideComponents.unresolved,
+          ],
+        },
+        radix,
+      )
+    : lucideComponents;
   const documentInput = {
     graph,
     routes: routeSources,
@@ -451,6 +473,8 @@ async function main(args: readonly string[]): Promise<number> {
       lucide,
       lucideComponents,
       lucideGraph,
+      radix,
+      radixGraph,
       eventBindings,
       interactions,
       reactState,

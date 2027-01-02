@@ -655,3 +655,53 @@ test("inspect preserva componente recursivo como inventário, com gate fechado",
     code: "SOURCE_PLAN_INVALID",
   });
 });
+
+test("inspect liga primitivas Radix instaladas ao grafo sem afirmar emissão", () => {
+  const root = fixture();
+  const pkg = join(root, "node_modules", "@radix-ui", "react-dialog");
+  mkdirSync(join(pkg, "dist"), { recursive: true });
+  writeFileSync(
+    join(pkg, "package.json"),
+    JSON.stringify({
+      name: "@radix-ui/react-dialog",
+      version: "1.3.1",
+      main: "dist/index.cjs",
+      module: "dist/index.mjs",
+      types: "dist/index.d.ts",
+    }),
+  );
+  writeFileSync(join(pkg, "dist", "index.cjs"), "throw Error('não executar')");
+  writeFileSync(
+    join(pkg, "dist", "index.d.ts"),
+    "export declare const Root: () => unknown;",
+  );
+  writeFileSync(
+    join(pkg, "dist", "index.mjs"),
+    "var Dialog=()=>null; export {Dialog as Root};",
+  );
+  writeFileSync(
+    join(root, "src", "view.tsx"),
+    "import * as Dialog from '@radix-ui/react-dialog'; import {createFileRoute} from '@tanstack/react-router'; export const Route=createFileRoute('/')({component:View}); function View(){return <Dialog.Root/>}",
+  );
+  const result = cli("inspect", root, "--entry", "src/view.tsx");
+  expect(result.status).toBe(0);
+  const output = JSON.parse(result.stdout);
+  expect(output.radix.exports).toEqual([
+    expect.objectContaining({
+      exported: "Root",
+      definition: expect.objectContaining({ symbol: "Dialog" }),
+    }),
+  ]);
+  expect(output.radixGraph).toMatchObject({
+    ok: true,
+    coverage: "library-inventory-only",
+    uses: [
+      expect.objectContaining({
+        origin: expect.objectContaining({ symbol: "Dialog.Root" }),
+      }),
+    ],
+  });
+  expect(output.composition.limitations).toContainEqual(
+    expect.objectContaining({ code: "COMPONENT_LIBRARY_UNSUPPORTED" }),
+  );
+});
